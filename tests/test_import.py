@@ -396,12 +396,16 @@ class TestWhatOwppPutIn:
         )
         folder = import_instance(tmp_path / "plugins", server.instance(), "excalidraw").folder
         manifest = read_manifest(folder)
-        assert manifest["include"] == ["routes", "chat_data"]
+        assert manifest["include"] == ["chat_data"]  # routes comes with static/
         assert manifest["tool"]["include"] == ["chat_data"]
         assert manifest["tool"]["access"] == "public"
         assert (folder / "templates" / "viewer.html").read_text() == (
             EXAMPLES / "excalidraw" / "templates" / "viewer.html"
         ).read_text()
+        for name in ("elements.js", "editor-esm.js"):
+            assert (folder / "static" / name).read_text() == (
+                EXAMPLES / "excalidraw" / "static" / name
+            ).read_text()
         assert "assets_url" in (folder / "config.yaml").read_text()
         for name in ("function.py", "tool.py"):
             code = (folder / name).read_text()
@@ -436,7 +440,7 @@ class TestWhatOwppPutIn:
         older = deployed.replace("def plugin_mount(", "def plugin_mount(  # older\n    ", 1)
         assert older != deployed
         own = unbundle(older)
-        assert own.found == ["core", "routes", "chat_data", "templates", "config"]
+        assert own.found == ["core", "routes", "chat_data", "static", "templates", "config"]
         assert "# older" not in own.code
 
     def test_the_shared_assets_protocols_block_becomes_include(self, tmp_path):

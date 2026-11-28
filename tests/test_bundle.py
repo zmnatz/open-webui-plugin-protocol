@@ -1174,9 +1174,10 @@ class TestExamples:
             "def plugin_template_text(",
         ):
             assert needle in fn.content, needle
-        assert (
-            "def plugin_static_serve(" not in fn.content
-        )  # the page is rendered, never served as a file
+        # static/ (the element repair, the esm.sh editor module) is served; the page in
+        # templates/ is rendered, never served as a file.
+        assert "def plugin_static_serve(" in fn.content
+        assert "export const normalize" in fn.content and "__TOKEN__" in fn.content
         assert "{{file:" not in fn.content
         # The Tool is its own bundle (tool.py), declared in plugin.yaml and installed by the
         # runtime appended to the function, not by code inside the function.

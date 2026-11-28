@@ -67,7 +67,7 @@ def test_shared_py_is_imported_once_per_bundle_like_open_webui_does():
         src = plugin_source(EXAMPLES / "excalidraw" / "tests")  # any path inside the plugin
     assert src.function and src.tool and src.shared and src.tool_shared
     assert src.shared is not src.tool_shared
-    assert src.function._load is src.shared._load and src.tool._load is src.tool_shared._load
+    assert src.function.Scene is src.shared.Scene and src.tool.Scene is src.tool_shared.Scene
     assert "Excalidraw" in src.function.VIEWER
 
 
