@@ -281,6 +281,11 @@ class Sources:
         file no `source:` names yet."""
         return self.fetcher(git, sha, [path]).get(path)
 
+    def resolve_root(self, folder: Path | str) -> Path:
+        """The folder a plugin resolves to (its own folder, or its `.owpp/modules/` copy):
+        hides the `resolve(...).root` navigation from callers."""
+        return self.resolve(folder).root
+
     def resolve(
         self, folder: Path | str, ref: str | None = None, scratch: bool = False
     ) -> ResolvedPlugin:

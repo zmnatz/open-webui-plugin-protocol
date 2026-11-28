@@ -38,7 +38,8 @@ from .errors import OwppError
 from .imports import add_lib_imports
 from .libraries import BY_NAME, LIBRARIES, VENDORED
 from .manifest import Value, files_of, read_text
-from .openwebui import FunctionMeta, field_of
+from .meta import FunctionMeta
+from .openwebui import field_of
 from .sources import GIT_URL, SHA40, Sources
 from .unbundle import Unbundled, unbundle
 from .versioning import changelog_text
