@@ -14,13 +14,13 @@ class FunctionMeta:
     requires: dict | None = None
 
     @classmethod
-    def of(cls, function: Any) -> "FunctionMeta":
+    def of(cls, function: Any) -> FunctionMeta:
         from .openwebui import field_of
 
         return cls.from_stored(field_of(function, "meta"))
 
     @classmethod
-    def from_stored(cls, meta: Any) -> "FunctionMeta":
+    def from_stored(cls, meta: Any) -> FunctionMeta:
         meta = meta if isinstance(meta, dict) else {}
         requires = meta.get("requires")
         return cls(
@@ -37,7 +37,7 @@ class FunctionMeta:
         meta["requires"] = self.requires or {}
         return meta
 
-    def same_as(self, other: "FunctionMeta") -> bool:
+    def same_as(self, other: FunctionMeta) -> bool:
         return self.stored() == other.stored()
 
 

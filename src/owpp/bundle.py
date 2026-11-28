@@ -735,8 +735,6 @@ class FunctionFile:
     root: Path | None = None
 
 
-
-
 def _make_item(
     kind: str,
     id: str,

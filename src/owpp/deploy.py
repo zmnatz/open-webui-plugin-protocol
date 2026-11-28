@@ -36,10 +36,10 @@ from typing import Any
 
 from .build import Build, read_build
 from .bundle import VALID_ID, FunctionFile, load_function_files
-from .meta import FunctionMeta
 from .compare import Comparison, Part, compare
 from .errors import OwppError
 from .manifest import plugin_folders, read_manifest, text_of
+from .meta import FunctionMeta
 from .openwebui import (
     MANAGED_BY,
     Fetch,

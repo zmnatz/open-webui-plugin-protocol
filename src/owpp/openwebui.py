@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
 from .errors import OwppError
+from .meta import FunctionMeta
 
 FUNCTIONS = "/api/v1/functions"
 AUTHS = "/api/v1/auths"
@@ -94,9 +95,6 @@ def replace_imports(content: Any) -> str:
         .replace("from main", "from open_webui.main")
         .replace("from config", "from open_webui.config")
     )
-
-
-from .meta import FunctionMeta  # noqa: E402
 
 
 # ---- the API -------------------------------------------------------------------------------
