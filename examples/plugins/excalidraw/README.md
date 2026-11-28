@@ -9,8 +9,8 @@ A shared Excalidraw drawing per chat, opened in the Artifacts side panel.
 | `function.py` | The Filter: serves the editor at `/excalidraw/view/<chat_id>` (mounted with the `routes` library) and appends it to a reply in which `show_excalidraw` ran, so the panel opens. |
 | `tool.py` | The Tool: lets the model show, read and change the drawing. |
 | `shared.py` | In front of both, imported with `from shared import ...`: constants and the Scene: every change to a drawing, on top of the `chat_data` library (a drawing lives in its chat's metadata under `excalidraw`). An editor save made from an older version keeps what the model changed since. |
-| `templates/viewer.html` | The editor page, embedded in the bundle and never served raw: `function.py` reads it with `plugin_template_text()` and renders it at `/excalidraw/view/<chat_id>` for a signed-in user who can write to the chat, filling in a short-lived token. `head-esm.html` and `head-hosted.html` are its head for each place the editor's files come from. |
-| `static/` | Served by Open-WebUI at `/excalidraw/`: `elements.js` repairs model-written elements before the editor draws them, and `editor-esm.js` is the editor module when it comes from esm.sh. |
+| `templates/viewer.html` | The editor page, embedded in the bundle and never served raw: `function.py` reads it with `plugin_template_text()` and renders it at `/excalidraw/view/<chat_id>` for a signed-in user who can write to the chat, filling in a short-lived token and the import map. |
+| `static/` | Served by Open-WebUI at `/excalidraw/`: `elements.js` repairs model-written elements before the editor draws them. |
 | `config.yaml` | `assets_url: ${EXCALIDRAW_ASSETS_URL:-}`: where the editor's files are, read from the Open-WebUI container's environment. Empty means esm.sh. |
 | `self-host/` | A pinned build script that produces the editor's files for you to host yourself (see below). Not part of the deployed plugin. |
 
@@ -45,7 +45,7 @@ Out of the box the user's browser fetches the editor from [esm.sh](https://esm.s
    cd self-host && ./build.sh /srv/excalidraw-assets
    ```
 
-   This writes `editor.js` (React, ReactDOM and Excalidraw in one module), the code-split chunks it loads on demand (languages, diagram conversion), `index.css` and Excalidraw's fonts, about 21 MB in all (mostly one CJK font, `fonts/Xiaolai`, which you can delete: those characters then use system fonts).
+   This writes `react.js`, `react-dom-client.js` and `excalidraw.js` (the three names the page's import map gives it), the code-split chunks they share and load on demand (React, languages, diagram conversion), `index.css` and Excalidraw's fonts, about 21 MB in all (mostly one CJK font, `fonts/Xiaolai`, which you can delete: those characters then use system fonts).
 
 2. **Serve** that folder from any static web server, **with an `Access-Control-Allow-Origin: *` header**. The editor loads its modules and fonts from that server, another origin than Open-WebUI's, so the browser needs the header. For nginx:
 
@@ -60,7 +60,7 @@ Out of the box the user's browser fetches the editor from [esm.sh](https://esm.s
 
 The page then contains no esm.sh at all. To check, open the editor with the browser's network tab showing, or block `esm.sh` and confirm it still loads. A value that is not a plain `http(s)://` URL or path (quotes, spaces, angle brackets) is ignored with a warning and the page falls back to esm.sh.
 
-This host is outside Open-WebUI, so it is yours to keep up: its files are public (they are the editor's code, with nothing of anyone's in them), and to upgrade Excalidraw you change `EXCALIDRAW_VERSION` in `shared.py` and the versions in `self-host/package.json` together (a test checks they agree), rebuild, and replace the folder.
+This host is outside Open-WebUI, so it is yours to keep up: its files are public (they are the editor's code, with nothing of anyone's in them), and to upgrade Excalidraw you change `EXCALIDRAW_VERSION` in `shared.py`, `REACT_VERSION` in `function.py`, and the versions in `self-host/package.json` together (a test checks they agree), rebuild, and replace the folder.
 
 ## Test
 

@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Excalidraw</title>
-__HEAD__
+<link rel="stylesheet" href="__ASSETS__/index.css">
+<script type="importmap">__IMPORT_MAP__</script>
 <style>
 html,body,#root{height:100%;margin:0}
 /* Opens libraries.excalidraw.com in a new window, which Open-WebUI's iframe
@@ -15,11 +16,11 @@ html,body,#root{height:100%;margin:0}
 <body>
 <div id="root"></div>
 <script type="module">
-// The editor module, chosen by the server (function.py: _editor_page). Both choices export the
-// same names.
-window.EXCALIDRAW_ASSET_PATH = "__ASSET_PATH__";
-const { React, createRoot, Excalidraw, MainMenu, convertToExcalidrawElements } =
-  await import("__EDITOR_JS__");
+window.EXCALIDRAW_ASSET_PATH = "__ASSETS__/";
+const React = (await import("react")).default;
+const { createRoot } = await import("react-dom/client");
+const { Excalidraw, MainMenu, convertToExcalidrawElements } =
+  await import("@excalidraw/excalidraw");
 
 // API calls carry the token rendered into this page.
 const parts = location.pathname.split("/");

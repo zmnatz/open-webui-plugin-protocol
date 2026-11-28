@@ -10,7 +10,7 @@
 
 - Excalidraw example: the filter builds the editor's artifact from the chat id. `show_excalidraw`'s result now holds only `"excalidraw_artifact": true`, so the model no longer sees the iframe HTML.
 - Excalidraw example: the editor's element repair moved from the page into `static/elements.js`, which Open-WebUI serves at `/excalidraw/elements.js`. Its tests run it with Node.
-- Excalidraw example: the editor page has one head template for each place its files come from (`head-esm.html`, `head-hosted.html`) and imports one editor module in both modes (`static/editor-esm.js` or the self-hosted `editor.js`). The page no longer has marked blocks that the server cuts out.
+- Excalidraw example: the editor page is one template with one import map that the server fills in, so the page imports the same bare names whether React and Excalidraw come from esm.sh or from the self-hosted build. The two head templates and the two editor modules are gone.
 
 ## 0.8.0 (2026-11-28)
 

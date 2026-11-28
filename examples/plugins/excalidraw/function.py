@@ -34,12 +34,11 @@ from shared import (
 )
 
 # Editor assets: the browser loads React and Excalidraw from esm.sh (no integrity check), or
-# from EXCALIDRAW_ASSETS_URL when self-hosted (self-host/build.sh). To upgrade Excalidraw, change
-# EXCALIDRAW_VERSION in shared.py and self-host/package.json together.
-# templates/, rendered per request below: the page, and the head for each source of the editor.
+# from EXCALIDRAW_ASSETS_URL when self-hosted (self-host/build.sh). _editor_page gives the page
+# an import map for the source it uses. To upgrade, change EXCALIDRAW_VERSION in shared.py (and
+# REACT_VERSION here) with self-host/package.json.
 VIEWER = plugin_template_text("viewer.html")
-HEAD_ESM = plugin_template_text("head-esm.html")
-HEAD_HOSTED = plugin_template_text("head-hosted.html")
+REACT_VERSION = "18.3.1"
 
 # A plain http(s) URL or path, safe inside an HTML attribute and a JS string.
 _ASSETS_URL = re.compile(r"(?:https?://|/)[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]*")
@@ -57,24 +56,33 @@ def _assets_url() -> str:
 
 
 def _editor_page(token: str) -> str:
-    """The editor page for one signed-in view, with the head and editor module of where the
-    editor's files come from: the self-hosted build, or esm.sh."""
+    """The editor page for one signed-in view. Its import map and assets come from esm.sh, or
+    from the self-hosted build (self-host/build.sh) when assets_url is set."""
     url = _assets_url()
     if url:
-        head, asset_path, editor_js = HEAD_HOSTED, f"{url}/", f"{url}/editor.js"
+        assets = url
+        imports = {
+            "react": f"{url}/react.js",
+            "react-dom/client": f"{url}/react-dom-client.js",
+            "@excalidraw/excalidraw": f"{url}/excalidraw.js",
+        }
     else:
-        esm = f"https://esm.sh/@excalidraw/excalidraw@{EXCALIDRAW_VERSION}"
-        head, asset_path, editor_js = HEAD_ESM, f"{esm}/dist/prod/", f"{PREFIX}/editor-esm.js"
-    html = VIEWER.replace("__HEAD__", head)
-    for name, value in (
-        ("ASSET_PATH", asset_path),
-        ("EDITOR_JS", editor_js),
-        ("ASSETS_URL", url),
-        ("VERSION", EXCALIDRAW_VERSION),
-        ("TOKEN", token),
-    ):
-        html = html.replace(f"__{name}__", value)
-    return html
+        excalidraw = f"https://esm.sh/@excalidraw/excalidraw@{EXCALIDRAW_VERSION}"
+        react, react_dom = (f"https://esm.sh/{p}@{REACT_VERSION}" for p in ("react", "react-dom"))
+        assets = f"{excalidraw}/dist/prod"
+        imports = {
+            "react": react,
+            "react/jsx-runtime": f"{react}/jsx-runtime",
+            "react-dom": react_dom,
+            "react-dom/client": f"{react_dom}/client",
+            "@excalidraw/excalidraw": f"{excalidraw}?external=react,react-dom",
+        }
+    import_map = json.dumps({"imports": imports}).replace("</", "<\\/")
+    return (
+        VIEWER.replace("__IMPORT_MAP__", import_map)
+        .replace("__ASSETS__", assets)
+        .replace("__TOKEN__", token)
+    )
 
 
 def _for_editor(scene: dict) -> dict:
@@ -268,6 +276,6 @@ class Filter:
         # The page mount replaces any earlier routes; the API mount uses the token guard.
         plugin_mount(app, page, PREFIX)
         plugin_mount(app, api, PREFIX, name="api", guard=authorised)
-        plugin_static_ensure(app)  # static/: elements.js and editor-esm.js
+        plugin_static_ensure(app)  # static/elements.js: the editor's element repair
         self.mounted = True
         log.info("Excalidraw: mounted %s/*", PREFIX)
