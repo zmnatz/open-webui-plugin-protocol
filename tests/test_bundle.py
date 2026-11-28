@@ -62,6 +62,25 @@ class TestFrontmatterAndIds:
             assert len(f.meta.description) > 20, f"{f.file} has a description"
             assert ">" not in f.meta.description, f"{f.file} description is not a block marker"
 
+    def test_a_plugin_yaml_header_value_is_the_text_written(self, tmp_path):
+        """`version: 1.10` is not the number 1.1: the header, the tool's too, says what the
+        plugin.yaml says. `global:` is still true or false."""
+        plugins = write_tree(
+            tmp_path,
+            {
+                "demo/plugin.yaml": 'protocol: "0.7"\n'
+                "function:\n  title: 007\n  version: 1.10\n  flag: True\n  global: False\n"
+                "tool: {id: demo_tool, title: 1e3, version: 2.00}\n",
+                "demo/function.py": "class Filter:\n    pass\n",
+                "demo/tool.py": "class Tools:\n    pass\n",
+            },
+        )
+        (fn,) = load_function_files(plugins)
+        assert fn.content.startswith('"""\ntitle: 007\nversion: 1.10\nflag: True\n')
+        assert fn.want_global is False
+        (tool,) = embedded(fn.content)["tools"]
+        assert tool["content"].startswith('"""\ntitle: 1e3\nversion: 2.00\n"""\n')
+
     def test_global_true_in_the_docstring_only(self, functions_dir):
         with_global = FILTER.replace("author: me\n", "author: me\nglobal: true\n")
         not_global = FILTER.replace("author: me\n", "author: me\nglobal: false\n")

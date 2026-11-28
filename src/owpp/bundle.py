@@ -50,11 +50,12 @@ from .libraries import (
     wanted,
 )
 from .manifest import (
+    KeyPath,
     coalesce,
     folder_files,
     get,
     omit,
-    parse_yaml,
+    parse_with_text,
     plugin_folders,
     read_manifest,
     read_text,
@@ -193,13 +194,17 @@ def _check_lib_imports(
             )
 
 
+def _is_skill_text(path: KeyPath) -> bool:
+    return path in (("name",), ("description",), ("version",))
+
+
 def parse_skill(file: str, text: str) -> tuple[dict, str]:
     raw = text.replace("\r\n", "\n")
     m = re.match(r"---\n([\s\S]*?)\n---\n?", raw)
     fm: dict = {}
     if m:
         try:
-            parsed = parse_yaml(m.group(1))
+            parsed = parse_with_text(m.group(1), _is_skill_text, depth=1)
         except yaml.YAMLError as e:
             raise OwppError(f"{file}: the front matter is not valid YAML ({e})") from e
         fm = parsed if isinstance(parsed, dict) else {}

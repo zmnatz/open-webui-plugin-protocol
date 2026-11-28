@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 from conftest import FILTER, FakeRepo, fake_sources
 
 from owpp.bundle import load_function_files
@@ -20,6 +21,7 @@ from owpp.create import (
     SkillSpec,
     SourceSpec,
     ToolSpec,
+    parse_spec,
     render,
     spec_from_data,
     write_plugin,
@@ -28,7 +30,7 @@ from owpp.errors import OwppError
 from owpp.imports import missing_lib_imports
 from owpp.libraries import exports
 from owpp.lint import lint_plugin
-from owpp.manifest import read_manifest
+from owpp.manifest import parse_yaml, read_manifest
 from owpp.sources import Sources
 from owpp.wizard import Prompter, run_wizard
 
@@ -596,6 +598,27 @@ def test_a_full_sha_needs_no_lookup():
         assert sources.latest("/not/a/url", "main") is None
 
 
+class TestBranchAndTagNames:
+    @pytest.mark.parametrize(
+        "name", ["1.10", "007", "1e3", "0x1A", "True", "null", "on", "2024", "2024-01-01"]
+    )
+    @pytest.mark.parametrize("key", ["branch", "tag"])
+    def test_a_name_yaml_would_read_as_something_else_is_quoted(self, tmp_path, key, name):
+        """So an older owpp, or any other YAML reader, reads the name too."""
+        source = SourceSpec(GIT, SHA, **{key: name})
+        spec = PluginSpec("p", "installer", source=source, tool=ToolSpec("t", file="t.py"))
+        text = (write_plugin(tmp_path, spec) / "plugin.yaml").read_text()
+        for read in (parse_yaml, yaml.safe_load):
+            assert read(text)["source"][key] == name
+
+    @pytest.mark.parametrize("name", ["main", "v1.10", "release/v2"])
+    def test_any_other_name_is_written_plain(self, tmp_path, name):
+        source = SourceSpec(GIT, SHA, branch=name)
+        spec = PluginSpec("p", "installer", source=source, tool=ToolSpec("t", file="t.py"))
+        text = (write_plugin(tmp_path, spec) / "plugin.yaml").read_text()
+        assert f"\n  branch: {name}\n" in text
+
+
 class TestFromASpec:
     """`owpp create --spec FILE`: the same plugin the wizard makes, described as data, for
     scripts and agents that cannot answer questions."""
@@ -687,6 +710,36 @@ class TestFromASpec:
         )
         with pytest.raises(OwppError, match=message):
             write_plugin(tmp_path, spec)
+
+    def test_unquoted_text_is_the_text_written_and_a_boolean_stays_one(self, tmp_path):
+        spec = parse_spec(
+            "id: p\ntype: filter\ntitle: 007\nauthor: true\nversion: 1.10\ndescription: 2024\n"
+            "toggle: true\ntool: {id: t, title: 1.50, methods: [m], public: false}\n"
+            "skills: [{id: s, description: 1e3, public: false}]\n"
+        )
+        made = spec_from_data(spec)
+        assert (made.title, made.author, made.version, made.description) == (
+            "007",
+            "true",
+            "1.10",
+            "2024",
+        )
+        assert (made.tool.title, made.skills[0].description) == ("1.50", "1e3")
+        assert (made.toggle, made.tool.public, made.skills[0].public) == (True, False, False)
+        header = read_manifest(write_plugin(tmp_path, made))["function"]
+        assert (header["title"], header["version"]) == ("007", "1.10")
+
+    def test_an_unquoted_tag_is_the_one_written(self, tmp_path):
+        spec = tmp_path / "viz.yaml"
+        spec.write_text(
+            "id: viz\ntype: installer\n"
+            f"source:\n  git: {GIT}\n  ref: {SHA}\n  tag: 1.10\n"
+            "tool: {id: viz, file: tool.py}\n"
+        )
+        sources = FakeRepo(GIT, {"tool.py": "class Tools:\n    pass\n"}, sha=SHA).sources
+        command = ["create", "--spec", str(spec), "--dir", str(tmp_path / "p")]
+        assert main(command, env={}, sources=sources) == 0
+        assert read_manifest(tmp_path / "p" / "viz")["source"]["tag"] == "1.10"
 
     def test_a_spec_can_keep_its_pin(self, tmp_path):
         spec = spec_from_data(

@@ -132,6 +132,16 @@ class TestSync:
         _, out, looked_up = run(plugins(follow))
         assert looked_up == [(GIT, looked)] and shown in out
 
+    @pytest.mark.parametrize("name", ["1.10", "1.0", "007", "1e3", "0x1A", "True", "2024"])
+    @pytest.mark.parametrize("key", ["branch", "tag"])
+    def test_a_name_that_looks_like_something_else_is_followed_as_written(self, plugins, key, name):
+        _, _, looked_up = run(plugins(f"{key}: {name}"))
+        assert looked_up == [(GIT, f"refs/{'heads' if key == 'branch' else 'tags'}/{name}")]
+
+    def test_a_branch_left_empty_follows_the_default_branch(self, plugins):
+        _, _, looked_up = run(plugins("branch: null"))
+        assert looked_up == [(GIT, "HEAD")]
+
     def test_a_0_2_manifest_still_follows_its_track(self, plugins):
         d = plugins("track: release/v2")
         text = (d / "viz" / "plugin.yaml").read_text().replace('"0.3"', '"0.2"')

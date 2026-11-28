@@ -123,6 +123,13 @@ class TestTrackToBranchOrTag:
         assert text == tracked("v2", '"0.7"', flow).replace("track:", f"{kind}:")
         assert read_manifest(d / "old")["source"][kind] == "v2"
 
+    def test_a_track_that_looks_like_a_number_is_asked_about_as_written(self, plugins):
+        d = plugins(old=tracked("1.10"))
+        repo = FakeRepo(GIT, tags={"1.10": SHA, "1.1": SHA})
+        assert run(d, repo=repo)[0] == 0
+        assert repo.kinds_asked == [(GIT, "1.10")]
+        assert read_manifest(d / "old")["source"]["tag"] == "1.10"
+
     def test_the_command_asks_its_sources(self, plugins):
         d = plugins(old=tracked("v2"))
         repo = FakeRepo(GIT, tags={"v2": SHA})

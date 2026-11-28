@@ -35,9 +35,21 @@ from .errors import OwppError
 from .events import problem_with
 from .imports import add_lib_imports
 from .libraries import to_include
+from .manifest import KeyPath, parse_with_text
 from .sources import GIT_URL, SHA40, TRACK, Follow
 from .versioning import changelog_text
-from .writer import Comment, Entry, Key, Manifest, Section, check_id, flow, scalar, write_folder
+from .writer import (
+    Comment,
+    Entry,
+    Key,
+    Manifest,
+    Section,
+    check_id,
+    flow,
+    ref_name,
+    scalar,
+    write_folder,
+)
 
 CLASS = {"event": "Event", "filter": "Filter", "action": "Action", "pipe": "Pipe"}
 CODE_TYPES = tuple(CLASS)
@@ -133,8 +145,8 @@ class SourceSpec:
                 Key("git", scalar(self.git)),
                 Key("ref", self.ref),
                 # What `owpp pull` follows.
-                *([Key("branch", self.branch)] if self.branch else []),
-                *([Key("tag", self.tag)] if self.tag else []),
+                *([Key("branch", ref_name(self.branch))] if self.branch else []),
+                *([Key("tag", ref_name(self.tag))] if self.tag else []),
                 *([] if self.follow else [Key("follow", "false")]),
                 Key("path", scalar(self.path) if self.path else flow("")),
                 *more,
@@ -1263,6 +1275,35 @@ def render(spec: PluginSpec, today: str | None = None) -> dict[str, str]:
             "/* This plugin's part of /static/custom.css, on every page. */\n"
         )
     return files
+
+
+def _is_spec_text(path: KeyPath) -> bool:
+    """A spec's text: what goes into a header or names a git ref. The rest keeps its type."""
+    match path:
+        case (
+            (
+                "id"
+                | "title"
+                | "author"
+                | "version"
+                | "license"
+                | "description"
+                | "required_open_webui_version"
+                | "icon_url"
+                | "requirements",
+            )
+            | ("source", "branch" | "tag")
+            | ("tool", "id" | "title" | "description")
+            | ("skills", "[]", "id" | "description")
+        ):
+            return True
+    return False
+
+
+def parse_spec(text: str) -> object:
+    """A spec file (YAML or JSON) as data for spec_from_data, with its text values as written
+    (`version: 1.10` is "1.10", not the number 1.1)."""
+    return parse_with_text(text, _is_spec_text, depth=3)
 
 
 def spec_from_data(data: object, plugin_id: str = "") -> PluginSpec:

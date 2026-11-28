@@ -26,7 +26,7 @@ from pathlib import Path
 
 from .bundle import FunctionFile, load_function_files, parse_frontmatter, parse_skill
 from .errors import OwppError
-from .manifest import get, parse_yaml, read_manifest, read_text, set_key, text_of
+from .manifest import get, parse_manifest, read_manifest, read_text, set_key, text_of
 from .sources import Sources, UpstreamParts, upstream_parts
 
 SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)")
@@ -90,7 +90,7 @@ def set_block_version(text: str, block: str, version: str) -> tuple[str, str]:
     """plugin.yaml with `version:` of the top-level `block:` mapping set (added after `title:`
     when it has none), comments and layout kept: the new text and the old version ("" when it
     had none)."""
-    manifest = parse_yaml(text)
+    manifest = parse_manifest(text)
     if _upstream(upstream_parts(manifest if isinstance(manifest, dict) else {}), block):
         raise OwppError(f"the {block} is taken verbatim from its source, which sets its version")
     old = text_of(get(get(manifest, block), "version"))

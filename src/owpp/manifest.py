@@ -6,6 +6,7 @@ import base64
 import difflib
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,53 @@ _Loader.add_implicit_resolver(
 
 def parse_yaml(text: str) -> Any:
     return yaml.load(text, Loader=_Loader)  # noqa: S506 (a SafeLoader subclass)
+
+
+# Where a value is in a document: the keys that lead to it, with "[]" for a list's item.
+KeyPath = tuple[str, ...]
+
+
+def parse_with_text(text: str, is_text: Callable[[KeyPath], bool], depth: int) -> Any:
+    """parse_yaml, but a value whose path `is_text` says is text is the text written there
+    (`version: 1.10` is "1.10", not the number 1.1). One left empty, or `null`, is still none.
+    `depth` is the length of the longest such path."""
+    loader = _Loader(text)
+
+    def visit(node: yaml.Node, path: KeyPath) -> yaml.Node:
+        if isinstance(node, yaml.ScalarNode):
+            if node.tag == "tag:yaml.org,2002:null" or not is_text(path):
+                return node
+            # A new node: an anchor may use this one where it is not text.
+            return yaml.ScalarNode("tag:yaml.org,2002:str", node.value, style=node.style)
+        if len(path) < depth:
+            if isinstance(node, yaml.MappingNode):
+                loader.flatten_mapping(node)  # so `<<:` merges are followed too
+                node.value = [(k, visit(v, (*path, str(k.value)))) for k, v in node.value]
+            elif isinstance(node, yaml.SequenceNode):
+                node.value = [visit(item, (*path, "[]")) for item in node.value]
+        return node
+
+    try:
+        document = loader.get_single_node()
+        return None if document is None else loader.construct_document(visit(document, ()))
+    finally:
+        loader.dispose()
+
+
+def _is_manifest_text(path: KeyPath) -> bool:
+    """A plugin.yaml's text: the header values of `function:` and `tool:` (all but `global:`),
+    and the git ref names of `source:`."""
+    match path:
+        case ("function" | "tool", key):
+            return key != "global"
+        case ("source", "branch" | "tag" | "track"):
+            return True
+    return False
+
+
+def parse_manifest(text: str) -> Any:
+    """A plugin.yaml, with its text values as written (see _is_manifest_text)."""
+    return parse_with_text(text, _is_manifest_text, depth=2)
 
 
 def read_text(path: Path | str) -> str:
@@ -155,7 +203,7 @@ def check_sourced_plugin(path: Path | str, manifest: dict) -> None:
 def read_manifest(folder: Path | str) -> dict:
     path = Path(folder) / "plugin.yaml"
     try:
-        manifest = parse_yaml(read_text(path))
+        manifest = parse_manifest(read_text(path))
     except yaml.YAMLError as e:
         raise OwppError(f"{path}: not valid YAML ({e})") from e
     if manifest is None:
