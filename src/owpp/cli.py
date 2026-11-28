@@ -5,7 +5,7 @@
   owpp bundle <id> [out.py]          print (or write) the exact code that would be deployed
   owpp build [id ...] [--out dist] [--latest]   bundle the plugins into a folder to deploy elsewhere
   owpp deploy [--from dist] [--only id,id] [--dry-run [--latest]] [--force] [--no-prune | --force-prune] [--managed-by marker]
-  owpp test [id ...] [--upstream] [-- pytest args]  run each plugin's tests/ against a mock Open-WebUI
+  owpp test [id ...] [--upstream] [-- pytest args]  run each plugin's tests/ against the real Open-WebUI, in process
   owpp pull [id ...] [--dry-run] [--bump part]   move plugins taken from git to their latest commit
   owpp version [id] [patch|minor|major|X.Y.Z] [--tool | --skill name] [-m text]
   owpp migrate [id ...] [--dry-run]  bring plugin.yaml to the current protocol version
@@ -19,27 +19,27 @@ Every command takes --dir <plugins folder> (default: $OWPP_PLUGINS_DIR, else ./p
 from __future__ import annotations
 
 import argparse
+import contextlib
+import functools
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 import yaml
 
-from . import __version__
+from . import __version__, plugintests
 from .bundle import FunctionFile, load_function_files
 from .check import UnknownPlugin, check_plugins, failed, warning_count
-from .create import CLASS, PluginSpec, spec_from_data, write_plugin
+from .create import CLASS, PluginSpec, parse_spec, spec_from_data, write_plugin
 from .deploy import Instance, choices_from_env, instance_from_env, run_deploy
 from .errors import OwppError
 from .manifest import (
-    parse_yaml,
     plugin_folders,
-    read_manifest,
     read_text,
     require_plugins_folder,
 )
-from .sources import Sources, is_plugin_source
+from .sources import Sources
 from .versioning import bump, versions_of
 
 # ---- init ---------------------------------------------------------------------
@@ -138,8 +138,7 @@ def _cmd_build(args: argparse.Namespace, directory: Path, env: Mapping[str, str]
     from .build import write_build
     from .deploy import build_plugins
 
-    if not directory.exists():
-        raise OwppError(f"no plugins folder at {directory} (pass --dir, or set OWPP_PLUGINS_DIR)")
+    require_plugins_folder(directory)
     built = build_plugins(directory, args.sources, args.ids, latest=args.latest)
     for path in write_build(built, args.out):
         print(f"built {path}")
@@ -175,69 +174,64 @@ def _cmd_deploy(args: argparse.Namespace, directory: Path, env: Mapping[str, str
 
 
 def _cmd_test(args: argparse.Namespace, directory: Path, env: Mapping[str, str]) -> int:
-    if not directory.exists():
-        raise OwppError(f"no plugins folder at {directory} (pass --dir, or set OWPP_PLUGINS_DIR)")
+    if args.editor:
+        from owpp.testing.wheel import open_webui_dir
+
+        print(open_webui_dir())
+        return 0
+    require_plugins_folder(directory)
+    from owpp.testing import pin
+
+    running = f"{sys.version_info.major}.{sys.version_info.minor}"
+    command = f"uvx --python {pin.PYTHON} --from 'owpp[test]' owpp test"
+    if running != pin.PYTHON:
+        print(
+            f"error: owpp test runs Open-WebUI v{pin.VERSION}, which runs on Python {pin.PYTHON}, "
+            f"not {running}: run it as `{command}`",
+            file=sys.stderr,
+        )
+        return 1
     try:
         import pytest  # noqa: F401
-
-        import owpp.testing.mock  # noqa: F401  (its imports: FastAPI, SQLAlchemy, ...)
+        import socketio  # noqa: F401  (one of Open-WebUI's packages, which the test extra adds)
     except ImportError as error:
         print(
-            f"error: owpp test needs {error.name or 'pytest'}: run it as "
-            "`uvx --from 'owpp[test]' owpp test`, or `pip install 'owpp[test]'`",
+            f"error: owpp test needs {error.name or 'pytest'}: run it as `{command}`, "
+            "or `pip install 'owpp[test]'`",
             file=sys.stderr,
         )
         return 1
     import pytest
 
-    folders = {f.name: f for f in plugin_folders(directory)}
-    missing = [i for i in args.ids if i not in folders]
-    if missing:
-        print(f"no plugin {', '.join(missing)} in {directory}", file=sys.stderr)
-        return 1
-    chosen = [folders[i] for i in args.ids] if args.ids else list(folders.values())
-    paths = [str(f / "tests") for f in chosen if (f / "tests").is_dir()]
-    upstream_tested: set[str] = set()
-    whole = [f for f in chosen if is_plugin_source(read_manifest(f))]
-    if args.upstream and whole:
-        for f in whole:
-            tests = args.sources.resolve(f).root / "tests"
-            if tests.is_dir():
-                paths.append(str(tests))
-                upstream_tested.add(f.name)
-                print(
-                    f"note  {f.name}: running the upstream plugin's tests, from the pinned commit"
-                )
-        # This runs code from another repository: leave it nothing to sign in to an instance with.
-        for name in [n for n in os.environ if n.startswith("OPEN_WEBUI_")]:
-            del os.environ[name]
-    elif whole:
-        print(
-            "note  taken whole from git, upstream tests not run (`owpp test --upstream` runs "
-            f"them): {', '.join(f.name for f in whole)}"
+    try:
+        run = plugintests.plan(
+            directory, args.ids, upstream=args.upstream, env=env, sources=args.sources
         )
-    untested = [
-        f.name
-        for f in chosen
-        if not (f / "tests").is_dir() and f.name not in upstream_tested and f not in whole
-    ]
-    if untested:
-        print(f"note  no tests/ folder: {', '.join(untested)}")
-    if not paths:
+    except UnknownPlugin as e:
+        print(e, file=sys.stderr)
+        return 1
+    for note in run.notes:
+        print(f"note  {note}")
+    if not run.paths:
         print("no plugin has a tests/ folder: `owpp init` makes one, see docs/testing.md")
         return 1 if args.ids else 0
-    # importlib: every plugin may have its own tests/test_function.py without a name clash.
-    # owpp itself is already imported (this command), so pytest cannot rewrite its asserts; say nothing.
-    pytest_args = [
-        *paths,
-        "--import-mode=importlib",
-        "-W",
-        "ignore::pytest.PytestAssertRewriteWarning",
-        *args.pytest_args,
-    ]
-    if env.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD"):
-        pytest_args += ["-p", "owpp.testing.pytest_plugin"]
-    return int(pytest.main(pytest_args))
+    with _process_environment(run):
+        return int(pytest.main(run.pytest_args(args.pytest_args)))
+
+
+@contextlib.contextmanager
+def _process_environment(run: plugintests.Plan) -> Iterator[None]:
+    """The process has the run's environment while this lasts, and then its own again. After
+    another repository's code ran, the credentials stay out: an exit hook or a thread of that
+    code is still in this process."""
+    before = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(run.env)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(plugintests.without_credentials(before) if run.upstream else before)
 
 
 def _cmd_init(args: argparse.Namespace, directory: Path, env: Mapping[str, str]) -> int:
@@ -248,16 +242,14 @@ def _cmd_init(args: argparse.Namespace, directory: Path, env: Mapping[str, str])
 def _cmd_migrate(args: argparse.Namespace, directory: Path, env: Mapping[str, str]) -> int:
     from .migrate import migrate
 
-    if not directory.exists():
-        raise OwppError(f"no plugins folder at {directory} (pass --dir, or set OWPP_PLUGINS_DIR)")
+    require_plugins_folder(directory)
     return migrate(directory, args.ids, dry_run=args.dry_run, sources=args.sources)
 
 
 def _cmd_pull(args: argparse.Namespace, directory: Path, env: Mapping[str, str]) -> int:
     from .pull import pull
 
-    if not directory.exists():
-        raise OwppError(f"no plugins folder at {directory} (pass --dir, or set OWPP_PLUGINS_DIR)")
+    require_plugins_folder(directory)
     return pull(directory, args.ids, dry_run=args.dry_run, sources=args.sources, bump_by=args.bump)
 
 
@@ -271,7 +263,7 @@ def _cmd_create(args: argparse.Namespace, directory: Path, env: Mapping[str, str
     if args.spec:  # no questions: the plugin described in a file (for scripts and agents)
         text = sys.stdin.read() if args.spec == "-" else read_text(args.spec)
         try:
-            data = parse_yaml(text)
+            data = parse_spec(text)
         except yaml.YAMLError as e:
             raise OwppError(f"{args.spec}: not valid YAML or JSON ({e})") from e
         folder = write_plugin(directory, spec_from_data(data, args.id or ""))
@@ -412,7 +404,9 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--id", help="the plugin's id (default: from the file, folder or instance)")
     imp.add_argument("--path", help="with a clone URL: the folder in the repository")
     imp.add_argument(
-        "--ref", metavar="BRANCH|TAG", help="with a clone URL: the branch or tag to follow"
+        "--ref",
+        metavar="BRANCH|TAG|SHA",
+        help="with a clone URL: the branch or tag to follow, or a full commit SHA to pin",
     )
     imp.add_argument(
         "--public",
@@ -455,13 +449,21 @@ def build_parser() -> argparse.ArgumentParser:
     deploy.add_argument(
         "--managed-by", metavar="marker", help="ownership marker (default $OWPP_MANAGED_BY)"
     )
-    test = add("test", _cmd_test, "run each plugin's tests/ against a mock Open-WebUI")
+    test = add(
+        "test", _cmd_test, "run each plugin's tests/ against the real Open-WebUI, in process"
+    )
     test.add_argument("ids", nargs="*", metavar="id", help="plugins to test (default: all)")
     test.add_argument(
         "--upstream",
         action="store_true",
         help="also run the tests of plugins taken whole from git, from the pinned commit "
         "(this runs their code; OPEN_WEBUI_* variables are removed first)",
+    )
+    test.add_argument(
+        "--editor",
+        action="store_true",
+        help="print the folder of the Open-WebUI code the tests run, for an editor's search "
+        "path (downloads it once), and stop",
     )
     migrate = add("migrate", _cmd_migrate, "bring plugin.yaml to the current protocol version")
     migrate.add_argument("ids", nargs="*", metavar="id", help="plugins to migrate (default: all)")
@@ -529,18 +531,20 @@ def plugins_dir(args: argparse.Namespace, env: Mapping[str, str]) -> Path:
 def main(
     argv: Sequence[str] | None = None,
     env: Mapping[str, str] | None = None,
-    sources: Callable[[], Sources] = Sources,
+    sources: Callable[[], Sources] | None = None,
 ) -> int:
-    """Run one command. `sources` makes what it reads plugin files from git through."""
+    """Run one command. `sources` makes what it reads plugin files from git through; by default,
+    git itself, keeping what it reads in the project's `.owpp/`."""
     env = os.environ if env is None else env
     args = parse_command(argv)
     if not getattr(args, "handler", None):
         build_parser().print_help()
         return 0
     directory = plugins_dir(args, env)
-    # One Sources for the command: each file from git is fetched once, and the upstream copies of
+    # One Sources for the command: each file from git is read once, and the scratch copies of
     # plugins taken whole from git last until the command (pytest, for `owpp test`) is done.
-    with sources() as args.sources:
+    make = sources if sources is not None else functools.partial(Sources, plugins=directory)
+    with make() as args.sources:
         return args.handler(args, directory, env)
 
 

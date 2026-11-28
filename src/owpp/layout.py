@@ -1,0 +1,131 @@
+"""The text layout of a bundle, written and read in one place.
+
+- **The header** is the docstring a bundle starts with. `from __future__` lines come right after
+  it, then each library's **block**: a newline and the library's text, up to its end line.
+- **A data line** is the line of a block, or of the runtime, that loads what the bundle carries,
+  as a string literal holding JSON. The file it comes from gives the literal's place with a
+  placeholder, so that what is written and what is read cannot differ.
+
+The bundler writes these (owpp.libraries, owpp.embedding); Unbundling and the comparison read them.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from typing import Any
+
+# The docstring a bundle starts with, up to the end of its line.
+HEADER = re.compile(r'\s*"""[\s\S]*?"""\n')
+
+_FUTURE = r"from __future__ import [^\n]+\n"
+_FUTURES = re.compile(f"(?:{_FUTURE})*")
+_FUTURE_LINE = re.compile(f"^{_FUTURE}", re.MULTILINE)
+# A string literal as json_literal writes it (one line), as a regex group.
+_LITERAL = r'("(?:[^"\\\n]|\\.)*")'
+
+
+# ---- blocks -------------------------------------------------------------------------
+
+
+def hoist_future(code: str) -> tuple[str, str]:
+    """`from __future__ import ...` must be the first statement after the docstring, so
+    when code is put in front of a file that has one, the line moves to the top. Returns the
+    lines, each once, and the code without them."""
+    lines: list[str] = []
+
+    def take(m: re.Match) -> str:
+        if m.group(0) not in lines:
+            lines.append(m.group(0))
+        return ""
+
+    rest = _FUTURE_LINE.sub(take, code)
+    return "".join(lines), rest
+
+
+def add_blocks(code: str, texts: Sequence[str]) -> str:
+    """`code`, which starts with a header, with a block for each of `texts` after it."""
+    if not texts:
+        return code
+    header = HEADER.match(code)
+    assert header, "blocks go after a docstring header"
+    futures, rest = hoist_future(code[header.end() :])
+    return header.group() + futures + "".join("\n" + text for text in texts) + rest
+
+
+def take_blocks(code: str, kinds: Sequence[tuple[str, str]]) -> tuple[list[tuple[int, str]], str]:
+    """The blocks add_blocks put in `code`, and the code without them. `kinds` are the blocks
+    there can be, in the order they are written: (the first lines of one, its end line). Each
+    block found is (its index in `kinds`, its text with the newline before it).
+
+    A block is taken only where add_blocks puts it, and by how it starts and ends, so one whose
+    middle another owpp wrote differently is found too."""
+    header = HEADER.match(code)
+    if not header:
+        return [], code
+    start = _FUTURES.match(code, header.end()).end()
+    found: list[tuple[int, str]] = []
+    at, next_kind = start, 0
+    while True:
+        for i in range(next_kind, len(kinds)):
+            first, end_line = kinds[i]
+            if not code.startswith("\n" + first, at):
+                continue
+            end = _after_line(code, end_line, at)
+            block = code[at:end] if end > 0 else ""
+            # A block that holds another's end line is not one block.
+            if block and not any(other in block for j, (_, other) in enumerate(kinds) if j != i):
+                found.append((i, block))
+                at, next_kind = end, i + 1
+                break
+        else:
+            return found, code[:start] + code[at:]
+
+
+def _after_line(code: str, marker: str, start: int) -> int:
+    """The index after the line holding `marker` at or past `start`, or -1."""
+    at = code.find(marker, start)
+    if at < 0:
+        return -1
+    newline = code.find("\n", at)
+    return len(code) if newline < 0 else newline + 1
+
+
+# ---- data lines ---------------------------------------------------------------------
+
+
+def json_literal(data: Any) -> str:
+    """`data` as a Python string literal holding its JSON (compact, non-ASCII kept)."""
+    inner = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(inner, ensure_ascii=False)
+
+
+def fill(text: str, placeholder: str, literal: str) -> str:
+    """`text` with its data placeholder filled. The file gives the placeholder a default on a
+    line of its own (`__X_DATA__ = '{}'`), so it can be imported; the bundle has the data instead:
+    that line goes and the placeholder's use gets the literal."""
+    text = re.sub(rf"^{placeholder} = .*\n", "", text, count=1, flags=re.MULTILINE)
+    return text.replace(placeholder, literal, 1)
+
+
+def data_line(source: str, placeholder: str) -> re.Pattern | None:
+    """The data line fill() makes of `source`, matching its literal in a bundle; None when
+    `source` never uses the placeholder."""
+    use = next(
+        (
+            line
+            for line in source.splitlines()
+            if placeholder in line and not line.startswith(f"{placeholder} =")
+        ),
+        None,
+    )
+    if use is None:
+        return None
+    before, _, after = use.partition(placeholder)
+    return re.compile(f"^{re.escape(before)}{_LITERAL}{re.escape(after)}$", re.MULTILINE)
+
+
+def read_data(match: re.Match) -> Any:
+    """The data in a data line that data_line() matched."""
+    return json.loads(json.loads(match.group(1)))

@@ -6,6 +6,7 @@ import base64
 import difflib
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,53 @@ def parse_yaml(text: str) -> Any:
     return yaml.load(text, Loader=_Loader)  # noqa: S506 (a SafeLoader subclass)
 
 
+# Where a value is in a document: the keys that lead to it, with "[]" for a list's item.
+KeyPath = tuple[str, ...]
+
+
+def parse_with_text(text: str, is_text: Callable[[KeyPath], bool], depth: int) -> Any:
+    """parse_yaml, but a value whose path `is_text` says is text is the text written there
+    (`version: 1.10` is "1.10", not the number 1.1). One left empty, or `null`, is still none.
+    `depth` is the length of the longest such path."""
+    loader = _Loader(text)
+
+    def visit(node: yaml.Node, path: KeyPath) -> yaml.Node:
+        if isinstance(node, yaml.ScalarNode):
+            if node.tag == "tag:yaml.org,2002:null" or not is_text(path):
+                return node
+            # A new node: an anchor may use this one where it is not text.
+            return yaml.ScalarNode("tag:yaml.org,2002:str", node.value, style=node.style)
+        if len(path) < depth:
+            if isinstance(node, yaml.MappingNode):
+                loader.flatten_mapping(node)  # so `<<:` merges are followed too
+                node.value = [(k, visit(v, (*path, str(k.value)))) for k, v in node.value]
+            elif isinstance(node, yaml.SequenceNode):
+                node.value = [visit(item, (*path, "[]")) for item in node.value]
+        return node
+
+    try:
+        document = loader.get_single_node()
+        return None if document is None else loader.construct_document(visit(document, ()))
+    finally:
+        loader.dispose()
+
+
+def _is_manifest_text(path: KeyPath) -> bool:
+    """A plugin.yaml's text: the header values of `function:` and `tool:` (all but `global:`),
+    and the git ref names of `source:`."""
+    match path:
+        case ("function" | "tool", key):
+            return key != "global"
+        case ("source", "branch" | "tag" | "track"):
+            return True
+    return False
+
+
+def parse_manifest(text: str) -> Any:
+    """A plugin.yaml, with its text values as written (see _is_manifest_text)."""
+    return parse_with_text(text, _is_manifest_text, depth=2)
+
+
 def read_text(path: Path | str) -> str:
     """UTF-8 text with no newline translation, so a bundle is the same on every OS."""
     return Path(path).read_bytes().decode("utf-8")
@@ -96,9 +144,13 @@ def check_keys(path: Path, manifest: dict) -> None:
             raise OwppError(
                 f"{path}: unknown key `{key}:` (known: {', '.join(MANIFEST_KEYS)}){hint}"
             )
-    protocol = parse_protocol(manifest.get("protocol"), str(path))
-    if isinstance(manifest.get("source"), dict):
-        follows(manifest["source"], protocol, path)
+    parse_protocol(manifest.get("protocol"), str(path))
+    from .sources import follow_of  # owpp.sources reads manifests: imported here, not above
+
+    try:
+        follow_of(manifest)
+    except OwppError as e:
+        raise OwppError(f"{path}: {e}") from e
     check_sourced_plugin(path, manifest)
     requires = manifest.get("requires")
     if requires is not None:
@@ -111,47 +163,6 @@ def check_keys(path: Path, manifest: dict) -> None:
                 )
             if not isinstance(value, bool):
                 raise OwppError(f"{path}: requirement `{key}:` must be true or false")
-
-
-# A branch or tag a plugin follows (`source: branch:` or `tag:`), as git allows it, never an option.
-TRACK = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
-
-
-def _version(protocol: str) -> tuple[int, ...]:
-    return tuple(int(n) for n in protocol.split("."))
-
-
-def follows(source: dict, protocol: str, path: Path | str) -> tuple[str, str]:
-    """What `owpp pull` moves a `source:` to the latest commit of: ("branch", name),
-    ("tag", name), or ("default", "HEAD") for the repository's default branch. A manifest
-    written for protocol 0.2 may still say `track:` (a branch or a tag, git decides):
-    ("either", name)."""
-    where = f"{path}: source"
-    branch, tag = (text_of(source.get(k)) for k in ("branch", "tag"))
-    if "track" in source:
-        if _version(protocol) >= (0, 3):
-            raise OwppError(
-                f"{where}.track is gone in protocol 0.3: it is `branch:` or `tag:` now "
-                "(`owpp migrate` rewrites it)"
-            )
-        if branch or tag:
-            raise OwppError(f"{where}: `track:` and `branch:`/`tag:` cannot be used together")
-    if branch and tag:
-        raise OwppError(f"{where}: follow a `branch:` or a `tag:`, not both")
-    kind, name = (
-        ("branch", branch)
-        if branch
-        else ("tag", tag)
-        if tag
-        else ("either", text_of(source.get("track")))
-        if text_of(source.get("track"))
-        else ("default", "HEAD")
-    )
-    if kind != "default" and not TRACK.fullmatch(name):
-        raise OwppError(
-            f"{where}.{'track' if kind == 'either' else kind} must be a branch or tag name"
-        )
-    return kind, name
 
 
 # What a local plugin.yaml may say, besides `protocol:` and `source:`, when its source is a whole
@@ -192,7 +203,7 @@ def check_sourced_plugin(path: Path | str, manifest: dict) -> None:
 def read_manifest(folder: Path | str) -> dict:
     path = Path(folder) / "plugin.yaml"
     try:
-        manifest = parse_yaml(read_text(path))
+        manifest = parse_manifest(read_text(path))
     except yaml.YAMLError as e:
         raise OwppError(f"{path}: not valid YAML ({e})") from e
     if manifest is None:
@@ -238,6 +249,18 @@ def file_value(buf: bytes) -> Value:
         return buf.decode("utf-8")
     except UnicodeDecodeError:
         return {"base64": base64.b64encode(buf).decode("ascii")}
+
+
+def value_bytes(value: Value) -> bytes:
+    """The bytes of a file as file_value read it."""
+    return value.encode("utf-8") if isinstance(value, str) else base64.b64decode(value["base64"])
+
+
+def is_plain_path(path: str) -> bool:
+    """Whether the path of a file in a repository stays inside the folder it is written to."""
+    if os.sep == "\\" and "\\" in path:  # on Windows it separates folders too
+        return False
+    return not any(p in ("", ".", "..") or Path(p).anchor for p in path.split("/"))
 
 
 def file_entry(path: str, value: Value) -> dict:

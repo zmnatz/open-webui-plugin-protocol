@@ -9,7 +9,7 @@
 | [`owpp bundle`](commands/bundle.md) | Prints (or writes) the code that a deploy stores. |
 | [`owpp build`](commands/build.md) | Bundles the plugins into a folder that `owpp deploy --from` deploys elsewhere. |
 | [`owpp deploy`](commands/deploy.md) | Deploys the plugins to an Open-WebUI instance. Its page covers the settings, sign-in, the ownership marker and the report. |
-| [`owpp test`](commands/test.md) | Runs each plugin's `tests/` against a mock Open-WebUI. |
+| [`owpp test`](commands/test.md) | Runs each plugin's `tests/` against the real Open-WebUI, in the test process. |
 | [`owpp pull`](commands/pull.md) | Moves plugins taken from git to the latest commit that they follow. |
 | [`owpp version`](commands/version.md) | Shows the plugins' versions, or gives one a new version. |
 | [`owpp migrate`](commands/migrate.md) | Brings plugins to the current protocol version. |
@@ -39,7 +39,7 @@ jobs:
     concurrency: deploy-plugins
     steps:
       - uses: actions/checkout@v5
-      - uses: zmnatz/open-webui-plugin-protocol@v0.7.2
+      - uses: zmnatz/open-webui-plugin-protocol@v0.8.0
         with:
           url: https://chat.example.com
           api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
@@ -58,6 +58,7 @@ jobs:
 | `dry-run`, `latest`, `force`, `no-prune` | [`owpp deploy`](commands/deploy.md)'s `--dry-run`, `--latest`, `--force` and `--no-prune`. Set `"true"` to turn one on. `latest` works only with `dry-run`. |
 | `from` | A folder that [`owpp build`](commands/build.md) wrote. The action deploys it instead of the plugins folder ([deploying a build](commands/deploy.md#deploying-a-build)). It skips `owpp check`: run that where you make the build. |
 | `check` | `"false"` skips `owpp check` before the deploy (default `"true"`). |
+| `cache` | `"true"` keeps [`.owpp/store/`](bundling.md#the-owpp-folder) between runs (default `"false"`). Read [the caution](testing/ci.md#caching-the-git-sources) first. |
 | `since` | A git ref for [`owpp check --since`](commands/check.md#a-change-needs-a-new-version). The checkout must have that ref (`actions/checkout` with `fetch-depth: 0`). |
 
 More CI examples:
@@ -68,10 +69,10 @@ More CI examples:
 
 ## Tests (this repository)
 
-`uv run pytest` runs all the tests: those of owpp in `tests/`, and those of each example plugin in `examples/plugins/<id>/tests/`. The [test catalogue](reference/test-catalogue.md#the-librarys-own-tests) says what each file in `tests/` covers.
+`uv run pytest -n auto` runs the tests of owpp, in `tests/`. `uv run owpp test --dir examples/plugins -- -n auto` runs the tests of each example plugin, in `examples/plugins/<id>/tests/`, as a plugin repository runs them. `-n auto` runs the tests in parallel: each worker starts its own Open-WebUI. The [test catalogue](reference/test-catalogue.md#the-librarys-own-tests) says what each file in `tests/` covers.
 
-In these tests, stand-ins take the place of git sources, so they need no network. `owpp check` compiles the real code that it fetches.
+In these tests, [stand-ins](testing/kinds.md#code-from-git) take the place of git sources. `owpp check` compiles the real code.
 
 ### Testing your own plugins
 
-See [testing plugins](testing.md): how to write tests, the mock, live checks, and [a CI workflow](testing/ci.md).
+See [testing plugins](testing.md): how to write tests, the test harness, live checks, and [a CI workflow](testing/ci.md).

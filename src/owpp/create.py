@@ -30,13 +30,26 @@ import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
-from .bundle import VALID_ID, VALID_SKILL_ID
+from .bundle import VALID_ID, VALID_SKILL_ID, parse_skill
 from .errors import OwppError
 from .events import problem_with
 from .imports import add_lib_imports
-from .protocol import VERSION as PROTOCOL_VERSION
-from .sources import GIT_URL, SHA40, TRACK
+from .libraries import to_include
+from .manifest import KeyPath, parse_with_text
+from .sources import GIT_URL, SHA40, TRACK, Follow
 from .versioning import changelog_text
+from .writer import (
+    Comment,
+    Entry,
+    Key,
+    Manifest,
+    Section,
+    check_id,
+    flow,
+    ref_name,
+    scalar,
+    write_folder,
+)
 
 CLASS = {"event": "Event", "filter": "Filter", "action": "Action", "pipe": "Pipe"}
 CODE_TYPES = tuple(CLASS)
@@ -48,7 +61,6 @@ ACCESS = ("user", "admin", "public")
 PAGES = ("", "static", "rendered")
 VALID_SKILL = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")  # Open-WebUI's skill name standard
 VALID_SUB_ID = re.compile(r"[a-z_][a-z0-9_]*")  # an action button, a pipe model, a method
-VERSION = re.compile(r"\d+\.\d+\.\d+")
 VALVES_DOCS = "https://docs.openwebui.com/features/extensibility/plugin/development/valves"
 # Events that are about one function: a handler for them takes only this function's (own=True).
 _OWN_PREFIXES = ("function.",)
@@ -91,6 +103,18 @@ class SkillSpec:
     is_dir: bool = True
 
 
+def default_skill_id(file: str, text: object) -> str:
+    """The id of a skill nobody named: from the `name` in its SKILL.md's front matter, else from
+    its folder. `file` is the SKILL.md's path, and `text` its content."""
+    front = parse_skill(file, text)[0] if isinstance(text, str) else {}
+    folder = file.rpartition("/")[0]
+    raw = str(front.get("name") or folder.rpartition("/")[2] or "skill")
+    skill_id = re.sub(r"[^a-z0-9_-]+", "-", raw.lower()).strip("-")
+    if not VALID_SKILL_ID.fullmatch(skill_id):
+        raise OwppError(f"{file}: cannot make a skill id from {raw!r}")
+    return skill_id
+
+
 @dataclass
 class SourceSpec:
     """A git repository, pinned to a full commit SHA, and the folder in it the paths are under."""
@@ -103,6 +127,31 @@ class SourceSpec:
         ""  # what `owpp pull` follows: a branch, or a tag, or neither (the default branch)
     )
     tag: str = ""
+    follow: bool = True  # False: `owpp pull` keeps the pin (`follow: false`)
+
+    @classmethod
+    def pinned(cls, git: str, sha: str, path: str, follow: Follow) -> SourceSpec:
+        """A source pinned at `sha` that follows `follow` (see Sources.pin_of)."""
+        if follow.ref is None:
+            return cls(git, sha, path, follow=False)
+        keys = {follow.key: follow.name} if follow.key in ("branch", "tag") else {}
+        return cls(git, sha, path, **keys)
+
+    def section(self, *more: Key) -> Section:
+        """`source:` as plugin.yaml has it, with `more` keys at its end."""
+        return Section(
+            "source",
+            [
+                Key("git", scalar(self.git)),
+                Key("ref", self.ref),
+                # What `owpp pull` follows.
+                *([Key("branch", ref_name(self.branch))] if self.branch else []),
+                *([Key("tag", ref_name(self.tag))] if self.tag else []),
+                *([] if self.follow else [Key("follow", "false")]),
+                Key("path", scalar(self.path) if self.path else flow("")),
+                *more,
+            ],
+        )
 
 
 @dataclass
@@ -193,10 +242,7 @@ def _check_repo_path(label: str, value: str) -> None:
 
 def validate(spec: PluginSpec) -> None:
     """Refuse what would not bundle, or would not work in Open-WebUI. Raises OwppError."""
-    if not VALID_ID.fullmatch(spec.id):
-        raise OwppError(
-            f'"{spec.id}" is not a valid id: lowercase letters, digits and _ (no hyphens)'
-        )
+    check_id(spec.id)
     if spec.type not in TYPES:
         raise OwppError(f"the type must be one of {', '.join(TYPES)}")
     for key in ("title", "author", "version", "license", "description"):
@@ -278,6 +324,10 @@ def _validate_source(spec: PluginSpec) -> None:
         raise OwppError("the commit must be a full 40-character SHA (a branch or tag can move)")
     if src.branch and src.tag:
         raise OwppError("follow a branch or a tag, not both")
+    if not isinstance(src.follow, bool):
+        raise OwppError("follow is true or false (false: owpp pull keeps the commit)")
+    if not src.follow and (src.branch or src.tag):
+        raise OwppError("a source that follows nothing (follow: false) has no branch or tag")
     for kind, name in (("branch", src.branch), ("tag", src.tag)):
         if name and not TRACK.fullmatch(name):
             raise OwppError(f"{kind} must be a branch or tag name")
@@ -690,36 +740,14 @@ def render_tool(spec: PluginSpec) -> str:
     return add_lib_imports("\n".join(lines) + "\n")
 
 
-def _yaml(value: str) -> str:
-    """A header value: plain text, unless YAML would read it as something else."""
-    plain = re.fullmatch(r"[A-Za-z0-9][^#:{}\[\],&*!|>'\"%@`]*", value) and not value.endswith(" ")
-    looks_typed = value.lower() in ("true", "false", "null", "~") or re.fullmatch(
-        r"[-+0-9.eExXoO_]+", value
-    )
-    if VERSION.fullmatch(value):  # 0.1.0 is text to YAML already
-        looks_typed = False
-    return value if plain and not looks_typed else json.dumps(value, ensure_ascii=False)
-
-
 def render_manifest(spec: PluginSpec) -> str:
-    out = [
-        "# Manifest (docs/plugin-format.md). The function: keys become the docstring header.",
-        f'protocol: "{PROTOCOL_VERSION}"',
-    ]
     src = spec.source
-    if src:
-        out += [
-            "source:",
-            f"  git: {_yaml(src.git)}",
-            f"  ref: {src.ref}",
-            *([f"  branch: {src.branch}"] if src.branch else []),
-            *([f"  tag: {src.tag}"] if src.tag else []),
-            f"  path: {_yaml(src.path) if src.path else _py('')}",
-        ]
-    out.append("function:")
+    out: list[Entry] = [src.section()] if src else []
+    function: list[Entry] = []
     if spec.type == "upstream":
         assert src is not None
-        out.append(f"  file: {_yaml(src.function_file)} # taken verbatim, its header included")
+        file = scalar(src.function_file)
+        function.append(Key("file", file, "taken verbatim, its header included"))
     else:
         header = [
             ("title", spec.title),
@@ -731,64 +759,70 @@ def render_manifest(spec: PluginSpec) -> str:
             ("requirements", spec.requirements),
             ("description", spec.description),
         ]
-        out += [f"  {k}: {_yaml(v)}" for k, v in header if v]
+        function += [Key(k, scalar(v)) for k, v in header if v]
     if spec.type == "installer":
-        out.append("  global: true # Open-WebUI loads it at startup, so it installs the rest")
-    elif spec.global_ is not None or spec.toggle:  # a toggle is switched on by each user
-        out.append(f"  global: {_py(bool(spec.global_)).lower()}")
-    elif spec.type in ("filter", "action", "upstream"):
-        out.append(
-            "  # global: true   # active and global on every deploy; false: never (a user toggle)"
+        function.append(
+            Key("global", "true", "Open-WebUI loads it at startup, so it installs the rest")
         )
+    elif spec.global_ is not None or spec.toggle:  # a toggle is switched on by each user
+        function.append(Key("global", _py(bool(spec.global_)).lower()))
+    elif spec.type in ("filter", "action", "upstream"):
+        function.append(
+            Comment(
+                "global: true   # active and global on every deploy; false: never (a user toggle)"
+            )
+        )
+    out.append(Section("function", function))
     if spec.tool:
         t = spec.tool
-        out += ["tool:", f"  id: {t.id}"]
+        tool: list[Entry] = [Key("id", t.id)]
         if t.file:
-            out.append(f"  file: {_yaml(t.file)}")
+            tool.append(Key("file", scalar(t.file)))
         else:
-            out.append(f"  title: {_yaml(t.title)}")
+            tool.append(Key("title", scalar(t.title)))
             if t.description:
-                out.append(f"  description: {_yaml(t.description)}")
+                tool.append(Key("description", scalar(t.description)))
         tool_include = [
             n
             for n, on in (("chat_data", t.chat_data), ("templates", t.rich_ui and not t.file))
             if on
         ]
         if tool_include:
-            out.append(f"  include: [{', '.join(tool_include)}]")
+            tool.append(Key("include", tool_include))
         if t.public:
-            out.append(
-                "  access: public # every signed-in user may use it; later UI changes are kept"
+            tool.append(
+                Key(
+                    "access", "public", "every signed-in user may use it; later UI changes are kept"
+                )
             )
+        out.append(Section("tool", tool))
     if src and spec.skills:
-        out.append("skills:")
-        for s in spec.skills:
-            out += [f"  {s.id}:", f"    {'dir' if s.is_dir else 'file'}: {_yaml(s.path)}"]
-            if s.public:
-                out.append("    access: public")
+        skills = [
+            Section(
+                s.id,
+                [
+                    Key("dir" if s.is_dir else "file", scalar(s.path)),
+                    *([Key("access", "public")] if s.public else []),
+                ],
+            )
+            for s in spec.skills
+        ]
+        out.append(Section("skills", skills))
     if spec.has_code:
-        include = []
-        if spec.type == "event" and _event_bases(spec) == ["PluginEvents"]:
-            include.append("events")
-        if spec.page == "rendered":
-            include.append("routes")
-        if spec.chat_data:
-            include.append("chat_data")
-        if spec.live_reload:
-            include.append("live_reload")
-        if include:
-            out.append(f"include: [{', '.join(include)}]")
+        if include := _include(spec):
+            out.append(Key("include", include))
         else:
             out.append(
-                "# include: [routes]   # libraries: core, routes, jobs, events, chat_data, shared_assets, live_reload"
+                Comment(
+                    "include: [routes]   # libraries: core, routes, jobs, events, chat_data, shared_assets, live_reload"
+                )
             )
     if spec.sync:
-        out += [
-            "jobs:",
-            f"  sync_every_minutes: ${{{spec.env_prefix}_SYNC_MINUTES:-{spec.sync_minutes}}} # 0: only on startup, enable and saved valves",
-        ]
+        minutes = f"${{{spec.env_prefix}_SYNC_MINUTES:-{spec.sync_minutes}}}"
+        every = Key("sync_every_minutes", minutes, "0: only on startup, enable and saved valves")
+        out.append(Section("jobs", [every]))
     if spec.page == "static" and spec.page_access != "user":
-        out += ["static:", f"  access: {spec.page_access}"]
+        out.append(Section("static", [Key("access", spec.page_access)]))
     parts = []
     if spec.type == "installer" and not src:
         parts.append("no function.py: the generated function installs the tool and skills")
@@ -803,8 +837,38 @@ def render_manifest(spec: PluginSpec) -> str:
     if spec.skills and not src:
         parts.append("skills/ are installed with the function")
     if parts:
-        out.append("# " + "; ".join(parts) + ".")
-    return "\n".join(out) + "\n"
+        out.append(Comment("; ".join(parts) + "."))
+    return Manifest(
+        "Manifest (docs/plugin-format.md). The function: keys become the docstring header.", out
+    ).text()
+
+
+def _include(spec: PluginSpec) -> list[str]:
+    """The `include:` of a function written here: the libraries it uses that nothing it holds
+    turns on."""
+    uses = [
+        name
+        for name, on in (
+            ("events", spec.type == "event"),
+            ("routes", spec.page == "rendered"),
+            ("chat_data", spec.chat_data),
+            ("live_reload", spec.live_reload),
+        )
+        if on
+    ]
+    # What it holds that turns a library on. templates/ is left out: its library pulls in nothing,
+    # and a function never asks for it.
+    held = {
+        name
+        for name, on in (
+            ("static/", spec.page == "static"),
+            ("assets/", spec.assets),
+            ("config.yaml", spec.config),
+            ("jobs:", spec.sync),
+        )
+        if on
+    }
+    return to_include(uses, held)
 
 
 def _test(name: str, args: str, what: str, by_hand: str, body: list[str]) -> list[str]:
@@ -822,14 +886,14 @@ def _test(name: str, args: str, what: str, by_hand: str, body: list[str]) -> lis
 
 def render_tests(spec: PluginSpec) -> str:
     out = [
-        f'"""{spec.title} against a mock Open-WebUI: `owpp test {spec.id}` (docs/testing.md).',
+        f'"""{spec.title} on the test harness: `owpp test {spec.id}` (docs/testing.md).',
         "",
-        "`plugin` is this folder, bundled as the deploy would and loaded into `owui`, the mock.",
+        "`plugin` is this folder, bundled and deployed into `owui`, the real Open-WebUI in process.",
     ]
     if spec.source:
         out += [
-            "Its files are fetched from the pinned commit, so these tests need the network; to run",
-            'them offline, load it with stand-ins: owui.load(plugin_dir, sources={"tool.py": "..."}).',
+            "Its files come from the pinned commit: these tests need the network until .owpp/ holds",
+            'them. To run them offline before that: owui.load(plugin_dir, sources={"tool.py": "..."}).',
         ]
     out += ['"""', "", f"TITLE = {_py(spec.title)}"]
     if spec.has_code:
@@ -980,39 +1044,41 @@ def _type_tests(spec: PluginSpec) -> list[str]:
             body,
         )
     if spec.type == "action":
-        body = ['    user = owui.add_user("Ada")']
+        body = [
+            f'    owui.add_model("mock-model", actions=["{spec.id}"])  # an admin turns it on',
+            '    user = owui.add_user("Ada")',
+        ]
         if spec.buttons:
             body.append(
                 f'    assert [a["id"] for a in plugin.instance.actions] == {_py([b for b, _ in spec.buttons])}'
             )
         if spec.rich_ui:
             body += [
-                '    page = plugin.call("action", {"messages": []}, user=user)',
-                '    assert page.headers["content-disposition"] == "inline"',
-                "    assert TITLE in page.body.decode()",
+                '    plugin.call("action", {"messages": []}, user=user)',
+                "    # The page reaches the chat as an embed, above the message.",
+                '    (embed,) = [d for e, d in owui.emitted if d["data"]["type"] == "embeds"]',
+                '    assert TITLE in str(embed["data"]["data"]["embeds"])',
             ]
         else:
             body.append('    assert plugin.call("action", {"messages": []}, user=user) is None')
         return _test(
             "test_the_action_runs",
             "owui, plugin",
-            "The action runs on a message without failing.",
-            "under a reply, click the action's button: no error toast appears.",
+            "The action runs on a message without failing, once an admin turns it on for a model.",
+            "turn the action on for a model under Admin Settings > Models. Under a reply from that"
+            " model, click the action's button: no error toast appears.",
             body,
         )
     body = [
         '    user = owui.add_user("Ada")',
         f'    assert plugin.call("pipes") == [{_models_literal(spec)}]',
-        '    assert plugin.call("pipe", {"messages": []}, user=user) == "Hello from " + TITLE',
+        '    reply = plugin.call("pipe", {"messages": []}, user=user)  # what the chat gets',
+        '    assert reply["choices"][0]["message"]["content"] == "Hello from " + TITLE',
     ]
     if spec.stream:
         body += [
-            '    chunks = plugin.call("pipe", {"messages": [], "stream": True}, user=user)',
-            "",
-            "    async def read():",
-            '        return "".join([c async for c in chunks])',
-            "",
-            '    assert owui.run(read()) == "Hello from " + TITLE',
+            '    streamed = plugin.call("pipe", {"messages": [], "stream": True}, user=user)',
+            '    assert owui.stream_text(streamed) == "Hello from " + TITLE',
         ]
     return _test(
         "test_it_answers",
@@ -1062,15 +1128,21 @@ def render_readme(spec: PluginSpec) -> str:
             "## Source",
             "",
             f"From {src.git}{f' (`{src.path}`)' if src.path else ''}, pinned to commit `{src.ref}`.",
-            f"To upgrade: `owpp pull {spec.id}` moves `ref` in plugin.yaml to the latest commit of "
-            + (
-                f"branch `{src.branch}`"
-                if src.branch
-                else f"tag `{src.tag}`"
-                if src.tag
-                else "the default branch"
-            )
-            + " and lists the files that changed.",
+            (
+                f"`owpp pull {spec.id}` keeps this commit (`follow: false`). To upgrade, change "
+                "`ref` in plugin.yaml, or remove `follow: false` and run `owpp pull`."
+                if not src.follow
+                else f"To upgrade: `owpp pull {spec.id}` moves `ref` in plugin.yaml to the latest "
+                "commit of "
+                + (
+                    f"branch `{src.branch}`"
+                    if src.branch
+                    else f"tag `{src.tag}`"
+                    if src.tag
+                    else "the default branch"
+                )
+                + " and lists the files that changed."
+            ),
             "Review the upstream diff before committing it: this code runs with admin rights in Open-WebUI.",
         ]
     settings = []
@@ -1114,7 +1186,7 @@ def render_readme(spec: PluginSpec) -> str:
         "## Test",
         "",
         f"- `owpp check {spec.id}` bundles it exactly as the deploy does, compiles it and lists undefined names.",
-        f"- `owpp test {spec.id}` runs `tests/` against a mock Open-WebUI (docs/testing.md).",
+        f"- `owpp test {spec.id}` runs `tests/` against the real Open-WebUI, in process (docs/testing.md).",
         f"- On a live Open-WebUI: {live}",
         "",
         "## Deploy",
@@ -1205,6 +1277,35 @@ def render(spec: PluginSpec, today: str | None = None) -> dict[str, str]:
     return files
 
 
+def _is_spec_text(path: KeyPath) -> bool:
+    """A spec's text: what goes into a header or names a git ref. The rest keeps its type."""
+    match path:
+        case (
+            (
+                "id"
+                | "title"
+                | "author"
+                | "version"
+                | "license"
+                | "description"
+                | "required_open_webui_version"
+                | "icon_url"
+                | "requirements",
+            )
+            | ("source", "branch" | "tag")
+            | ("tool", "id" | "title" | "description")
+            | ("skills", "[]", "id" | "description")
+        ):
+            return True
+    return False
+
+
+def parse_spec(text: str) -> object:
+    """A spec file (YAML or JSON) as data for spec_from_data, with its text values as written
+    (`version: 1.10` is "1.10", not the number 1.1)."""
+    return parse_with_text(text, _is_spec_text, depth=3)
+
+
 def spec_from_data(data: object, plugin_id: str = "") -> PluginSpec:
     """A PluginSpec from plain data (a YAML or JSON document): the keys of PluginSpec, with
     `tool`, `skills` and `source` as mappings of ToolSpec, SkillSpec and SourceSpec, and
@@ -1258,11 +1359,4 @@ def spec_from_data(data: object, plugin_id: str = "") -> PluginSpec:
 def write_plugin(directory: Path | str, spec: PluginSpec, today: str | None = None) -> Path:
     """Write the plugin folder `<directory>/<id>/`. Refuses a folder that exists."""
     files = render(spec, today)
-    folder = Path(directory) / spec.id
-    if folder.exists():
-        raise OwppError(f"{folder} already exists")
-    for name, text in files.items():
-        path = folder / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(text.encode("utf-8"))
-    return folder
+    return write_folder(Path(directory) / spec.id, files)

@@ -39,7 +39,7 @@ A **filter** that serves HTTP routes (Excalidraw) mounts them when the filter lo
 9. **Own only what you made.** Mark what a sync writes (`managed_by`), and change only those objects.
 10. **Log with a fixed prefix** (`"My Plugin: ..."`), so that you can find the lines of a plugin.
 11. **Make a public route only when you must.** [Public is deliberate](#public-is-deliberate) gives the rules.
-12. **Pin third-party code** by full commit SHA, and review it before the SHA moves. `owpp pull` moves the SHA, and you review and commit the change.
+12. **Pin third-party code** by full commit SHA, and review it before the SHA moves ([upgrade a plugin](commands/pull.md#upgrade-a-plugin)).
 
 ### Public is deliberate
 
@@ -58,7 +58,7 @@ For a check that these cannot do, the function uses the `user` that it gets.
 1. Make the plugin with `owpp create`. You can also use `owpp init <id> --type event|filter|action|pipe`, or write `plugins/<id>/plugin.yaml` and `function.py` yourself. The manifest needs a `function:` section.
 2. Add `tool.py`, `shared.py`, `skills/`, `static/`, `templates/` or `include:` only when the plugin needs them.
 3. Run `owpp check <id>`, and fix what it reports until it is clean.
-4. Add tests ([writing a test](testing/writing.md)). Test through the mock, or test pure logic with `plugin_source()`.
+4. Add tests ([writing a test](testing/writing.md)). Test through the [test harness](testing/harness.md), or test pure logic with `plugin_source()`.
 5. Put each Open-WebUI import inside the function that uses it.
 6. Write the README ([below](#documentation-the-readme-every-plugin-has)). Add to it the checks to do on a live instance. `owpp init` starts a README with the required sections.
 7. Run `owpp deploy --only <id> --dry-run`.

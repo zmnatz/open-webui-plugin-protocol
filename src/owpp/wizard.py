@@ -36,6 +36,7 @@ from .create import (
     SkillSpec,
     SourceSpec,
     ToolSpec,
+    default_skill_id,
     render,
     title_of,
     validate,
@@ -43,7 +44,8 @@ from .create import (
 )
 from .errors import OwppError
 from .events import KNOWN_EVENTS, problem_with
-from .sources import GIT_URL, SHA40, Sources
+from .sources import DEFAULT_BRANCH, GIT_URL, SHA40, Sources
+from .testing import pin
 
 DOCS = "https://docs.openwebui.com/features/extensibility/"
 # (stages, minutes) for each branch; the first two stages are the same in both.
@@ -557,32 +559,49 @@ def stage_repository(p: Prompter, sources: Sources) -> SourceSpec:
         ),
     )
     ref = p.ask("Branch, tag or commit SHA", "main", check=lambda t: _need(t, "a ref"))
-    sha = sources.latest(git, ref)
-    if sha:
-        p.done(f"{ref} is commit {sha}")
-    else:
+    try:
+        sha, follow = sources.pin_of(git, ref)
+    except OwppError:
         p.warn(f"could not look up {ref} in {git} (offline, private, or no such ref)")
         sha = p.ask(
             "Full 40-character commit SHA",
             check=lambda t: None if SHA40.fullmatch(t) else "40 lowercase hex characters",
         )
+        follow = DEFAULT_BRANCH if ref == "HEAD" else None
+    else:
+        p.done(f"{ref} is commit {sha}")
     path = p.ask(
         "Folder in the repository the files are in (Enter for the root)",
         check=lambda t: _repo_path(t) if t else None,
     )
-    if SHA40.fullmatch(ref) or ref == "HEAD":  # owpp pull follows the default branch
-        return SourceSpec(git, sha, path.strip("/"))
-    kind = sources.kind(git, ref)
-    if kind not in ("branch", "tag"):
+    if follow is None:  # offline: what the name is cannot be looked up
         kind = p.choose(
             f"Is {ref} a branch or a tag? (owpp pull follows it)",
             [("branch", "a branch"), ("tag", "a tag")],
             "branch",
         )
-    return SourceSpec(git, sha, path.strip("/"), **{kind: ref})
+        return SourceSpec(git, sha, path.strip("/"), **{kind: ref})
+    return SourceSpec.pinned(git, sha, path.strip("/"), follow)
 
 
-def stage_take(p: Prompter, plugin_id: str, title: str, src: SourceSpec) -> dict:
+def _suggested_skill_id(p: Prompter, sources: Sources, src: SourceSpec, rel: str) -> str:
+    """The id `owpp import` would give the skill whose SKILL.md is `rel` in the source's folder,
+    from the folder name alone when the file cannot be read; "" when no id can be made."""
+    path = f"{src.path}/{rel}" if src.path else rel
+    try:
+        text = sources.file(src.git, src.ref, path)
+    except OwppError:
+        text = None
+    if text is None:
+        p.warn(f"could not read {path}: a suggested id comes from its folder's name")
+    try:
+        return default_skill_id(rel, text)
+    except OwppError as e:
+        p.warn(str(e))
+        return ""
+
+
+def stage_take(p: Prompter, sources: Sources, plugin_id: str, title: str, src: SourceSpec) -> dict:
     p.stage("What it takes")
     where = f"`{src.path}/`" if src.path else "the repository root"
     p.say(f"Paths are relative to {where}.")
@@ -601,23 +620,22 @@ def stage_take(p: Prompter, plugin_id: str, title: str, src: SourceSpec) -> dict
         out["tool"] = ToolSpec(tool_id, title, file=file, public=public)
     skills: list[SkillSpec] = []
     while p.confirm("Take a skill from it?" if not skills else "Take another skill?"):
+        path = p.ask("Its folder (SKILL.md plus files), or its SKILL.md", check=_repo_path)
+        is_dir = not path.endswith(".md")
+        rel = f"{path.strip('/')}/SKILL.md" if is_dir else path.strip("/")
+        taken = {s.id for s in skills}
+        suggested = _suggested_skill_id(p, sources, src, rel)
         skill_id = p.ask(
             "Skill id",
-            check=lambda n: (
+            "" if suggested in taken else suggested,
+            check=lambda n, taken=taken: (
                 None
-                if VALID_SKILL_ID.fullmatch(n) and n not in {s.id for s in skills}
+                if VALID_SKILL_ID.fullmatch(n) and n not in taken
                 else "a-z, 0-9, _ and -, not taken"
             ),
         )
-        path = p.ask(
-            "Its folder (SKILL.md plus files), or its SKILL.md",
-            f"skills/{skill_id}",
-            check=_repo_path,
-        )
         public = p.confirm("Let every signed-in user use it (access: public)?", True)
-        skills.append(
-            SkillSpec(skill_id, path=path, is_dir=not path.endswith(".md"), public=public)
-        )
+        skills.append(SkillSpec(skill_id, path=path, is_dir=is_dir, public=public))
     out["skills"] = skills
     if out["type"] == "installer" and not (out["tool"] or skills):
         raise OwppError("it takes nothing from the repository: a function, a tool or a skill")
@@ -681,7 +699,7 @@ def _summary(p: Prompter, folder: Path, spec: PluginSpec, checked: int | None) -
     p.say("Then:")
     for cmd in (
         f"owpp check {spec.id} --strict",
-        f"uvx --from 'owpp[test]' owpp test {spec.id}",
+        f"uvx --python {pin.PYTHON} --from 'owpp[test]' owpp test {spec.id}",
         f"owpp deploy --only {spec.id} --dry-run",
     ):
         p.print(f"   $ {cmd}")
@@ -697,7 +715,7 @@ def ask_spec(p: Prompter, directory: Path, sources: Sources, preset_id: str = ""
     if stage_origin(p):
         p.total_stages, p.total_minutes = FROM_GIT
         src = stage_repository(p, sources)
-        answers |= stage_take(p, answers["id"], answers["title"], src)
+        answers |= stage_take(p, sources, answers["id"], answers["title"], src)
         answers |= stage_git_header(p, answers["title"], answers["type"])
         answers["source"] = src
     else:

@@ -126,13 +126,24 @@ For code that is already in a repository, you can also use [`owpp import <URL>`]
 | 1. Name the plugin | The id and the title |
 | 2. Where the code lives | git |
 | 3. The repository | The URL: https, ssh or `user@host:path`, never a local path. Then a branch, a tag or a commit, and the folder in the repository that has the files ([below](#how-it-pins-a-branch-or-tag)) |
-| 4. What it takes | The function itself (its file, taken as it is, with its header). A tool (its file and id). Skills (the id of each skill, and its folder or its `SKILL.md`). `access: public` for the tool and for each skill |
+| 4. What it takes | The function itself (its file, taken as it is, with its header). A tool (its file and id). Skills (for each one, its folder or its `SKILL.md`, then its [id](#the-skill-id-it-suggests)). `access: public` for the tool and for each skill |
 | 5. Describe it, or Global? | Without the function, the plugin is an installer, and the wizard asks for its header. With the function, the header comes from the file. Then the only question is if the function is global (filters and actions only) |
 | 6. Review and write | Yes or no |
 
+### The skill id it suggests
+
+The wizard suggests an id for each skill. It is the id that [`owpp import`](commands/import.md) gives the same skill:
+
+1. owpp takes the `name` in the front matter of the skill's `SKILL.md`.
+2. Without a `name`, it takes the name of the skill's folder.
+3. A `SKILL.md` at the root of the plugin's folder, without a `name`, gets the id `skill`.
+4. owpp changes the text to lowercase, and each run of other characters to a hyphen. It keeps `_`.
+
+Press Enter to take the id, or type another one. If owpp cannot read the file, the wizard tells you, and uses the folder name. The wizard suggests no id when it cannot make one, or when another skill has it.
+
 ### How it pins a branch or tag
 
-The wizard finds the commit of a branch or tag with `git ls-remote`, and pins its full commit SHA. It records the name as `branch:` or `tag:`, as the repository shows, for [`owpp pull`](commands/pull.md). If it cannot tell which of the two the name is, it asks you. If the lookup fails, you type the SHA. The lookup fails when you are offline, when the repository is private, or when the name does not exist.
+The wizard finds the commit of a branch or tag with `git ls-remote`, and pins its full commit SHA. If it cannot tell which of the two the name is, it asks you. If the lookup fails, you type the SHA. The lookup fails when you are offline, when the repository is private, or when the name does not exist. For the keys that the wizard writes, see [what `owpp pull` follows](plugin-format.md#what-owpp-pull-follows).
 
 ### What it writes
 
@@ -160,9 +171,9 @@ skills:
     access: public
 ```
 
-The README gives the origin of the code, the pinned commit and how to upgrade it. To upgrade, `owpp pull <id>` moves `ref` to the latest commit and lists the files that changed. You review the diff before you commit.
+The README gives the origin of the code, the pinned commit and how to upgrade it ([upgrade a plugin](commands/pull.md#upgrade-a-plugin)).
 
-The tests get the pinned files, so they need the network. The test file tells how to load the plugin with stand-ins: `owui.load(plugin_dir, sources={...})`. [`inline_visualizer`](../examples/plugins/inline_visualizer) does this. See [bundling: git sources](bundling.md#git-sources).
+The tests read the pinned files. For where owpp keeps them, see [the `.owpp/` folder](bundling.md#the-owpp-folder). The test file tells how to load the plugin with [stand-ins](testing/kinds.md#code-from-git): `owui.load(plugin_dir, sources={...})`. [`inline_visualizer`](../examples/plugins/inline_visualizer) does this.
 
 ## What it writes, in every case
 
@@ -185,14 +196,14 @@ You edit these in the files, because they depend on what the plugin does:
 ## After it is written
 
 1. Run `owpp check my_plugin --strict`. It passes immediately. Keep it clean.
-2. Run `uvx --from 'owpp[test]' owpp test my_plugin` to run the tests that the wizard wrote.
+2. Run `uvx --python 3.12 --from 'owpp[test]' owpp test my_plugin` to run the tests that the wizard wrote.
 3. Run `owpp deploy --only my_plugin --dry-run`, then run it again without `--dry-run`.
 4. Follow the [authoring guide](authoring.md): its conventions and its checklist.
 
 ```sh
-owpp check my_plugin --strict                   # clean right away; keep it clean
-uvx --from 'owpp[test]' owpp test my_plugin     # the tests it wrote
-owpp deploy --only my_plugin --dry-run          # then without --dry-run
+owpp check my_plugin --strict                              # clean right away; keep it clean
+uvx --python 3.12 --from 'owpp[test]' owpp test my_plugin  # the tests it wrote
+owpp deploy --only my_plugin --dry-run                     # then without --dry-run
 ```
 
 ## From a spec

@@ -40,28 +40,30 @@ from .embedding import embed_runtime
 from .errors import OwppError
 from .events import problem_with
 from .flatten import FILE_TOKEN, flatten
+from .layout import hoist_future
 from .libraries import (
     BY_NAME,
     FROM_RUNTIME,
     LIBRARIES,
     exports,
-    hoist_future,
     link,
     wanted,
 )
 from .manifest import (
+    KeyPath,
     coalesce,
     folder_files,
     get,
     omit,
-    parse_yaml,
+    parse_with_text,
     plugin_folders,
     read_manifest,
     read_text,
     text_of,
 )
-from .openwebui import MANAGED_BY, FunctionMeta
-from .sources import ResolvedPlugin, Sources
+from .meta import FunctionMeta, function_meta
+from .openwebui import MANAGED_BY
+from .sources import ResolvedPlugin, Sources, upstream_parts
 
 NOTE = "Git-controlled: edits made here are overwritten on the next deploy."
 
@@ -193,13 +195,17 @@ def _check_lib_imports(
             )
 
 
+def _is_skill_text(path: KeyPath) -> bool:
+    return path in (("name",), ("description",), ("version",))
+
+
 def parse_skill(file: str, text: str) -> tuple[dict, str]:
     raw = text.replace("\r\n", "\n")
     m = re.match(r"---\n([\s\S]*?)\n---\n?", raw)
     fm: dict = {}
     if m:
         try:
-            parsed = parse_yaml(m.group(1))
+            parsed = parse_with_text(m.group(1), _is_skill_text, depth=1)
         except yaml.YAMLError as e:
             raise OwppError(f"{file}: the front matter is not valid YAML ({e})") from e
         fm = parsed if isinstance(parsed, dict) else {}
@@ -245,15 +251,16 @@ def _tool_valves(folder: Path, valves: Any) -> dict:
 def _plugin_resources(plugin: ResolvedPlugin) -> dict:
     """The tool and skills a plugin declares, as the data the runtime installs."""
     folder, manifest = plugin.root, plugin.manifest
+    parts = upstream_parts(manifest)
     tools: list[dict] = []
     tool = manifest.get("tool")
     if isinstance(tool, dict):
-        is_self = tool.get("from") == "function"
+        is_self = parts.tool_is_function
         tool_id = text_of(coalesce(tool.get("id"), folder.name)).lower()
         if is_self:
             content = None
-        elif tool.get("file"):
-            content = plugin.read(tool["file"])
+        elif parts.tool_file:
+            content = plugin.read(parts.tool_file)
         else:
             code, from_lib = _bundle_code(
                 folder,
@@ -309,10 +316,11 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
     declared = manifest.get("skills")
     for skill_id, sk in declared.items() if isinstance(declared, dict) else []:
         label = f"{folder.name}/skills.{skill_id}"
-        if get(sk, "dir"):
-            add_skill(label, str(skill_id), plugin.read_dir(sk["dir"]), sk.get("access"))
-        elif get(sk, "file"):
-            text = plugin.read(sk["file"])
+        path, is_dir = parts.skill_path(skill_id) or ("", False)
+        if is_dir:
+            add_skill(label, str(skill_id), plugin.read_dir(path), sk.get("access"))
+        elif path:
+            text = plugin.read(path)
             add_skill(
                 label, str(skill_id), [{"path": "SKILL.md", "content": text}], sk.get("access")
             )
@@ -596,7 +604,8 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
     keys = omit(fn, ["valves"])
     held, data = _library_data(folder, manifest)
     assets = data.get("assets")
-    if "file" in fn:
+    parts = upstream_parts(manifest)
+    if parts.function:
         # The function itself comes from `source`, verbatim (its own header and all).
         extra = list(omit(fn, ["file", "global", "valves"]))
         if not manifest.get("source"):
@@ -606,7 +615,7 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
                 f"{folder}/plugin.yaml: with function.file the header comes from the file; "
                 f"remove {', '.join(extra)}"
             )
-        code = plugin.read(fn["file"])
+        code = plugin.read(parts.function_file)
     elif not _has_code(folder, "function") and assets is not None:
         if has_resources:
             raise OwppError(
@@ -701,7 +710,15 @@ def function_type(content: str) -> list[str]:
 
 @dataclass
 class FunctionFile:
-    """One function to deploy."""
+    """One function to deploy.
+
+    `root` is the folder that was bundled, when it stays on disk: the plugin's folder in the
+    plugins folder, or for a plugin taken whole from git its `.owpp/modules/<id>`. It is None
+    when that folder is a temporary one: a scratch copy of a whole plugin (its Sources keeps no
+    `.owpp/`, or it is at a commit other than its pin; `Sources.resolve` gives the copy while it
+    is open), or anything made from a temporary copy of the plugins folder (the old tree of
+    `check --since`). It is also None for a loose <id>.py, a function read from a build, and
+    every function of a build at the latest commits."""
 
     id: str
     content: str = ""
@@ -712,28 +729,10 @@ class FunctionFile:
     not_global: bool = False  # `global: false`: never global, kept so on every run
     valves: dict | None = None
     name: str = ""
-    description: str = ""
-    # The git repository the plugin takes code from, and the commit: {"<git>[ <path>]": sha}.
-    sources: dict = field(default_factory=dict)
-    # Instance settings the plugin needs (`requires:`), for the deploy's warning.
-    requires: dict = field(default_factory=dict)
-    # The folder that was bundled: the plugin folder, or for a plugin taken whole from git the
-    # upstream folder as fetched, with the local overrides applied. None for a loose <id>.py.
+    # What the deploy stores with it (function_meta): the description, the commit of each git
+    # source ({"<git>[ <path>]": sha}) and the instance settings it `requires:`.
+    meta: FunctionMeta = field(default_factory=lambda: FunctionMeta(MANAGED_BY, requires={}))
     root: Path | None = None
-
-
-def function_meta(content: str, plugin: ResolvedPlugin | None = None) -> FunctionMeta:
-    """The meta a deploy stores with a function, under its default ownership marker: the
-    header's description behind the note the UI shows and, for a plugin folder, the commits its
-    sources were pinned to and what its manifest `requires:`."""
-    description = " ".join(text_of(parse_frontmatter(content).get("description")).split())
-    requires = plugin.manifest.get("requires") if plugin else None
-    return FunctionMeta(
-        managed_by=MANAGED_BY,
-        description=f"{NOTE} {description}" if description else NOTE,
-        sources=dict(plugin.pins) if plugin else {},
-        requires=dict(requires) if isinstance(requires, dict) else {},
-    )
 
 
 def _make_item(
@@ -744,6 +743,7 @@ def _make_item(
     valves: dict | None = None,
     global_: bool | None = None,
     plugin: ResolvedPlugin | None = None,
+    root: Path | None = None,
 ) -> FunctionFile:
     check_frontmatter(file, content)
     meta = parse_frontmatter(content)
@@ -759,7 +759,6 @@ def _make_item(
         raise OwppError(
             f"{file}: `global` only applies to filters and actions, not to {types[0]} functions"
         )
-    stored = function_meta(content, plugin)
     return FunctionFile(
         kind=kind,
         type=types[0],
@@ -770,20 +769,21 @@ def _make_item(
         content=content,
         valves=valves,
         name=text_of(coalesce(meta.get("title"), id)),
-        description=stored.description,
-        sources=stored.sources,
-        requires=stored.requires,
+        meta=function_meta(content, plugin),
+        root=root,
     )
 
 
 def load_function_files(
-    directory: Path | str, sources: Sources | None = None
+    directory: Path | str, sources: Sources | None = None, at: dict[str, str] | None = None
 ) -> list[FunctionFile]:
     """Every function in the plugins folder: plugin folders and loose <id>.py files. A plugin
-    that takes files from git is resolved with `sources` (without it, such a plugin is refused)."""
+    that takes files from git is resolved with `sources` (without it, such a plugin is refused):
+    at its pin, or at the commit `at` gives for its id ({plugin id: sha})."""
     if sources is None:
         with Sources(_offline) as offline:
-            return load_function_files(directory, offline)
+            return load_function_files(directory, offline, at)
+    at = at or {}
     directory = Path(directory)
     with os.scandir(directory) as it:
         entries = sorted(it, key=lambda e: e.name)
@@ -800,21 +800,34 @@ def load_function_files(
                 )
             )
         elif e.name in folders:
-            plugin = sources.resolve(e.path)
-            content = bundle_function(plugin)
-            if content is None:
-                continue
-            fn = plugin.manifest["function"]
-            declared = fn.get("global")
-            item = _make_item(
-                "function",
-                e.name,
-                f"{e.name}/",
-                content,
-                valves=fn.get("valves"),
-                global_=declared if isinstance(declared, bool) and "file" in fn else None,
-                plugin=plugin,
-            )
-            item.root = plugin.root
-            loaded.append(item)
+            item = function_file(e.path, sources, at.get(e.name))
+            if item is not None:
+                loaded.append(item)
     return loaded
+
+
+def function_file(
+    folder: Path | str, sources: Sources, ref: str | None = None
+) -> FunctionFile | None:
+    """The function one plugin folder deploys, as `owpp deploy` sends it (None if the plugin
+    has no function), at its pin or at the commit `ref`. Its id is the folder's name."""
+    folder = Path(folder)
+    plugin = sources.resolve(folder, ref=ref)
+    content = bundle_function(plugin)
+    if content is None:
+        return None
+    fn = plugin.manifest["function"]
+    declared = fn.get("global")
+    item = _make_item(
+        "function",
+        folder.name,
+        f"{folder.name}/",
+        content,
+        valves=fn.get("valves"),
+        global_=declared
+        if isinstance(declared, bool) and upstream_parts(plugin.manifest).function
+        else None,
+        plugin=plugin,
+        root=None if plugin.temporary else plugin.root,
+    )
+    return item

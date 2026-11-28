@@ -1,7 +1,7 @@
 # owpp import
 
 ```
-owpp import <url|file> [--id ID] [--path FOLDER] [--ref BRANCH|TAG] [--public] [--dir FOLDER]
+owpp import <url|file> [--id ID] [--path FOLDER] [--ref BRANCH|TAG|SHA] [--public] [--dir FOLDER]
 owpp import --instance ID [--id ID] [--dir FOLDER]
             [--ca-cert PEM] [--client-cert PEM] [--client-key PEM]
 ```
@@ -16,7 +16,7 @@ owpp import https://github.com/owner/repo/blob/main/functions/shout.py     # one
 owpp import https://github.com/owner/repo.git --path functions --ref v1.2  # a clone URL
 ```
 
-The code is **pinned, not copied**. `plugin.yaml` gets a [`source:`](../plugin-format.md#source) at the current commit of the branch, tag or default branch. If the URL or `--ref` names a branch or tag, `source:` records it, and [`owpp pull`](pull.md) follows it.
+The code is **pinned, not copied**. `plugin.yaml` gets a [`source:`](../plugin-format.md#source) at one commit: the one that you give, else the current commit of the branch, tag or default branch. For the keys that `source:` then gets, see [what `owpp pull` follows](../plugin-format.md#what-owpp-pull-follows). The command refuses a short SHA, because it reads a short SHA as a branch or tag name.
 
 The command looks for these in the folder:
 
@@ -27,18 +27,18 @@ The command looks for these in the folder:
 | a tool | a `.py` with `class Tools` | `tool: {id, file}` |
 | skills | each `SKILL.md`, alone or in a folder of its own | `skills: {<name>: {dir}}` or `{file}` |
 
-For the function and the tool, the command reads only the `.py` files in the folder itself, not in its subfolders. It also looks for skills in subfolders. It refuses two functions or two tools in one folder. To choose one function, give the URL of its file.
+For the function and the tool, the command reads only the `.py` files in the folder itself, not in its subfolders. It also looks for skills in subfolders. For the id of each skill, see [the skill id](../creating.md#the-skill-id-it-suggests). It refuses two functions or two tools in one folder. To choose one function, give the URL of its file.
 
-If there is a tool or a skill but no function, the plugin is an installer: owpp generates the function that installs them. Except for a whole owpp plugin, the folder also gets a README, a CHANGELOG and tests. These are the files that [`owpp create`](create.md) writes for a plugin from git. The tests fetch the pinned files.
+If there is a tool or a skill but no function, the plugin is an installer: owpp generates the function that installs them. Except for a whole owpp plugin, the folder also gets a README, a CHANGELOG and tests. These are the files that [`owpp create`](create.md) writes for a plugin from git ([what it writes](../creating.md#what-it-writes)).
 
 **The tool and skills are private** (admins only), unless you give `--public`. A git page cannot say who can use a tool, so the report tells you to decide. The command also adds no `requires:`.
 
 The URL can have one of these forms:
 
 - A GitHub or GitLab page: `.../tree/<branch>/<folder>` or `.../blob/<branch>/<folder>/<file>`.
-- A repository: its GitHub page, or a clone URL (https, ssh or `user@host:path`). Give the folder with `--path`, and the branch or tag with `--ref`.
+- A repository: its GitHub page, or a clone URL (https, ssh or `user@host:path`). Give the folder with `--path`, and the branch, tag or commit SHA with `--ref`.
 
-The command reads the first part after `tree/` or `blob/` as the branch. For a branch with a slash in its name, use the clone URL and `--ref`.
+The command reads the first part after `tree/` or `blob/` as the branch, tag or commit SHA. For a branch with a slash in its name, use the clone URL and `--ref`.
 
 ## From a file, or a function on Open-WebUI
 
@@ -92,6 +92,6 @@ The import does not copy the valves, because they can hold keys or passwords. Th
 | `--client-key PEM` | With `--instance`: as for [`owpp deploy`](deploy.md#options). |
 | `--id ID` | The plugin's id. Default: the instance's id, or a name from the file or folder (the repository's name for its root). In a name, hyphens become underscores. |
 | `--path FOLDER` | With a clone URL: the folder in the repository. |
-| `--ref BRANCH\|TAG` | With a clone URL: the branch or tag to pin and follow. Default: the default branch. |
+| `--ref BRANCH\|TAG\|SHA` | With a clone URL: the branch or tag to pin and follow, or a full commit SHA to pin with `follow: false`. Default: the default branch. |
 | `--public` | With a git URL: give every user the tool and skills that the plugin installs (`access: public`). |
 | `--dir FOLDER` | The plugins folder. Default [`$OWPP_PLUGINS_DIR`](../environment-variables.md#owpp_plugins_dir), else `./plugins`. |

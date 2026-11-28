@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 from conftest import FILTER, FakeRepo, fake_sources
 
 from owpp.bundle import load_function_files
@@ -20,15 +21,17 @@ from owpp.create import (
     SkillSpec,
     SourceSpec,
     ToolSpec,
+    parse_spec,
     render,
     spec_from_data,
     write_plugin,
 )
 from owpp.errors import OwppError
+from owpp.importer import import_git
 from owpp.imports import missing_lib_imports
 from owpp.libraries import exports
 from owpp.lint import lint_plugin
-from owpp.manifest import read_manifest
+from owpp.manifest import parse_yaml, read_manifest
 from owpp.sources import Sources
 from owpp.wizard import Prompter, run_wizard
 
@@ -481,20 +484,94 @@ class TestWizard:
             *["", "viz", "", "git"],
             *[GIT, "v1.2", "plugins/viz"],  # repository, tag, folder
             *["", "", "", "", ""],  # no function; take a tool: tool.py, id viz, public
-            *["y", "visualize", "", ""],  # a skill: id, folder, public
+            *["y", "skills/visualize", "visualize", ""],  # a skill: folder, id, public
             "",  # another? no
             *["", "", "", ""],  # header
             "",  # write
         ]
         code, out, read = wizard(tmp_path, answers, repo=repo, check=False)
         assert code == 0, out
-        assert read.left == [] and repo.looked_up == [(GIT, "v1.2")]
+        assert read.left == [] and repo.looked_up == [(GIT, "refs/tags/v1.2")]
         assert "Stage 6/6 · Review and write" in out and f"v1.2 is commit {SHA}" in out
         m = read_manifest(tmp_path / "viz")
         # The tag it was given is what owpp pull follows.
         assert m["source"] == {"git": GIT, "ref": SHA, "path": "plugins/viz", "tag": "v1.2"}
         assert m["tool"] == {"id": "viz", "file": "tool.py", "access": "public"}
         assert m["skills"] == {"visualize": {"dir": "skills/visualize", "access": "public"}}
+
+    def test_the_skill_ids_it_suggests_are_the_ones_import_gives(self, tmp_path):
+        files = {
+            "p/skills/named/SKILL.md": "---\nname: Draws Things!\n---\n",
+            "p/skills/Un Named/SKILL.md": "no front matter\n",
+            "p/SKILL.md": "at the root of the folder\n",
+        }
+        repo = FakeRepo(GIT, files, sha=SHA, branches={"main": SHA}, head=SHA)
+        answers = [
+            *["", "viz", "", "git", GIT, "main", "p", "", "n"],  # no function, no tool
+            *["y", "skills/named", "", ""],  # a skill: folder, the id suggested, public
+            *["y", "skills/Un Named", "", ""],
+            *["y", "SKILL.md", "", ""],
+            "",  # another? no
+            *["", "", "", "", ""],  # the header, write
+        ]
+        code, out, read = wizard(tmp_path / "wizard", answers, repo=repo, check=False)
+        assert code == 0, out
+        assert read.left == []
+        with repo.sources() as sources:
+            # Import skips skills inside a skill's folder, so it reads the two folders alone.
+            imported = [
+                import_git(tmp_path / str(i), GIT, sources=sources, path=path).folder
+                for i, path in enumerate(["p/skills", "p"])
+            ]
+        taken = read_manifest(tmp_path / "wizard" / "viz")["skills"]
+        assert list(taken) == ["draws-things", "un-named", "skill"]
+        assert set(read_manifest(imported[0])["skills"]) == {"draws-things", "un-named"}
+        assert set(read_manifest(imported[1])["skills"]) == {"skill"}
+
+    def test_a_typed_skill_id_replaces_the_suggested_one(self, tmp_path):
+        repo = git_repo()
+        repo.commits[SHA]["draw.md"] = "---\nname: draw\n---\n"
+        answers = [
+            *["", "viz", "", "git", GIT, "main", "", "", "n"],
+            *["y", "draw.md", "sketch", ""],
+            *["", "", "", "", "", ""],  # no more skills, the header, write
+        ]
+        code, out, read = wizard(tmp_path, answers, repo=repo, check=False)
+        assert code == 0, out
+        assert any("[draw]" in q for q in read.asked)
+        skills = read_manifest(tmp_path / "viz")["skills"]
+        assert skills == {"sketch": {"file": "draw.md", "access": "public"}}
+
+    @pytest.mark.parametrize("failure", ["not there", "no git"])
+    def test_a_skill_it_cannot_read_gets_its_folders_name(self, tmp_path, monkeypatch, failure):
+        repo = git_repo()
+        if failure == "no git":
+
+            def fetch(*_):
+                raise OwppError("offline")
+
+            monkeypatch.setattr(repo, "fetch", fetch)
+        answers = [
+            *["", "viz", "", "git", GIT, "main", "", "", "n"],
+            *["y", "skills/visualize/", "", ""],
+            *["", "", "", "", "", ""],  # no more skills, the header, write
+        ]
+        code, out, read = wizard(tmp_path, answers, repo=repo, check=False)
+        assert code == 0, out
+        assert "could not read skills/visualize/SKILL.md" in out
+        assert list(read_manifest(tmp_path / "viz")["skills"]) == ["visualize"]
+
+    def test_a_suggested_id_that_is_taken_is_not_offered(self, tmp_path):
+        answers = [
+            *["", "viz", "", "git", GIT, "main", "", "", "n"],
+            *["y", "a/draw", "", ""],
+            *["y", "b/draw", "", "draw2", ""],  # Enter alone is refused
+            *["", "", "", "", "", ""],  # no more skills, the header, write
+        ]
+        code, out, read = wizard(tmp_path, answers, check=False)
+        assert code == 0, out
+        assert read.left == []
+        assert list(read_manifest(tmp_path / "viz")["skills"]) == ["draw", "draw2"]
 
     def test_from_git_it_can_take_the_function_itself(self, tmp_path):
         answers = [
@@ -508,6 +585,22 @@ class TestWizard:
         assert read.left == []
         m = read_manifest(tmp_path / "upstream_fn")
         assert m["function"] == {"file": "function.py", "global": True}
+        assert m["source"]["follow"] is False  # a commit SHA: owpp pull keeps it
+        assert "owpp pull" in (tmp_path / "upstream_fn" / "README.md").read_text()
+
+    def test_from_git_head_follows_the_default_branch(self, tmp_path):
+        answers = [
+            *["", "upstream_fn", "", "git", GIT, "HEAD", ""],
+            *["y", "", "n", ""],  # function.py; no tool; no skill
+            "y",  # global
+            "",  # write
+        ]
+        repo = git_repo()
+        repo.head = SHA
+        code, out, _ = wizard(tmp_path, answers, repo=repo, check=False)
+        assert code == 0, out
+        source = read_manifest(tmp_path / "upstream_fn")["source"]
+        assert source == {"git": GIT, "ref": SHA, "path": ""}
 
     def test_a_ref_it_cannot_look_up_asks_for_the_commit(self, tmp_path):
         answers = [
@@ -524,11 +617,11 @@ class TestWizard:
 
     def test_a_name_it_cannot_tell_is_asked_branch_or_tag(self, tmp_path, monkeypatch):
         answers = [
-            *["", "pinned", "", "git", GIT, "stable", "", "2"],
+            *["", "pinned", "", "git", GIT, "stable", SHA, "", "2"],
             *["y", "", "n", "", "", ""],
         ]
         repo = FakeRepo(GIT, sha=SHA, branches={"stable": SHA})
-        monkeypatch.setattr(repo, "kind", lambda git, name: None)  # the second question fails
+        monkeypatch.setattr(repo, "kind", lambda git, name: None)  # it cannot tell: offline
         code, out, read = wizard(tmp_path, answers, repo=repo, check=False)
         assert code == 0, out
         assert "Is stable a branch or a tag?" in out and read.left == []
@@ -578,6 +671,27 @@ def test_a_full_sha_needs_no_lookup():
     with Sources() as sources:
         assert sources.latest("https://example.invalid/repo.git", SHA) == SHA
         assert sources.latest("/not/a/url", "main") is None
+
+
+class TestBranchAndTagNames:
+    @pytest.mark.parametrize(
+        "name", ["1.10", "007", "1e3", "0x1A", "True", "null", "on", "2024", "2024-01-01"]
+    )
+    @pytest.mark.parametrize("key", ["branch", "tag"])
+    def test_a_name_yaml_would_read_as_something_else_is_quoted(self, tmp_path, key, name):
+        """So an older owpp, or any other YAML reader, reads the name too."""
+        source = SourceSpec(GIT, SHA, **{key: name})
+        spec = PluginSpec("p", "installer", source=source, tool=ToolSpec("t", file="t.py"))
+        text = (write_plugin(tmp_path, spec) / "plugin.yaml").read_text()
+        for read in (parse_yaml, yaml.safe_load):
+            assert read(text)["source"][key] == name
+
+    @pytest.mark.parametrize("name", ["main", "v1.10", "release/v2"])
+    def test_any_other_name_is_written_plain(self, tmp_path, name):
+        source = SourceSpec(GIT, SHA, branch=name)
+        spec = PluginSpec("p", "installer", source=source, tool=ToolSpec("t", file="t.py"))
+        text = (write_plugin(tmp_path, spec) / "plugin.yaml").read_text()
+        assert f"\n  branch: {name}\n" in text
 
 
 class TestFromASpec:
@@ -652,3 +766,64 @@ class TestFromASpec:
         )
         with pytest.raises(OwppError, match="a branch or a tag, not both"):
             write_plugin(tmp_path, spec)
+
+    @pytest.mark.parametrize(
+        ("source", "message"),
+        [
+            ({"follow": False, "branch": "main"}, "follows nothing .* has no branch or tag"),
+            ({"follow": "no"}, "follow is true or false"),
+        ],
+    )
+    def test_follow_false_is_alone_and_a_boolean(self, tmp_path, source, message):
+        spec = spec_from_data(
+            {
+                "id": "p",
+                "type": "installer",
+                "source": {"git": GIT, "ref": SHA, **source},
+                "tool": {"id": "t", "file": "t.py"},
+            }
+        )
+        with pytest.raises(OwppError, match=message):
+            write_plugin(tmp_path, spec)
+
+    def test_unquoted_text_is_the_text_written_and_a_boolean_stays_one(self, tmp_path):
+        spec = parse_spec(
+            "id: p\ntype: filter\ntitle: 007\nauthor: true\nversion: 1.10\ndescription: 2024\n"
+            "toggle: true\ntool: {id: t, title: 1.50, methods: [m], public: false}\n"
+            "skills: [{id: s, description: 1e3, public: false}]\n"
+        )
+        made = spec_from_data(spec)
+        assert (made.title, made.author, made.version, made.description) == (
+            "007",
+            "true",
+            "1.10",
+            "2024",
+        )
+        assert (made.tool.title, made.skills[0].description) == ("1.50", "1e3")
+        assert (made.toggle, made.tool.public, made.skills[0].public) == (True, False, False)
+        header = read_manifest(write_plugin(tmp_path, made))["function"]
+        assert (header["title"], header["version"]) == ("007", "1.10")
+
+    def test_an_unquoted_tag_is_the_one_written(self, tmp_path):
+        spec = tmp_path / "viz.yaml"
+        spec.write_text(
+            "id: viz\ntype: installer\n"
+            f"source:\n  git: {GIT}\n  ref: {SHA}\n  tag: 1.10\n"
+            "tool: {id: viz, file: tool.py}\n"
+        )
+        sources = FakeRepo(GIT, {"tool.py": "class Tools:\n    pass\n"}, sha=SHA).sources
+        command = ["create", "--spec", str(spec), "--dir", str(tmp_path / "p")]
+        assert main(command, env={}, sources=sources) == 0
+        assert read_manifest(tmp_path / "p" / "viz")["source"]["tag"] == "1.10"
+
+    def test_a_spec_can_keep_its_pin(self, tmp_path):
+        spec = spec_from_data(
+            {
+                "id": "p",
+                "type": "installer",
+                "source": {"git": GIT, "ref": SHA, "follow": False},
+                "tool": {"id": "t", "file": "t.py"},
+            }
+        )
+        folder = write_plugin(tmp_path, spec)
+        assert read_manifest(folder)["source"]["follow"] is False

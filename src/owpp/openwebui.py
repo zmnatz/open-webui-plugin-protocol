@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
 from .errors import OwppError
+from .meta import FunctionMeta
 
 FUNCTIONS = "/api/v1/functions"
 AUTHS = "/api/v1/auths"
@@ -85,8 +86,8 @@ def field_of(obj: Any, key: str) -> Any:
 def replace_imports(content: Any) -> str:
     """Open-WebUI rewrites these import prefixes in the code before it stores it
     (utils/plugin.py replace_imports), so the stored copy of a file that uses them never
-    equals the file. The deploy compares against the rewritten text, and the mock Open-WebUI
-    stores it."""
+    equals the file. The deploy compares against the rewritten text, and the in-memory fake
+    of the tests stores it."""
     return (
         str(content or "")
         .replace("from utils", "from open_webui.utils")
@@ -94,40 +95,6 @@ def replace_imports(content: Any) -> str:
         .replace("from main", "from open_webui.main")
         .replace("from config", "from open_webui.config")
     )
-
-
-@dataclass(frozen=True)
-class FunctionMeta:
-    """What the deploy stores in a function's `meta`, and what `owpp import --instance` reads
-    back: the ownership marker, the description the UI shows, the commit of each git source it
-    was deployed from, and what plugin.yaml requires of the instance. `requires` is None when
-    it was never recorded (a function made by hand, or deployed by an owpp from before it)."""
-
-    managed_by: str = ""
-    description: str = ""
-    sources: dict = field(default_factory=dict)
-    requires: dict | None = None
-
-    @classmethod
-    def of(cls, function: Any) -> FunctionMeta:
-        """The meta of a function as Open-WebUI returns it."""
-        meta = field_of(function, "meta")
-        meta = meta if isinstance(meta, dict) else {}
-        requires = meta.get("requires")
-        return cls(
-            managed_by=meta.get("managed_by") or "",
-            description=meta.get("description") or "",
-            sources=meta.get("sources") or {},
-            requires=requires if isinstance(requires, dict) else None,
-        )
-
-    def stored(self) -> dict:
-        """The meta as it is sent. An update replaces meta, so it is always sent whole."""
-        meta: dict = {"description": self.description, "managed_by": self.managed_by}
-        if self.sources:
-            meta["sources"] = self.sources
-        meta["requires"] = self.requires or {}
-        return meta
 
 
 # ---- the API -------------------------------------------------------------------------------
@@ -257,10 +224,7 @@ class OpenWebUI:
 
     def functions(self) -> list[dict]:
         """Every function, without its `content` (function() has it)."""
-        live = self.call("GET", f"{FUNCTIONS}/list")
-        if not isinstance(live, list):
-            raise OwppError("GET /functions/list did not return a list")
-        return live
+        return self.call("GET", f"{FUNCTIONS}/list")
 
     def function(self, function_id: str) -> Any:
         """One function, with its code. One that is not there is a 401, as unauthorised is."""
@@ -288,7 +252,7 @@ class OpenWebUI:
 
     def valves(self, function_id: str) -> dict:
         values = self.call("GET", f"{FUNCTIONS}/id/{function_id}/valves")
-        return values if isinstance(values, dict) else {}
+        return values or {}
 
     def update_valves(self, function_id: str, values: dict) -> Any:
         return self.call("POST", f"{FUNCTIONS}/id/{function_id}/valves/update", values)

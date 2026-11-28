@@ -10,6 +10,8 @@ Make a git repository:
 mkdir my-plugins && cd my-plugins && git init
 ```
 
+Add `.owpp/` to your `.gitignore` now. [The `.owpp/` folder](bundling.md#the-owpp-folder) says why.
+
 The plugins go in `plugins/`, one folder for each plugin. You do not need to make the folder: `owpp` makes it.
 
 ## 2. Create a plugin
@@ -26,7 +28,7 @@ The [wizard](creating.md) asks what the plugin is, one stage at a time. Then it 
 plugins/hello/
   plugin.yaml          the manifest: the function's header, its tool, skills and libraries
   function.py          the function, with every hook a stub to fill in
-  tests/test_hello.py  tests that pass against a mock Open-WebUI
+  tests/test_hello.py  tests that pass on the real Open-WebUI
   README.md            what it does, and how to test and deploy it
   CHANGELOG.md         one entry per version
 ```
@@ -36,13 +38,13 @@ If you already have functions in Open-WebUI, see [adopting](adopting.md) to move
 ## 3. Check and test it
 
 1. Run `uvx owpp check --strict`. It bundles the plugin as a deploy does, then compiles and lints it.
-2. Run `uvx --from 'owpp[test]' owpp test`. It runs the plugin's tests against a mock Open-WebUI.
+2. Run `uvx --python 3.12 --from 'owpp[test]' owpp test`. It runs the plugin's tests against the real Open-WebUI, in the test process. The first run downloads Open-WebUI.
 3. Optional: run `uvx owpp bundle hello`. It prints the single file that Open-WebUI will store.
 
 ```sh
-uvx owpp check --strict                    # bundle it exactly as a deploy would, compile, lint
-uvx --from 'owpp[test]' owpp test          # its tests, against a mock Open-WebUI
-uvx owpp bundle hello                      # print the single file Open-WebUI will store
+uvx owpp check --strict                          # bundle it exactly as a deploy would, compile, lint
+uvx --python 3.12 --from 'owpp[test]' owpp test  # its tests, on the real Open-WebUI
+uvx owpp bundle hello                            # print the single file Open-WebUI will store
 ```
 
 Now write the plugin. The [authoring guide](authoring.md) has the conventions. [Libraries](libraries.md) has routes, jobs, per-chat data, pages and more. Run `check` and `test` after each change.
@@ -107,7 +109,7 @@ jobs:
     concurrency: deploy-plugins
     steps:
       - uses: actions/checkout@v5
-      - uses: zmnatz/open-webui-plugin-protocol@v0.7.2
+      - uses: zmnatz/open-webui-plugin-protocol@v0.8.0
         with:
           url: https://chat.example.com
           api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
@@ -129,7 +131,7 @@ uvx owpp check --since origin/main                             # fails on a chan
 
 A deploy refuses to put an older version over a newer version on the instance, unless you give `--force`. See [deploying an older version](commands/deploy.md#deploying-an-older-version).
 
-A plugin can take its code from another repository, pinned to a commit. For that plugin, `owpp pull` moves the pin to the latest commit, for you to review. `owpp deploy --dry-run --latest` shows what that upgrade will change on the instance. See [`owpp pull`](commands/pull.md).
+A plugin can take its code from another repository, pinned to a commit. To upgrade such a plugin, see [`owpp pull`](commands/pull.md#upgrade-a-plugin).
 
 ## Where next
 

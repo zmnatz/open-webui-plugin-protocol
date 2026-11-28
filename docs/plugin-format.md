@@ -77,6 +77,8 @@ owpp writes the keys of `function:` into the docstring header, which Open-WebUI 
 
 Open-WebUI reads the header line by line and splits each line at the first colon. The header is not YAML. Open-WebUI stores a block value such as `description: >` as `>`, and the lines below it are lost. owpp refuses such a header. In a header, `author: @someone` is valid. In `plugin.yaml`, which is YAML, put that value in quotes.
 
+owpp reads each header value as you write it, so `version: 1.10` stays `1.10`. This applies to `function:`, except `global`, and to `tool:`. It also applies to `name`, `description` and `version` in a SKILL.md. An older owpp can read such a value as a number, so put quotes around it.
+
 ### Function type
 
 A function has one type. owpp finds it as Open-WebUI does, from the class at the top level of the code: `class Pipe`, `class Filter`, `class Action` or `class Event`. If the code defines none of them, or more than one, that is an error. `owpp list` and the deploy report show the type. The type controls whether `global` applies:
@@ -121,16 +123,43 @@ source:
   git: https://github.com/owner/repo.git   # https, ssh, or user@host:path
   ref: 917c88f3029c0c6500139ba7b7b061f358d8aaea   # full 40-character commit SHA
   path: subfolder                           # "" for the repo root
-  branch: main                              # optional: the branch `owpp pull` follows (or tag:)
+  branch: main                              # optional: what `owpp pull` follows (or tag:, or follow: false)
 ```
 
-With `source:`, owpp reads `function: {file}`, `tool: {file}` and `skills: {<id>: {file|dir}}` from that repository at that commit. For the allowed URLs and the limits, see [bundling: git sources](bundling.md#git-sources).
+With `source:`, owpp reads `function: {file}`, `tool: {file}` and `skills: {<id>: {file|dir}}` from that repository at that commit. For the allowed URLs and the limits, see [bundling: git sources](bundling.md#git-sources). For where owpp keeps the files, see [the `.owpp/` folder](bundling.md#the-owpp-folder).
 
 You can write the manifest without `ref`. [`owpp pull`](commands/pull.md) then looks up the latest commit and adds the line. Until then, `owpp check` and `owpp deploy` refuse the plugin.
 
-`branch` or `tag` names what [`owpp pull`](commands/pull.md) follows. Give one of them, not both. `pull` moves `ref` to the latest commit of that branch, or to the commit of that tag. With neither key, `pull` follows the repository's default branch. The name must be a branch or tag name that git allows, and it can never be a git option.
+#### What `owpp pull` follows
 
-These two keys never change what a normal deploy writes: only `ref` does. `owpp deploy --dry-run --latest` and `owpp build --latest` follow them, as `pull` does.
+`branch`, `tag` and `follow` tell [`owpp pull`](commands/pull.md) what to move `ref` to. Give one of them, or none:
+
+| Key | `owpp pull` moves `ref` to |
+|---|---|
+| `branch: main` | The latest commit of that branch. |
+| `tag: v1` | The commit of that tag. |
+| `follow: false` | No other commit. The pin stays at `ref`. |
+| None of them | The latest commit of the default branch of the repository. |
+
+A branch or tag name must be a name that git allows. It can never be a git option.
+
+owpp reads a branch or tag name as you write it, so `tag: 1.10` is the tag `1.10`. An older owpp, and other YAML tools, can read such a name as a number. Thus put quotes around it: `tag: "1.10"`. A bare `null`, or no value, names nothing.
+
+`follow:` takes only `false`. owpp refuses `follow: true`. To follow the default branch, remove the key.
+
+Use `follow: false` to keep a plugin at one commit. `owpp pull` reports the plugin as `pinned, follows nothing`. To move the pin, change `ref` yourself.
+
+[`owpp import`](commands/import.md) and the [`owpp create`](commands/create.md) wizard write these keys from what you give them:
+
+| You give | They write |
+|---|---|
+| A branch or tag name | `branch:` or `tag:`, as the repository shows |
+| A full commit SHA (40 lowercase hex characters) | `follow: false` |
+| `HEAD`, or no name to `owpp import` | None of these keys |
+
+A `source:` with a `ref` and none of these keys follows the default branch. Thus `owpp pull` can move the pin to an older commit, or to a commit on a different line of work.
+
+These keys never change what a normal deploy writes: only `ref` does. [`owpp deploy --dry-run --latest`](commands/deploy.md#the-report-what-changes-in-versions) and [`owpp build --latest`](commands/build.md) use them, as `pull` does. For a plugin with `follow: false`, they use the pinned commit. The report of such a dry run then notes `follows nothing, as pinned`.
 
 #### A whole plugin from git
 
@@ -145,7 +174,7 @@ source:
 # then: owpp pull excalidraw, which adds ref:
 ```
 
-owpp fetches the folder at the pinned commit and bundles it like a local plugin, with the upstream `plugin.yaml`. The name of your local folder is the plugin id. Besides `protocol:`, `source:` and `x-` keys, your local manifest can set only these:
+owpp takes the folder at the pinned commit and bundles it like a local plugin, with the upstream `plugin.yaml`. The owpp that reads your manifest does this ([where it writes the folder](bundling.md#the-owpp-folder)). The name of your local folder is the plugin id. Besides `protocol:`, `source:` and `x-` keys, your local manifest can set only these:
 
 | Key | Effect |
 | --- | --- |

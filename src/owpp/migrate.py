@@ -17,9 +17,17 @@ from typing import Any
 
 from .errors import OwppError
 from .imports import Upgrade, upgrade
-from .manifest import get, parse_yaml, plugin_folders, read_text, rename_key, set_key, text_of
+from .manifest import (
+    get,
+    parse_manifest,
+    plugin_folders,
+    read_text,
+    rename_key,
+    set_key,
+    text_of,
+)
 from .protocol import VERSION, parse
-from .sources import Sources
+from .sources import Sources, upstream_parts
 
 
 class Undecided(OwppError):
@@ -63,10 +71,9 @@ def _code_to_0_5(folder: Path, manifest: dict) -> Upgrade:
     """Each file imports what it used to find already in scope. Only the files in the folder are
     read: one the bundler takes from git instead (`function: {file}`, `tool: {file}`) is the
     upstream's, so a local file of that name is not bundled and is left alone."""
+    parts = upstream_parts(manifest)
     from_git = {
-        f"{key}.py"
-        for key in ("function", "tool")
-        if isinstance(manifest.get(key), dict) and manifest[key].get("file")
+        f"{key}.py" for key, taken in (("function", parts.function), ("tool", parts.tool)) if taken
     }
     return upgrade(folder, skip=from_git)
 
@@ -100,7 +107,7 @@ def migrate_text(text: str, value: Any, path: str, sources: Sources) -> tuple[st
         step = next((s for s in STEPS if s.old == version), None)
         if step is None:
             raise OwppError(f"{path}: cannot migrate protocol {version} to {VERSION}")
-        text = step.apply(text, parse_yaml(text) or {}, sources)
+        text = step.apply(text, parse_manifest(text) or {}, sources)
         applied.append(version)
         version = step.new
     return text, old, applied
@@ -127,7 +134,7 @@ def migrate(
     left = 0
     for folder in chosen:
         path = folder / "plugin.yaml"
-        declared = parse_yaml(read_text(path)) or {}
+        declared = parse_manifest(read_text(path)) or {}
         try:
             text, old, steps = migrate_text(
                 read_text(path), get(declared, "protocol"), str(path), sources
@@ -139,7 +146,7 @@ def migrate(
         if not steps:
             out(f"ok    {folder.name}: protocol {VERSION}")
             continue
-        code = _code_changes(folder, steps, parse_yaml(text) or {})
+        code = _code_changes(folder, steps, parse_manifest(text) or {})
         verb = "would migrate" if dry_run else "migrated"
         versions = [old, *steps[1:], VERSION]  # steps are the versions migrated *from*
         out(f"new   {folder.name}: {verb} {' -> '.join(versions)}")

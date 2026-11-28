@@ -17,19 +17,17 @@ from __future__ import annotations
 
 import datetime as _dt
 import io
-import json
 import re
 import subprocess
 import tarfile
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .bundle import FunctionFile, load_function_files, parse_frontmatter, parse_skill
-from .embedding import runtime_data, without_runtime_data
 from .errors import OwppError
-from .manifest import get, parse_yaml, read_manifest, read_text, set_key, text_of
-from .sources import Sources, is_plugin_source
+from .manifest import get, parse_manifest, read_manifest, read_text, set_key, text_of
+from .sources import Sources, UpstreamParts, upstream_parts
 
 SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 PARTS = ("patch", "minor", "major")
@@ -38,42 +36,9 @@ PARTS = ("patch", "minor", "major")
 # ---- reading versions out of a bundle -----------------------------------------------
 
 
-def norm(s: object) -> str:
-    return str(s or "").replace("\r\n", "\n").rstrip()
-
-
 def version_of(content: str | None) -> str:
     """The `version:` of a module's docstring header."""
     return str(parse_frontmatter(content or "").get("version") or "")
-
-
-def own_code(content: str | None) -> str:
-    """A function's code without the tool and skills it embeds, which are versioned apart."""
-    return without_runtime_data(norm(content))
-
-
-def tools_of(content: str | None) -> dict[str, dict]:
-    return {t["id"]: t for t in runtime_data(content)["tools"] if not t.get("self")}
-
-
-def skills_of(content: str | None) -> dict[str, dict]:
-    return {s["id"]: s for s in runtime_data(content)["skills"]}
-
-
-def tool_version(tool: dict) -> str:
-    return version_of(tool.get("content"))
-
-
-def skill_version(skill: dict) -> str:
-    root = next((f for f in skill.get("files", []) if f.get("path") == "SKILL.md"), None)
-    if not root or "content" not in root:
-        return ""
-    fm, _ = parse_skill(skill["id"], root["content"])
-    return str(fm.get("version") or "")
-
-
-def same(a: object, b: object) -> bool:
-    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
 def parse_version(version: str) -> tuple[int, ...] | None:
@@ -125,10 +90,10 @@ def set_block_version(text: str, block: str, version: str) -> tuple[str, str]:
     """plugin.yaml with `version:` of the top-level `block:` mapping set (added after `title:`
     when it has none), comments and layout kept: the new text and the old version ("" when it
     had none)."""
-    section = get(parse_yaml(text), block)
-    if isinstance(section, dict) and section.get("file"):
+    manifest = parse_manifest(text)
+    if _upstream(upstream_parts(manifest if isinstance(manifest, dict) else {}), block):
         raise OwppError(f"the {block} is taken verbatim from its source, which sets its version")
-    old = text_of(get(section, "version"))
+    old = text_of(get(get(manifest, block), "version"))
     return set_key(text, f"{block}.version", version, after="title"), old
 
 
@@ -210,6 +175,17 @@ def changelog_problem(folder: Path, version: str) -> str | None:
 UPSTREAM = "(the upstream's)"
 
 
+def _upstream(parts: UpstreamParts, block: str) -> bool:
+    """Whether the plugin's `function` or `tool` (`block`) is the upstream's."""
+    return parts.function if block == "function" else parts.tool
+
+
+def _set_elsewhere(parts: UpstreamParts, block: str) -> bool:
+    """Whether the version of the `function` or `tool` is set outside its plugin.yaml section:
+    by the upstream, or, for a tool with `from: function`, by the function."""
+    return _upstream(parts, block) or (block == "tool" and parts.tool_is_function)
+
+
 def versions_of(directory: Path, plugin_id: str) -> list[tuple[str, str]]:
     """A plugin's versions as its files declare them: [(what, version)], the function first.
     Read from the files, not bundled, so a plugin from git needs no fetch: what it takes verbatim
@@ -220,7 +196,8 @@ def versions_of(directory: Path, plugin_id: str) -> list[tuple[str, str]]:
     if not (folder / "plugin.yaml").is_file():
         raise OwppError(f"no plugin {plugin_id} in {directory}")
     manifest = read_manifest(folder)
-    if is_plugin_source(manifest):
+    parts = upstream_parts(manifest)
+    if parts.whole:
         return [("function", UPSTREAM)]
     out = []
     for block in ("function", "tool"):
@@ -228,11 +205,11 @@ def versions_of(directory: Path, plugin_id: str) -> list[tuple[str, str]]:
         if not isinstance(section, dict):
             continue
         label = block if block == "function" else f"tool {get(section, 'id') or plugin_id}"
-        verbatim = section.get("file") or section.get("from")
+        verbatim = _set_elsewhere(parts, block)
         out.append((label, UPSTREAM if verbatim else str(get(section, "version") or "")))
     declared = manifest.get("skills")
     if manifest.get("source") and isinstance(declared, dict):
-        out += [(f"skill {s}", UPSTREAM) for s in declared]
+        out += [(f"skill {s}", UPSTREAM) for s in declared if parts.skill(s)]
     skills = folder / "skills"
     for path in sorted(skills.glob("*/SKILL.md")) if skills.is_dir() else []:
         fm, _ = parse_skill(str(path), read_text(path))
@@ -273,7 +250,8 @@ def bump(
     if not (folder / "plugin.yaml").is_file():
         raise OwppError(f"no plugin {plugin_id} in {directory}")
     manifest = read_manifest(folder)
-    if is_plugin_source(manifest):
+    parts = upstream_parts(manifest)
+    if parts.whole:
         raise OwppError(
             f"{plugin_id} is taken whole from git, so its versions are the upstream's; "
             f"`owpp pull {plugin_id}` moves it to a newer commit"
@@ -291,7 +269,7 @@ def bump(
     section = manifest.get(block)
     if not isinstance(section, dict):
         raise OwppError(f"{plugin_id}/plugin.yaml has no `{block}:` section")
-    if section.get("file") or section.get("from"):
+    if _set_elsewhere(parts, block):
         raise OwppError(
             f"{plugin_id}'s {block} is taken verbatim from elsewhere, which sets its version"
         )
@@ -361,51 +339,41 @@ class Finding:
         return f"{self.id}: {self.message}" + (f" (run `{self.fix}`)" if self.fix else "")
 
 
-def _from_source(manifest: dict, kind: str) -> bool:
-    """Whether the plugin's function or tool is taken verbatim, so it keeps the upstream's version."""
-    if is_plugin_source(manifest):  # a whole plugin from git: every version is the upstream's
-        return True
-    section = manifest.get(kind)
-    return isinstance(section, dict) and bool(section.get("file") or section.get("from"))
-
-
 def unbumped(old: FunctionFile, new: FunctionFile, manifest: dict, since: str) -> list[Finding]:
     """What changed between `old` and `new` without a new version."""
+    from .compare import compare  # noqa: PLC0415 (compare reads versions with this module)
+
+    function, *items = compare(old.content, new.content).parts
     findings: list[Finding] = []
     sourced = bool(manifest.get("source"))
-    plugin_changed = own_code(old.content) != own_code(new.content) or old.sources != new.sources
-    for kind, items_of, version, fix in (
-        ("tool", tools_of, tool_version, f"owpp version {new.id} patch --tool"),
-        ("skill", skills_of, skill_version, f"owpp version {new.id} patch --skill {{id}}"),
-    ):
-        a_items, b_items = items_of(old.content), items_of(new.content)
-        for item_id in sorted(set(a_items) | set(b_items)):
-            a, b = a_items.get(item_id), b_items.get(item_id)
-            if a is not None and b is not None and same(a, b):
-                continue
-            upstream = sourced and (kind == "skill" or _from_source(manifest, "tool"))
-            va, vb = (version(a) if a else ""), (version(b) if b else "")
-            if a is None or b is None or upstream or not (va or vb):
-                plugin_changed = (
-                    True  # added, removed, upstream's or unversioned: the plugin's change
+    parts = upstream_parts(manifest)
+    plugin_changed = function.status != "unchanged" or old.meta.sources != new.meta.sources
+    fixes = {
+        "tool": f"owpp version {new.id} patch --tool",
+        "skill": f"owpp version {new.id} patch --skill {{id}}",
+    }
+    for part in items:
+        if part.status == "unchanged":
+            continue
+        upstream = sourced and (parts.tool if part.kind == "tool" else parts.skill(part.id))
+        if part.status != "changed" or upstream or not (part.old_version or part.new_version):
+            plugin_changed = True  # added, removed, upstream's or unversioned: the plugin's change
+        elif part.old_version == part.new_version:
+            findings.append(
+                Finding(
+                    f"{part.kind} {part.id}",
+                    f"changed since {since} but its version is still {part.new_version}",
+                    fixes[part.kind].format(id=part.id),
                 )
-            elif va == vb:
-                findings.append(
-                    Finding(
-                        f"{kind} {item_id}",
-                        f"changed since {since} but its version is still {vb}",
-                        fix.format(id=item_id),
-                    )
-                )
-    if plugin_changed and version_of(old.content) == version_of(new.content):
-        if _from_source(manifest, "function"):
+            )
+    if plugin_changed and function.old_version == function.new_version:
+        if parts.function:
             return findings  # the upstream function's version is the upstream's to change
         findings.insert(
             0,
             Finding(
                 new.id,
-                f"changed since {since} but its version is still "
-                f"{version_of(new.content) or '(none)'}",
+                f"changed since {since} but its version is still {function.new_version or '(none)'}",
                 f"owpp version {new.id} patch",
             ),
         )
@@ -419,15 +387,19 @@ def check_since(
     sources: Sources | None = None,
     new_files: list[FunctionFile] | None = None,
 ) -> list[Finding]:
-    """Every plugin in `directory` that changed since git `since` without a new version."""
-    sources = sources if sources is not None else Sources()
+    """Every plugin in `directory` that changed since git `since` without a new version. Plugins
+    from git are fetched with `sources`; without it, with one that lasts as long as this does."""
+    if sources is None:
+        with Sources() as own:
+            return check_since(directory, since, ids, own, new_files)
     if new_files is None:
         new_files = load_function_files(directory, sources)
     with tempfile.TemporaryDirectory(prefix="owpp-since-") as work:
         old_dir = tree_at(directory, since, Path(work))
         if old_dir is None or not old_dir.is_dir():
             return []
-        old_files = {f.id: f for f in load_function_files(old_dir, sources)}
+        # The tree is deleted here, so no function keeps a root in it.
+        old_files = {f.id: replace(f, root=None) for f in load_function_files(old_dir, sources)}
     findings: list[Finding] = []
     for f in new_files:
         if ids and f.id not in ids:

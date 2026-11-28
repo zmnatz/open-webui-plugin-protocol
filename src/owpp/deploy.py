@@ -26,41 +26,30 @@ from __future__ import annotations
 import functools
 import json
 import os
-import shutil
 import ssl
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from .build import Build, read_build
 from .bundle import VALID_ID, FunctionFile, load_function_files
+from .compare import Comparison, Part, compare
 from .errors import OwppError
-from .manifest import plugin_folders, read_manifest
+from .manifest import plugin_folders, read_manifest, text_of
+from .meta import FunctionMeta
 from .openwebui import (
     MANAGED_BY,
     Fetch,
-    FunctionMeta,
     OpenWebUI,
     SignInRefused,
     field_of,
-    replace_imports,
     urllib_fetch,
 )
-from .sources import Sources
-from .versioning import (
-    is_older,
-    norm,
-    own_code,
-    same,
-    skill_version,
-    skills_of,
-    tool_version,
-    tools_of,
-    version_of,
-)
+from .sources import Sources, follow_of, source_label
+from .versioning import version_of
 
 # ---- TLS: a CA to trust, a client certificate to present ------------------------
 
@@ -167,7 +156,8 @@ class Choices:
     no_prune: bool = False
     managed_by: str = MANAGED_BY
     # What the deploy reads plugin files from git through, and looks up the latest commits with.
-    sources: Sources = field(default_factory=Sources, repr=False)
+    # Whoever made it closes it.
+    sources: Sources = field(kw_only=True, repr=False)
 
 
 def instance_from_env(
@@ -198,7 +188,7 @@ def choices_from_env(
     *,
     dir: str | os.PathLike | None = None,
     only: str | None = None,
-    sources: Sources | None = None,
+    sources: Sources,
     from_dir: str | os.PathLike | None = None,
     managed_by: str | None = None,
     **flags: bool,
@@ -211,8 +201,8 @@ def choices_from_env(
         from_dir=Path(from_dir).resolve() if from_dir else None,
         only=[i for i in only.split(",") if i] if only else None,
         managed_by=managed_by or env.get("OWPP_MANAGED_BY") or MANAGED_BY,
+        sources=sources,
         **flags,
-        **({"sources": sources} if sources is not None else {}),
     )
 
 
@@ -289,9 +279,38 @@ def sign_in(instance: Instance) -> str:
 
 @dataclass
 class PlanItem:
+    """What the deploy does for one function. `steps` is every call, in order: create or
+    update, then activate, make global or make not global. A dry run prints them, and a real
+    run carries them out. `comparison` is the code of `existing` (or of nothing) against the
+    new bundle."""
+
     file: FunctionFile
     action: str  # create | update | unchanged | invalid
+    comparison: Comparison
     existing: dict | None = None
+    steps: list[str] = field(default_factory=list)
+
+
+def _global_when_created(f: FunctionFile) -> bool:
+    """A new function is made global if it says so, and a new filter unless it says
+    `global: false` (unattached, a filter does nothing; a toggle is one each user switches on)."""
+    return f.want_global or (f.type == "filter" and not f.not_global)
+
+
+def _flag_steps(f: FunctionFile, existing: dict | None) -> list[str]:
+    """The flag steps. Open-WebUI creates a function inactive and not global. A function
+    declared global is brought to active and global; one declared `global: false` is taken out
+    of global. Any other existing function keeps its flags. A flag already right is no step."""
+    if existing is None:
+        return ["activate", *(["make global"] if _global_when_created(f) else [])]
+    if f.want_global:
+        return [
+            *([] if existing.get("is_active") else ["activate"]),
+            *([] if existing.get("is_global") else ["make global"]),
+        ]
+    if f.not_global and existing.get("is_global"):
+        return ["make not global"]
+    return []
 
 
 def plan_deploy(
@@ -304,20 +323,17 @@ def plan_deploy(
     plan = []
     for f in files:
         existing = by_id.get(f.id)
+        comparison = compare((existing.get("content") or "") if existing else None, f.content)
         if not VALID_ID.fullmatch(f.id):
-            plan.append(PlanItem(f, "invalid"))
-        elif existing is None:
-            plan.append(PlanItem(f, "create"))
+            plan.append(PlanItem(f, "invalid", comparison, existing))
+            continue
+        if existing is None:
+            action = "create"
         else:
-            meta = FunctionMeta.of(existing)
-            same = (
-                norm(existing.get("content")) == norm(replace_imports(f.content))
-                and meta.managed_by == managed_by
-                and meta.description == f.description
-                and meta.sources == f.sources
-                and (meta.requires or {}) == f.requires
-            )
-            plan.append(PlanItem(f, "unchanged" if same else "update", existing))
+            same_meta = FunctionMeta.of(existing).same_as(replace(f.meta, managed_by=managed_by))
+            action = "unchanged" if comparison.unchanged and same_meta else "update"
+        steps = [*([] if action == "unchanged" else [action]), *_flag_steps(f, existing)]
+        plan.append(PlanItem(f, action, comparison, existing, steps))
     return plan
 
 
@@ -359,49 +375,41 @@ class Changes:
     details: list[str] = field(default_factory=list)
     downgrades: list[str] = field(default_factory=list)
 
-    def version_change(self, label: str, old: str, new: str) -> None:
-        if is_older(new, old):
-            self.downgrades.append(f"{label} {old} -> {new}")
-            self.details.append(f"{label}: {_from_to(old, new)}, OLDER than the live version")
-        else:
-            self.details.append(f"{label}: {_from_to(old, new)}")
+
+def _label(part: Part) -> str:
+    return "function" if part.kind == "function" else f"{part.kind} `{part.id}`"
 
 
-def _parts(changes: Changes, kind: str, old: dict, new: dict, version) -> None:
-    """One line per tool (or skill) that is added, removed or changed."""
-    for item_id in sorted(set(old) | set(new)):
-        a, b = old.get(item_id), new.get(item_id)
-        label = f"{kind} `{item_id}`"
-        if a is None:
-            v = version(b)
-            changes.details.append(f"{label}: new{f' ({v})' if v else ''}")
-        elif b is None:
-            changes.details.append(f"{label}: removed")
-        elif not same(a, b):
-            va, vb = version(a), version(b)
-            if va != vb:
-                changes.version_change(label, va, vb)
-            else:
-                changes.details.append(f"{label}: changed, still {vb or '(no version)'}")
+def _part_line(part: Part, older: bool) -> str:
+    """The report line for a part that is not unchanged."""
+    label = _label(part)
+    old, new = part.old_version, part.new_version
+    if part.status == "new":
+        return f"{label}: new{f' ({new})' if new else ''}"
+    if part.status == "removed":
+        return f"{label}: removed"
+    if old == new:
+        code = "code changed" if part.kind == "function" else "changed"
+        return f"{label}: {code}, still {new or '(no version)'}"
+    return f"{label}: {_from_to(old, new)}" + (", OLDER than the live version" if older else "")
 
 
-def describe_changes(f: FunctionFile, existing: dict | None, latest: dict[str, str]) -> Changes:
-    """What deploying `f` changes, by version: the function, each tool and skill it installs,
-    and the commit of the git repository it takes code from. `existing` is the live function
-    (with its content), or None; `latest` notes which sources were moved to their latest commit."""
-    old = existing.get("content") if existing else None
+def describe_changes(item: PlanItem, latest: dict[str, str]) -> Changes:
+    """What deploying the item's function changes, by version: the function, each tool and
+    skill it installs, and the commit of the git repository it takes code from. `latest` notes
+    which sources were moved to their latest commit."""
+    f, existing = item.file, item.existing
     changes = Changes()
-    old_v, new_v = version_of(old), version_of(f.content)
-    if existing is None:
-        changes.details.append(f"function: new{f' ({new_v})' if new_v else ''}")
-    elif old_v != new_v:
-        changes.version_change("function", old_v, new_v)
-    elif own_code(old) != own_code(replace_imports(f.content)):
-        changes.details.append(f"function: code changed, still {new_v or '(no version)'}")
-    _parts(changes, "tool", tools_of(old), tools_of(f.content), tool_version)
-    _parts(changes, "skill", skills_of(old), skills_of(f.content), skill_version)
+    downgrades = item.comparison.downgrades
+    for part in item.comparison.parts:
+        if part.status == "unchanged":
+            continue
+        older = part in downgrades
+        changes.details.append(_part_line(part, older))
+        if older:
+            changes.downgrades.append(f"{_label(part)} {part.old_version} -> {part.new_version}")
     live_sources = FunctionMeta.of(existing).sources
-    for label, sha in f.sources.items():
+    for label, sha in f.meta.sources.items():
         was = live_sources.get(label)
         note = f" ({latest[label]})" if label in latest else ""
         if existing is None:
@@ -425,25 +433,22 @@ def _with_content(instance: Instance, files: list[FunctionFile], live: list[dict
     return out
 
 
-def _ensure_global(instance: Instance, fn_id: str, state: Any) -> list[str]:
-    """Brings a function declared global to active + global. A toggle is only sent when
-    the flag is off, so a run that is already right makes no call."""
-    notes = []
-    if not field_of(state, "is_active"):
-        instance.open_webui.toggle(fn_id)
-        notes.append("activated")
-    if not field_of(state, "is_global"):
-        instance.open_webui.toggle_global(fn_id)
-        notes.append("made global")
-    return notes
+# Each step: its past tense, for the report of a real run, and the call that does it.
+_STEPS: dict[str, tuple[str, Callable[[OpenWebUI, FunctionFile, FunctionMeta], Any]]] = {
+    "create": ("created", lambda api, f, meta: api.create_function(f.id, f.name, f.content, meta)),
+    "update": ("updated", lambda api, f, meta: api.update_function(f.id, f.name, f.content, meta)),
+    "activate": ("activated", lambda api, f, _: api.toggle(f.id)),
+    "make global": ("made global", lambda api, f, _: api.toggle_global(f.id)),
+    "make not global": ("made not global", lambda api, f, _: api.toggle_global(f.id)),
+}
 
 
-def _ensure_not_global(instance: Instance, fn_id: str, state: Any) -> list[str]:
-    """Takes a function declared `global: false` (a toggle) out of global, when it is in."""
-    if field_of(state, "is_global"):
-        instance.open_webui.toggle_global(fn_id)
-        return ["made not global"]
-    return []
+def _action(item: PlanItem, dry_run: bool) -> str:
+    """The report's word for the item: the steps a dry run would take, or the ones taken."""
+    if dry_run:
+        return f"would {', '.join(item.steps)}" if item.steps else "unchanged"
+    done = [_STEPS[s][0] for s in item.steps]
+    return ", ".join(done if item.action != "unchanged" else ["unchanged", *done])
 
 
 def _deploy_functions(instance: Instance, choices: Choices, plugins: Build) -> list[Result]:
@@ -475,7 +480,7 @@ def _deploy_functions(instance: Instance, choices: Choices, plugins: Build) -> l
         )
 
     plan = plan_deploy(files, _with_content(instance, files, live), managed_by)
-    changes = {p.file.id: describe_changes(p.file, p.existing, latest) for p in plan}
+    changes = {p.file.id: describe_changes(p, latest) for p in plan}
     # Going back a version is refused before anything is written, unless forced.
     older = {i: c.downgrades for i, c in changes.items() if c.downgrades}
     if older and not choices.dry_run and not choices.force:
@@ -487,74 +492,24 @@ def _deploy_functions(instance: Instance, choices: Choices, plugins: Build) -> l
     results: list[Result] = []
     for p in plan:
         f = p.file
-        details, downgrades = changes[f.id].details, changes[f.id].downgrades
-        version = version_of(f.content)
-        if p.action == "unchanged" or choices.dry_run:
-            pending = []
-            if f.want_global and p.existing:
-                if not p.existing.get("is_active"):
-                    pending.append("activate")
-                if not p.existing.get("is_global"):
-                    pending.append("make global")
-            if f.not_global and p.existing and p.existing.get("is_global"):
-                pending.append("make not global")
-            action = p.action
-            if choices.dry_run:
-                steps = [*([] if p.action == "unchanged" else [p.action]), *pending]
-                action = f"would {', '.join(steps)}" if steps else "unchanged"
-            elif pending:
-                notes = (
-                    _ensure_global(instance, f.id, p.existing)
-                    if f.want_global
-                    else _ensure_not_global(instance, f.id, p.existing)
-                )
-                action = f"unchanged, {', '.join(notes)}"
-            results.append(
-                Result(f.id, f.file, action, f.kind, f.type, version, details, downgrades)
-            )
-            continue
-
-        # The commit it was deployed from, for the next report; what plugin.yaml requires of
-        # the instance, for `owpp import --instance`. A function stored without `requires` is
-        # not updated for it: a missing one counts as {} above.
-        meta = FunctionMeta(managed_by, f.description, f.sources, f.requires)
-        if p.action == "update":
-            updated = api.update_function(f.id, f.name, f.content, meta)
-            state = updated if updated is not None else p.existing
-            notes = (
-                _ensure_global(instance, f.id, state)
-                if f.want_global
-                else _ensure_not_global(instance, f.id, state)
-                if f.not_global
-                else []
-            )
-            results.append(
-                Result(
-                    f.id,
-                    f.file,
-                    ", ".join(["updated", *notes]),
-                    f.kind,
-                    f.type,
-                    version,
-                    details,
-                    downgrades,
-                )
-            )
-            continue
-
-        created = api.create_function(f.id, f.name, f.content, meta)
-        notes = []
-        if not field_of(created, "is_active"):
-            created = api.toggle(f.id)
-            notes.append("activated")
-        # A new filter is made global (unattached, it does nothing) unless it says
-        # `global: false`: a toggle that each user switches on.
-        default_global = field_of(created, "type") == "filter" and not f.not_global
-        if (f.want_global or default_global) and not field_of(created, "is_global"):
-            api.toggle_global(f.id)
-            notes.append("made global")
+        if not choices.dry_run:
+            # The commit it was deployed from, for the next report; what plugin.yaml requires
+            # of the instance, for `owpp import --instance`.
+            meta = replace(f.meta, managed_by=managed_by)
+            for step in p.steps:
+                _STEPS[step][1](api, f, meta)
+        c = changes[f.id]
         results.append(
-            Result(f.id, f.file, ", ".join(["created", *notes]), f.kind, f.type, version, details)
+            Result(
+                f.id,
+                f.file,
+                _action(p, choices.dry_run),
+                f.kind,
+                f.type,
+                version_of(f.content),
+                c.details,
+                c.downgrades,
+            )
         )
 
     _valves_pass(instance, choices, plan, results)
@@ -563,8 +518,7 @@ def _deploy_functions(instance: Instance, choices: Choices, plugins: Build) -> l
         if choices.dry_run:
             results.append(Result(o["id"], "(no file)", "would delete"))
             continue
-        if not api.delete_function(o["id"]):
-            raise OwppError(f"deleting {o['id']} was not confirmed")
+        api.delete_function(o["id"])
         results.append(Result(o["id"], "(no file)", "deleted"))
     if choices.no_prune:
         for o in pruned:
@@ -603,33 +557,31 @@ def _valves_pass(
             row.action = note if row.action == "unchanged" else f"{row.action}, {note}"
 
 
-def latest_copy(directory: Path, sources: Sources, work: Path) -> tuple[Path, dict[str, str]]:
-    """A copy of the plugins folder in `work` with each git-sourced plugin moved to the latest
-    commit it tracks, as `owpp pull` would, and {source label: note} for the report."""
-    from .manifest import read_text, set_key, text_of
-    from .pull import followed
-    from .sources import source_label
-
-    copy = work / directory.name
-    shutil.copytree(
-        directory, copy, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules")
-    )
+def latest_commits(directory: Path, sources: Sources) -> tuple[dict[str, str], dict[str, str]]:
+    """The latest commit of what each git-sourced plugin in `directory` follows, as `owpp pull`
+    would pin it: {plugin id: sha}, and {source label: note} for the report."""
+    at: dict[str, str] = {}
     notes: dict[str, str] = {}
-    for folder in plugin_folders(copy):
-        src = read_manifest(folder).get("source")
+    for folder in plugin_folders(directory):
+        manifest = read_manifest(folder)
+        src = manifest.get("source")
         if not isinstance(src, dict):
             continue
-        ref, where = followed(folder)
-        where = "the default branch" if where == "default branch" else where
+        follow = follow_of(manifest)
+        where = follow.label
         label, pinned = source_label(src), text_of(src.get("ref"))
-        sha = sources.latest(text_of(src.get("git")), ref)
+        if follow.ref is None:  # `follow: false`: the pin is its latest commit
+            if pinned:
+                at[folder.name] = pinned
+            notes[label] = (
+                "follows nothing, as pinned" if pinned else "follows nothing, pins nothing"
+            )
+            continue
+        sha = sources.latest_of(manifest)
         if not sha:
             notes[label] = f"could not look up {where}: the pinned commit"
             continue
-        path = folder / "plugin.yaml"
-        if sha != pinned:
-            text = set_key(read_text(path), "source.ref", sha, after="git")
-            path.write_bytes(text.encode("utf-8"))
+        at[folder.name] = sha
         notes[label] = (
             f"latest of {where}; plugin.yaml pins nothing yet"
             if not pinned
@@ -637,7 +589,7 @@ def latest_copy(directory: Path, sources: Sources, work: Path) -> tuple[Path, di
             if sha != pinned
             else f"latest of {where}, as pinned"
         )
-    return copy, notes
+    return at, notes
 
 
 def plugins_for(choices: Choices) -> Build:
@@ -688,9 +640,8 @@ def build_plugins(
     if not latest:
         files, notes = load_function_files(directory, sources), {}
     else:
-        with tempfile.TemporaryDirectory(prefix="owpp-latest-") as work:
-            copy, notes = latest_copy(directory, sources, Path(work))
-            files = load_function_files(copy, sources)
+        at, notes = latest_commits(directory, sources)
+        files = [replace(f, root=None) for f in load_function_files(directory, sources, at=at)]
     if ids:
         missing = [i for i in ids if not any(f.id == i for f in files)]
         if missing:
@@ -710,22 +661,18 @@ def deploy(instance: Instance, choices: Choices, plugins: Build | None = None) -
 def iframe_sandbox_warning(instance: Instance, plugins: Build) -> str | None:
     """Warn when a plugin needs Open-WebUI's iframe Sandbox Allow Same Origin but the instance's
     default interface settings do not turn it on. Never changes the instance or stops a deploy:
-    a user's own setting can still enable it, and an unreadable admin config is not a reason to
-    refuse the rest of the deploy."""
-    ids = [f.id for f in plugins.files if f.requires.get(IFRAME_REQUIREMENT) is True]
+    a user's own setting can still enable it. The deploy signs in as an admin, who can always
+    read the admin config."""
+    ids = [f.id for f in plugins.files if f.meta.requires.get(IFRAME_REQUIREMENT) is True]
     if not ids:
         return None
-    try:
-        config = instance.open_webui.admin_config()
-        settings = config.get("DEFAULT_INTERFACE_SETTINGS") if isinstance(config, dict) else None
-        if isinstance(settings, dict) and settings.get(IFRAME_SETTING) is True:
-            return None
-        why = "it is not on in this instance's default interface settings"
-    except OwppError as e:
-        why = f"its default interface settings could not be read ({e})"
+    config = instance.open_webui.admin_config()
+    if (config.get("DEFAULT_INTERFACE_SETTINGS") or {}).get(IFRAME_SETTING) is True:
+        return None
     return (
         f"Warning: {', '.join(f'`{i}`' for i in ids)} need Open-WebUI's iframe Sandbox Allow Same "
-        f"Origin, and {why}. Set it with {IFRAME_FIX} or under Admin Settings > General > "
+        "Origin, and it is not on in this instance's default interface settings. Set it with "
+        f"{IFRAME_FIX} or under Admin Settings > General > "
         "Default Interface Settings (each user can also turn it on in Settings > Interface). "
         "Deploying anyway."
     )
@@ -776,14 +723,13 @@ def run_deploy(instance: Instance, choices: Choices, env: Mapping[str, str] | No
         )
         return 1
     try:
-        with choices.sources:  # its upstream copies are deleted once the deploy is done
-            instance.open_webui.wait_for_health()
-            how = sign_in(instance)
-            plugins = plugins_for(choices)
-            warning = iframe_sandbox_warning(instance, plugins)  # before writing, never a refusal
-            latest = choices.latest or bool(plugins.latest)
-            results = deploy(instance, choices, plugins)
-            report = render_report(results, choices.dry_run, latest, [warning])
+        instance.open_webui.wait_for_health()
+        how = sign_in(instance)
+        plugins = plugins_for(choices)
+        warning = iframe_sandbox_warning(instance, plugins)  # before writing, never a refusal
+        latest = choices.latest or bool(plugins.latest)
+        results = deploy(instance, choices, plugins)
+        report = render_report(results, choices.dry_run, latest, [warning])
     except OwppError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

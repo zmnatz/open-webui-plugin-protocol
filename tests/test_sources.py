@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import base64
+import re
 import subprocess
 
 import pytest
+import yaml
 from conftest import embedded, fake_sources, write_tree
 
 from owpp.bundle import bundle_function, load_function_files
 from owpp.deploy import deploy
 from owpp.errors import OwppError
-from owpp.sources import Sources
-from owpp.sources._git import git_fetcher, kind_in, pick_sha
+from owpp.manifest import parse_yaml, read_manifest
+from owpp.sources import Follow, Sources, follow_of, upstream_parts
+from owpp.sources._git import SHA40, git_fetcher, kind_in, pick_sha
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 REPO = "https://example.com/owner/repo.git"
@@ -69,6 +72,53 @@ def commit(repo_dir, message="c", flags=("-a",)):
     git(
         repo_dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", *flags, "-m", message
     )
+
+
+SOURCE = f"source: {{git: {REPO}, ref: {SHA}}}\n"
+
+
+class TestUpstreamParts:
+    """Which parts of a plugin are the upstream's, from its manifest alone."""
+
+    @staticmethod
+    def parts(manifest: str):
+        return upstream_parts(parse_yaml(manifest))
+
+    def test_a_whole_plugin_from_git_is_the_upstreams_in_every_part(self):
+        parts = self.parts(f"source: {{git: {REPO}, ref: {SHA}, plugin: true}}\n")
+        assert parts.function and parts.tool and parts.skill("any")
+        assert parts.files == [("", True)]
+
+    def test_a_function_from_git(self):
+        parts = self.parts(SOURCE + "function: {file: fn.py}\ntool: {title: T}\n")
+        assert parts.function and not parts.tool
+        assert parts.files == [("fn.py", False)]
+
+    def test_a_tool_from_git(self):
+        parts = self.parts(SOURCE + "function: {title: F}\ntool: {file: tool.py}\n")
+        assert parts.tool and not parts.function
+        assert parts.files == [("tool.py", False)]
+
+    def test_a_tool_from_the_function_is_the_upstreams_when_the_function_is(self):
+        local = self.parts("function: {title: F}\ntool: {from: function}\n")
+        assert local.tool_is_function and not local.tool
+        taken = self.parts(SOURCE + "function: {file: fn.py}\ntool: {from: function}\n")
+        assert taken.tool and taken.files == [("fn.py", False)]
+
+    def test_a_skill_dir_and_a_skill_file_from_git(self):
+        parts = self.parts(
+            SOURCE + "skills:\n  Draw: {dir: skills/draw}\n  note: {file: NOTE.md}\n"
+        )
+        assert parts.skill("draw") and parts.skill("Draw") and parts.skill("note")
+        assert parts.files == [("skills/draw", True), ("NOTE.md", False)]
+
+    def test_a_local_skill_is_not_the_upstreams(self):
+        parts = self.parts(SOURCE + "tool: {file: tool.py}\nskills:\n  note: {file: NOTE.md}\n")
+        assert parts.tool and parts.skill("note") and not parts.skill("draw")
+
+    def test_a_local_plugin_has_no_upstream_part(self):
+        parts = self.parts("function: {title: F}\ntool: {title: T}\n")
+        assert not (parts.function or parts.tool or parts.skill("draw")) and parts.files == []
 
 
 class TestResolve:
@@ -207,7 +257,7 @@ class TestBundling:
         assert [(s["id"], s["name"], [f["path"] for f in s["files"]]) for s in data["skills"]] == [
             ("visualize", "visualize", ["SKILL.md"])
         ]
-        assert fn.sources == {f"{REPO} sub/dir": SHA}
+        assert fn.meta.sources == {f"{REPO} sub/dir": SHA}
 
     def test_takes_the_function_from_the_source_verbatim_with_global_from_the_manifest(
         self, plugin
@@ -238,9 +288,9 @@ class TestBundling:
             load_function_files(plugin(MANIFEST).parent)
 
     def test_deploy_fetches_the_sources_and_creates_the_function_with_them_embedded(
-        self, plugin, open_webui
+        self, plugin, real_open_webui
     ):
-        m = open_webui()
+        m = real_open_webui()
         fetched = []
 
         def fetcher(git_url, ref, paths):
@@ -314,6 +364,108 @@ class TestRefs:
         sources = Sources(repo(files, calls))
         assert sources.files(REPO, SHA, "viz") == {"tool.py": "t\n", "a/b.md": "b\n"}
         assert calls == [(REPO, SHA, ["viz/"])]
+
+
+def sourced(protocol: str = "0.7", **keys) -> dict:
+    return {"protocol": protocol, "source": {"git": REPO, "ref": SHA, **keys}}
+
+
+class TestFollow:
+    """What a plugin follows: the one rule, read from its manifest alone."""
+
+    @pytest.mark.parametrize(
+        ("manifest", "ref", "label"),
+        [
+            (sourced(branch="release/v2"), "refs/heads/release/v2", "branch release/v2"),
+            (sourced(tag="v1"), "refs/tags/v1", "tag v1"),
+            (sourced("0.2", track="main"), "main", "main"),  # git decides: a branch or a tag
+            (sourced(), "HEAD", "the default branch"),
+        ],
+    )
+    def test_the_ref_to_look_up_and_how_reports_say_it(self, manifest, ref, label):
+        follow = follow_of(manifest)
+        assert (follow.ref, follow.label) == (ref, label)
+
+    def test_a_plugin_without_a_source_follows_nothing(self):
+        assert follow_of({"function": {"title": "T"}}).ref is None
+
+    def test_follow_false_follows_nothing(self):
+        follow = follow_of(sourced(follow=False))
+        assert (follow.ref, follow.label) == (None, "nothing")
+
+    @pytest.mark.parametrize(
+        ("manifest", "message"),
+        [
+            (sourced(branch="main", tag="v1"), "source: follow a `branch:` or a `tag:`, not both"),
+            (sourced(track="main"), "source.track is gone in protocol 0.3"),
+            (
+                sourced("0.2", track="main", tag="v1"),
+                "source: `track:` and `branch:`/`tag:` cannot",
+            ),
+            (sourced(branch="--upload-pack=x"), "source.branch must be a branch or tag name"),
+            (sourced(follow=True), "source.follow takes only `false`"),
+            (sourced(follow="no"), "source.follow takes only `false`"),
+            (sourced(follow=False, branch="main"), "source: `follow: false` and `branch:`"),
+            (sourced(follow=False, tag="v1"), "source: `follow: false` and `branch:`"),
+            (sourced("0.2", follow=False, track="main"), "source: `follow: false` and `branch:`"),
+        ],
+    )
+    def test_it_refuses_what_manifest_validation_refuses(self, manifest, message, plugin):
+        with pytest.raises(OwppError, match=re.escape(message)):
+            follow_of(manifest)
+        folder = plugin(yaml.safe_dump(manifest))
+        with pytest.raises(OwppError, match=re.escape(f"{folder / 'plugin.yaml'}: {message}")):
+            read_manifest(folder)
+
+
+class TestPinOf:
+    """Turning a name into a pin, against a real repository."""
+
+    @pytest.fixture
+    def theirs(self, tmp_path):
+        theirs = tmp_path / "theirs"
+        write_tree(theirs, {"f.txt": "one\n"})
+        git(theirs, "init", "-q", "-b", "main")
+        git(theirs, "add", ".")
+        commit(theirs, "one")
+        git(theirs, "tag", "v1")
+        git(theirs, "branch", "release")
+        (theirs / "f.txt").write_text("two\n")
+        commit(theirs, "two")
+        return theirs
+
+    def sources(self, theirs):
+        listed = lambda: git(theirs, "ls-remote", ".")  # noqa: E731
+        return Sources(
+            lambda _, ref, paths: git_fetcher(f"file://{theirs}", ref, paths, "file"),
+            lookup=lambda _, ref: ref if SHA40.fullmatch(ref) else pick_sha(listed(), ref),
+            kind_of=lambda _, name: kind_in(listed(), name),
+        )
+
+    def test_each_kind_of_name(self, theirs):
+        head = git(theirs, "rev-parse", "HEAD")
+        first = git(theirs, "rev-parse", "v1")
+        with self.sources(theirs) as sources:
+            pins = {
+                name: sources.pin_of(REPO, name) for name in ("", "HEAD", "main", "release", "v1")
+            }
+            given = sources.pin_of(REPO, first)
+        assert {n: (sha, f.ref, f.key, f.name) for n, (sha, f) in pins.items()} == {
+            "": (head, "HEAD", "", ""),
+            "HEAD": (head, "HEAD", "", ""),
+            "main": (head, "refs/heads/main", "branch", "main"),
+            "release": (first, "refs/heads/release", "branch", "release"),
+            "v1": (first, "refs/tags/v1", "tag", "v1"),
+        }
+        assert given == (first, Follow(None, "nothing"))  # a commit SHA: `follow: false`
+
+    @pytest.mark.parametrize("name", ["nope", "abc1234"])
+    def test_anything_else_is_refused(self, theirs, name):
+        with (
+            self.sources(theirs) as sources,
+            pytest.raises(OwppError, match=f"no branch or tag {name} in {REPO}"),
+        ):
+            sources.pin_of(REPO, name)
 
 
 class TestGitFetcher:

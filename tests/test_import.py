@@ -12,6 +12,7 @@ import pytest
 from conftest import FakeRepo, write_tree
 from fake_open_webui import FakeOpenWebUI, serve
 from pki import make_pki
+from test_sources import commit, git
 
 from owpp.bundle import bundle_function, load_function_files
 from owpp.cli import main
@@ -21,6 +22,7 @@ from owpp.importer import import_code, import_file, import_git, import_instance,
 from owpp.libraries import BY_NAME
 from owpp.manifest import read_manifest
 from owpp.sources import Sources
+from owpp.sources._git import git_fetcher, kind_in
 from owpp.unbundle import _protocol_body, unbundle
 
 SHOUT = '''"""
@@ -265,6 +267,18 @@ class TestFromGit:
         }
         assert set(manifest) == {"protocol", "source"}
 
+    def test_a_whole_owpp_plugin_at_a_commit_follows_nothing(self, tmp_path):
+        files = {"viz/plugin.yaml": 'protocol: "0.5"\nfunction: {title: Viz}\n', **REPO}
+        url = f"https://github.com/someone/their-plugins/tree/{SHA}/viz"
+        source = read_manifest(run_import(tmp_path / "p", url, files).folder)["source"]
+        assert source["follow"] is False and "branch" not in source
+
+    @pytest.mark.parametrize("name", ["", "HEAD"])
+    def test_head_or_no_name_follows_the_default_branch(self, tmp_path, name):
+        imported = run_import(tmp_path / "p", GIT, path="viz", name=name)
+        assert read_manifest(imported.folder)["source"] == {"git": GIT, "ref": SHA, "path": "viz"}
+        assert any("(the default branch)" in n for n in imported.notes)
+
     def test_a_folder_with_nothing_to_take_is_refused(self, tmp_path):
         with pytest.raises(OwppError, match="no function, tool or skill in other"):
             run_import(tmp_path / "p", "https://github.com/someone/their-plugins/tree/main/other")
@@ -272,6 +286,38 @@ class TestFromGit:
     def test_a_branch_that_is_not_there_is_refused(self, tmp_path):
         with pytest.raises(OwppError, match="no branch or tag nope"):
             run_import(tmp_path / "p", "https://github.com/someone/their-plugins/tree/nope/viz")
+
+    @pytest.mark.parametrize(
+        ("url", "flags"),
+        [
+            ("https://github.com/someone/their-plugins/tree/{sha}/viz", {}),
+            (GIT, {"path": "viz", "name": "{sha}"}),
+        ],
+        ids=["a-page-url", "a-clone-url-and-ref"],
+    )
+    def test_a_full_commit_sha_pins_that_commit_and_follows_nothing(self, tmp_path, url, flags):
+        theirs = write_tree(tmp_path / "theirs", {"viz/shout.py": SHOUT})
+        git(theirs, "init", "-q")
+        git(theirs, "add", ".")
+        commit(theirs, "one")
+        sha = git(theirs, "rev-parse", "HEAD")
+        git(theirs, "mv", "viz/shout.py", "viz/newer.py")  # the branch moves on
+        commit(theirs, "two")
+        sources = Sources(  # their repository, from a local copy
+            lambda _, ref, paths: git_fetcher(f"file://{theirs}", ref, paths, "file"),
+            kind_of=lambda _, name: kind_in(git(theirs, "ls-remote", "."), name),
+        )
+        flags = {k: v.format(sha=sha) for k, v in flags.items()}
+        imported = import_git(tmp_path / "p", url.format(sha=sha), sources=sources, **flags)
+        manifest = read_manifest(imported.folder)
+        assert manifest["source"] == {"git": GIT, "ref": sha, "path": "viz", "follow": False}
+        assert manifest["function"]["file"] == "shout.py"
+        assert any("`owpp pull` keeps it (`follow: false`)" in n for n in imported.notes)
+
+    def test_a_short_commit_sha_is_refused(self, tmp_path):
+        url = f"https://github.com/someone/their-plugins/tree/{SHA[:7]}/viz"
+        with pytest.raises(OwppError, match="no branch or tag 917c88f"):
+            run_import(tmp_path / "p", url)
 
     def test_the_repository_root_is_read_whole(self, tmp_path):
         files = {"shout.py": SHOUT, "README.md": "hi\n"}
@@ -289,10 +335,10 @@ class TestFromGit:
 
 class TestFromOpenWebUI:
     def test_a_function_on_the_instance_becomes_a_plugin_its_deploy_leaves_unchanged(
-        self, tmp_path, open_webui
+        self, tmp_path, real_open_webui
     ):
         """The id is the instance's, so the deploy updates that function, with the same code."""
-        server = open_webui(live=[{"id": "shout", "name": "Shout", "content": SHOUT}])
+        server = real_open_webui(live=[{"id": "shout", "name": "Shout", "content": SHOUT}])
         plugins = tmp_path / "plugins"
         imported = import_instance(plugins, server.instance(), "shout")
         assert imported.folder == plugins / "shout"
@@ -304,8 +350,8 @@ class TestFromOpenWebUI:
         readme = (imported.folder / "README.md").read_text()
         assert server.base_url not in readme  # where it came from, without the instance's address
 
-    def test_a_function_that_is_not_there_is_an_error(self, tmp_path, open_webui):
-        server = open_webui()
+    def test_a_function_that_is_not_there_is_an_error(self, tmp_path, real_open_webui):
+        server = real_open_webui()
         with pytest.raises(OwppError, match="HTTP 401"):
             import_instance(tmp_path / "plugins", server.instance(), "nope")
 
@@ -338,8 +384,8 @@ class TestWhatOwppPutIn:
         imported = import_code(tmp_path, deployed, name, "Open-WebUI")
         assert _bundle(imported.folder) == deployed
 
-    def test_the_tool_its_templates_and_config_come_back_as_files(self, tmp_path, open_webui):
-        server = open_webui(
+    def test_the_tool_its_templates_and_config_come_back_as_files(self, tmp_path, real_open_webui):
+        server = real_open_webui(
             live=[
                 {
                     "id": "excalidraw",
@@ -468,10 +514,12 @@ class TestWhatOwppPutIn:
         assert _bundle(folder) == _bundle(src / "demo")
 
     def test_a_function_an_older_owpp_deployed_says_requires_may_be_missing(
-        self, tmp_path, open_webui
+        self, tmp_path, real_open_webui
     ):
         meta = {"description": "x", "managed_by": "owpp"}  # no `requires`: deployed before it
-        server = open_webui(live=[{"id": "shout", "name": "Shout", "content": SHOUT, "meta": meta}])
+        server = real_open_webui(
+            live=[{"id": "shout", "name": "Shout", "content": SHOUT, "meta": meta}]
+        )
         imported = import_instance(tmp_path, server.instance(), "shout")
         assert any("did not record `requires:`" in n for n in imported.notes)
         assert "requires" not in read_manifest(imported.folder)

@@ -6,13 +6,25 @@ A plugins folder in git, bundled into the single-file functions Open-WebUI store
 
 ### Code taken from git
 
+**Pin**:
+The one commit a plugin's `source:` takes its code at. Only a reviewed change to `plugin.yaml` moves it.
+_Avoid_: lock, version, ref
+
+**Follows**:
+What `owpp pull` moves a pin to the latest commit of: a branch, a tag, the default branch, or nothing.
+_Avoid_: tracks
+
 **Sources**:
-Everything one run reads from git for its plugins: the files each `source:` names, at pinned commits, each fetched once; also the commit a branch or tag points at, and which of the two a name is.
+Everything one run reads from git for its plugins: the files each `source:` names, at pinned commits, each read once and fetched only when `.owpp/` does not hold it; also the commit a branch or tag points at, and which of the two a name is.
 _Avoid_: remote, checkout
 
 **Resolved plugin**:
 A plugin folder with its `source:` applied: the folder that is bundled, its merged manifest, its files and the commits they were pinned to.
 _Avoid_: upstream root, plugin root
+
+**`.owpp/`**:
+The folder in a project where owpp keeps what it takes from git: the store (upstream files, by repository and commit) and the modules (each whole plugin from git, as it is bundled). Never committed.
+_Avoid_: cache, vendor folder, owpp_modules
 
 ### Bundling
 
@@ -35,3 +47,13 @@ _Avoid_: decompiling, extracting
 **Library catalogue**:
 The list of every library with what it pulls in, what turns it on and what data it carries.
 _Avoid_: LIBS, library table
+
+**Comparison**:
+What changed between two copies of a function's code, compared as Open-WebUI stores them: the function, its tool and each skill, each with its old and new version.
+_Avoid_: diff
+
+### Testing
+
+**Test harness**:
+What a plugin's unit tests run against: the real Open-WebUI's code in the test process, with a fresh database, a fake model and a record of what was sent.
+_Avoid_: mock Open-WebUI, mock

@@ -4,8 +4,9 @@
   into plugin.yaml under `function:`, and the rest is function.py, so the bundle is the code
   again. A README, a CHANGELOG and a first test are written beside it.
 - **A folder in a git repository**: the function, the tool and the skills in it are found and
-  pinned at the commit its branch points at (`source:`), never copied. The folder is written by
-  `owpp create`'s renderer, as a spec of type `upstream` (or `installer`) would write it.
+  pinned (`source:`) at the commit its branch points at, or at the one given, never copied. The
+  folder is written by `owpp create`'s renderer, as a spec of type `upstream` (or `installer`)
+  would write it.
 
 Nothing here decides who may use what it installs: a tool and skills are private (admins only)
 unless asked otherwise, and the report says so.
@@ -14,30 +15,35 @@ unless asked otherwise, and the report says so.
 from __future__ import annotations
 
 import datetime as _dt
-import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from .bundle import (
     DOCSTRING,
     VALID_ID,
-    VALID_SKILL_ID,
     function_type,
     parse_frontmatter,
     parse_skill,
 )
-from .create import PluginSpec, SkillSpec, SourceSpec, ToolSpec, _yaml, write_plugin
+from .create import (
+    PluginSpec,
+    SkillSpec,
+    SourceSpec,
+    ToolSpec,
+    default_skill_id,
+    write_plugin,
+)
 from .errors import OwppError
 from .imports import add_lib_imports
 from .libraries import BY_NAME, LIBRARIES, VENDORED
 from .manifest import Value, files_of, read_text
-from .openwebui import FunctionMeta, field_of
-from .protocol import VERSION as PROTOCOL_VERSION
-from .sources import GIT_URL, Sources, refname
+from .meta import FunctionMeta
+from .openwebui import field_of
+from .sources import GIT_URL, SHA40, Sources
 from .unbundle import Unbundled, unbundle
 from .versioning import changelog_text
+from .writer import Entry, Key, Manifest, Section, check_id, flow, scalar, write_folder
 
 # Header keys that mean something else in plugin.yaml's `function:` section.
 _MANIFEST_ONLY = ("file", "valves")
@@ -64,32 +70,10 @@ def to_id(name: str) -> str:
     return stem
 
 
-def _check_id(plugin_id: str) -> str:
-    if not VALID_ID.fullmatch(plugin_id):
-        raise OwppError(
-            f'"{plugin_id}" is not a valid id: lowercase letters, digits and _ (no hyphens)'
-        )
-    return plugin_id
-
-
 def _header_value(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
-    return _yaml(str(value))
-
-
-def _write(folder: Path, files: dict[str, str | bytes]) -> None:
-    if folder.exists():
-        raise OwppError(f"{folder} already exists")
-    for name, text in files.items():
-        path = folder / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
-
-
-def _flow(value: Any) -> str:
-    """A value on one line of plugin.yaml: JSON, which YAML reads as it is."""
-    return json.dumps(value, ensure_ascii=False)
+    return scalar(str(value))
 
 
 def _header_keys(header: dict) -> dict:
@@ -98,18 +82,18 @@ def _header_keys(header: dict) -> dict:
 
 def _taken_out(
     plugin_id: str, own: Unbundled
-) -> tuple[list[str], dict[str, str | bytes], list[str]]:
-    """What unbundling took out of a function, back as plugin.yaml lines, files and notes."""
-    lines: list[str] = []
+) -> tuple[list[Entry], dict[str, str | bytes], list[str]]:
+    """What unbundling took out of a function, back as plugin.yaml entries, files and notes."""
+    entries: list[Entry] = []
     files: dict[str, str | bytes] = {}
     notes: list[str] = []
     if own.include:
-        lines.append(f"include: [{', '.join(own.include)}]")
+        entries.append(Key("include", own.include))
     for lib in LIBRARIES:
         if (value := own.data.get(lib.name)) is not None:
             got, keys = lib.write(plugin_id, value)
             files |= got
-            lines += [f"{key}: {_flow(v)}" for key, v in keys.items()]
+            entries += [Key(key, flow(v)) for key, v in keys.items()]
     left = [
         lib.name
         for lib in LIBRARIES
@@ -140,19 +124,20 @@ def _taken_out(
             "owpp takes one tool per plugin"
         )
     for tool in own.tools:
-        lines += ["tool:", f"  id: {tool['id']}"]
+        keys_of_tool: list[Entry] = [Key("id", str(tool["id"]))]
+        entries.append(Section("tool", keys_of_tool))
         if tool.get("access") == "public":
-            lines.append("  access: public")
+            keys_of_tool.append(Key("access", "public"))
         if tool.get("valves"):
-            lines.append(f"  valves: {_flow(tool['valves'])}")
+            keys_of_tool.append(Key("valves", flow(tool["valves"])))
         if tool.get("self"):
-            lines.append("  from: function")
+            keys_of_tool.append(Key("from", "function"))
             notes.append(f"the tool {tool['id']} is the function itself (tool: from: function)")
             continue
         code = unbundle(tool.get("content") or "")
         m = DOCSTRING.match(code.code)
         keys = _header_keys(parse_frontmatter(code.code)) if m else {}
-        lines += [f"  {k}: {_header_value(v)}" for k, v in keys.items()]
+        keys_of_tool += [Key(k, _header_value(v)) for k, v in keys.items()]
         # A tool's libraries are never turned on by the plugin's files: it names them all.
         tool_include = [
             lib.name
@@ -160,11 +145,11 @@ def _taken_out(
             if lib.name in code.include or (lib.for_tools and lib.name in code.data)
         ]
         if tool_include:
-            lines.append(f"  include: [{', '.join(tool_include)}]")
+            keys_of_tool.append(Key("include", tool_include))
         for lib in LIBRARIES:
             if lib.for_tools and (value := code.data.get(lib.name)) is not None:
                 got, keys = lib.write_tool(value, own.data.get(lib.name))
-                lines += [f"  {key}: {_flow(v)}" for key, v in keys.items()]
+                keys_of_tool += [Key(key, flow(v)) for key, v in keys.items()]
                 for path, content in got.items():
                     files.setdefault(path, content)  # a file the function has too is its own
         body = code.code[m.end() :] if m else code.code
@@ -187,7 +172,7 @@ def _taken_out(
         files |= {f"skills/{skill['id']}/{p}": v for p, v in skill_files.items()}
     if own.skills:
         notes.append(f"skills that came with it: {', '.join(s['id'] for s in own.skills)}")
-    return lines, files, notes
+    return entries, files, notes
 
 
 def import_code(
@@ -201,7 +186,7 @@ def import_code(
     """Write `<directory>/<plugin_id>/` from a function's code: plugin.yaml holds its header,
     function.py the rest. `where` says where the code came from, for the README; `requires` is
     plugin.yaml's `requires:`, when the deploy recorded it."""
-    plugin_id = _check_id(plugin_id)
+    plugin_id = check_id(plugin_id)
     m = DOCSTRING.match(content)
     header = parse_frontmatter(content)
     if not m or not header:
@@ -241,17 +226,16 @@ def import_code(
         body = add_lib_imports(body)
     title = str(keys.get("title") or plugin_id)
     version = str(keys.get("version") or "")
-    manifest = [
-        f"# Imported from {where} by owpp import. The function: keys are its docstring header.",
-        f'protocol: "{PROTOCOL_VERSION}"',
-        "function:",
-        *(f"  {k}: {_header_value(v)}" for k, v in keys.items()),
-        *extra,
-        *(["requires:", *(f"  {k}: {_flow(v)}" for k, v in requires.items())] if requires else []),
-    ]
+    function = [Key(k, _header_value(v)) for k, v in keys.items()]
+    if requires:
+        extra.append(Section("requires", [Key(k, flow(v)) for k, v in requires.items()]))
+    manifest = Manifest(
+        f"Imported from {where} by owpp import. The function: keys are its docstring header.",
+        [Section("function", function), *extra],
+    )
     files: dict[str, str | bytes] = {
         **more_files,
-        "plugin.yaml": "\n".join(manifest) + "\n",
+        "plugin.yaml": manifest.text(),
         "function.py": body,
         "README.md": _readme(plugin_id, title, types[0], where),
         f"tests/test_{plugin_id}.py": _first_test(plugin_id, title, types[0]),
@@ -263,9 +247,7 @@ def import_code(
             [f"Imported from {where}."],
             today or _dt.date.today().isoformat(),
         )
-    folder = Path(directory) / plugin_id
-    _write(folder, files)
-    return Imported(folder, notes)
+    return Imported(write_folder(Path(directory) / plugin_id, files), notes)
 
 
 def import_file(
@@ -333,7 +315,7 @@ def _readme(plugin_id: str, title: str, kind: str, where: str) -> str:
             "## Test",
             "",
             f"- `owpp check {plugin_id} --strict` bundles it as the deploy does and compiles it.",
-            f"- `owpp test {plugin_id}` runs `tests/` against a mock Open-WebUI.",
+            f"- `owpp test {plugin_id}` runs `tests/` against the real Open-WebUI, in process.",
             f"- On a live Open-WebUI: {_LIVE[kind]}",
             "",
             "## Deploy",
@@ -350,7 +332,7 @@ def _readme(plugin_id: str, title: str, kind: str, where: str) -> str:
 def _first_test(plugin_id: str, title: str, kind: str) -> str:
     return "\n".join(
         [
-            f'"""{title} against a mock Open-WebUI: `owpp test {plugin_id}`.',
+            f'"""{title} on the test harness: `owpp test {plugin_id}`.',
             "",
             "One test per behaviour belongs here: each method Open-WebUI calls, each valve and",
             'each branch (docs/testing/writing.md)."""',
@@ -372,8 +354,8 @@ def _first_test(plugin_id: str, title: str, kind: str) -> str:
 
 @dataclass
 class GitTarget:
-    """What a URL names: the repository to clone, the branch or tag ("" for the default
-    branch), the folder in it ("" for the root), and a file in that folder ("" for none)."""
+    """What a URL names: the repository to clone, the branch, tag or commit SHA ("" for the
+    default branch), the folder in it ("" for the root), and a file in that folder ("" for none)."""
 
     git: str
     name: str = ""
@@ -388,10 +370,11 @@ _GITLAB = re.compile(r"(https://[^/]+/.+?)(?:\.git)?/-/(tree|blob)/([^/]+)(?:/(.
 
 
 def parse_git_url(url: str, path: str = "", name: str = "") -> GitTarget:
-    """The repository, branch or tag, folder and file a URL names. A GitHub or GitLab page's
-    URL (`.../tree/<branch>/<folder>`, `.../blob/<branch>/<folder>/<file>`) names all four; a
-    clone URL names only the repository, and `path` and `name` give the rest. The branch is the
-    first part after tree/ or blob/: a branch with a slash in it needs the clone URL and `name`."""
+    """The repository, branch (or tag, or commit), folder and file a URL names. A GitHub or
+    GitLab page's URL (`.../tree/<branch>/<folder>`, `.../blob/<branch>/<folder>/<file>`) names
+    all four; a clone URL names only the repository, and `path` and `name` give the rest. The
+    branch is the first part after tree/ or blob/: a branch with a slash in it needs the clone
+    URL and `name`."""
     url = url.strip()
     if not GIT_URL.fullmatch(url) or url.startswith("file:"):
         raise OwppError(
@@ -433,12 +416,7 @@ def _skills(files: dict[str, Value], public: bool) -> list[SkillSpec]:
         folder = rel.rpartition("/")[0]
         if any(folder == d or folder.startswith(f"{d}/") for d in dirs) or "" in dirs:
             continue
-        text = files[rel]
-        front, _ = parse_skill(rel, text) if isinstance(text, str) else ({}, "")
-        raw = str(front.get("name") or folder.rpartition("/")[2] or "skill")
-        skill_id = re.sub(r"[^a-z0-9_-]+", "-", raw.lower()).strip("-")
-        if not VALID_SKILL_ID.fullmatch(skill_id):
-            raise OwppError(f"{rel}: cannot make a skill id from {raw!r}")
+        skill_id = default_skill_id(rel, files[rel])
         dirs.append(folder)
         found.append(
             SkillSpec(skill_id, path=folder or "SKILL.md", is_dir=bool(folder), public=public)
@@ -447,18 +425,11 @@ def _skills(files: dict[str, Value], public: bool) -> list[SkillSpec]:
 
 
 def _whole_plugin(folder: Path, src: SourceSpec) -> None:
-    lines = [
-        "# Taken whole from git by owpp import: the upstream's plugin.yaml is its manifest.",
-        f'protocol: "{PROTOCOL_VERSION}"',
-        "source:",
-        f"  git: {_yaml(src.git)}",
-        f"  ref: {src.ref}",
-        *([f"  branch: {src.branch}"] if src.branch else []),
-        *([f"  tag: {src.tag}"] if src.tag else []),
-        f"  path: {_yaml(src.path) if src.path else chr(34) * 2}",
-        "  plugin: true",
-    ]
-    _write(folder, {"plugin.yaml": "\n".join(lines) + "\n"})
+    manifest = Manifest(
+        "Taken whole from git by owpp import: the upstream's plugin.yaml is its manifest.",
+        [src.section(Key("plugin", "true"))],
+    )
+    write_folder(folder, {"plugin.yaml": manifest.text()})
 
 
 def import_git(
@@ -473,35 +444,21 @@ def import_git(
     today: str | None = None,
 ) -> Imported:
     """Write a plugin that takes what a folder of a git repository holds, pinned at the commit
-    its branch (or tag, or the default branch) points at: the function (a .py with a header and
+    its branch (or tag, or the default branch) points at, or at the full commit SHA given in
+    their place (then `source:` says `follow: false`): the function (a .py with a header and
     one function class), the tool (a .py with `class Tools`) and each skill (a SKILL.md), or the
     whole folder when it is an owpp plugin (a plugin.yaml). Nothing is copied."""
     target = parse_git_url(url, path, name)
     git, where = target.git, target.path or "the repository's root"
-    kind = ""
-    if target.name:
-        kind = sources.kind(git, target.name) or ""
-        if not kind:
-            raise OwppError(f"no branch or tag {target.name} in {git}")
-        sha = sources.latest(git, refname(kind, target.name))
-    else:
-        sha = sources.latest(git, "HEAD")
-    if not sha:
-        raise OwppError(f"could not look up the commit of {target.name or 'HEAD'} in {git}")
+    sha, follow = sources.pin_of(git, target.name)
+    given = SHA40.fullmatch(target.name)  # a commit is the pin itself, as in the wizard
+    at = "the commit given: `owpp pull` keeps it (`follow: false`)" if given else follow.label
     files = sources.files(git, sha, target.path)
-    src = SourceSpec(
-        git,
-        sha,
-        target.path,
-        branch=target.name if kind == "branch" else "",
-        tag=target.name if kind == "tag" else "",
-    )
+    src = SourceSpec.pinned(git, sha, target.path, follow)
     repo = git.rstrip("/").rpartition("/")[2].rpartition(":")[2].removesuffix(".git")
     default_id = Path(target.file).stem if target.file else target.path.rpartition("/")[2] or repo
-    plugin_id = _check_id(plugin_id) if plugin_id else to_id(default_id)
-    pinned = (
-        f"pinned {git} at {sha[:7]} ({f'{kind} {target.name}' if kind else 'the default branch'})"
-    )
+    plugin_id = check_id(plugin_id) if plugin_id else to_id(default_id)
+    pinned = f"pinned {git} at {sha[:7]} ({at})"
     if "plugin.yaml" in files:
         folder = Path(directory) / plugin_id
         _whole_plugin(folder, src)
