@@ -387,8 +387,11 @@ def check_since(
     sources: Sources | None = None,
     new_files: list[FunctionFile] | None = None,
 ) -> list[Finding]:
-    """Every plugin in `directory` that changed since git `since` without a new version."""
-    sources = sources if sources is not None else Sources()
+    """Every plugin in `directory` that changed since git `since` without a new version. Plugins
+    from git are fetched with `sources`; without it, with one that lasts as long as this does."""
+    if sources is None:
+        with Sources() as own:
+            return check_since(directory, since, ids, own, new_files)
     if new_files is None:
         new_files = load_function_files(directory, sources)
     with tempfile.TemporaryDirectory(prefix="owpp-since-") as work:

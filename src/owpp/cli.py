@@ -19,15 +19,16 @@ Every command takes --dir <plugins folder> (default: $OWPP_PLUGINS_DIR, else ./p
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 import yaml
 
-from . import __version__
+from . import __version__, plugintests
 from .bundle import FunctionFile, load_function_files
 from .check import UnknownPlugin, check_plugins, failed, warning_count
 from .create import CLASS, PluginSpec, parse_spec, spec_from_data, write_plugin
@@ -35,11 +36,10 @@ from .deploy import Instance, choices_from_env, instance_from_env, run_deploy
 from .errors import OwppError
 from .manifest import (
     plugin_folders,
-    read_manifest,
     read_text,
     require_plugins_folder,
 )
-from .sources import Sources, is_plugin_source
+from .sources import Sources
 from .versioning import bump, versions_of
 
 # ---- init ---------------------------------------------------------------------
@@ -138,8 +138,7 @@ def _cmd_build(args: argparse.Namespace, directory: Path, env: Mapping[str, str]
     from .build import write_build
     from .deploy import build_plugins
 
-    if not directory.exists():
-        raise OwppError(f"no plugins folder at {directory} (pass --dir, or set OWPP_PLUGINS_DIR)")
+    require_plugins_folder(directory)
     built = build_plugins(directory, args.sources, args.ids, latest=args.latest)
     for path in write_build(built, args.out):
         print(f"built {path}")
@@ -180,8 +179,7 @@ def _cmd_test(args: argparse.Namespace, directory: Path, env: Mapping[str, str])
 
         print(open_webui_dir())
         return 0
-    if not directory.exists():
-        raise OwppError(f"no plugins folder at {directory} (pass --dir, or set OWPP_PLUGINS_DIR)")
+    require_plugins_folder(directory)
     from owpp.testing import pin
 
     running = f"{sys.version_info.major}.{sys.version_info.minor}"
@@ -205,58 +203,35 @@ def _cmd_test(args: argparse.Namespace, directory: Path, env: Mapping[str, str])
         return 1
     import pytest
 
-    folders = {f.name: f for f in plugin_folders(directory)}
-    missing = [i for i in args.ids if i not in folders]
-    if missing:
-        print(f"no plugin {', '.join(missing)} in {directory}", file=sys.stderr)
-        return 1
-    chosen = [folders[i] for i in args.ids] if args.ids else list(folders.values())
-    paths = [str(f / "tests") for f in chosen if (f / "tests").is_dir()]
-    upstream_tested: set[str] = set()
-    whole = [f for f in chosen if is_plugin_source(read_manifest(f))]
-    if args.upstream and whole:
-        for f in whole:
-            # A scratch copy: what they write must not change the folder that is bundled.
-            tests = args.sources.resolve(f, scratch=True).root / "tests"
-            if tests.is_dir():
-                paths.append(str(tests))
-                upstream_tested.add(f.name)
-                print(
-                    f"note  {f.name}: running the upstream plugin's tests, from the pinned commit"
-                )
-        # This runs code from another repository: leave it nothing to sign in to an instance with.
-        for name in [n for n in os.environ if n.startswith("OPEN_WEBUI_")]:
-            del os.environ[name]
-    elif whole:
-        print(
-            "note  taken whole from git, upstream tests not run (`owpp test --upstream` runs "
-            f"them): {', '.join(f.name for f in whole)}"
+    try:
+        run = plugintests.plan(
+            directory, args.ids, upstream=args.upstream, env=env, sources=args.sources
         )
-    untested = [
-        f.name
-        for f in chosen
-        if not (f / "tests").is_dir() and f.name not in upstream_tested and f not in whole
-    ]
-    if untested:
-        print(f"note  no tests/ folder: {', '.join(untested)}")
-    if not paths:
+    except UnknownPlugin as e:
+        print(e, file=sys.stderr)
+        return 1
+    for note in run.notes:
+        print(f"note  {note}")
+    if not run.paths:
         print("no plugin has a tests/ folder: `owpp init` makes one, see docs/testing.md")
         return 1 if args.ids else 0
-    # importlib: every plugin may have its own tests/test_function.py without a name clash.
-    # owpp itself is already imported (this command), so pytest cannot rewrite its asserts; say nothing.
-    pytest_args = [
-        *paths,
-        "--import-mode=importlib",
-        "-W",
-        "ignore::pytest.PytestAssertRewriteWarning",
-        # Where the test fixtures keep what they read from git: this folder's project.
-        "-o",
-        f"owpp_plugins_dir={directory}",
-        *args.pytest_args,
-    ]
-    if env.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD"):
-        pytest_args += ["-p", "owpp.testing.pytest_plugin"]
-    return int(pytest.main(pytest_args))
+    with _process_environment(run):
+        return int(pytest.main(run.pytest_args(args.pytest_args)))
+
+
+@contextlib.contextmanager
+def _process_environment(run: plugintests.Plan) -> Iterator[None]:
+    """The process has the run's environment while this lasts, and then its own again. After
+    another repository's code ran, the credentials stay out: an exit hook or a thread of that
+    code is still in this process."""
+    before = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(run.env)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(plugintests.without_credentials(before) if run.upstream else before)
 
 
 def _cmd_init(args: argparse.Namespace, directory: Path, env: Mapping[str, str]) -> int:
@@ -267,16 +242,14 @@ def _cmd_init(args: argparse.Namespace, directory: Path, env: Mapping[str, str])
 def _cmd_migrate(args: argparse.Namespace, directory: Path, env: Mapping[str, str]) -> int:
     from .migrate import migrate
 
-    if not directory.exists():
-        raise OwppError(f"no plugins folder at {directory} (pass --dir, or set OWPP_PLUGINS_DIR)")
+    require_plugins_folder(directory)
     return migrate(directory, args.ids, dry_run=args.dry_run, sources=args.sources)
 
 
 def _cmd_pull(args: argparse.Namespace, directory: Path, env: Mapping[str, str]) -> int:
     from .pull import pull
 
-    if not directory.exists():
-        raise OwppError(f"no plugins folder at {directory} (pass --dir, or set OWPP_PLUGINS_DIR)")
+    require_plugins_folder(directory)
     return pull(directory, args.ids, dry_run=args.dry_run, sources=args.sources, bump_by=args.bump)
 
 

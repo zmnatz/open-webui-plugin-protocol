@@ -12,6 +12,7 @@ from conftest import EXAMPLES, FILTER
 from owpp.bundle import FunctionFile, load_function_files
 from owpp.deploy import (
     MANAGED_BY,
+    Choices,
     choices_from_env,
     deploy,
     iframe_sandbox_warning,
@@ -480,14 +481,14 @@ class TestStandaloneUse:
 
     def test_flags_win_over_the_environment(self):
         assert instance_from_env(self.ENV).base_url == "https://chat.example.com"
-        a = choices_from_env(self.ENV, only="a,b", dry_run=True)
+        a = choices_from_env(self.ENV, sources=Sources(), only="a,b", dry_run=True)
         assert str(a.dir) == "/srv/p"
         assert a.managed_by == "git:me/repo"
         assert a.only == ["a", "b"]
         assert a.dry_run is True
-        b = choices_from_env(self.ENV, dir="/x", managed_by="m")
+        b = choices_from_env(self.ENV, sources=Sources(), dir="/x", managed_by="m")
         assert str(b.dir) == "/x" and b.managed_by == "m"
-        assert choices_from_env({}).managed_by == MANAGED_BY
+        assert choices_from_env({}, sources=Sources()).managed_by == MANAGED_BY
 
     def test_marks_compares_and_prunes_with_the_configured_marker_only(self):
         files = [FunctionFile(id="a", content="x", meta=FunctionMeta(MANAGED_BY, "d"))]
@@ -754,3 +755,16 @@ class TestIframeRequirementWarning:
         assert "DEFAULT_INTERFACE_SETTINGS" in out and "Deploying anyway." in out
         assert m.calls[0] == "GET /api/v1/auths/admin/config"
         assert "POST /api/v1/functions/create" in m.calls
+
+
+class TestWhoOwnsSources:
+    """Whoever makes a Sources closes it: a deploy is given one and leaves it open."""
+
+    def test_the_choices_need_one(self):
+        with pytest.raises(TypeError, match="sources"):
+            Choices()
+
+    def test_a_deploy_does_not_close_it(self, open_webui, functions_dir):
+        target = open_webui().options(functions_dir({"demo.py": FILTER}))
+        assert run_deploy(*target, env={}) == 0
+        assert not target.choices.sources.closed
