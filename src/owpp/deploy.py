@@ -26,7 +26,6 @@ from __future__ import annotations
 import functools
 import json
 import os
-import shutil
 import ssl
 import sys
 import tempfile
@@ -39,7 +38,7 @@ from .build import Build, read_build
 from .bundle import VALID_ID, FunctionFile, load_function_files
 from .compare import Comparison, Part, compare
 from .errors import OwppError
-from .manifest import plugin_folders, read_manifest
+from .manifest import plugin_folders, read_manifest, text_of
 from .openwebui import (
     MANAGED_BY,
     Fetch,
@@ -49,7 +48,7 @@ from .openwebui import (
     field_of,
     urllib_fetch,
 )
-from .sources import Sources
+from .sources import Sources, follow_of, source_label
 from .versioning import version_of
 
 # ---- TLS: a CA to trust, a client certificate to present ------------------------
@@ -557,36 +556,23 @@ def _valves_pass(
             row.action = note if row.action == "unchanged" else f"{row.action}, {note}"
 
 
-def latest_copy(directory: Path, sources: Sources, work: Path) -> tuple[Path, dict[str, str]]:
-    """A copy of the plugins folder in `work` with each git-sourced plugin moved to the latest
-    commit it tracks, as `owpp pull` would, and {source label: note} for the report."""
-    from .manifest import read_text, set_key, text_of
-    from .pull import followed
-    from .sources import source_label
-
-    copy = work / directory.name
-    shutil.copytree(
-        directory,
-        copy,
-        symlinks=True,
-        ignore=shutil.ignore_patterns(".git", ".owpp", "node_modules"),
-    )
+def latest_commits(directory: Path, sources: Sources) -> tuple[dict[str, str], dict[str, str]]:
+    """The latest commit of what each git-sourced plugin in `directory` follows, as `owpp pull`
+    would pin it: {plugin id: sha}, and {source label: note} for the report."""
+    at: dict[str, str] = {}
     notes: dict[str, str] = {}
-    for folder in plugin_folders(copy):
-        src = read_manifest(folder).get("source")
+    for folder in plugin_folders(directory):
+        manifest = read_manifest(folder)
+        src = manifest.get("source")
         if not isinstance(src, dict):
             continue
-        ref, where = followed(folder)
-        where = "the default branch" if where == "default branch" else where
+        where = follow_of(manifest).label
         label, pinned = source_label(src), text_of(src.get("ref"))
-        sha = sources.latest(text_of(src.get("git")), ref)
+        sha = sources.latest_of(manifest)
         if not sha:
             notes[label] = f"could not look up {where}: the pinned commit"
             continue
-        path = folder / "plugin.yaml"
-        if sha != pinned:
-            text = set_key(read_text(path), "source.ref", sha, after="git")
-            path.write_bytes(text.encode("utf-8"))
+        at[folder.name] = sha
         notes[label] = (
             f"latest of {where}; plugin.yaml pins nothing yet"
             if not pinned
@@ -594,7 +580,7 @@ def latest_copy(directory: Path, sources: Sources, work: Path) -> tuple[Path, di
             if sha != pinned
             else f"latest of {where}, as pinned"
         )
-    return copy, notes
+    return at, notes
 
 
 def plugins_for(choices: Choices) -> Build:
@@ -645,9 +631,8 @@ def build_plugins(
     if not latest:
         files, notes = load_function_files(directory, sources), {}
     else:
-        with tempfile.TemporaryDirectory(prefix="owpp-latest-") as work:
-            copy, notes = latest_copy(directory, sources, Path(work))
-            files = [replace(f, root=None) for f in load_function_files(copy, sources)]
+        at, notes = latest_commits(directory, sources)
+        files = [replace(f, root=None) for f in load_function_files(directory, sources, at=at)]
     if ids:
         missing = [i for i in ids if not any(f.id == i for f in files)]
         if missing:

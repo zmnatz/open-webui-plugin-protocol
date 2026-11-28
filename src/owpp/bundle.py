@@ -709,9 +709,10 @@ class FunctionFile:
     `root` is the folder that was bundled, when it stays on disk: the plugin's folder in the
     plugins folder, or for a plugin taken whole from git its `.owpp/modules/<id>`. It is None
     when that folder is a temporary one: a scratch copy of a whole plugin (its Sources keeps no
-    `.owpp/`; `Sources.resolve` gives the copy while it is open), or anything made from a
-    temporary copy of the plugins folder (a build at the latest commits, the old tree of
-    `check --since`). It is also None for a loose <id>.py and a function read from a build."""
+    `.owpp/`, or it is at a commit other than its pin; `Sources.resolve` gives the copy while it
+    is open), or anything made from a temporary copy of the plugins folder (the old tree of
+    `check --since`). It is also None for a loose <id>.py, a function read from a build, and
+    every function of a build at the latest commits."""
 
     id: str
     content: str = ""
@@ -780,13 +781,15 @@ def _make_item(
 
 
 def load_function_files(
-    directory: Path | str, sources: Sources | None = None
+    directory: Path | str, sources: Sources | None = None, at: dict[str, str] | None = None
 ) -> list[FunctionFile]:
     """Every function in the plugins folder: plugin folders and loose <id>.py files. A plugin
-    that takes files from git is resolved with `sources` (without it, such a plugin is refused)."""
+    that takes files from git is resolved with `sources` (without it, such a plugin is refused):
+    at its pin, or at the commit `at` gives for its id ({plugin id: sha})."""
     if sources is None:
         with Sources(_offline) as offline:
-            return load_function_files(directory, offline)
+            return load_function_files(directory, offline, at)
+    at = at or {}
     directory = Path(directory)
     with os.scandir(directory) as it:
         entries = sorted(it, key=lambda e: e.name)
@@ -803,17 +806,19 @@ def load_function_files(
                 )
             )
         elif e.name in folders:
-            item = function_file(e.path, sources)
+            item = function_file(e.path, sources, at.get(e.name))
             if item is not None:
                 loaded.append(item)
     return loaded
 
 
-def function_file(folder: Path | str, sources: Sources) -> FunctionFile | None:
+def function_file(
+    folder: Path | str, sources: Sources, ref: str | None = None
+) -> FunctionFile | None:
     """The function one plugin folder deploys, as `owpp deploy` sends it (None if the plugin
-    has no function). Its id is the folder's name."""
+    has no function), at its pin or at the commit `ref`. Its id is the folder's name."""
     folder = Path(folder)
-    plugin = sources.resolve(folder)
+    plugin = sources.resolve(folder, ref=ref)
     content = bundle_function(plugin)
     if content is None:
         return None

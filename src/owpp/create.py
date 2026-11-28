@@ -35,7 +35,7 @@ from .errors import OwppError
 from .events import problem_with
 from .imports import add_lib_imports
 from .protocol import VERSION as PROTOCOL_VERSION
-from .sources import GIT_URL, SHA40, TRACK
+from .sources import GIT_URL, SHA40, TRACK, Follow
 from .versioning import changelog_text
 
 CLASS = {"event": "Event", "filter": "Filter", "action": "Action", "pipe": "Pipe"}
@@ -103,6 +103,12 @@ class SourceSpec:
         ""  # what `owpp pull` follows: a branch, or a tag, or neither (the default branch)
     )
     tag: str = ""
+
+    @classmethod
+    def pinned(cls, git: str, sha: str, path: str, follow: Follow) -> SourceSpec:
+        """A source pinned at `sha` that follows `follow` (see Sources.pin_of)."""
+        keys = {follow.key: follow.name} if follow.key in ("branch", "tag") else {}
+        return cls(git, sha, path, **keys)
 
 
 @dataclass

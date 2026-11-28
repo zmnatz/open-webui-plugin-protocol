@@ -36,7 +36,7 @@ from .libraries import BY_NAME, LIBRARIES, VENDORED
 from .manifest import Value, files_of, read_text
 from .openwebui import FunctionMeta, field_of
 from .protocol import VERSION as PROTOCOL_VERSION
-from .sources import GIT_URL, SHA40, Sources, refname
+from .sources import GIT_URL, SHA40, Sources
 from .unbundle import Unbundled, unbundle
 from .versioning import changelog_text
 
@@ -481,29 +481,11 @@ def import_git(
     whole folder when it is an owpp plugin (a plugin.yaml). Nothing is copied."""
     target = parse_git_url(url, path, name)
     git, where = target.git, target.path or "the repository's root"
-    kind = ""
-    if SHA40.fullmatch(target.name):  # a commit is the pin itself, as in the wizard
-        sha = target.name
-        at = "the commit given: `owpp pull` follows the default branch"
-    elif target.name:
-        kind = sources.kind(git, target.name) or ""
-        if not kind:
-            raise OwppError(f"no branch or tag {target.name} in {git}")
-        sha = sources.latest(git, refname(kind, target.name))
-        at = f"{kind} {target.name}"
-    else:
-        sha = sources.latest(git, "HEAD")
-        at = "the default branch"
-    if not sha:
-        raise OwppError(f"could not look up the commit of {target.name or 'HEAD'} in {git}")
+    sha, follow = sources.pin_of(git, target.name)
+    given = SHA40.fullmatch(target.name)  # a commit is the pin itself, as in the wizard
+    at = f"the commit given: `owpp pull` follows {follow.label}" if given else follow.label
     files = sources.files(git, sha, target.path)
-    src = SourceSpec(
-        git,
-        sha,
-        target.path,
-        branch=target.name if kind == "branch" else "",
-        tag=target.name if kind == "tag" else "",
-    )
+    src = SourceSpec.pinned(git, sha, target.path, follow)
     repo = git.rstrip("/").rpartition("/")[2].rpartition(":")[2].removesuffix(".git")
     default_id = Path(target.file).stem if target.file else target.path.rpartition("/")[2] or repo
     plugin_id = _check_id(plugin_id) if plugin_id else to_id(default_id)

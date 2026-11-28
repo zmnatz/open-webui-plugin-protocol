@@ -488,7 +488,7 @@ class TestWizard:
         ]
         code, out, read = wizard(tmp_path, answers, repo=repo, check=False)
         assert code == 0, out
-        assert read.left == [] and repo.looked_up == [(GIT, "v1.2")]
+        assert read.left == [] and repo.looked_up == [(GIT, "refs/tags/v1.2")]
         assert "Stage 6/6 · Review and write" in out and f"v1.2 is commit {SHA}" in out
         m = read_manifest(tmp_path / "viz")
         # The tag it was given is what owpp pull follows.
@@ -524,11 +524,11 @@ class TestWizard:
 
     def test_a_name_it_cannot_tell_is_asked_branch_or_tag(self, tmp_path, monkeypatch):
         answers = [
-            *["", "pinned", "", "git", GIT, "stable", "", "2"],
+            *["", "pinned", "", "git", GIT, "stable", SHA, "", "2"],
             *["y", "", "n", "", "", ""],
         ]
         repo = FakeRepo(GIT, sha=SHA, branches={"stable": SHA})
-        monkeypatch.setattr(repo, "kind", lambda git, name: None)  # the second question fails
+        monkeypatch.setattr(repo, "kind", lambda git, name: None)  # it cannot tell: offline
         code, out, read = wizard(tmp_path, answers, repo=repo, check=False)
         assert code == 0, out
         assert "Is stable a branch or a tag?" in out and read.left == []

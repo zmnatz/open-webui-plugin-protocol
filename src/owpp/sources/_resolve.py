@@ -21,6 +21,7 @@ from ..manifest import (
     text_of,
 )
 from . import _git
+from ._follow import DEFAULT_BRANCH, Follow, follow_of, named
 from ._git import GIT_URL, MAX_SOURCE_BYTES, SHA40, Fetcher, KindOf, Lookup
 from ._project import ProjectFolder
 from ._upstream import is_plugin_source, write_upstream
@@ -233,6 +234,34 @@ class Sources:
         """The commit a branch or tag of `git` points at now (`refs/heads/<branch>`,
         `refs/tags/<tag>`, a name that may be either, or `HEAD`: the default branch)."""
         return self._lookup(git, ref)
+
+    def latest_of(self, manifest: dict) -> str | None:
+        """The commit that what the plugin of `manifest` follows points at now (None when it
+        cannot be looked up), or its pin when it follows nothing."""
+        follow = follow_of(manifest)
+        source = manifest.get("source")
+        source = source if isinstance(source, dict) else {}
+        if follow.ref is None:
+            return text_of(source.get("ref")) or None
+        return self._lookup(text_of(source.get("git")), follow.ref)
+
+    def pin_of(self, git: str, name: str) -> tuple[str, Follow]:
+        """The commit to pin for `name` in `git`, and what the plugin then follows: for "" or
+        `HEAD` the default branch's commit, for a branch or a tag the commit it points at, and
+        for a full commit SHA that commit itself. Refuses anything else."""
+        if SHA40.fullmatch(name):
+            return name, DEFAULT_BRANCH
+        if not name or name == "HEAD":
+            follow = DEFAULT_BRANCH
+        else:
+            kind = self.kind(git, name)
+            if kind not in ("branch", "tag"):
+                raise OwppError(f"no branch or tag {name} in {git}")
+            follow = named(kind, name)
+        sha = self._lookup(git, follow.ref)
+        if not sha or not SHA40.fullmatch(sha):
+            raise OwppError(f"could not look up the commit of {name or 'HEAD'} in {git}")
+        return sha, follow
 
     def kind(self, git: str, name: str) -> str | None:
         """Whether `name` is a "branch" or a "tag" of `git` (a tag wins, as in git); None

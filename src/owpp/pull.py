@@ -21,9 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .errors import OwppError
-from .manifest import follows, plugin_folders, read_manifest, read_text, set_key, text_of
-from .protocol import parse
-from .sources import SHA40, Sources, refname, source_label, upstream_parts
+from .manifest import plugin_folders, read_manifest, read_text, set_key, text_of
+from .sources import SHA40, Sources, follow_of, source_label, upstream_parts
 from .versioning import add_changelog_entry, next_version, set_block_version
 
 
@@ -46,16 +45,6 @@ class Move:
     @property
     def moved(self) -> bool:
         return bool(self.new) and self.new != self.old and not self.error
-
-
-def followed(folder: Path) -> tuple[str, str]:
-    """What the plugin in `folder` follows: what to look up (refname), and how to say it."""
-    manifest = read_manifest(folder)
-    kind, name = follows(
-        manifest["source"], parse(manifest.get("protocol")), folder / "plugin.yaml"
-    )
-    label = {"default": "default branch", "either": name}.get(kind, f"{kind} {name}")
-    return refname(kind, name), label
 
 
 def compare_url(git: str, old: str, new: str) -> str:
@@ -81,9 +70,10 @@ def pull_plugin(
     manifest = read_manifest(folder)
     source = manifest["source"]
     git, old = text_of(source.get("git")), text_of(source.get("ref"))
-    ref, label = followed(folder)
+    # The report has always said "default branch", without "the".
+    label = follow_of(manifest).label.removeprefix("the ")
     move = Move(folder.name, label, old)
-    new = sources.latest(git, ref)
+    new = sources.latest_of(manifest)
     if not new or not SHA40.fullmatch(new):
         move.error = f"could not look up the {label} of {git}"
         return move
