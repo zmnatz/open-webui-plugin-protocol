@@ -17,16 +17,15 @@ What is left is the plugin's own code. Nothing else is changed.
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from .embedding import runtime_data, runtime_start
+from .layout import data_line, read_data, take_blocks
 from .libraries import (
     BY_NAME,
     LIBRARIES,
-    LITERAL,
     VENDORED,
     Library,
     _text,
@@ -34,8 +33,6 @@ from .libraries import (
     to_include,
 )
 
-_HEADER = re.compile(r'\s*"""[\s\S]*?"""\n')
-_FUTURE = re.compile(r"(?:from __future__ import [^\n]+\n)+")
 # What the protocol says to copy: its blocks from their first banner line to their end line.
 _BANNER = re.compile(r"^# =+\n", re.M)
 
@@ -59,53 +56,9 @@ def _lines(lib: Library, n: int = 3) -> str:
 
 def _data(lib: Library, block: str) -> Any:
     """The data `fill` put into a library's block, or None when it has none."""
-    if not lib.placeholder:
-        return None
-    use = next(
-        (
-            line
-            for line in _text(lib).splitlines()
-            if lib.placeholder in line and not line.startswith(f"{lib.placeholder} =")
-        ),
-        None,
-    )
-    if use is None:
-        return None
-    before, _, after = use.partition(lib.placeholder)
-    m = re.search(f"^{re.escape(before)}{LITERAL}{re.escape(after)}$", block, re.M)
-    return json.loads(json.loads(m.group(1))) if m else None
-
-
-def _end_of(code: str, marker: str, start: int) -> int:
-    """The index after the line holding `marker` at or past `start`, or -1."""
-    at = code.find(marker, start)
-    if at < 0:
-        return -1
-    newline = code.find("\n", at)
-    return len(code) if newline < 0 else newline + 1
-
-
-def _linked(code: str, start: int) -> tuple[list[tuple[Library, str]], int]:
-    """The library blocks `link` put at `start` (after the header and any hoisted
-    `from __future__` lines), each as "\\n" + its text, in the catalogue's order."""
-    blocks: list[tuple[Library, str]] = []
-    pos = start
-    remaining = list(LIBRARIES)
-    while remaining:
-        for i, lib in enumerate(remaining):
-            if not code.startswith("\n" + _lines(lib), pos):
-                continue
-            end = _end_of(code, lib.end, pos)
-            block = code[pos:end] if end > 0 else ""
-            others = [o.end for o in LIBRARIES if o is not lib]
-            if block and not any(o in block for o in others):
-                blocks.append((lib, block))
-                pos = end
-                remaining = remaining[i + 1 :]
-                break
-        else:
-            break
-    return blocks, pos
+    line = data_line(_text(lib), lib.placeholder) if lib.placeholder else None
+    m = line.search(block) if line else None
+    return read_data(m) if m else None
 
 
 def _protocol_body(lib: Library) -> str:
@@ -124,18 +77,15 @@ def unbundle(content: str) -> Unbundled:
         data = runtime_data(code[at:])
         tools, skills = data["tools"], data["skills"]
         code = code[:at]
-    header = _HEADER.match(code)
     found: list[str] = []
     data: dict[str, Any] = {}
-    if header:
-        future = _FUTURE.match(code, header.end())
-        start = future.end() if future else header.end()
-        blocks, end = _linked(code, start)
-        for lib, block in blocks:
-            found.append(lib.name)
-            if (value := _data(lib, block)) is not None:
-                data[lib.name] = value
-        code = code[:start] + code[end:]
+    # A library's block is known by its first lines and its end line.
+    blocks, code = take_blocks(code, [(_lines(lib), lib.end) for lib in LIBRARIES])
+    for i, block in blocks:
+        lib = LIBRARIES[i]
+        found.append(lib.name)
+        if (value := _data(lib, block)) is not None:
+            data[lib.name] = value
     for name in VENDORED:
         lib = BY_NAME[name]
         body = _protocol_body(lib)

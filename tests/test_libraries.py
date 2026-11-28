@@ -13,6 +13,7 @@ import owpp.lib
 from owpp.bundle import bundle_function
 from owpp.errors import OwppError
 from owpp.importer import import_code
+from owpp.layout import fill
 from owpp.libraries import (
     BY_NAME,
     FROM_RUNTIME,
@@ -22,7 +23,6 @@ from owpp.libraries import (
     VENDORED,
     closure,
     exports,
-    fill,
     link,
     table,
     wanted,

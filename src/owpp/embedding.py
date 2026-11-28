@@ -8,11 +8,11 @@ from what is written.
 
 from __future__ import annotations
 
-import json
 import re
 from functools import cache
 
-from .libraries import LITERAL, RUNTIME_FILE, fill, json_literal
+from .layout import data_line, fill, json_literal, read_data
+from .libraries import RUNTIME_FILE
 from .manifest import read_text
 
 _PLACEHOLDER = "__PLUGIN_DATA__"
@@ -26,14 +26,8 @@ def _banner() -> str:
 
 @cache
 def _data_line() -> re.Pattern:
-    """The runtime's line that loads its data, matching the literal (group 1) in a bundle."""
-    use = next(
-        line
-        for line in read_text(RUNTIME_FILE).splitlines()
-        if _PLACEHOLDER in line and not line.startswith(f"{_PLACEHOLDER} =")
-    )
-    before, after = use.split(_PLACEHOLDER)
-    return re.compile(f"^{re.escape(before)}{LITERAL}{re.escape(after)}$", re.M)
+    """The runtime's line that loads its data, as it is in a bundle."""
+    return data_line(read_text(RUNTIME_FILE), _PLACEHOLDER)
 
 
 def _find_data(content: str) -> re.Match | None:
@@ -53,7 +47,7 @@ def runtime_data(content: str | None) -> dict:
     """The tool and skills a bundle's runtime holds: {"tools": [...], "skills": [...]}, empty
     for code with no runtime."""
     m = _find_data(content or "")
-    data = json.loads(json.loads(m.group(1))) if m else {}
+    data = read_data(m) if m else {}
     return {"tools": data.get("tools", []), "skills": data.get("skills", [])}
 
 

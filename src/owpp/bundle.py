@@ -40,12 +40,12 @@ from .embedding import embed_runtime
 from .errors import OwppError
 from .events import problem_with
 from .flatten import FILE_TOKEN, flatten
+from .layout import hoist_future
 from .libraries import (
     BY_NAME,
     FROM_RUNTIME,
     LIBRARIES,
     exports,
-    hoist_future,
     link,
     wanted,
 )
