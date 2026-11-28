@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In the guide, only one page now says what `follow: false` and `.owpp/` do, and the other pages link to it ([writing the guide](docs/contributing.md#writing-the-guide), [#157](https://github.com/zmnatz/open-webui-plugin-protocol/issues/157)).
 - The `owpp create` wizard now asks for a git skill's path before its id, and suggests the id that `owpp import` would give it; the path no longer has a default ([the skill id](docs/creating.md#the-skill-id-it-suggests), [#149](https://github.com/zmnatz/open-webui-plugin-protocol/issues/149)).
 - A hand-written value such as `version: 1.10` or `title: 007`, in `function:`, `tool:`, a SKILL.md or an `owpp create --spec` file, is now read as written (before, as `1.1` and `7`, and `--spec` could crash), so a header value written `True` now stays `True` instead of becoming `true` ([`function:`](docs/plugin-format.md#function), [#151](https://github.com/zmnatz/open-webui-plugin-protocol/issues/151)).
 - A `source:` branch or tag that looks like a number or a YAML word, such as `1.10`, `007` or `True`, is now followed as written, and `owpp create` and `owpp import` write it in quotes; before, `owpp pull` could look up another name (`1.1`), and `owpp create --spec` could crash ([what `owpp pull` follows](docs/plugin-format.md#what-owpp-pull-follows), [#151](https://github.com/zmnatz/open-webui-plugin-protocol/issues/151)).

@@ -31,16 +31,16 @@ jobs:
 | Step | Fails when |
 | --- | --- |
 | [`owpp check --strict`](../commands/check.md) | A bundle fails or does not compile, a name is undefined, a manifest is wrong, or there is a warning. |
-| [`owpp test`](../commands/test.md) | The tests of a plugin fail on the [test harness](harness.md). A test that asks a model runs [aimock](harness.md#the-model-aimock) with Node or Docker, which GitHub's runners have. A plugin with code from git needs that code. The job needs the network unless [the cache](#caching-the-git-sources) holds it. Tests that [load stand-ins](kinds.md#code-from-git) need neither. |
+| [`owpp test`](../commands/test.md) | The tests of a plugin fail on the [test harness](harness.md). A test that asks a model runs [aimock](harness.md#the-model-aimock) with Node or Docker, which GitHub's runners have. For a plugin with code from git, see [code from git](kinds.md#code-from-git) and [caching the git sources](#caching-the-git-sources). |
 | [`owpp check --since`](../commands/check.md#a-change-needs-a-new-version) | A plugin changed, but its version did not. The message names the `owpp version` command to run. |
 
 Pin the same owpp version here as in the deploy (`uses: zmnatz/open-webui-plugin-protocol@v0.7.2`). Then the tests use the same bundle as the deploy. The [GitHub Action](../tooling.md#github-action) runs `owpp check` before it deploys, but it does not run the tests.
 
 ## Caching the git sources
 
-The second cache in the example keeps [`.owpp/store/`](../bundling.md#the-owpp-folder). Then a run fetches from git only after a pin changes. Cache `store/` only, because owpp writes `modules/` again from it.
+The second cache in the example keeps `.owpp/store/`. Cache `store/` only. [The `.owpp/` folder](../bundling.md#the-owpp-folder) says what each part holds.
 
-The [GitHub Action](../tooling.md#github-action) keeps the same cache with `cache: "true"`. It is off by default.
+For the same cache in the [GitHub Action](../tooling.md#github-action), use its `cache` input.
 
 **Caution:** A deploy trusts the files in this cache. Any workflow of your repository can write the cache, and owpp cannot tell if the files came from git. Turn the cache on for a deploy only when you trust each workflow. This includes the code that each workflow runs, for example [upstream tests](../commands/test.md#upstream-tests).
 

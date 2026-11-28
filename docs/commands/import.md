@@ -16,11 +16,7 @@ owpp import https://github.com/owner/repo/blob/main/functions/shout.py     # one
 owpp import https://github.com/owner/repo.git --path functions --ref v1.2  # a clone URL
 ```
 
-The code is **pinned, not copied**. `plugin.yaml` gets a [`source:`](../plugin-format.md#source) at one commit: the one that you give, else the current commit of the branch, tag or default branch. If the URL or `--ref` names a branch or tag, `source:` records it, and [`owpp pull`](pull.md) follows it.
-
-The URL or `--ref` can also give a full commit SHA (40 lowercase hex characters). Then `source:` pins that commit and gets [`follow: false`](../plugin-format.md#what-owpp-pull-follows), so `owpp pull` keeps the pin. The command refuses a short SHA, because it reads a short SHA as a branch or tag name.
-
-With no name, or with `HEAD`, `source:` has no `branch:` or `tag:`. Then `owpp pull` follows the [default branch](../plugin-format.md#what-owpp-pull-follows).
+The code is **pinned, not copied**. `plugin.yaml` gets a [`source:`](../plugin-format.md#source) at one commit: the one that you give, else the current commit of the branch, tag or default branch. For the keys that `source:` then gets, see [what `owpp pull` follows](../plugin-format.md#what-owpp-pull-follows). The command refuses a short SHA, because it reads a short SHA as a branch or tag name.
 
 The command looks for these in the folder:
 
@@ -33,7 +29,7 @@ The command looks for these in the folder:
 
 For the function and the tool, the command reads only the `.py` files in the folder itself, not in its subfolders. It also looks for skills in subfolders. For the id of each skill, see [the skill id](../creating.md#the-skill-id-it-suggests). It refuses two functions or two tools in one folder. To choose one function, give the URL of its file.
 
-If there is a tool or a skill but no function, the plugin is an installer: owpp generates the function that installs them. Except for a whole owpp plugin, the folder also gets a README, a CHANGELOG and tests. These are the files that [`owpp create`](create.md) writes for a plugin from git. The tests fetch the pinned files.
+If there is a tool or a skill but no function, the plugin is an installer: owpp generates the function that installs them. Except for a whole owpp plugin, the folder also gets a README, a CHANGELOG and tests. These are the files that [`owpp create`](create.md) writes for a plugin from git ([what it writes](../creating.md#what-it-writes)).
 
 **The tool and skills are private** (admins only), unless you give `--public`. A git page cannot say who can use a tool, so the report tells you to decide. The command also adds no `requires:`.
 

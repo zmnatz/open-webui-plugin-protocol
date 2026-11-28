@@ -4,7 +4,7 @@
 owpp pull [id ...] [--dry-run] [--bump patch|minor|major|none] [--dir FOLDER]
 ```
 
-`owpp pull` moves each plugin taken from git to the latest commit of the branch or tag that it follows. A plugin with a `source:` is pinned to a full commit SHA. Thus the deployed code changes only when the SHA moves, in a change that you review and commit. `owpp pull` makes that change:
+`owpp pull` moves each plugin taken from git to the latest commit of [what it follows](../plugin-format.md#what-owpp-pull-follows). A plugin with a `source:` is pinned to a full commit SHA. Thus the deployed code changes only when the SHA moves, in a change that you review and commit. `owpp pull` makes that change:
 
 ```
 $ owpp pull
@@ -33,7 +33,7 @@ To see first what the move changes on the live instance, run [`owpp deploy --dry
 
 The command reads each plugin with a `source:`, or only the ids that you give. For each one, it does these steps:
 
-1. It finds the latest commit of [what the plugin follows](../plugin-format.md#what-owpp-pull-follows) with `git ls-remote`. A plugin with `follow: false` keeps its pin. The command reports it as `pinned, follows nothing`.
+1. It finds the latest commit of what the plugin follows with `git ls-remote`. For `follow: false`, see [what `owpp pull` follows](../plugin-format.md#what-owpp-pull-follows).
 2. It reads the files that the plugin takes, at the pinned commit and at the latest one. It lists each file that was **changed**, **added** or **removed**, including each file under a `dir:`. For GitHub, it adds a compare link.
 3. It writes the new SHA in the `ref:` line of `plugin.yaml`, and keeps every comment and the layout. If there is no `ref:` yet, it adds one after `git:`. This first pin shows `pinned to <sha>` and, for GitHub, a link to the files.
 4. If the files changed, it gives the plugin a new version (`--bump`). It also adds a `CHANGELOG.md` entry that names the commits and the files.

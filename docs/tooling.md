@@ -71,7 +71,7 @@ More CI examples:
 
 `uv run pytest -n auto` runs the tests of owpp, in `tests/`. `uv run owpp test --dir examples/plugins -- -n auto` runs the tests of each example plugin, in `examples/plugins/<id>/tests/`, as a plugin repository runs them. `-n auto` runs the tests in parallel: each worker starts its own Open-WebUI. The [test catalogue](reference/test-catalogue.md#the-librarys-own-tests) says what each file in `tests/` covers.
 
-In these tests, stand-ins take the place of git sources, so they need no network. `owpp check` compiles the real code that it fetches.
+In these tests, [stand-ins](testing/kinds.md#code-from-git) take the place of git sources. `owpp check` compiles the real code.
 
 ### Testing your own plugins
 

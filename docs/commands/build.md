@@ -6,7 +6,7 @@ owpp build [id ...] [--out FOLDER] [--latest] [--dir FOLDER]
 
 `owpp build` bundles the plugins into a folder, the **build**. [`owpp deploy --from`](deploy.md#deploying-a-build) deploys that folder, possibly on a different machine:
 
-- Make the build where owpp can get the plugins' [git sources](../bundling.md#git-sources). For example, use CI with `git` and the network.
+- Make the build where owpp can get the plugins' [git sources](../bundling.md#git-sources).
 - Deploy it where owpp can reach the instance. That machine needs no copy of your repository, no `git` and no access to the source repositories.
 
 ```
@@ -25,7 +25,7 @@ The folder holds these two files for each plugin:
 | `<id>.py` | The bundle that Open-WebUI stores, as [`owpp bundle`](bundle.md) prints it. |
 | `<id>.json` | The other data that the deploy needs: the function's type, name, description, `global`, valves, source commits and `requires:`. It also holds a digest of the bundle, so the deploy refuses an edited bundle. |
 
-It also holds `build.json`. That file records the owpp version, the plugin ids, and whether the build holds every plugin. For a `--latest` build, it also records the commits. A `--latest` build uses the commit that [each plugin follows](../plugin-format.md#what-owpp-pull-follows), or the pin for a plugin with `follow: false`.
+It also holds `build.json`. That file records the owpp version, the plugin ids, and whether the build holds every plugin. For a `--latest` build, it also records the commits. For the commit that such a build takes for each plugin, see [what `owpp pull` follows](../plugin-format.md#what-owpp-pull-follows).
 
 These rules apply to a build:
 

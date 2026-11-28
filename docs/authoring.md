@@ -39,7 +39,7 @@ A **filter** that serves HTTP routes (Excalidraw) mounts them when the filter lo
 9. **Own only what you made.** Mark what a sync writes (`managed_by`), and change only those objects.
 10. **Log with a fixed prefix** (`"My Plugin: ..."`), so that you can find the lines of a plugin.
 11. **Make a public route only when you must.** [Public is deliberate](#public-is-deliberate) gives the rules.
-12. **Pin third-party code** by full commit SHA, and review it before the SHA moves. `owpp pull` moves the SHA, and you review and commit the change.
+12. **Pin third-party code** by full commit SHA, and review it before the SHA moves ([upgrade a plugin](commands/pull.md#upgrade-a-plugin)).
 
 ### Public is deliberate
 
