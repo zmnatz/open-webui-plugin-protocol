@@ -43,7 +43,7 @@ from .create import (
 )
 from .errors import OwppError
 from .events import KNOWN_EVENTS, problem_with
-from .sources import GIT_URL, SHA40, Sources
+from .sources import DEFAULT_BRANCH, GIT_URL, SHA40, Sources
 from .testing import pin
 
 DOCS = "https://docs.openwebui.com/features/extensibility/"
@@ -558,29 +558,29 @@ def stage_repository(p: Prompter, sources: Sources) -> SourceSpec:
         ),
     )
     ref = p.ask("Branch, tag or commit SHA", "main", check=lambda t: _need(t, "a ref"))
-    sha = sources.latest(git, ref)
-    if sha:
-        p.done(f"{ref} is commit {sha}")
-    else:
+    try:
+        sha, follow = sources.pin_of(git, ref)
+    except OwppError:
         p.warn(f"could not look up {ref} in {git} (offline, private, or no such ref)")
         sha = p.ask(
             "Full 40-character commit SHA",
             check=lambda t: None if SHA40.fullmatch(t) else "40 lowercase hex characters",
         )
+        follow = DEFAULT_BRANCH if ref == "HEAD" else None
+    else:
+        p.done(f"{ref} is commit {sha}")
     path = p.ask(
         "Folder in the repository the files are in (Enter for the root)",
         check=lambda t: _repo_path(t) if t else None,
     )
-    if SHA40.fullmatch(ref) or ref == "HEAD":  # owpp pull follows the default branch
-        return SourceSpec(git, sha, path.strip("/"))
-    kind = sources.kind(git, ref)
-    if kind not in ("branch", "tag"):
+    if follow is None:  # offline: what the name is cannot be looked up
         kind = p.choose(
             f"Is {ref} a branch or a tag? (owpp pull follows it)",
             [("branch", "a branch"), ("tag", "a tag")],
             "branch",
         )
-    return SourceSpec(git, sha, path.strip("/"), **{kind: ref})
+        return SourceSpec(git, sha, path.strip("/"), **{kind: ref})
+    return SourceSpec.pinned(git, sha, path.strip("/"), follow)
 
 
 def stage_take(p: Prompter, plugin_id: str, title: str, src: SourceSpec) -> dict:

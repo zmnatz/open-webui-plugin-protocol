@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A `source:` can say `follow: false`: `owpp pull` then keeps the pin and reports `pinned, follows nothing`, and `--latest` builds and dry runs use the pinned commit. `owpp import` and the `owpp create` wizard write it when you give them a full commit SHA; given `HEAD` or no name, both follow the default branch, and `owpp import` now accepts `HEAD`. An existing `source:` with no `branch:`, `tag:` or `follow:` still follows the default branch ([what `owpp pull` follows](docs/plugin-format.md#what-owpp-pull-follows), [#136](https://github.com/zmnatz/open-webui-plugin-protocol/issues/136)).
 - owpp keeps what it takes from git in `.owpp/` beside the plugins folder, so it fetches a pinned file once and needs no network for it after that; the folder ignores itself, and you should add `.owpp/` to your `.gitignore` too ([the `.owpp/` folder](docs/bundling.md#the-owpp-folder), [#147](https://github.com/zmnatz/open-webui-plugin-protocol/issues/147)).
 - The GitHub Action keeps `.owpp/store/` between runs with its new input `cache: "true"` ([caching the git sources](docs/testing/ci.md#caching-the-git-sources)).
 - owpp refuses a file in `.owpp/` that was changed after owpp wrote it, and a `.owpp/` that git tracks ([troubleshooting](docs/troubleshooting.md#a-file-in-owpp-was-changed)).

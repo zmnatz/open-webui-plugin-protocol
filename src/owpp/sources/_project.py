@@ -52,7 +52,7 @@ class ProjectFolder:
         self._unwritable = False
 
     def holds(self, folder: Path) -> bool:
-        """Whether `folder` is a plugin of this plugins folder (not of a temporary copy)."""
+        """Whether `folder` is a plugin of this plugins folder (not of a folder elsewhere)."""
         return folder.resolve().parent == self.plugins
 
     def fetcher(self, fetch: Fetcher) -> Fetcher:

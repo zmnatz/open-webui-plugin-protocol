@@ -35,7 +35,7 @@ from .errors import OwppError
 from .events import problem_with
 from .imports import add_lib_imports
 from .protocol import VERSION as PROTOCOL_VERSION
-from .sources import GIT_URL, SHA40, TRACK
+from .sources import GIT_URL, SHA40, TRACK, Follow
 from .versioning import changelog_text
 
 CLASS = {"event": "Event", "filter": "Filter", "action": "Action", "pipe": "Pipe"}
@@ -103,6 +103,24 @@ class SourceSpec:
         ""  # what `owpp pull` follows: a branch, or a tag, or neither (the default branch)
     )
     tag: str = ""
+    follow: bool = True  # False: `owpp pull` keeps the pin (`follow: false`)
+
+    @classmethod
+    def pinned(cls, git: str, sha: str, path: str, follow: Follow) -> SourceSpec:
+        """A source pinned at `sha` that follows `follow` (see Sources.pin_of)."""
+        if follow.ref is None:
+            return cls(git, sha, path, follow=False)
+        keys = {follow.key: follow.name} if follow.key in ("branch", "tag") else {}
+        return cls(git, sha, path, **keys)
+
+    @property
+    def keys(self) -> list[str]:
+        """The `source:` lines that say what `owpp pull` follows, as plugin.yaml has them."""
+        return (
+            [f"  branch: {self.branch}"] * bool(self.branch)
+            + [f"  tag: {self.tag}"] * bool(self.tag)
+            + ["  follow: false"] * (not self.follow)
+        )
 
 
 @dataclass
@@ -278,6 +296,10 @@ def _validate_source(spec: PluginSpec) -> None:
         raise OwppError("the commit must be a full 40-character SHA (a branch or tag can move)")
     if src.branch and src.tag:
         raise OwppError("follow a branch or a tag, not both")
+    if not isinstance(src.follow, bool):
+        raise OwppError("follow is true or false (false: owpp pull keeps the commit)")
+    if not src.follow and (src.branch or src.tag):
+        raise OwppError("a source that follows nothing (follow: false) has no branch or tag")
     for kind, name in (("branch", src.branch), ("tag", src.tag)):
         if name and not TRACK.fullmatch(name):
             raise OwppError(f"{kind} must be a branch or tag name")
@@ -712,8 +734,7 @@ def render_manifest(spec: PluginSpec) -> str:
             "source:",
             f"  git: {_yaml(src.git)}",
             f"  ref: {src.ref}",
-            *([f"  branch: {src.branch}"] if src.branch else []),
-            *([f"  tag: {src.tag}"] if src.tag else []),
+            *src.keys,
             f"  path: {_yaml(src.path) if src.path else _py('')}",
         ]
     out.append("function:")
@@ -1064,15 +1085,21 @@ def render_readme(spec: PluginSpec) -> str:
             "## Source",
             "",
             f"From {src.git}{f' (`{src.path}`)' if src.path else ''}, pinned to commit `{src.ref}`.",
-            f"To upgrade: `owpp pull {spec.id}` moves `ref` in plugin.yaml to the latest commit of "
-            + (
-                f"branch `{src.branch}`"
-                if src.branch
-                else f"tag `{src.tag}`"
-                if src.tag
-                else "the default branch"
-            )
-            + " and lists the files that changed.",
+            (
+                f"`owpp pull {spec.id}` keeps this commit (`follow: false`). To upgrade, change "
+                "`ref` in plugin.yaml, or remove `follow: false` and run `owpp pull`."
+                if not src.follow
+                else f"To upgrade: `owpp pull {spec.id}` moves `ref` in plugin.yaml to the latest "
+                "commit of "
+                + (
+                    f"branch `{src.branch}`"
+                    if src.branch
+                    else f"tag `{src.tag}`"
+                    if src.tag
+                    else "the default branch"
+                )
+                + " and lists the files that changed."
+            ),
             "Review the upstream diff before committing it: this code runs with admin rights in Open-WebUI.",
         ]
     settings = []

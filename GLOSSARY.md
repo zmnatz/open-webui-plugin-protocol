@@ -6,6 +6,14 @@ A plugins folder in git, bundled into the single-file functions Open-WebUI store
 
 ### Code taken from git
 
+**Pin**:
+The one commit a plugin's `source:` takes its code at. Only a reviewed change to `plugin.yaml` moves it.
+_Avoid_: lock, version, ref
+
+**Follows**:
+What `owpp pull` moves a pin to the latest commit of: a branch, a tag, the default branch, or nothing.
+_Avoid_: tracks
+
 **Sources**:
 Everything one run reads from git for its plugins: the files each `source:` names, at pinned commits, each read once and fetched only when `.owpp/` does not hold it; also the commit a branch or tag points at, and which of the two a name is.
 _Avoid_: remote, checkout

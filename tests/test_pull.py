@@ -151,6 +151,21 @@ class TestSync:
         with pytest.raises(OwppError, match=message):
             run(plugins(follow))
 
+    def test_follow_false_keeps_the_pin(self, plugins):
+        d = plugins("follow: false")
+        before = (d / "viz" / "plugin.yaml").read_text()
+        code, out, looked_up = run(d)
+        assert code == 0 and f"ok    viz: pinned, follows nothing, {OLD[:7]}" in out
+        assert looked_up == []
+        assert (d / "viz" / "plugin.yaml").read_text() == before
+
+    def test_follow_false_with_no_pin_fails(self, plugins):
+        d = plugins("follow: false")
+        path = d / "viz" / "plugin.yaml"
+        path.write_text(path.read_text().replace(f"ref: {OLD}", "ref: ''"))
+        code, out, _ = run(d)
+        assert code == 1 and "FAIL  viz: it follows nothing (`follow: false`)" in out
+
     def test_dry_run_writes_nothing(self, plugins):
         d = plugins()
         before = (d / "viz" / "plugin.yaml").read_text()

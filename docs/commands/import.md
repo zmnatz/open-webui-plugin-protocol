@@ -18,9 +18,9 @@ owpp import https://github.com/owner/repo.git --path functions --ref v1.2  # a c
 
 The code is **pinned, not copied**. `plugin.yaml` gets a [`source:`](../plugin-format.md#source) at one commit: the one that you give, else the current commit of the branch, tag or default branch. If the URL or `--ref` names a branch or tag, `source:` records it, and [`owpp pull`](pull.md) follows it.
 
-The URL or `--ref` can also give a full commit SHA (40 lowercase hex characters). Then `source:` pins that commit and has no `branch:` or `tag:`. The command refuses a short SHA, because it reads a short SHA as a branch or tag name.
+The URL or `--ref` can also give a full commit SHA (40 lowercase hex characters). Then `source:` pins that commit and gets [`follow: false`](../plugin-format.md#what-owpp-pull-follows), so `owpp pull` keeps the pin. The command refuses a short SHA, because it reads a short SHA as a branch or tag name.
 
-**Caution:** [`owpp pull`](pull.md) moves a pin without `branch:` or `tag:` to the latest commit of the [default branch](../plugin-format.md#source).
+With no name, or with `HEAD`, `source:` has no `branch:` or `tag:`. Then `owpp pull` follows the [default branch](../plugin-format.md#what-owpp-pull-follows).
 
 The command looks for these in the folder:
 
@@ -96,6 +96,6 @@ The import does not copy the valves, because they can hold keys or passwords. Th
 | `--client-key PEM` | With `--instance`: as for [`owpp deploy`](deploy.md#options). |
 | `--id ID` | The plugin's id. Default: the instance's id, or a name from the file or folder (the repository's name for its root). In a name, hyphens become underscores. |
 | `--path FOLDER` | With a clone URL: the folder in the repository. |
-| `--ref BRANCH\|TAG\|SHA` | With a clone URL: the branch or tag to pin and follow, or a full commit SHA to pin. Default: the default branch. |
+| `--ref BRANCH\|TAG\|SHA` | With a clone URL: the branch or tag to pin and follow, or a full commit SHA to pin with `follow: false`. Default: the default branch. |
 | `--public` | With a git URL: give every user the tool and skills that the plugin installs (`access: public`). |
 | `--dir FOLDER` | The plugins folder. Default [`$OWPP_PLUGINS_DIR`](../environment-variables.md#owpp_plugins_dir), else `./plugins`. |

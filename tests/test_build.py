@@ -136,6 +136,92 @@ class TestRoot:
         assert roots == {"local": None, "loose": None, "whole": None}
 
 
+NEW = "b" * 40
+TAKERS = ("up", "fresh", "same", "gone", "kept")  # plugins that take their tool from git, by path
+UP_AT = {  # what the repository holds at each commit
+    sha: {
+        **{f"{p}/tool.py": f"class Tools:\n    x = {n}\n" for p in TAKERS},
+        "whole/plugin.yaml": "function: {title: Whole}\n",
+        "whole/function.py": f"class Filter:\n    x = {n}\n",
+    }
+    for sha, n in ((SHA, 1), (NEW, 2))
+}
+
+
+def taker(path: str, ref: str, follow: str) -> dict:
+    manifest = SOURCED.replace("path: up", f"path: {path}{follow}").replace(SHA, ref)
+    return {f"{path}/plugin.yaml": manifest, f"{path}/function.py": "class Filter:\n    pass\n"}
+
+
+def latest_tree(ref: str, fresh: str) -> dict:
+    """A plugins folder of every kind of plugin, pinned at `ref` (`fresh` pins `fresh`, and
+    `same`, `gone` and `kept` stay at SHA)."""
+    return {
+        "loose.py": FILTER,
+        "local/plugin.yaml": "function: {title: Local}\n",
+        "local/function.py": "class Filter:\n    pass\n",
+        **taker("up", ref, ", branch: main"),
+        **taker("fresh", f"'{fresh}'", ""),
+        **taker("same", SHA, ", branch: same"),
+        **taker("gone", SHA, ", branch: nope"),
+        **taker("kept", SHA, ", follow: false"),
+        "whole/plugin.yaml": (
+            f"source: {{git: {GIT}, ref: {ref}, path: whole, tag: v1, plugin: true}}\n"
+        ),
+    }
+
+
+def bundles(build: Build) -> dict:
+    """What a build deploys, plugin by plugin (not where it was bundled from)."""
+    return {f.id: {k: v for k, v in asdict(f).items() if k != "root"} for f in build.files}
+
+
+def snapshot(folder):
+    return {
+        p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()
+    }
+
+
+class TestLatest:
+    """A build at the latest commits bundles what `owpp pull` would pin, and writes nothing."""
+
+    def repo(self):
+        return FakeRepo(
+            GIT, commits=UP_AT, branches={"main": NEW, "same": SHA}, tags={"v1": NEW}, head=NEW
+        )
+
+    def test_it_bundles_what_a_pull_would_pin_with_a_note_for_each_source(self, tmp_path):
+        plugins = write_tree(tmp_path / "project" / "plugins", latest_tree(SHA, ""))
+        before = snapshot(tmp_path / "project")
+        repo = self.repo()
+        with Sources(repo.fetch, repo.lookup, repo.kind, plugins=plugins) as sources:
+            made = build_plugins(plugins, sources, latest=True)
+        pulled = write_tree(tmp_path / "pulled", latest_tree(NEW, NEW))
+        with self.repo().sources() as sources:
+            expected = build_plugins(pulled, sources)
+        assert bundles(made) == bundles(expected)
+        assert "x = 2" in bundles(made)["whole"]["content"]
+        assert {f.root for f in made.files} == {None}
+        assert made.latest == {
+            f"{GIT} up": f"latest of branch main; plugin.yaml pins {SHA[:7]}",
+            f"{GIT} fresh": "latest of the default branch; plugin.yaml pins nothing yet",
+            f"{GIT} same": "latest of branch same, as pinned",
+            f"{GIT} gone": "could not look up branch nope: the pinned commit",
+            f"{GIT} kept": "follows nothing, as pinned",
+            f"{GIT} whole": f"latest of tag v1; plugin.yaml pins {SHA[:7]}",
+        }
+        after = snapshot(tmp_path / "project")
+        assert {p: v for p, v in after.items() if not p.startswith(".owpp/")} == before
+        assert not any(p.startswith(".owpp/modules/") for p in after)
+
+    def test_it_makes_no_copy_of_the_plugins_folder(self, tmp_path, monkeypatch):
+        plugins = write_tree(tmp_path / "plugins", latest_tree(SHA, ""))
+        monkeypatch.setattr("shutil.copytree", lambda *a, **k: pytest.fail("copied a folder"))
+        with self.repo().sources() as sources:
+            made = build_plugins(plugins, sources, latest=True)
+        assert "x = 2" in bundles(made)["up"]["content"]
+
+
 class TestReadingABuild:
     def test_a_build_by_another_owpp_version_is_refused(self, plugins, tmp_path):
         out = built(plugins, tmp_path / "dist")

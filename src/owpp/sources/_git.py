@@ -11,7 +11,8 @@ import tempfile
 from collections.abc import Callable
 
 from ..errors import OwppError
-from ..manifest import TRACK, Value, file_value
+from ..manifest import Value, file_value
+from ._follow import TRACK
 
 # (git URL, commit SHA, paths) -> {path: content}. A path ending in "/" is a directory: every
 # file under it is returned, keyed by its full path.
@@ -44,11 +45,6 @@ def pick_sha(ls_remote: str, ref: str) -> str | None:
     else:
         names = [f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", f"refs/heads/{ref}"]
     return next((found[n] for n in names if n in found), None)
-
-
-def refname(kind: str, name: str) -> str:
-    """What to look up for a plugin that follows (kind, name) (see manifest.follows)."""
-    return {"branch": f"refs/heads/{name}", "tag": f"refs/tags/{name}"}.get(kind, name)
 
 
 def kind_in(ls_remote: str, name: str) -> str | None:
