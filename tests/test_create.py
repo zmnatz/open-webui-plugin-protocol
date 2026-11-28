@@ -27,6 +27,7 @@ from owpp.create import (
     write_plugin,
 )
 from owpp.errors import OwppError
+from owpp.importer import import_git
 from owpp.imports import missing_lib_imports
 from owpp.libraries import exports
 from owpp.lint import lint_plugin
@@ -483,7 +484,7 @@ class TestWizard:
             *["", "viz", "", "git"],
             *[GIT, "v1.2", "plugins/viz"],  # repository, tag, folder
             *["", "", "", "", ""],  # no function; take a tool: tool.py, id viz, public
-            *["y", "visualize", "", ""],  # a skill: id, folder, public
+            *["y", "skills/visualize", "visualize", ""],  # a skill: folder, id, public
             "",  # another? no
             *["", "", "", ""],  # header
             "",  # write
@@ -497,6 +498,80 @@ class TestWizard:
         assert m["source"] == {"git": GIT, "ref": SHA, "path": "plugins/viz", "tag": "v1.2"}
         assert m["tool"] == {"id": "viz", "file": "tool.py", "access": "public"}
         assert m["skills"] == {"visualize": {"dir": "skills/visualize", "access": "public"}}
+
+    def test_the_skill_ids_it_suggests_are_the_ones_import_gives(self, tmp_path):
+        files = {
+            "p/skills/named/SKILL.md": "---\nname: Draws Things!\n---\n",
+            "p/skills/Un Named/SKILL.md": "no front matter\n",
+            "p/SKILL.md": "at the root of the folder\n",
+        }
+        repo = FakeRepo(GIT, files, sha=SHA, branches={"main": SHA}, head=SHA)
+        answers = [
+            *["", "viz", "", "git", GIT, "main", "p", "", "n"],  # no function, no tool
+            *["y", "skills/named", "", ""],  # a skill: folder, the id suggested, public
+            *["y", "skills/Un Named", "", ""],
+            *["y", "SKILL.md", "", ""],
+            "",  # another? no
+            *["", "", "", "", ""],  # the header, write
+        ]
+        code, out, read = wizard(tmp_path / "wizard", answers, repo=repo, check=False)
+        assert code == 0, out
+        assert read.left == []
+        with repo.sources() as sources:
+            # Import skips skills inside a skill's folder, so it reads the two folders alone.
+            imported = [
+                import_git(tmp_path / str(i), GIT, sources=sources, path=path).folder
+                for i, path in enumerate(["p/skills", "p"])
+            ]
+        taken = read_manifest(tmp_path / "wizard" / "viz")["skills"]
+        assert list(taken) == ["draws-things", "un-named", "skill"]
+        assert set(read_manifest(imported[0])["skills"]) == {"draws-things", "un-named"}
+        assert set(read_manifest(imported[1])["skills"]) == {"skill"}
+
+    def test_a_typed_skill_id_replaces_the_suggested_one(self, tmp_path):
+        repo = git_repo()
+        repo.commits[SHA]["draw.md"] = "---\nname: draw\n---\n"
+        answers = [
+            *["", "viz", "", "git", GIT, "main", "", "", "n"],
+            *["y", "draw.md", "sketch", ""],
+            *["", "", "", "", "", ""],  # no more skills, the header, write
+        ]
+        code, out, read = wizard(tmp_path, answers, repo=repo, check=False)
+        assert code == 0, out
+        assert any("[draw]" in q for q in read.asked)
+        skills = read_manifest(tmp_path / "viz")["skills"]
+        assert skills == {"sketch": {"file": "draw.md", "access": "public"}}
+
+    @pytest.mark.parametrize("failure", ["not there", "no git"])
+    def test_a_skill_it_cannot_read_gets_its_folders_name(self, tmp_path, monkeypatch, failure):
+        repo = git_repo()
+        if failure == "no git":
+
+            def fetch(*_):
+                raise OwppError("offline")
+
+            monkeypatch.setattr(repo, "fetch", fetch)
+        answers = [
+            *["", "viz", "", "git", GIT, "main", "", "", "n"],
+            *["y", "skills/visualize/", "", ""],
+            *["", "", "", "", "", ""],  # no more skills, the header, write
+        ]
+        code, out, read = wizard(tmp_path, answers, repo=repo, check=False)
+        assert code == 0, out
+        assert "could not read skills/visualize/SKILL.md" in out
+        assert list(read_manifest(tmp_path / "viz")["skills"]) == ["visualize"]
+
+    def test_a_suggested_id_that_is_taken_is_not_offered(self, tmp_path):
+        answers = [
+            *["", "viz", "", "git", GIT, "main", "", "", "n"],
+            *["y", "a/draw", "", ""],
+            *["y", "b/draw", "", "draw2", ""],  # Enter alone is refused
+            *["", "", "", "", "", ""],  # no more skills, the header, write
+        ]
+        code, out, read = wizard(tmp_path, answers, check=False)
+        assert code == 0, out
+        assert read.left == []
+        assert list(read_manifest(tmp_path / "viz")["skills"]) == ["draw", "draw2"]
 
     def test_from_git_it_can_take_the_function_itself(self, tmp_path):
         answers = [

@@ -126,9 +126,20 @@ For code that is already in a repository, you can also use [`owpp import <URL>`]
 | 1. Name the plugin | The id and the title |
 | 2. Where the code lives | git |
 | 3. The repository | The URL: https, ssh or `user@host:path`, never a local path. Then a branch, a tag or a commit, and the folder in the repository that has the files ([below](#how-it-pins-a-branch-or-tag)) |
-| 4. What it takes | The function itself (its file, taken as it is, with its header). A tool (its file and id). Skills (the id of each skill, and its folder or its `SKILL.md`). `access: public` for the tool and for each skill |
+| 4. What it takes | The function itself (its file, taken as it is, with its header). A tool (its file and id). Skills (for each one, its folder or its `SKILL.md`, then its [id](#the-skill-id-it-suggests)). `access: public` for the tool and for each skill |
 | 5. Describe it, or Global? | Without the function, the plugin is an installer, and the wizard asks for its header. With the function, the header comes from the file. Then the only question is if the function is global (filters and actions only) |
 | 6. Review and write | Yes or no |
+
+### The skill id it suggests
+
+The wizard suggests an id for each skill. It is the id that [`owpp import`](commands/import.md) gives the same skill:
+
+1. owpp takes the `name` in the front matter of the skill's `SKILL.md`.
+2. Without a `name`, it takes the name of the skill's folder.
+3. A `SKILL.md` at the root of the plugin's folder, without a `name`, gets the id `skill`.
+4. owpp changes the text to lowercase, and each run of other characters to a hyphen. It keeps `_`.
+
+Press Enter to take the id, or type another one. If owpp cannot read the file, the wizard tells you, and uses the folder name. The wizard suggests no id when it cannot make one, or when another skill has it.
 
 ### How it pins a branch or tag
 
