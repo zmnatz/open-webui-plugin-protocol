@@ -23,7 +23,7 @@ from typing import Any
 from . import __version__
 from .bundle import FunctionFile
 from .errors import OwppError
-from .openwebui import FunctionMeta
+from .meta import FunctionMeta
 
 FORMAT = 2
 INDEX = "build.json"

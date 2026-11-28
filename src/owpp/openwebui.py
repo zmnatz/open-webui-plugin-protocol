@@ -96,47 +96,7 @@ def replace_imports(content: Any) -> str:
     )
 
 
-@dataclass(frozen=True)
-class FunctionMeta:
-    """What the deploy stores in a function's `meta`, and what `owpp import --instance` reads
-    back: the ownership marker, the description the UI shows, the commit of each git source it
-    was deployed from, and what plugin.yaml requires of the instance. `requires` is None when
-    it was never recorded (a function made by hand, or deployed by an owpp from before it)."""
-
-    managed_by: str = ""
-    description: str = ""
-    sources: dict = field(default_factory=dict)
-    requires: dict | None = None
-
-    @classmethod
-    def of(cls, function: Any) -> FunctionMeta:
-        """The meta of a function as Open-WebUI returns it."""
-        return cls.from_stored(field_of(function, "meta"))
-
-    @classmethod
-    def from_stored(cls, meta: Any) -> FunctionMeta:
-        """The meta from its stored form (stored()): a function's `meta`, or a build's."""
-        meta = meta if isinstance(meta, dict) else {}
-        requires = meta.get("requires")
-        return cls(
-            managed_by=meta.get("managed_by") or "",
-            description=meta.get("description") or "",
-            sources=meta.get("sources") or {},
-            requires=requires if isinstance(requires, dict) else None,
-        )
-
-    def stored(self) -> dict:
-        """The meta as it is sent. An update replaces meta, so it is always sent whole."""
-        meta: dict = {"description": self.description, "managed_by": self.managed_by}
-        if self.sources:
-            meta["sources"] = self.sources
-        meta["requires"] = self.requires or {}
-        return meta
-
-    def same_as(self, other: FunctionMeta) -> bool:
-        """Whether a deploy of `other` would store the same meta as this. A `requires` never
-        recorded (None) is the same as none required ({}), so the function is not updated for it."""
-        return self.stored() == other.stored()
+from .meta import FunctionMeta  # noqa: E402
 
 
 # ---- the API -------------------------------------------------------------------------------

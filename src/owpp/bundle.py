@@ -61,7 +61,8 @@ from .manifest import (
     read_text,
     text_of,
 )
-from .openwebui import MANAGED_BY, FunctionMeta
+from .meta import FunctionMeta, function_meta
+from .openwebui import MANAGED_BY
 from .sources import ResolvedPlugin, Sources, upstream_parts
 
 NOTE = "Git-controlled: edits made here are overwritten on the next deploy."
@@ -734,18 +735,6 @@ class FunctionFile:
     root: Path | None = None
 
 
-def function_meta(content: str, plugin: ResolvedPlugin | None = None) -> FunctionMeta:
-    """The meta a deploy stores with a function, under its default ownership marker: the
-    header's description behind the note the UI shows and, for a plugin folder, the commits its
-    sources were pinned to and what its manifest `requires:`."""
-    description = " ".join(text_of(parse_frontmatter(content).get("description")).split())
-    requires = plugin.manifest.get("requires") if plugin else None
-    return FunctionMeta(
-        managed_by=MANAGED_BY,
-        description=f"{NOTE} {description}" if description else NOTE,
-        sources=dict(plugin.pins) if plugin else {},
-        requires=dict(requires) if isinstance(requires, dict) else {},
-    )
 
 
 def _make_item(
@@ -756,6 +745,7 @@ def _make_item(
     valves: dict | None = None,
     global_: bool | None = None,
     plugin: ResolvedPlugin | None = None,
+    root: Path | None = None,
 ) -> FunctionFile:
     check_frontmatter(file, content)
     meta = parse_frontmatter(content)
@@ -782,6 +772,7 @@ def _make_item(
         valves=valves,
         name=text_of(coalesce(meta.get("title"), id)),
         meta=function_meta(content, plugin),
+        root=root,
     )
 
 
@@ -839,6 +830,6 @@ def function_file(
         if isinstance(declared, bool) and upstream_parts(plugin.manifest).function
         else None,
         plugin=plugin,
+        root=None if plugin.temporary else plugin.root,
     )
-    item.root = None if plugin.temporary else plugin.root
     return item
