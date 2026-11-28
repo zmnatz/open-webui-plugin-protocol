@@ -37,7 +37,18 @@ from .imports import add_lib_imports
 from .libraries import to_include
 from .sources import GIT_URL, SHA40, TRACK, Follow
 from .versioning import changelog_text
-from .writer import Comment, Entry, Key, Manifest, Section, check_id, flow, scalar, write_folder
+from .writer import (
+    Comment,
+    Entry,
+    Key,
+    Manifest,
+    Section,
+    check_id,
+    flow,
+    ref_name,
+    scalar,
+    write_folder,
+)
 
 CLASS = {"event": "Event", "filter": "Filter", "action": "Action", "pipe": "Pipe"}
 CODE_TYPES = tuple(CLASS)
@@ -133,8 +144,8 @@ class SourceSpec:
                 Key("git", scalar(self.git)),
                 Key("ref", self.ref),
                 # What `owpp pull` follows.
-                *([Key("branch", self.branch)] if self.branch else []),
-                *([Key("tag", self.tag)] if self.tag else []),
+                *([Key("branch", ref_name(self.branch))] if self.branch else []),
+                *([Key("tag", ref_name(self.tag))] if self.tag else []),
                 *([] if self.follow else [Key("follow", "false")]),
                 Key("path", scalar(self.path) if self.path else flow("")),
                 *more,

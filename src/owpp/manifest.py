@@ -55,6 +55,35 @@ def parse_yaml(text: str) -> Any:
     return yaml.load(text, Loader=_Loader)  # noqa: S506 (a SafeLoader subclass)
 
 
+# `source:` keys that name a git ref: text as written, whatever it looks like.
+_REF_NAMES = ("branch", "tag", "track")
+
+
+def parse_manifest(text: str) -> Any:
+    """parse_yaml for a plugin.yaml, or a `--spec` file: a branch or tag of `source:` is the text
+    written there (`tag: 1.10` is "1.10", not the number 1.1). One left empty, or `null`, is none."""
+    loader = _Loader(text)
+    try:
+        document = loader.get_single_node()
+        if document is None:
+            return None
+        for source in _values(loader, document, ("source",)):
+            for name in _values(loader, source, _REF_NAMES):
+                if isinstance(name, yaml.ScalarNode) and name.tag != "tag:yaml.org,2002:null":
+                    name.tag = "tag:yaml.org,2002:str"
+        return loader.construct_document(document)
+    finally:
+        loader.dispose()
+
+
+def _values(loader: _Loader, node: yaml.Node, keys: tuple[str, ...]) -> list[yaml.Node]:
+    """The nodes a mapping node has under `keys`, `<<:` merges included."""
+    if not isinstance(node, yaml.MappingNode):
+        return []
+    loader.flatten_mapping(node)
+    return [value for key, value in node.value if key.value in keys]
+
+
 def read_text(path: Path | str) -> str:
     """UTF-8 text with no newline translation, so a bundle is the same on every OS."""
     return Path(path).read_bytes().decode("utf-8")
@@ -155,7 +184,7 @@ def check_sourced_plugin(path: Path | str, manifest: dict) -> None:
 def read_manifest(folder: Path | str) -> dict:
     path = Path(folder) / "plugin.yaml"
     try:
-        manifest = parse_yaml(read_text(path))
+        manifest = parse_manifest(read_text(path))
     except yaml.YAMLError as e:
         raise OwppError(f"{path}: not valid YAML ({e})") from e
     if manifest is None:

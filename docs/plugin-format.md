@@ -141,6 +141,8 @@ You can write the manifest without `ref`. [`owpp pull`](commands/pull.md) then l
 
 A branch or tag name must be a name that git allows. It can never be a git option.
 
+owpp reads a branch or tag name as you write it, so `tag: 1.10` is the tag `1.10`. An older owpp, and other YAML tools, can read such a name as a number. Thus put quotes around it: `tag: "1.10"`. A bare `null`, or no value, names nothing.
+
 `follow:` takes only `false`. owpp refuses `follow: true`. To follow the default branch, remove the key.
 
 Use `follow: false` to keep a plugin at one commit. `owpp pull` reports the plugin as `pinned, follows nothing`. To move the pin, change `ref` yourself. [`owpp import`](commands/import.md) and the [`owpp create`](commands/create.md) wizard write `follow: false` when you give them a commit SHA.

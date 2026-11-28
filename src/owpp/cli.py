@@ -34,7 +34,7 @@ from .create import CLASS, PluginSpec, spec_from_data, write_plugin
 from .deploy import Instance, choices_from_env, instance_from_env, run_deploy
 from .errors import OwppError
 from .manifest import (
-    parse_yaml,
+    parse_manifest,
     plugin_folders,
     read_manifest,
     read_text,
@@ -291,7 +291,7 @@ def _cmd_create(args: argparse.Namespace, directory: Path, env: Mapping[str, str
     if args.spec:  # no questions: the plugin described in a file (for scripts and agents)
         text = sys.stdin.read() if args.spec == "-" else read_text(args.spec)
         try:
-            data = parse_yaml(text)
+            data = parse_manifest(text)
         except yaml.YAMLError as e:
             raise OwppError(f"{args.spec}: not valid YAML or JSON ({e})") from e
         folder = write_plugin(directory, spec_from_data(data, args.id or ""))

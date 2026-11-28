@@ -17,7 +17,16 @@ from typing import Any
 
 from .errors import OwppError
 from .imports import Upgrade, upgrade
-from .manifest import get, parse_yaml, plugin_folders, read_text, rename_key, set_key, text_of
+from .manifest import (
+    get,
+    parse_manifest,
+    parse_yaml,
+    plugin_folders,
+    read_text,
+    rename_key,
+    set_key,
+    text_of,
+)
 from .protocol import VERSION, parse
 from .sources import Sources, upstream_parts
 
@@ -99,7 +108,7 @@ def migrate_text(text: str, value: Any, path: str, sources: Sources) -> tuple[st
         step = next((s for s in STEPS if s.old == version), None)
         if step is None:
             raise OwppError(f"{path}: cannot migrate protocol {version} to {VERSION}")
-        text = step.apply(text, parse_yaml(text) or {}, sources)
+        text = step.apply(text, parse_manifest(text) or {}, sources)
         applied.append(version)
         version = step.new
     return text, old, applied

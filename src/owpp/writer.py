@@ -14,8 +14,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from .bundle import VALID_ID
 from .errors import OwppError
+from .manifest import parse_yaml
 from .protocol import VERSION as PROTOCOL_VERSION
 
 # 0.1.0: text to YAML, although it is made of what numbers are made of.
@@ -91,6 +94,16 @@ def scalar(value: str) -> str:
 def flow(value: Any) -> str:
     """A value on one line of plugin.yaml: JSON, which YAML reads as it is."""
     return json.dumps(value, ensure_ascii=False)
+
+
+def ref_name(name: str) -> str:
+    """A branch or tag: plain, unless a YAML reader would not read it back as this text (`1.10`,
+    `on`, `null`). owpp reads it as written either way; an older owpp and other tools do not."""
+    written = scalar(name)
+    if written != name:
+        return written
+    readers = (parse_yaml, yaml.safe_load)  # owpp's YAML, and YAML 1.1
+    return name if all(read(name) == name for read in readers) else flow(name)
 
 
 def check_id(plugin_id: str) -> str:
