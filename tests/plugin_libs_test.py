@@ -11,7 +11,7 @@ import types
 import unittest
 
 from owpp.flatten import strip_relative_imports
-from owpp.libraries import fill
+from owpp.layout import fill
 
 LIB = pathlib.Path(__file__).resolve().parent.parent / "src" / "owpp" / "runtime" / "lib"
 HEX = "0123456789abcdef0123456789abcdef"

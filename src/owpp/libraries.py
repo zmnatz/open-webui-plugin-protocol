@@ -13,7 +13,6 @@ the plugin's folder for bundling, and `write` turns it back into files and plugi
 from __future__ import annotations
 
 import ast
-import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -26,6 +25,7 @@ import yaml
 from . import envtemplate
 from .errors import OwppError
 from .flatten import defined, strip_relative_imports
+from .layout import HEADER, add_blocks, fill, json_literal
 from .manifest import (
     coalesce,
     files_of,
@@ -388,30 +388,6 @@ LIBRARIES: tuple[Library, ...] = (
 BY_NAME = {lib.name: lib for lib in LIBRARIES}
 
 
-def json_literal(data: Any) -> str:
-    """`data` as a Python string literal holding its JSON (compact, non-ASCII kept)."""
-    inner = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    return json.dumps(inner, ensure_ascii=False)
-
-
-# A string literal as json_literal writes it (one line), as a regex group.
-LITERAL = r'("(?:[^"\\\n]|\\.)*")'
-
-
-def hoist_future(code: str) -> tuple[str, str]:
-    """`from __future__ import ...` must be the first statement after the docstring, so
-    when code is put in front of a file that has one, the line moves to the top."""
-    lines: list[str] = []
-
-    def take(m: re.Match) -> str:
-        if m.group(0) not in lines:
-            lines.append(m.group(0))
-        return ""
-
-    rest = re.sub(r"^from __future__ import [^\n]+\n", take, code, flags=re.MULTILINE)
-    return "".join(lines), rest
-
-
 def closure(names: list[str] | tuple[str, ...]) -> list[str]:
     """`names` with every library they pull in, transitively, in catalogue order."""
     seen: set[str] = set()
@@ -453,14 +429,6 @@ def to_include(libs: list[str], held: set[str]) -> list[str]:
     on = {lib.name for lib in LIBRARIES if lib.on_when in held}
     pulled = set(closure([p for name in [*libs, *on] for p in BY_NAME[name].pulls_in]))
     return [name for name in libs if name not in on and name not in pulled]
-
-
-def fill(text: str, placeholder: str, literal: str) -> str:
-    """`text` with its data placeholder filled. The file gives the placeholder a default on a
-    line of its own (`__X_DATA__ = '{}'`), so it can be imported; the bundle has the data instead:
-    that line goes and the placeholder's use gets the literal."""
-    text = re.sub(rf"^{placeholder} = .*\n", "", text, count=1, flags=re.MULTILINE)
-    return text.replace(placeholder, literal, 1)
 
 
 def _text(lib: Library) -> str:
@@ -508,8 +476,7 @@ def link(
     where = f"{name}/plugin.yaml"
     asked = [] if include is None else include
     libs = wanted(include, held, where)
-    header = re.match(r'\s*"""[\s\S]*?"""\n', code)
-    if libs and not header:
+    if libs and not HEADER.match(code):
         raise OwppError(f"{name}: the function needs a docstring header for include")
     for lib_name in asked:
         lib = BY_NAME[lib_name]
@@ -518,7 +485,7 @@ def link(
                 f"{where}: include: {lib.name} needs {HELD[lib.data_needs].replace('`', '')}"
                 + ("" if lib.for_tools else " (it applies to the function bundle only)")
             )
-    add = ""
+    add: list[str] = []
     for lib_name in libs:
         lib = BY_NAME[lib_name]
         if lib.end in code:
@@ -529,11 +496,8 @@ def link(
             text = fill(
                 text, lib.placeholder, json_literal(lib.default if value is None else value)
             )
-        add += "\n" + text
-    out = code
-    if add:
-        lines, rest = hoist_future(code[header.end() :])
-        out = code[: header.end()] + lines + add + rest
+        add.append(text)
+    out = add_blocks(code, add)
     for lib_name in libs:
         need = BY_NAME[lib_name].needs
         if need and BY_NAME[need].end not in out:
