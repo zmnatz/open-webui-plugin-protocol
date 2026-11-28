@@ -35,6 +35,7 @@ from .errors import OwppError
 from .events import problem_with
 from .imports import add_lib_imports
 from .libraries import to_include
+from .manifest import KeyPath, parse_with_text
 from .sources import GIT_URL, SHA40, TRACK, Follow
 from .versioning import changelog_text
 from .writer import (
@@ -1274,6 +1275,35 @@ def render(spec: PluginSpec, today: str | None = None) -> dict[str, str]:
             "/* This plugin's part of /static/custom.css, on every page. */\n"
         )
     return files
+
+
+def _is_spec_text(path: KeyPath) -> bool:
+    """A spec's text: what goes into a header or names a git ref. The rest keeps its type."""
+    match path:
+        case (
+            (
+                "id"
+                | "title"
+                | "author"
+                | "version"
+                | "license"
+                | "description"
+                | "required_open_webui_version"
+                | "icon_url"
+                | "requirements",
+            )
+            | ("source", "branch" | "tag")
+            | ("tool", "id" | "title" | "description")
+            | ("skills", "[]", "id" | "description")
+        ):
+            return True
+    return False
+
+
+def parse_spec(text: str) -> object:
+    """A spec file (YAML or JSON) as data for spec_from_data, with its text values as written
+    (`version: 1.10` is "1.10", not the number 1.1)."""
+    return parse_with_text(text, _is_spec_text, depth=3)
 
 
 def spec_from_data(data: object, plugin_id: str = "") -> PluginSpec:

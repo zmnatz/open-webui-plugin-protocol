@@ -22,6 +22,7 @@ from owpp.versioning import (
     set_block_version,
     set_front_matter_version,
     set_header_version,
+    versions_of,
 )
 
 TODAY = "2026-11-20"
@@ -112,6 +113,23 @@ def plugin(tmp_path):
         )
     )
     return tmp_path
+
+
+class TestVersionsAsWritten:
+    def test_a_hand_written_version_is_not_read_as_a_number(self, tmp_path):
+        write_tree(
+            tmp_path,
+            {
+                "demo/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Demo, version: 1.10}\n'
+                "tool: {id: demo_tool, version: 2.00}\n",
+                "demo/skills/draw/SKILL.md": "---\nname: draw\nversion: 3.10\n---\nbody\n",
+            },
+        )
+        assert versions_of(tmp_path, "demo") == [
+            ("function", "1.10"),
+            ("tool demo_tool", "2.00"),
+            ("skill draw", "3.10"),
+        ]
 
 
 class TestBump:

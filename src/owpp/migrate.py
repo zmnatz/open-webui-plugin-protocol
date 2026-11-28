@@ -20,7 +20,6 @@ from .imports import Upgrade, upgrade
 from .manifest import (
     get,
     parse_manifest,
-    parse_yaml,
     plugin_folders,
     read_text,
     rename_key,
@@ -135,7 +134,7 @@ def migrate(
     left = 0
     for folder in chosen:
         path = folder / "plugin.yaml"
-        declared = parse_yaml(read_text(path)) or {}
+        declared = parse_manifest(read_text(path)) or {}
         try:
             text, old, steps = migrate_text(
                 read_text(path), get(declared, "protocol"), str(path), sources
@@ -147,7 +146,7 @@ def migrate(
         if not steps:
             out(f"ok    {folder.name}: protocol {VERSION}")
             continue
-        code = _code_changes(folder, steps, parse_yaml(text) or {})
+        code = _code_changes(folder, steps, parse_manifest(text) or {})
         verb = "would migrate" if dry_run else "migrated"
         versions = [old, *steps[1:], VERSION]  # steps are the versions migrated *from*
         out(f"new   {folder.name}: {verb} {' -> '.join(versions)}")

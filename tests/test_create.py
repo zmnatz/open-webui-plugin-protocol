@@ -21,6 +21,7 @@ from owpp.create import (
     SkillSpec,
     SourceSpec,
     ToolSpec,
+    parse_spec,
     render,
     spec_from_data,
     write_plugin,
@@ -709,6 +710,24 @@ class TestFromASpec:
         )
         with pytest.raises(OwppError, match=message):
             write_plugin(tmp_path, spec)
+
+    def test_unquoted_text_is_the_text_written_and_a_boolean_stays_one(self, tmp_path):
+        spec = parse_spec(
+            "id: p\ntype: filter\ntitle: 007\nauthor: true\nversion: 1.10\ndescription: 2024\n"
+            "toggle: true\ntool: {id: t, title: 1.50, methods: [m], public: false}\n"
+            "skills: [{id: s, description: 1e3, public: false}]\n"
+        )
+        made = spec_from_data(spec)
+        assert (made.title, made.author, made.version, made.description) == (
+            "007",
+            "true",
+            "1.10",
+            "2024",
+        )
+        assert (made.tool.title, made.skills[0].description) == ("1.50", "1e3")
+        assert (made.toggle, made.tool.public, made.skills[0].public) == (True, False, False)
+        header = read_manifest(write_plugin(tmp_path, made))["function"]
+        assert (header["title"], header["version"]) == ("007", "1.10")
 
     def test_an_unquoted_tag_is_the_one_written(self, tmp_path):
         spec = tmp_path / "viz.yaml"

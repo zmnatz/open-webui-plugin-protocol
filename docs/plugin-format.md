@@ -77,6 +77,8 @@ owpp writes the keys of `function:` into the docstring header, which Open-WebUI 
 
 Open-WebUI reads the header line by line and splits each line at the first colon. The header is not YAML. Open-WebUI stores a block value such as `description: >` as `>`, and the lines below it are lost. owpp refuses such a header. In a header, `author: @someone` is valid. In `plugin.yaml`, which is YAML, put that value in quotes.
 
+owpp reads each header value as you write it, so `version: 1.10` stays `1.10`. This applies to `function:`, except `global`, and to `tool:`. It also applies to `name`, `description` and `version` in a SKILL.md. An older owpp can read such a value as a number, so put quotes around it.
+
 ### Function type
 
 A function has one type. owpp finds it as Open-WebUI does, from the class at the top level of the code: `class Pipe`, `class Filter`, `class Action` or `class Event`. If the code defines none of them, or more than one, that is an error. `owpp list` and the deploy report show the type. The type controls whether `global` applies:
