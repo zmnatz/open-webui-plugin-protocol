@@ -126,7 +126,7 @@ source:
   branch: main                              # optional: what `owpp pull` follows (or tag:, or follow: false)
 ```
 
-With `source:`, owpp reads `function: {file}`, `tool: {file}` and `skills: {<id>: {file|dir}}` from that repository at that commit. For the allowed URLs and the limits, see [bundling: git sources](bundling.md#git-sources). owpp keeps the files in [`.owpp/`](bundling.md#the-owpp-folder), which you must not commit.
+With `source:`, owpp reads `function: {file}`, `tool: {file}` and `skills: {<id>: {file|dir}}` from that repository at that commit. For the allowed URLs and the limits, see [bundling: git sources](bundling.md#git-sources). For where owpp keeps the files, see [the `.owpp/` folder](bundling.md#the-owpp-folder).
 
 You can write the manifest without `ref`. [`owpp pull`](commands/pull.md) then looks up the latest commit and adds the line. Until then, `owpp check` and `owpp deploy` refuse the plugin.
 
@@ -147,11 +147,19 @@ owpp reads a branch or tag name as you write it, so `tag: 1.10` is the tag `1.10
 
 `follow:` takes only `false`. owpp refuses `follow: true`. To follow the default branch, remove the key.
 
-Use `follow: false` to keep a plugin at one commit. `owpp pull` reports the plugin as `pinned, follows nothing`. To move the pin, change `ref` yourself. [`owpp import`](commands/import.md) and the [`owpp create`](commands/create.md) wizard write `follow: false` when you give them a commit SHA.
+Use `follow: false` to keep a plugin at one commit. `owpp pull` reports the plugin as `pinned, follows nothing`. To move the pin, change `ref` yourself.
+
+[`owpp import`](commands/import.md) and the [`owpp create`](commands/create.md) wizard write these keys from what you give them:
+
+| You give | They write |
+|---|---|
+| A branch or tag name | `branch:` or `tag:`, as the repository shows |
+| A full commit SHA (40 lowercase hex characters) | `follow: false` |
+| `HEAD`, or no name to `owpp import` | None of these keys |
 
 A `source:` with a `ref` and none of these keys follows the default branch. Thus `owpp pull` can move the pin to an older commit, or to a commit on a different line of work.
 
-These keys never change what a normal deploy writes: only `ref` does. [`owpp deploy --dry-run --latest`](commands/deploy.md#the-report-what-changes-in-versions) and [`owpp build --latest`](commands/build.md) use them, as `pull` does. For a plugin with `follow: false`, they use the pinned commit.
+These keys never change what a normal deploy writes: only `ref` does. [`owpp deploy --dry-run --latest`](commands/deploy.md#the-report-what-changes-in-versions) and [`owpp build --latest`](commands/build.md) use them, as `pull` does. For a plugin with `follow: false`, they use the pinned commit. The report of such a dry run then notes `follows nothing, as pinned`.
 
 #### A whole plugin from git
 
@@ -166,7 +174,7 @@ source:
 # then: owpp pull excalidraw, which adds ref:
 ```
 
-owpp takes the folder at the pinned commit and writes it to [`.owpp/modules/<id>/`](bundling.md#the-owpp-folder). Then it bundles that folder like a local plugin, with the upstream `plugin.yaml`. The name of your local folder is the plugin id. Besides `protocol:`, `source:` and `x-` keys, your local manifest can set only these:
+owpp takes the folder at the pinned commit and bundles it like a local plugin, with the upstream `plugin.yaml`. The owpp that reads your manifest does this ([where it writes the folder](bundling.md#the-owpp-folder)). The name of your local folder is the plugin id. Besides `protocol:`, `source:` and `x-` keys, your local manifest can set only these:
 
 | Key | Effect |
 | --- | --- |

@@ -10,7 +10,7 @@ Make a git repository:
 mkdir my-plugins && cd my-plugins && git init
 ```
 
-A plugin can take code from git. owpp keeps that code in [`.owpp/`](bundling.md#the-owpp-folder), which you must not commit. Add the folder to your `.gitignore` now, as the link shows.
+Add `.owpp/` to your `.gitignore` now. [The `.owpp/` folder](bundling.md#the-owpp-folder) says why.
 
 The plugins go in `plugins/`, one folder for each plugin. You do not need to make the folder: `owpp` makes it.
 
@@ -131,7 +131,7 @@ uvx owpp check --since origin/main                             # fails on a chan
 
 A deploy refuses to put an older version over a newer version on the instance, unless you give `--force`. See [deploying an older version](commands/deploy.md#deploying-an-older-version).
 
-A plugin can take its code from another repository, pinned to a commit. For that plugin, `owpp pull` moves the pin to the latest commit, for you to review. `owpp deploy --dry-run --latest` shows what that upgrade will change on the instance. See [`owpp pull`](commands/pull.md).
+A plugin can take its code from another repository, pinned to a commit. To upgrade such a plugin, see [`owpp pull`](commands/pull.md#upgrade-a-plugin).
 
 ## Where next
 

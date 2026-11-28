@@ -7,7 +7,7 @@ owpp create [id] [--spec FILE] [--dir FOLDER]
 `owpp create` is a wizard that writes a new plugin in the plugins folder. It asks where the code of the plugin is:
 
 - **Written here**: a filter, action, event or pipe with the options of that type. It can have a tool, skills, a page and libraries.
-- **In a git repository**: the plugin takes a function, a tool or skills from it, pinned to a commit. For a branch or tag, the wizard looks up the commit SHA. For a commit SHA, it writes [`follow: false`](../plugin-format.md#what-owpp-pull-follows).
+- **In a git repository**: the plugin takes a function, a tool or skills from it, pinned to a commit ([from a git repository](../creating.md#from-a-git-repository)).
 
 In both cases, the plugin can be an *installer* of a tool and skills, with no code of its own.
 

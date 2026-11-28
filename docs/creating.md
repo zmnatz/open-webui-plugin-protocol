@@ -143,7 +143,7 @@ Press Enter to take the id, or type another one. If owpp cannot read the file, t
 
 ### How it pins a branch or tag
 
-The wizard finds the commit of a branch or tag with `git ls-remote`, and pins its full commit SHA. It records the name as `branch:` or `tag:`, as the repository shows, for [`owpp pull`](commands/pull.md). If it cannot tell which of the two the name is, it asks you. If the lookup fails, you type the SHA. The lookup fails when you are offline, when the repository is private, or when the name does not exist.
+The wizard finds the commit of a branch or tag with `git ls-remote`, and pins its full commit SHA. If it cannot tell which of the two the name is, it asks you. If the lookup fails, you type the SHA. The lookup fails when you are offline, when the repository is private, or when the name does not exist. For the keys that the wizard writes, see [what `owpp pull` follows](plugin-format.md#what-owpp-pull-follows).
 
 ### What it writes
 
@@ -171,9 +171,9 @@ skills:
     access: public
 ```
 
-The README gives the origin of the code, the pinned commit and how to upgrade it. To upgrade, `owpp pull <id>` moves `ref` to the latest commit and lists the files that changed. You review the diff before you commit.
+The README gives the origin of the code, the pinned commit and how to upgrade it ([upgrade a plugin](commands/pull.md#upgrade-a-plugin)).
 
-The tests read the pinned files. They need the network until [`.owpp/`](bundling.md#the-owpp-folder) holds the files. The test file tells how to load the plugin with stand-ins: `owui.load(plugin_dir, sources={...})`. [`inline_visualizer`](../examples/plugins/inline_visualizer) does this. See [bundling: git sources](bundling.md#git-sources).
+The tests read the pinned files. For where owpp keeps them, see [the `.owpp/` folder](bundling.md#the-owpp-folder). The test file tells how to load the plugin with [stand-ins](testing/kinds.md#code-from-git): `owui.load(plugin_dir, sources={...})`. [`inline_visualizer`](../examples/plugins/inline_visualizer) does this.
 
 ## What it writes, in every case
 
