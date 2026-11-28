@@ -45,6 +45,16 @@ function show(els, { refit = true } = {}) {
   lastHash = hash(shown);
   api.updateScene({ elements: shown });
   if (refit) fit(shown);
+  return shown;
+}
+
+// Show version `ver` of the drawing. Only Excalidraw can convert what the model wrote (labels,
+// arrow bindings, text sizes), so the editor saves the converted elements straight back: the
+// stored drawing then holds Excalidraw's own elements only.
+function adopt(els, ver, options) {
+  version = ver;
+  const shown = show(els, options);
+  if (elements.needsConversion(els)) save(shown);
 }
 
 // One save at a time. A save made from an older version comes back merged with what changed
@@ -63,10 +73,7 @@ async function save(elements) {
     if (r.ok) {
       const d = await r.json();
       if (!d.merged) version = d.version;
-      else if (timer === null && pending === null) {
-        version = d.version;
-        show(d.elements, { refit: false });
-      }
+      else if (timer === null && pending === null) adopt(d.elements, d.version, { refit: false });
     }
   } catch (e) { /* server restarting; the next edit saves again */ }
   saving = false;
@@ -98,10 +105,7 @@ async function poll() {
   try {
     if (api && !pointerDown && timer === null && !saving) {
       const d = await (await fetch(url(`&since=${version}`))).json();
-      if (d.changed && !saving && timer === null) {
-        version = d.version;
-        show(d.elements);
-      }
+      if (d.changed && !saving && timer === null) adopt(d.elements, d.version);
     }
   } catch (e) { /* server restarting; retry next tick */ }
   recover();
@@ -138,6 +142,7 @@ createRoot(document.getElementById("root")).render(
     UIOptions: { canvasActions: { loadScene: false } },
   }, menu),
 );
+if (elements.needsConversion(first.elements)) save(initial);
 poll();
 </script>
 </body>

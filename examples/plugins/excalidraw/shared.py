@@ -213,9 +213,26 @@ def _with_ids(elements: list[dict]) -> list[dict]:
 
 
 def _merge(existing: list[dict], incoming: list[dict]) -> list[dict]:
+    """The model's elements laid over the stored ones by id; new ones are added at the end.
+
+    The model names only the fields it changes, so a stored element keeps the rest, such as
+    the bindings the editor added. A new `label` replaces the shape's bound text, which the
+    editor then makes again from it."""
     incoming = _with_ids(incoming)
     by_id = {e["id"]: e for e in incoming}
-    merged = [by_id.pop(e.get("id"), e) for e in existing]
+    relabelled = {e["id"] for e in incoming if "label" in e}
+    merged = []
+    for e in existing:
+        if e.get("containerId") in relabelled:
+            continue
+        change = by_id.pop(e.get("id"), None)
+        if change is None:
+            merged.append(e)
+            continue
+        new = {**e, **change}
+        if change.get("id") in relabelled and isinstance(e.get("boundElements"), list):
+            new["boundElements"] = [b for b in e["boundElements"] if b.get("type") != "text"]
+        merged.append(new)
     return merged + [e for e in incoming if e["id"] in by_id]
 
 

@@ -68,6 +68,14 @@ export const repair = (els, converted) => {
   });
 };
 
+// Whether any element is still in the model's skeleton form: Excalidraw gives every full
+// element a seed, and turns label, start and end into bound elements.
+export const needsConversion = (els) =>
+  (Array.isArray(els) ? els : []).some(
+    (e) =>
+      e && typeof e === "object" && (!("seed" in e) || "label" in e || "start" in e || "end" in e),
+  );
+
 // Skeletons and full elements may be mixed; `convert` (Excalidraw's convertToExcalidrawElements)
 // fills in the skeletons.
 export const normalize = (els, convert) =>
