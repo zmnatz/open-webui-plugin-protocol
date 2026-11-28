@@ -4,21 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Excalidraw</title>
-<!--esm.sh-->
-<link rel="stylesheet" href="https://esm.sh/@excalidraw/excalidraw@__VERSION__/dist/prod/index.css">
-<script type="importmap">
-{"imports":{
-  "react":"https://esm.sh/react@18.3.1",
-  "react/jsx-runtime":"https://esm.sh/react@18.3.1/jsx-runtime",
-  "react-dom":"https://esm.sh/react-dom@18.3.1",
-  "react-dom/client":"https://esm.sh/react-dom@18.3.1/client",
-  "@excalidraw/excalidraw":"https://esm.sh/@excalidraw/excalidraw@__VERSION__?external=react,react-dom"
-}}
-</script>
-<!--/esm.sh-->
-<!--hosted-->
-<link rel="stylesheet" href="__ASSETS_URL__/index.css">
-<!--/hosted-->
+__HEAD__
 <style>
 html,body,#root{height:100%;margin:0}
 /* Opens libraries.excalidraw.com in a new window, which Open-WebUI's iframe
@@ -29,21 +15,11 @@ html,body,#root{height:100%;margin:0}
 <body>
 <div id="root"></div>
 <script type="module">
-// The server keeps one of the two marked blocks (CDN or self-hosted); the markers must not appear
-// elsewhere in this file.
-<!--esm.sh-->
-window.EXCALIDRAW_ASSET_PATH =
-  "https://esm.sh/@excalidraw/excalidraw@__VERSION__/dist/prod/";
-const React = await import("react");
-const { createRoot } = await import("react-dom/client");
-const { Excalidraw, MainMenu, convertToExcalidrawElements } =
-  await import("@excalidraw/excalidraw");
-<!--/esm.sh-->
-<!--hosted-->
-window.EXCALIDRAW_ASSET_PATH = "__ASSETS_URL__/";
+// The editor module, chosen by the server (function.py: _editor_page). Both choices export the
+// same names.
+window.EXCALIDRAW_ASSET_PATH = "__ASSET_PATH__";
 const { React, createRoot, Excalidraw, MainMenu, convertToExcalidrawElements } =
-  await import("__ASSETS_URL__/editor.js");
-<!--/hosted-->
+  await import("__EDITOR_JS__");
 
 // API calls carry the token rendered into this page.
 const parts = location.pathname.split("/");

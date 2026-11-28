@@ -25,14 +25,16 @@ def page(plugin, monkeypatch):
 
 def test_by_default_it_comes_from_esm_sh(page):
     """With EXCALIDRAW_ASSETS_URL unset, the editor loads Excalidraw 0.18.0 from esm.sh through an
-    import map, along with esm.sh's stylesheet.
+    import map, along with esm.sh's stylesheet. Its editor module is the plugin's own
+    /excalidraw/editor-esm.js.
 
     By hand: with the variable unset, open the editor with the network tab open. The scripts and
     index.css come from esm.sh.
     """
     html = page()
     assert 'type="importmap"' in html and "https://esm.sh/@excalidraw/excalidraw@0.18.0" in html
-    assert "editor.js" not in html and "index.css" in html  # esm.sh's own stylesheet
+    assert "index.css" in html  # esm.sh's own stylesheet
+    assert 'await import("/excalidraw/editor-esm.js")' in html
 
 
 def test_an_empty_value_is_the_default_too(page):
@@ -151,13 +153,13 @@ def test_the_setting_is_in_config_yaml_and_listed_by_check(plugin_dir):
 def test_the_pinned_versions_are_the_ones_the_page_uses(plugin_dir):
     """self-host/package.json pins exact versions, and they match the page: @excalidraw/excalidraw
     is EXCALIDRAW_VERSION in shared.py, and react and react-dom are the esm.sh react version in
-    templates/viewer.html.
+    templates/head-esm.html.
 
     By hand: compare those three files.
     """
     package = json.loads((plugin_dir / "self-host" / "package.json").read_text())["dependencies"]
     shared = (plugin_dir / "shared.py").read_text()
-    viewer = (plugin_dir / "templates" / "viewer.html").read_text()
+    viewer = (plugin_dir / "templates" / "head-esm.html").read_text()
     assert package["@excalidraw/excalidraw"] == re.search(
         r'EXCALIDRAW_VERSION = "([^"]+)"', shared
     ).group(1)
@@ -169,28 +171,30 @@ def test_the_pinned_versions_are_the_ones_the_page_uses(plugin_dir):
     assert all(re.fullmatch(r"\d+\.\d+\.\d+", v) for v in package.values()), "pin exact versions"
 
 
-def test_the_built_module_exports_what_the_page_imports(plugin_dir):
-    """self-host/editor.js exports exactly the names that the page's self-hosted branch imports:
-    React, createRoot, Excalidraw, MainMenu, convertToExcalidrawElements.
+def test_both_editor_modules_export_what_the_page_imports(plugin_dir):
+    """The two editor modules, static/editor-esm.js (esm.sh) and self-host/editor.js (the
+    self-hosted build), export exactly the names that the page imports: React, createRoot,
+    Excalidraw, MainMenu, convertToExcalidrawElements.
 
-    By hand: compare the `export { ... }` line in self-host/editor.js with the `const { ... } =
-    await import(...)` in the <!--hosted--> block of templates/viewer.html.
+    By hand: compare the `export { ... }` lines of the two files with the `const { ... } =
+    await import(...)` in templates/viewer.html.
     """
+
+    def names(text: str) -> set[str]:
+        return set(text.replace(" ", "").replace("\n", "").split(","))
+
     viewer = (plugin_dir / "templates" / "viewer.html").read_text()
-    hosted = re.search(r"<!--hosted-->\nwindow.*?<!--/hosted-->", viewer, re.S).group(0)
-    wanted = set(
-        re.search(r"const \{([^}]*)\} =\s*await import", hosted)
-        .group(1)
-        .replace(" ", "")
-        .split(",")
-    )
-    entry = (plugin_dir / "self-host" / "editor.js").read_text()
-    exported = set(re.search(r"export \{([^}]*)\}", entry).group(1).replace(" ", "").split(","))
-    assert (
-        wanted
-        == exported
-        == {"React", "createRoot", "Excalidraw", "MainMenu", "convertToExcalidrawElements"}
-    )
+    wanted = names(re.search(r"const \{([^}]*)\} =\s*await import", viewer).group(1))
+    assert wanted == {
+        "React",
+        "createRoot",
+        "Excalidraw",
+        "MainMenu",
+        "convertToExcalidrawElements",
+    }
+    for module in ("static/editor-esm.js", "self-host/editor.js"):
+        entry = (plugin_dir / module).read_text()
+        assert names(re.search(r"export \{([^}]*)\}", entry).group(1)) == wanted, module
 
 
 def test_the_build_is_reproducible_and_runnable(plugin_dir):
