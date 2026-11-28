@@ -49,7 +49,6 @@ ACCESS = ("user", "admin", "public")
 PAGES = ("", "static", "rendered")
 VALID_SKILL = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")  # Open-WebUI's skill name standard
 VALID_SUB_ID = re.compile(r"[a-z_][a-z0-9_]*")  # an action button, a pipe model, a method
-VERSION = re.compile(r"\d+\.\d+\.\d+")
 VALVES_DOCS = "https://docs.openwebui.com/features/extensibility/plugin/development/valves"
 # Events that are about one function: a handler for them takes only this function's (own=True).
 _OWN_PREFIXES = ("function.",)

@@ -123,20 +123,20 @@ def _taken_out(
             "owpp takes one tool per plugin"
         )
     for tool in own.tools:
-        section: list[Entry] = [Key("id", tool["id"])]
-        entries.append(Section("tool", section))
+        keys_of_tool: list[Entry] = [Key("id", str(tool["id"]))]
+        entries.append(Section("tool", keys_of_tool))
         if tool.get("access") == "public":
-            section.append(Key("access", "public"))
+            keys_of_tool.append(Key("access", "public"))
         if tool.get("valves"):
-            section.append(Key("valves", flow(tool["valves"])))
+            keys_of_tool.append(Key("valves", flow(tool["valves"])))
         if tool.get("self"):
-            section.append(Key("from", "function"))
+            keys_of_tool.append(Key("from", "function"))
             notes.append(f"the tool {tool['id']} is the function itself (tool: from: function)")
             continue
         code = unbundle(tool.get("content") or "")
         m = DOCSTRING.match(code.code)
         keys = _header_keys(parse_frontmatter(code.code)) if m else {}
-        section += [Key(k, _header_value(v)) for k, v in keys.items()]
+        keys_of_tool += [Key(k, _header_value(v)) for k, v in keys.items()]
         # A tool's libraries are never turned on by the plugin's files: it names them all.
         tool_include = [
             lib.name
@@ -144,11 +144,11 @@ def _taken_out(
             if lib.name in code.include or (lib.for_tools and lib.name in code.data)
         ]
         if tool_include:
-            section.append(Key("include", tool_include))
+            keys_of_tool.append(Key("include", tool_include))
         for lib in LIBRARIES:
             if lib.for_tools and (value := code.data.get(lib.name)) is not None:
                 got, keys = lib.write_tool(value, own.data.get(lib.name))
-                section += [Key(key, flow(v)) for key, v in keys.items()]
+                keys_of_tool += [Key(key, flow(v)) for key, v in keys.items()]
                 for path, content in got.items():
                     files.setdefault(path, content)  # a file the function has too is its own
         body = code.code[m.end() :] if m else code.code
