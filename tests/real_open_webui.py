@@ -16,6 +16,7 @@ from fake_open_webui import INSTANCE_FIELDS, Target
 from owpp.bundle import function_type
 from owpp.deploy import Choices, Instance
 from owpp.openwebui import HttpResponse
+from owpp.sources import Sources
 
 
 class RealOpenWebUI:
@@ -63,6 +64,7 @@ class RealOpenWebUI:
 
     def options(self, directory: Path, **kwargs) -> Target:
         connection = {k: kwargs.pop(k) for k in list(kwargs) if k in INSTANCE_FIELDS}
+        kwargs.setdefault("sources", Sources())  # with no .owpp/, so there is nothing to close
         return Target(self.instance(**connection), Choices(dir=Path(directory), **kwargs))
 
     # ---- the Fetch port

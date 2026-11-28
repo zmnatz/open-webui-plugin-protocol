@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ..deploy import Instance, choices_from_env, run_deploy
 from ..errors import OwppError
+from ..manifest import require_plugins_folder
 from .stack import Stack
 
 HELP = "deploy the plugins to a throwaway Open-WebUI (aimock as its models) and run the live tests"
@@ -78,8 +79,7 @@ def run_command(
             f"no live tests at {stack.tests}: write them there (docs/testing/live.md), or "
             "pass --tests FOLDER"
         )
-    if not directory.exists():
-        raise OwppError(f"no plugins folder at {directory} (pass --dir, or set OWPP_PLUGINS_DIR)")
+    require_plugins_folder(directory)
     keep = args.keep or args.up
     stack.up()
     try:

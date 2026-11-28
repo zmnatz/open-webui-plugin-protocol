@@ -156,7 +156,8 @@ class Choices:
     no_prune: bool = False
     managed_by: str = MANAGED_BY
     # What the deploy reads plugin files from git through, and looks up the latest commits with.
-    sources: Sources = field(default_factory=Sources, repr=False)
+    # Whoever made it closes it.
+    sources: Sources = field(kw_only=True, repr=False)
 
 
 def instance_from_env(
@@ -187,7 +188,7 @@ def choices_from_env(
     *,
     dir: str | os.PathLike | None = None,
     only: str | None = None,
-    sources: Sources | None = None,
+    sources: Sources,
     from_dir: str | os.PathLike | None = None,
     managed_by: str | None = None,
     **flags: bool,
@@ -200,8 +201,8 @@ def choices_from_env(
         from_dir=Path(from_dir).resolve() if from_dir else None,
         only=[i for i in only.split(",") if i] if only else None,
         managed_by=managed_by or env.get("OWPP_MANAGED_BY") or MANAGED_BY,
+        sources=sources,
         **flags,
-        **({"sources": sources} if sources is not None else {}),
     )
 
 
@@ -722,14 +723,13 @@ def run_deploy(instance: Instance, choices: Choices, env: Mapping[str, str] | No
         )
         return 1
     try:
-        with choices.sources:  # its upstream copies are deleted once the deploy is done
-            instance.open_webui.wait_for_health()
-            how = sign_in(instance)
-            plugins = plugins_for(choices)
-            warning = iframe_sandbox_warning(instance, plugins)  # before writing, never a refusal
-            latest = choices.latest or bool(plugins.latest)
-            results = deploy(instance, choices, plugins)
-            report = render_report(results, choices.dry_run, latest, [warning])
+        instance.open_webui.wait_for_health()
+        how = sign_in(instance)
+        plugins = plugins_for(choices)
+        warning = iframe_sandbox_warning(instance, plugins)  # before writing, never a refusal
+        latest = choices.latest or bool(plugins.latest)
+        results = deploy(instance, choices, plugins)
+        report = render_report(results, choices.dry_run, latest, [warning])
     except OwppError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

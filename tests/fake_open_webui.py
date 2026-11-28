@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from owpp.bundle import function_type, parse_frontmatter
 from owpp.deploy import Choices, Instance
 from owpp.openwebui import HttpResponse, replace_imports
+from owpp.sources import Sources
 
 INSTANCE_FIELDS = set(Instance.__dataclass_fields__)
 
@@ -72,6 +73,7 @@ class FakeOpenWebUI:
         """(instance, choices) for deploying `directory` here: the keyword arguments that are
         Instance fields go to the instance, the rest to the choices."""
         connection = {k: kwargs.pop(k) for k in list(kwargs) if k in INSTANCE_FIELDS}
+        kwargs.setdefault("sources", Sources())  # with no .owpp/, so there is nothing to close
         return Target(self.instance(**connection), Choices(dir=Path(directory), **kwargs))
 
     # ---- the Fetch port
