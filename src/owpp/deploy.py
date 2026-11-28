@@ -566,8 +566,16 @@ def latest_commits(directory: Path, sources: Sources) -> tuple[dict[str, str], d
         src = manifest.get("source")
         if not isinstance(src, dict):
             continue
-        where = follow_of(manifest).label
+        follow = follow_of(manifest)
+        where = follow.label
         label, pinned = source_label(src), text_of(src.get("ref"))
+        if follow.ref is None:  # `follow: false`: the pin is its latest commit
+            if pinned:
+                at[folder.name] = pinned
+            notes[label] = (
+                "follows nothing, as pinned" if pinned else "follows nothing, pins nothing"
+            )
+            continue
         sha = sources.latest_of(manifest)
         if not sha:
             notes[label] = f"could not look up {where}: the pinned commit"

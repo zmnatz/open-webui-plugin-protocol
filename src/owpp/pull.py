@@ -4,7 +4,7 @@ A plugin's `source:` is pinned to a full commit SHA, so what is deployed changes
 SHA moves, in a change someone reviews. This makes the move easy without making it silent:
 
 1. it looks up the latest commit of the branch or tag the plugin follows (`source: branch:` or
-   `tag:`, else the repository's default branch);
+   `tag:`, else the repository's default branch). A plugin with `follow: false` keeps its pin;
 2. it fetches the files the plugin takes at both commits, and lists which of them were added,
    changed or removed (and a compare link, for GitHub);
 3. it rewrites the `ref:` line in plugin.yaml, and nothing else, leaving the change to review
@@ -41,6 +41,7 @@ class Move:
     compare: str = ""
     written: bool = False
     version: tuple[str, str] | None = None  # the plugin's own version, bumped: (old, new)
+    kept: bool = False  # it follows nothing (`follow: false`): the pin stays
 
     @property
     def moved(self) -> bool:
@@ -70,12 +71,17 @@ def pull_plugin(
     manifest = read_manifest(folder)
     source = manifest["source"]
     git, old = text_of(source.get("git")), text_of(source.get("ref"))
+    follow = follow_of(manifest)
     # The report has always said "default branch", without "the".
-    label = follow_of(manifest).label.removeprefix("the ")
-    move = Move(folder.name, label, old)
+    move = Move(folder.name, follow.label.removeprefix("the "), old)
+    if follow.ref is None:  # `follow: false`: the pin stays
+        if not old:
+            move.error = "it follows nothing (`follow: false`) and pins no commit: set `ref:`"
+        move.new, move.kept = old, True
+        return move
     new = sources.latest_of(manifest)
     if not new or not SHA40.fullmatch(new):
-        move.error = f"could not look up the {label} of {git}"
+        move.error = f"could not look up the {move.follows} of {git}"
         return move
     move.new = new
     if new == old:
@@ -149,6 +155,8 @@ def pull(
         where = f"({m.follows})"
         if m.error:
             out(f"FAIL  {m.id}: {m.error}")
+        elif m.kept:
+            out(f"ok    {m.id}: pinned, follows nothing, {m.old[:7]}")
         elif not m.moved:
             out(f"ok    {m.id}: up to date {where}, {m.old[:7]}")
         elif not m.old:

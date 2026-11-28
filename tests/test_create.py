@@ -508,6 +508,22 @@ class TestWizard:
         assert read.left == []
         m = read_manifest(tmp_path / "upstream_fn")
         assert m["function"] == {"file": "function.py", "global": True}
+        assert m["source"]["follow"] is False  # a commit SHA: owpp pull keeps it
+        assert "owpp pull" in (tmp_path / "upstream_fn" / "README.md").read_text()
+
+    def test_from_git_head_follows_the_default_branch(self, tmp_path):
+        answers = [
+            *["", "upstream_fn", "", "git", GIT, "HEAD", ""],
+            *["y", "", "n", ""],  # function.py; no tool; no skill
+            "y",  # global
+            "",  # write
+        ]
+        repo = git_repo()
+        repo.head = SHA
+        code, out, _ = wizard(tmp_path, answers, repo=repo, check=False)
+        assert code == 0, out
+        source = read_manifest(tmp_path / "upstream_fn")["source"]
+        assert source == {"git": GIT, "ref": SHA, "path": ""}
 
     def test_a_ref_it_cannot_look_up_asks_for_the_commit(self, tmp_path):
         answers = [
@@ -652,3 +668,34 @@ class TestFromASpec:
         )
         with pytest.raises(OwppError, match="a branch or a tag, not both"):
             write_plugin(tmp_path, spec)
+
+    @pytest.mark.parametrize(
+        ("source", "message"),
+        [
+            ({"follow": False, "branch": "main"}, "follows nothing .* has no branch or tag"),
+            ({"follow": "no"}, "follow is true or false"),
+        ],
+    )
+    def test_follow_false_is_alone_and_a_boolean(self, tmp_path, source, message):
+        spec = spec_from_data(
+            {
+                "id": "p",
+                "type": "installer",
+                "source": {"git": GIT, "ref": SHA, **source},
+                "tool": {"id": "t", "file": "t.py"},
+            }
+        )
+        with pytest.raises(OwppError, match=message):
+            write_plugin(tmp_path, spec)
+
+    def test_a_spec_can_keep_its_pin(self, tmp_path):
+        spec = spec_from_data(
+            {
+                "id": "p",
+                "type": "installer",
+                "source": {"git": GIT, "ref": SHA, "follow": False},
+                "tool": {"id": "t", "file": "t.py"},
+            }
+        )
+        folder = write_plugin(tmp_path, spec)
+        assert read_manifest(folder)["source"]["follow"] is False

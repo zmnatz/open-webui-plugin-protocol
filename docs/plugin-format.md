@@ -121,16 +121,33 @@ source:
   git: https://github.com/owner/repo.git   # https, ssh, or user@host:path
   ref: 917c88f3029c0c6500139ba7b7b061f358d8aaea   # full 40-character commit SHA
   path: subfolder                           # "" for the repo root
-  branch: main                              # optional: the branch `owpp pull` follows (or tag:)
+  branch: main                              # optional: what `owpp pull` follows (or tag:, or follow: false)
 ```
 
 With `source:`, owpp reads `function: {file}`, `tool: {file}` and `skills: {<id>: {file|dir}}` from that repository at that commit. For the allowed URLs and the limits, see [bundling: git sources](bundling.md#git-sources). owpp keeps the files in [`.owpp/`](bundling.md#the-owpp-folder), which you must not commit.
 
 You can write the manifest without `ref`. [`owpp pull`](commands/pull.md) then looks up the latest commit and adds the line. Until then, `owpp check` and `owpp deploy` refuse the plugin.
 
-`branch` or `tag` names what [`owpp pull`](commands/pull.md) follows. Give one of them, not both. `pull` moves `ref` to the latest commit of that branch, or to the commit of that tag. With neither key, `pull` follows the repository's default branch. The name must be a branch or tag name that git allows, and it can never be a git option.
+#### What `owpp pull` follows
 
-These two keys never change what a normal deploy writes: only `ref` does. `owpp deploy --dry-run --latest` and `owpp build --latest` follow them, as `pull` does.
+`branch`, `tag` and `follow` tell [`owpp pull`](commands/pull.md) what to move `ref` to. Give one of them, or none:
+
+| Key | `owpp pull` moves `ref` to |
+|---|---|
+| `branch: main` | The latest commit of that branch. |
+| `tag: v1` | The commit of that tag. |
+| `follow: false` | No other commit. The pin stays at `ref`. |
+| None of them | The latest commit of the default branch of the repository. |
+
+A branch or tag name must be a name that git allows. It can never be a git option.
+
+`follow:` takes only `false`. owpp refuses `follow: true`. To follow the default branch, remove the key.
+
+Use `follow: false` to keep a plugin at one commit. `owpp pull` reports the plugin as `pinned, follows nothing`. To move the pin, change `ref` yourself. [`owpp import`](commands/import.md) and the [`owpp create`](commands/create.md) wizard write `follow: false` when you give them a commit SHA.
+
+A `source:` with a `ref` and none of these keys follows the default branch. Thus `owpp pull` can move the pin to an older commit, or to a commit on a different line of work.
+
+These keys never change what a normal deploy writes: only `ref` does. [`owpp deploy --dry-run --latest`](commands/deploy.md#the-report-what-changes-in-versions) and [`owpp build --latest`](commands/build.md) use them, as `pull` does. For a plugin with `follow: false`, they use the pinned commit.
 
 #### A whole plugin from git
 

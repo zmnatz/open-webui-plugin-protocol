@@ -139,7 +139,7 @@ Dry run at the latest commits: Open-WebUI functions
 - **tool** and **skill**: one line for each that is new, removed or changed. The report reads them from the code that the function embeds. Thus it shows what the runtime installs after the deploy. A tool's version comes from its header. A skill's version is the `version` in its `SKILL.md`, if it has one.
 - **source**: the commit of a git repository that a plugin takes code from. The deploy records it in `meta.sources`, so the next report can show the old commit. If a git-sourced function has no record yet, the deploy updates it once to add the record.
 
-`owpp deploy --dry-run --latest` gives the same report at the commits that `owpp pull` moves to. It shows which versions an upgrade brings to the live instance, before anything changes. Without `--dry-run`, the command refuses `--latest`: ``error: --latest only goes with --dry-run: to deploy the latest commits, run `owpp pull`, review and commit the change, then deploy``.
+`owpp deploy --dry-run --latest` gives the same report at the commits that `owpp pull` moves to. A plugin with [`follow: false`](../plugin-format.md#what-owpp-pull-follows) stays at its pin. Its note says `follows nothing, as pinned`. The report shows which versions an upgrade brings to the live instance, before anything changes. Without `--dry-run`, the command refuses `--latest`: ``error: --latest only goes with --dry-run: to deploy the latest commits, run `owpp pull`, review and commit the change, then deploy``.
 
 To get this report in CI on a schedule:
 

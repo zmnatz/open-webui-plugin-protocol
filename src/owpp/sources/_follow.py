@@ -1,5 +1,5 @@
-"""What a plugin follows (see GLOSSARY.md): the one rule that reads `branch:`, `tag:` and `track:`
-in a `source:`. It reads the manifest alone, so manifest validation uses it without git."""
+"""What a plugin follows (see GLOSSARY.md): the one rule that reads `branch:`, `tag:`, `track:`
+and `follow:` in a `source:`. It reads the manifest alone, so manifest validation uses it without git."""
 
 from __future__ import annotations
 
@@ -47,7 +47,8 @@ def _version(protocol: str) -> tuple[int, ...]:
 
 
 def follow_of(manifest: dict) -> Follow:
-    """What the plugin of `manifest` follows. A manifest without a `source:` follows nothing.
+    """What the plugin of `manifest` follows. A manifest without a `source:`, or with
+    `follow: false` in it, follows nothing.
 
     Refuses a `source:` that says it two ways, or names something git would not take. The
     messages start at `source`: manifest validation puts the path of plugin.yaml before them."""
@@ -55,6 +56,17 @@ def follow_of(manifest: dict) -> Follow:
     if not isinstance(source, dict):
         return NOTHING
     branch, tag, track = (text_of(source.get(k)) for k in ("branch", "tag", "track"))
+    if "follow" in source:
+        if source["follow"] is not False:
+            raise OwppError(
+                "source.follow takes only `false` (leave it out to follow a branch, a tag or "
+                "the default branch)"
+            )
+        if branch or tag or "track" in source:
+            raise OwppError(
+                "source: `follow: false` and `branch:`/`tag:`/`track:` cannot be used together"
+            )
+        return NOTHING
     if "track" in source:
         if _version(parse(manifest.get("protocol"))) >= (0, 3):
             raise OwppError(

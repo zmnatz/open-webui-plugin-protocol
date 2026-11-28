@@ -455,8 +455,7 @@ def _whole_plugin(folder: Path, src: SourceSpec) -> None:
         "source:",
         f"  git: {_yaml(src.git)}",
         f"  ref: {src.ref}",
-        *([f"  branch: {src.branch}"] if src.branch else []),
-        *([f"  tag: {src.tag}"] if src.tag else []),
+        *src.keys,
         f"  path: {_yaml(src.path) if src.path else chr(34) * 2}",
         "  plugin: true",
     ]
@@ -476,14 +475,14 @@ def import_git(
 ) -> Imported:
     """Write a plugin that takes what a folder of a git repository holds, pinned at the commit
     its branch (or tag, or the default branch) points at, or at the full commit SHA given in
-    their place (then `source:` records no branch or tag): the function (a .py with a header and
+    their place (then `source:` says `follow: false`): the function (a .py with a header and
     one function class), the tool (a .py with `class Tools`) and each skill (a SKILL.md), or the
     whole folder when it is an owpp plugin (a plugin.yaml). Nothing is copied."""
     target = parse_git_url(url, path, name)
     git, where = target.git, target.path or "the repository's root"
     sha, follow = sources.pin_of(git, target.name)
     given = SHA40.fullmatch(target.name)  # a commit is the pin itself, as in the wizard
-    at = f"the commit given: `owpp pull` follows {follow.label}" if given else follow.label
+    at = "the commit given: `owpp pull` keeps it (`follow: false`)" if given else follow.label
     files = sources.files(git, sha, target.path)
     src = SourceSpec.pinned(git, sha, target.path, follow)
     repo = git.rstrip("/").rpartition("/")[2].rpartition(":")[2].removesuffix(".git")

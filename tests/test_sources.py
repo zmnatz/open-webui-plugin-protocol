@@ -389,6 +389,10 @@ class TestFollow:
     def test_a_plugin_without_a_source_follows_nothing(self):
         assert follow_of({"function": {"title": "T"}}).ref is None
 
+    def test_follow_false_follows_nothing(self):
+        follow = follow_of(sourced(follow=False))
+        assert (follow.ref, follow.label) == (None, "nothing")
+
     @pytest.mark.parametrize(
         ("manifest", "message"),
         [
@@ -399,6 +403,11 @@ class TestFollow:
                 "source: `track:` and `branch:`/`tag:` cannot",
             ),
             (sourced(branch="--upload-pack=x"), "source.branch must be a branch or tag name"),
+            (sourced(follow=True), "source.follow takes only `false`"),
+            (sourced(follow="no"), "source.follow takes only `false`"),
+            (sourced(follow=False, branch="main"), "source: `follow: false` and `branch:`"),
+            (sourced(follow=False, tag="v1"), "source: `follow: false` and `branch:`"),
+            (sourced("0.2", follow=False, track="main"), "source: `follow: false` and `branch:`"),
         ],
     )
     def test_it_refuses_what_manifest_validation_refuses(self, manifest, message, plugin):
@@ -448,7 +457,7 @@ class TestPinOf:
             "release": (first, "refs/heads/release", "branch", "release"),
             "v1": (first, "refs/tags/v1", "tag", "v1"),
         }
-        assert given == (first, Follow("HEAD", "the default branch"))
+        assert given == (first, Follow(None, "nothing"))  # a commit SHA: `follow: false`
 
     @pytest.mark.parametrize("name", ["nope", "abc1234"])
     def test_anything_else_is_refused(self, theirs, name):

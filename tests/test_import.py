@@ -267,6 +267,18 @@ class TestFromGit:
         }
         assert set(manifest) == {"protocol", "source"}
 
+    def test_a_whole_owpp_plugin_at_a_commit_follows_nothing(self, tmp_path):
+        files = {"viz/plugin.yaml": 'protocol: "0.5"\nfunction: {title: Viz}\n', **REPO}
+        url = f"https://github.com/someone/their-plugins/tree/{SHA}/viz"
+        source = read_manifest(run_import(tmp_path / "p", url, files).folder)["source"]
+        assert source["follow"] is False and "branch" not in source
+
+    @pytest.mark.parametrize("name", ["", "HEAD"])
+    def test_head_or_no_name_follows_the_default_branch(self, tmp_path, name):
+        imported = run_import(tmp_path / "p", GIT, path="viz", name=name)
+        assert read_manifest(imported.folder)["source"] == {"git": GIT, "ref": SHA, "path": "viz"}
+        assert any("(the default branch)" in n for n in imported.notes)
+
     def test_a_folder_with_nothing_to_take_is_refused(self, tmp_path):
         with pytest.raises(OwppError, match="no function, tool or skill in other"):
             run_import(tmp_path / "p", "https://github.com/someone/their-plugins/tree/main/other")
@@ -283,7 +295,7 @@ class TestFromGit:
         ],
         ids=["a-page-url", "a-clone-url-and-ref"],
     )
-    def test_a_full_commit_sha_pins_that_commit_with_no_branch_or_tag(self, tmp_path, url, flags):
+    def test_a_full_commit_sha_pins_that_commit_and_follows_nothing(self, tmp_path, url, flags):
         theirs = write_tree(tmp_path / "theirs", {"viz/shout.py": SHOUT})
         git(theirs, "init", "-q")
         git(theirs, "add", ".")
@@ -298,9 +310,9 @@ class TestFromGit:
         flags = {k: v.format(sha=sha) for k, v in flags.items()}
         imported = import_git(tmp_path / "p", url.format(sha=sha), sources=sources, **flags)
         manifest = read_manifest(imported.folder)
-        assert manifest["source"] == {"git": GIT, "ref": sha, "path": "viz"}
+        assert manifest["source"] == {"git": GIT, "ref": sha, "path": "viz", "follow": False}
         assert manifest["function"]["file"] == "shout.py"
-        assert any("`owpp pull` follows the default branch" in n for n in imported.notes)
+        assert any("`owpp pull` keeps it (`follow: false`)" in n for n in imported.notes)
 
     def test_a_short_commit_sha_is_refused(self, tmp_path):
         url = f"https://github.com/someone/their-plugins/tree/{SHA[:7]}/viz"

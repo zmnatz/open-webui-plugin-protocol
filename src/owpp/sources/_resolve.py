@@ -21,7 +21,7 @@ from ..manifest import (
     text_of,
 )
 from . import _git
-from ._follow import DEFAULT_BRANCH, Follow, follow_of, named
+from ._follow import DEFAULT_BRANCH, NOTHING, Follow, follow_of, named
 from ._git import GIT_URL, MAX_SOURCE_BYTES, SHA40, Fetcher, KindOf, Lookup
 from ._project import ProjectFolder
 from ._upstream import is_plugin_source, write_upstream
@@ -248,9 +248,10 @@ class Sources:
     def pin_of(self, git: str, name: str) -> tuple[str, Follow]:
         """The commit to pin for `name` in `git`, and what the plugin then follows: for "" or
         `HEAD` the default branch's commit, for a branch or a tag the commit it points at, and
-        for a full commit SHA that commit itself. Refuses anything else."""
+        for a full commit SHA that commit itself, which then follows nothing (`follow: false`).
+        Refuses anything else."""
         if SHA40.fullmatch(name):
-            return name, DEFAULT_BRANCH
+            return name, NOTHING
         if not name or name == "HEAD":
             follow = DEFAULT_BRANCH
         else:

@@ -137,7 +137,7 @@ class TestRoot:
 
 
 NEW = "b" * 40
-TAKERS = ("up", "fresh", "same", "gone")  # plugins that take their tool from git, by path
+TAKERS = ("up", "fresh", "same", "gone", "kept")  # plugins that take their tool from git, by path
 UP_AT = {  # what the repository holds at each commit
     sha: {
         **{f"{p}/tool.py": f"class Tools:\n    x = {n}\n" for p in TAKERS},
@@ -155,7 +155,7 @@ def taker(path: str, ref: str, follow: str) -> dict:
 
 def latest_tree(ref: str, fresh: str) -> dict:
     """A plugins folder of every kind of plugin, pinned at `ref` (`fresh` pins `fresh`, and
-    `same` and `gone` stay at SHA)."""
+    `same`, `gone` and `kept` stay at SHA)."""
     return {
         "loose.py": FILTER,
         "local/plugin.yaml": "function: {title: Local}\n",
@@ -164,6 +164,7 @@ def latest_tree(ref: str, fresh: str) -> dict:
         **taker("fresh", f"'{fresh}'", ""),
         **taker("same", SHA, ", branch: same"),
         **taker("gone", SHA, ", branch: nope"),
+        **taker("kept", SHA, ", follow: false"),
         "whole/plugin.yaml": (
             f"source: {{git: {GIT}, ref: {ref}, path: whole, tag: v1, plugin: true}}\n"
         ),
@@ -206,6 +207,7 @@ class TestLatest:
             f"{GIT} fresh": "latest of the default branch; plugin.yaml pins nothing yet",
             f"{GIT} same": "latest of branch same, as pinned",
             f"{GIT} gone": "could not look up branch nope: the pinned commit",
+            f"{GIT} kept": "follows nothing, as pinned",
             f"{GIT} whole": f"latest of tag v1; plugin.yaml pins {SHA[:7]}",
         }
         after = snapshot(tmp_path / "project")
