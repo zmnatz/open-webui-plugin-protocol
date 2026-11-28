@@ -16,6 +16,7 @@ from owpp.lib import (
     plugin_config,
     plugin_ensure,
     plugin_mount,
+    plugin_static_ensure,
     plugin_stored_valves,
     plugin_template_text,
     plugin_token,
@@ -258,5 +259,6 @@ class Filter:
         # The page mount replaces any earlier routes; the API mount uses the token guard.
         plugin_mount(app, page, PREFIX)
         plugin_mount(app, api, PREFIX, name="api", guard=authorised)
+        plugin_static_ensure(app)  # static/elements.js, the editor's element repair
         self.mounted = True
         log.info("Excalidraw: mounted %s/*", PREFIX)

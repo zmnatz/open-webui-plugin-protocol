@@ -9,6 +9,7 @@
 ### Refactor
 
 - Excalidraw example: the filter builds the editor's artifact from the chat id. `show_excalidraw`'s result now holds only `"excalidraw_artifact": true`, so the model no longer sees the iframe HTML.
+- Excalidraw example: the editor's element repair moved from the page into `static/elements.js`, which Open-WebUI serves at `/excalidraw/elements.js`. Its tests run it with Node.
 
 ## 0.8.0 (2026-11-28)
 
