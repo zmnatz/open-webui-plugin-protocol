@@ -30,13 +30,14 @@ import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
-from .bundle import VALID_ID, VALID_SKILL_ID
+from .bundle import VALID_ID, VALID_SKILL_ID, parse_skill
 from .errors import OwppError
 from .events import problem_with
 from .imports import add_lib_imports
-from .protocol import VERSION as PROTOCOL_VERSION
+from .libraries import to_include
 from .sources import GIT_URL, SHA40, TRACK, Follow
 from .versioning import changelog_text
+from .writer import Comment, Entry, Key, Manifest, Section, check_id, flow, scalar, write_folder
 
 CLASS = {"event": "Event", "filter": "Filter", "action": "Action", "pipe": "Pipe"}
 CODE_TYPES = tuple(CLASS)
@@ -91,6 +92,18 @@ class SkillSpec:
     is_dir: bool = True
 
 
+def default_skill_id(file: str, text: object) -> str:
+    """The id of a skill nobody named: from the `name` in its SKILL.md's front matter, else from
+    its folder. `file` is the SKILL.md's path, and `text` its content."""
+    front = parse_skill(file, text)[0] if isinstance(text, str) else {}
+    folder = file.rpartition("/")[0]
+    raw = str(front.get("name") or folder.rpartition("/")[2] or "skill")
+    skill_id = re.sub(r"[^a-z0-9_-]+", "-", raw.lower()).strip("-")
+    if not VALID_SKILL_ID.fullmatch(skill_id):
+        raise OwppError(f"{file}: cannot make a skill id from {raw!r}")
+    return skill_id
+
+
 @dataclass
 class SourceSpec:
     """A git repository, pinned to a full commit SHA, and the folder in it the paths are under."""
@@ -113,13 +126,20 @@ class SourceSpec:
         keys = {follow.key: follow.name} if follow.key in ("branch", "tag") else {}
         return cls(git, sha, path, **keys)
 
-    @property
-    def keys(self) -> list[str]:
-        """The `source:` lines that say what `owpp pull` follows, as plugin.yaml has them."""
-        return (
-            [f"  branch: {self.branch}"] * bool(self.branch)
-            + [f"  tag: {self.tag}"] * bool(self.tag)
-            + ["  follow: false"] * (not self.follow)
+    def section(self, *more: Key) -> Section:
+        """`source:` as plugin.yaml has it, with `more` keys at its end."""
+        return Section(
+            "source",
+            [
+                Key("git", scalar(self.git)),
+                Key("ref", self.ref),
+                # What `owpp pull` follows.
+                *([Key("branch", self.branch)] if self.branch else []),
+                *([Key("tag", self.tag)] if self.tag else []),
+                *([] if self.follow else [Key("follow", "false")]),
+                Key("path", scalar(self.path) if self.path else flow("")),
+                *more,
+            ],
         )
 
 
@@ -211,10 +231,7 @@ def _check_repo_path(label: str, value: str) -> None:
 
 def validate(spec: PluginSpec) -> None:
     """Refuse what would not bundle, or would not work in Open-WebUI. Raises OwppError."""
-    if not VALID_ID.fullmatch(spec.id):
-        raise OwppError(
-            f'"{spec.id}" is not a valid id: lowercase letters, digits and _ (no hyphens)'
-        )
+    check_id(spec.id)
     if spec.type not in TYPES:
         raise OwppError(f"the type must be one of {', '.join(TYPES)}")
     for key in ("title", "author", "version", "license", "description"):
@@ -712,35 +729,14 @@ def render_tool(spec: PluginSpec) -> str:
     return add_lib_imports("\n".join(lines) + "\n")
 
 
-def _yaml(value: str) -> str:
-    """A header value: plain text, unless YAML would read it as something else."""
-    plain = re.fullmatch(r"[A-Za-z0-9][^#:{}\[\],&*!|>'\"%@`]*", value) and not value.endswith(" ")
-    looks_typed = value.lower() in ("true", "false", "null", "~") or re.fullmatch(
-        r"[-+0-9.eExXoO_]+", value
-    )
-    if VERSION.fullmatch(value):  # 0.1.0 is text to YAML already
-        looks_typed = False
-    return value if plain and not looks_typed else json.dumps(value, ensure_ascii=False)
-
-
 def render_manifest(spec: PluginSpec) -> str:
-    out = [
-        "# Manifest (docs/plugin-format.md). The function: keys become the docstring header.",
-        f'protocol: "{PROTOCOL_VERSION}"',
-    ]
     src = spec.source
-    if src:
-        out += [
-            "source:",
-            f"  git: {_yaml(src.git)}",
-            f"  ref: {src.ref}",
-            *src.keys,
-            f"  path: {_yaml(src.path) if src.path else _py('')}",
-        ]
-    out.append("function:")
+    out: list[Entry] = [src.section()] if src else []
+    function: list[Entry] = []
     if spec.type == "upstream":
         assert src is not None
-        out.append(f"  file: {_yaml(src.function_file)} # taken verbatim, its header included")
+        file = scalar(src.function_file)
+        function.append(Key("file", file, "taken verbatim, its header included"))
     else:
         header = [
             ("title", spec.title),
@@ -752,64 +748,70 @@ def render_manifest(spec: PluginSpec) -> str:
             ("requirements", spec.requirements),
             ("description", spec.description),
         ]
-        out += [f"  {k}: {_yaml(v)}" for k, v in header if v]
+        function += [Key(k, scalar(v)) for k, v in header if v]
     if spec.type == "installer":
-        out.append("  global: true # Open-WebUI loads it at startup, so it installs the rest")
-    elif spec.global_ is not None or spec.toggle:  # a toggle is switched on by each user
-        out.append(f"  global: {_py(bool(spec.global_)).lower()}")
-    elif spec.type in ("filter", "action", "upstream"):
-        out.append(
-            "  # global: true   # active and global on every deploy; false: never (a user toggle)"
+        function.append(
+            Key("global", "true", "Open-WebUI loads it at startup, so it installs the rest")
         )
+    elif spec.global_ is not None or spec.toggle:  # a toggle is switched on by each user
+        function.append(Key("global", _py(bool(spec.global_)).lower()))
+    elif spec.type in ("filter", "action", "upstream"):
+        function.append(
+            Comment(
+                "global: true   # active and global on every deploy; false: never (a user toggle)"
+            )
+        )
+    out.append(Section("function", function))
     if spec.tool:
         t = spec.tool
-        out += ["tool:", f"  id: {t.id}"]
+        tool: list[Entry] = [Key("id", t.id)]
         if t.file:
-            out.append(f"  file: {_yaml(t.file)}")
+            tool.append(Key("file", scalar(t.file)))
         else:
-            out.append(f"  title: {_yaml(t.title)}")
+            tool.append(Key("title", scalar(t.title)))
             if t.description:
-                out.append(f"  description: {_yaml(t.description)}")
+                tool.append(Key("description", scalar(t.description)))
         tool_include = [
             n
             for n, on in (("chat_data", t.chat_data), ("templates", t.rich_ui and not t.file))
             if on
         ]
         if tool_include:
-            out.append(f"  include: [{', '.join(tool_include)}]")
+            tool.append(Key("include", tool_include))
         if t.public:
-            out.append(
-                "  access: public # every signed-in user may use it; later UI changes are kept"
+            tool.append(
+                Key(
+                    "access", "public", "every signed-in user may use it; later UI changes are kept"
+                )
             )
+        out.append(Section("tool", tool))
     if src and spec.skills:
-        out.append("skills:")
-        for s in spec.skills:
-            out += [f"  {s.id}:", f"    {'dir' if s.is_dir else 'file'}: {_yaml(s.path)}"]
-            if s.public:
-                out.append("    access: public")
+        skills = [
+            Section(
+                s.id,
+                [
+                    Key("dir" if s.is_dir else "file", scalar(s.path)),
+                    *([Key("access", "public")] if s.public else []),
+                ],
+            )
+            for s in spec.skills
+        ]
+        out.append(Section("skills", skills))
     if spec.has_code:
-        include = []
-        if spec.type == "event" and _event_bases(spec) == ["PluginEvents"]:
-            include.append("events")
-        if spec.page == "rendered":
-            include.append("routes")
-        if spec.chat_data:
-            include.append("chat_data")
-        if spec.live_reload:
-            include.append("live_reload")
-        if include:
-            out.append(f"include: [{', '.join(include)}]")
+        if include := _include(spec):
+            out.append(Key("include", include))
         else:
             out.append(
-                "# include: [routes]   # libraries: core, routes, jobs, events, chat_data, shared_assets, live_reload"
+                Comment(
+                    "include: [routes]   # libraries: core, routes, jobs, events, chat_data, shared_assets, live_reload"
+                )
             )
     if spec.sync:
-        out += [
-            "jobs:",
-            f"  sync_every_minutes: ${{{spec.env_prefix}_SYNC_MINUTES:-{spec.sync_minutes}}} # 0: only on startup, enable and saved valves",
-        ]
+        minutes = f"${{{spec.env_prefix}_SYNC_MINUTES:-{spec.sync_minutes}}}"
+        every = Key("sync_every_minutes", minutes, "0: only on startup, enable and saved valves")
+        out.append(Section("jobs", [every]))
     if spec.page == "static" and spec.page_access != "user":
-        out += ["static:", f"  access: {spec.page_access}"]
+        out.append(Section("static", [Key("access", spec.page_access)]))
     parts = []
     if spec.type == "installer" and not src:
         parts.append("no function.py: the generated function installs the tool and skills")
@@ -824,8 +826,38 @@ def render_manifest(spec: PluginSpec) -> str:
     if spec.skills and not src:
         parts.append("skills/ are installed with the function")
     if parts:
-        out.append("# " + "; ".join(parts) + ".")
-    return "\n".join(out) + "\n"
+        out.append(Comment("; ".join(parts) + "."))
+    return Manifest(
+        "Manifest (docs/plugin-format.md). The function: keys become the docstring header.", out
+    ).text()
+
+
+def _include(spec: PluginSpec) -> list[str]:
+    """The `include:` of a function written here: the libraries it uses that nothing it holds
+    turns on."""
+    uses = [
+        name
+        for name, on in (
+            ("events", spec.type == "event"),
+            ("routes", spec.page == "rendered"),
+            ("chat_data", spec.chat_data),
+            ("live_reload", spec.live_reload),
+        )
+        if on
+    ]
+    # What it holds that turns a library on. templates/ is left out: its library pulls in nothing,
+    # and a function never asks for it.
+    held = {
+        name
+        for name, on in (
+            ("static/", spec.page == "static"),
+            ("assets/", spec.assets),
+            ("config.yaml", spec.config),
+            ("jobs:", spec.sync),
+        )
+        if on
+    }
+    return to_include(uses, held)
 
 
 def _test(name: str, args: str, what: str, by_hand: str, body: list[str]) -> list[str]:
@@ -1287,11 +1319,4 @@ def spec_from_data(data: object, plugin_id: str = "") -> PluginSpec:
 def write_plugin(directory: Path | str, spec: PluginSpec, today: str | None = None) -> Path:
     """Write the plugin folder `<directory>/<id>/`. Refuses a folder that exists."""
     files = render(spec, today)
-    folder = Path(directory) / spec.id
-    if folder.exists():
-        raise OwppError(f"{folder} already exists")
-    for name, text in files.items():
-        path = folder / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(text.encode("utf-8"))
-    return folder
+    return write_folder(Path(directory) / spec.id, files)

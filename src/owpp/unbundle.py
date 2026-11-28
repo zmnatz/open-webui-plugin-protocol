@@ -23,7 +23,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .embedding import runtime_data, runtime_start
-from .libraries import BY_NAME, LIBRARIES, LITERAL, VENDORED, Library, _text, closure, held_by
+from .libraries import (
+    BY_NAME,
+    LIBRARIES,
+    LITERAL,
+    VENDORED,
+    Library,
+    _text,
+    held_by,
+    to_include,
+)
 
 _HEADER = re.compile(r'\s*"""[\s\S]*?"""\n')
 _FUTURE = re.compile(r"(?:from __future__ import [^\n]+\n)+")
@@ -134,13 +143,4 @@ def unbundle(content: str) -> Unbundled:
             code = code.replace(body, "")
             found.append(name)
     found = [lib.name for lib in LIBRARIES if lib.name in found]
-    return Unbundled(code, _include(found, data), data, tools, skills, found)
-
-
-def _include(found: list[str], data: dict[str, Any]) -> list[str]:
-    """The `include:` that gives a bundle the libraries `found` again: without the ones the
-    plugin's files turn on, or that another one pulls in."""
-    held = held_by(data)
-    on = {lib.name for lib in LIBRARIES if lib.on_when in held}
-    pulled = set(closure([p for name in [*found, *on] for p in BY_NAME[name].pulls_in]))
-    return [name for name in found if name not in on and name not in pulled]
+    return Unbundled(code, to_include(found, held_by(data)), data, tools, skills, found)
