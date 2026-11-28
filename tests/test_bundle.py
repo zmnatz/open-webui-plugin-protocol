@@ -8,11 +8,10 @@ import re
 import pytest
 from conftest import (
     DOCS,
-    EXAMPLES,
     FILTER,
     above_runtime,
     embedded,
-    fake_sources,
+    sketch,
     write_tree,
 )
 
@@ -25,7 +24,6 @@ from owpp.bundle import (
     parse_frontmatter,
     parse_skill,
 )
-from owpp.check import check_bundle
 from owpp.deploy import MANAGED_BY, Result, plan_deploy, render_report
 from owpp.errors import OwppError
 from owpp.openwebui import FunctionMeta
@@ -54,13 +52,6 @@ class TestFrontmatterAndIds:
         with pytest.raises(OwppError, match=r"x\.py"):
             load_function_files(functions_dir({"x.py": folded}))
         check_frontmatter("x.py", FILTER)  # no error
-
-    def test_every_example_header_is_on_one_line(self):
-        files = load_function_files(EXAMPLES, fake_sources())
-        assert len(files) >= 3
-        for f in files:
-            assert len(f.meta.description) > 20, f"{f.file} has a description"
-            assert ">" not in f.meta.description, f"{f.file} description is not a block marker"
 
     def test_a_plugin_yaml_header_value_is_the_text_written(self, tmp_path):
         """`version: 1.10` is not the number 1.1: the header, the tool's too, says what the
@@ -1047,11 +1038,6 @@ class TestConfig:
         (fn,) = load_function_files(d)
         assert "plugin_config" not in embedded(fn.content)["tools"][0]["content"]
 
-    def test_an_example_that_ships_one_bundles_it(self):
-        (fn,) = [f for f in load_function_files(EXAMPLES, fake_sources()) if f.id == "mcpo_sync"]
-        m = re.search(r'_CONFIG = _json\.loads\((".*")\)\n', fn.content)
-        assert "servers" in json.loads(json.loads(m.group(1)))
-
 
 class TestIncludeLibraries:
     FN = {"function.py": "class Event:\n    pass\n"}
@@ -1126,17 +1112,7 @@ class TestIncludeLibraries:
             load_function_files(tmp_path)
 
 
-class TestExamples:
-    names = sorted(p.name for p in EXAMPLES.iterdir())
-
-    def test_bundle_and_compile_without_undefined_names_when_the_code_is_local(self):
-        files = {f.id: f for f in load_function_files(EXAMPLES, fake_sources())}
-        assert sorted(files) == self.names
-        for n in self.names:
-            if re.search(r"^source:", (EXAMPLES / n / "plugin.yaml").read_text(), re.MULTILINE):
-                continue
-            assert check_bundle(files[n].content, f"{n}.py") is None, n
-
+class TestACompleteFunction:
     def test_every_built_in_library_is_documented(self):
         doc = (DOCS / "libraries.md").read_text()
         for lib in (
@@ -1151,53 +1127,35 @@ class TestExamples:
         ):
             assert f"`{lib}`" in doc or f"## {lib}" in doc, lib
 
-    def test_every_example_documents_how_to_test_and_deploy_itself(self):
-        for n in self.names:
-            readme = (EXAMPLES / n / "README.md").read_text()
-            for heading in ("## Test", "## Deploy"):
-                assert f"\n{heading}" in readme, f'{n}/README.md needs a "{heading}" section'
-            assert f"owpp check {n}" in readme, f"{n}/README.md should show `owpp check {n}`"
-            assert f"owpp test {n}" in readme, f"{n}/README.md should show `owpp test {n}`"
-
-    def test_every_example_has_unit_tests(self):
-        for n in self.names:
-            assert list((EXAMPLES / n / "tests").glob("test_*.py")), f"{n}/tests/ has no tests"
-
-    def test_the_excalidraw_folder_bundles_into_a_complete_function(self):
-        (fn,) = [f for f in load_function_files(EXAMPLES, fake_sources()) if f.id == "excalidraw"]
+    def test_a_function_with_a_tool_shared_py_and_templates_bundles_completely(self, tmp_path):
+        (fn,) = load_function_files(sketch(tmp_path))
         assert fn.want_global is True
         for needle in (
             "class Filter:",
-            'VIEWER = plugin_template_text("viewer.html")',
-            "<!doctype html>",
+            'PAGE = plugin_template_text("page.html")',
+            "<p>__GREETING__</p>",
             "def plugin_mount(",
             "def plugin_template_text(",
+            "def plugin_config(",
         ):
             assert needle in fn.content, needle
-        # static/ (the element repair, the esm.sh editor module) is served; the page in
-        # templates/ is rendered, never served as a file.
-        assert "def plugin_static_serve(" in fn.content
-        assert "export const normalize" in fn.content and "__TOKEN__" in fn.content
+        # No static/ folder: the template is rendered, never served as a file.
+        assert "def plugin_static_serve(" not in fn.content
         assert "{{file:" not in fn.content
         # The Tool is its own bundle (tool.py), declared in plugin.yaml and installed by the
         # runtime appended to the function, not by code inside the function.
         assert fn.content.endswith("_plugin_start()\n")
-        above = above_runtime(fn.content)
-        assert "class Tools:" not in above
+        assert "class Tools:" not in above_runtime(fn.content)
         tool = embedded(fn.content)["tools"][0]
         assert tool["self"] is False
-        assert tool["content"].startswith('"""\ntitle: Excalidraw\n')
+        assert tool["content"].startswith('"""\ntitle: Sketch\n')
         assert "class Tools:" in tool["content"] and "class Filter:" not in tool["content"]
-        # The scene store is the chat_data library in both bundles.
+        # Each bundle has the libraries its manifest asks for.
         for code in (fn.content, tool["content"]):
             assert "async def plugin_chat_update(" in code
-        assert (
-            "INSERT" not in above
-            and "json_set(COALESCE(meta, '{}'), '$.{META_KEY}'" not in fn.content
-        )
         # shared.py is in front of both, after the header and before the code.
         for code, cls in ((fn.content, "class Filter:"), (tool["content"], "class Tools:")):
-            assert 0 < code.index("def _simplify(") < code.index(cls)
+            assert 0 < code.index("def greeting(") < code.index(cls)
         # The tool carries the runtime with only the ids, so it can notice a disabled parent.
         assert tool["content"].endswith("_plugin_start()\n")
         for gone in (
@@ -1244,12 +1202,18 @@ class TestFunctionTypes:
         with pytest.raises(OwppError, match="only applies to filters and actions"):
             load_function_files(tmp_path / "glob")
 
-    def test_reports_the_type_of_each_example_events_never_global(self):
-        types = {f.id: f.type for f in load_function_files(EXAMPLES, fake_sources())}
-        assert types["mcpo_sync"] == "event"
-        assert types["stale_data"] == "event"
-        assert types["inline_visualizer"] == "filter"
-        assert types["excalidraw"] == "filter"
+    def test_reports_the_type_of_each_function(self, tmp_path):
+        write_tree(
+            tmp_path,
+            {
+                "ev/plugin.yaml": "function: {title: E}\n",
+                "ev/function.py": "class Event:\n    pass\n",
+                "fl/plugin.yaml": "function: {title: F, global: true}\n",
+                "fl/function.py": "class Filter:\n    pass\n",
+            },
+        )
+        types = {f.id: f.type for f in load_function_files(tmp_path)}
+        assert types == {"ev": "event", "fl": "filter"}
 
     def test_names_the_type_in_the_report(self):
         report = render_report([Result(id="a", file="a/", action="created", type="event")], False)

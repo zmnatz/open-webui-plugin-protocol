@@ -19,6 +19,7 @@ The triage labels are `needs-triage`, `needs-info`, `ready-for-agent`, `ready-fo
 | --- | --- | --- |
 | The code | `src/owpp/` (the CLI, bundler and deploy), `src/owpp/runtime/`, or a plugin in `examples/plugins/`. A deploy copies the runtime byte for byte, so never reformat it. | |
 | Tests | `tests/` for owpp, `examples/plugins/<id>/tests/` for a plugin | They show that it works, and keep it working. |
+| Unit tests with their own plugins | `tests/`: a small plugin that the test writes, or `sketch()` in `tests/conftest.py`. Only `tests/integration/` reads `examples/`. | A change to an example then changes no unit test of owpp. |
 | A docstring on each plugin test | In the test: what it checks, then `By hand:` steps ([describe every test](testing/writing.md#describe-every-test)) | A reviewer repeats the steps on a live Open-WebUI. The [test catalogue](reference/test-catalogue.md) is built from them. |
 | The guide | `docs/` | Change it when behaviour or a command changes. Write it in [Simplified Technical English](#writing-the-guide). |
 | A changelog entry | `CHANGELOG.md`, in the section of the next version (`## Unreleased` until the release) | It says in one sentence what users will notice. The details belong in the docs. |
