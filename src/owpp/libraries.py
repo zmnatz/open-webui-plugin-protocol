@@ -447,6 +447,14 @@ def held_by(data: dict[str, Any]) -> set[str]:
     }
 
 
+def to_include(libs: list[str], held: set[str]) -> list[str]:
+    """The `include:` that gives a bundle the libraries `libs`, in their order: without the ones
+    what the plugin `held` turns on, or that another one of them pulls in."""
+    on = {lib.name for lib in LIBRARIES if lib.on_when in held}
+    pulled = set(closure([p for name in [*libs, *on] for p in BY_NAME[name].pulls_in]))
+    return [name for name in libs if name not in on and name not in pulled]
+
+
 def fill(text: str, placeholder: str, literal: str) -> str:
     """`text` with its data placeholder filled. The file gives the placeholder a default on a
     line of its own (`__X_DATA__ = '{}'`), so it can be imported; the bundle has the data instead:
