@@ -152,9 +152,9 @@ def scene(owui, chat_id):
     return owui.chat(chat_id).meta["excalidraw"]
 
 
-def test_show_creates_the_drawing_and_hands_the_filter_an_artifact(owui, tool, ada):
-    """show_excalidraw stores the elements in the chat (version 1, written by the tool) and returns
-    an artifact whose iframe opens /excalidraw/view/<chat id>.
+def test_show_creates_the_drawing_and_asks_the_filter_for_the_editor(owui, tool, ada):
+    """show_excalidraw stores the elements in the chat (version 1, written by the tool). Its result
+    asks the filter to add the editor, and holds no HTML for the model to copy.
 
     By hand: in a new chat with the tool on, ask "draw a rectangle". The editor opens at this
     chat's /excalidraw/view/ URL with one rectangle in it.
@@ -162,7 +162,8 @@ def test_show_creates_the_drawing_and_hands_the_filter_an_artifact(owui, tool, a
     chat = owui.add_chat(ada)
     result = tool.call("show_excalidraw", elements=[RECT], chat_id=chat, user=ada)
     assert result["version"] == 1
-    assert f'src="/excalidraw/view/{chat}"' in result["excalidraw_artifact"]
+    assert result["excalidraw_artifact"] is True
+    assert "iframe" not in json.dumps(result)
     assert scene(owui, chat)["elements"] == [RECT]
     assert scene(owui, chat)["writer"] == "tool"
 

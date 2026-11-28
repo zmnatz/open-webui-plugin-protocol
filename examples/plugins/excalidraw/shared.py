@@ -13,7 +13,7 @@ from owpp.lib import ChatNotSaved, plugin_chat_read, plugin_chat_update
 log = logging.getLogger(__name__)
 
 PREFIX = "/excalidraw"
-# Key the tool sets in show_excalidraw's result; its value is the artifact HTML.
+# Key the tool sets in show_excalidraw's result: the outlet adds the editor to that reply.
 MARKER = "excalidraw_artifact"
 # Key under chat.meta that holds the drawing.
 META_KEY = "excalidraw"

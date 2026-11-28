@@ -2,9 +2,8 @@
 
 import json
 from typing import Any
-from urllib.parse import quote
 
-from shared import _ID, MARKER, PREFIX, Scene
+from shared import _ID, MARKER, Scene
 
 ELEMENT_DOC = """\
 Elements use Excalidraw's skeleton format. Every element, arrows included, needs
@@ -34,30 +33,23 @@ class Tools:
         draw in. Creates it on first use. Call this whenever the user asks for a
         diagram, sketch, whiteboard or drawing, passing the initial elements in
         the same call. The editor opens in the side panel on its own; do not
-        paste a link, iframe or code. Call it once per chat: the panel keeps the
+        paste a link for it. Call it once per chat: the panel keeps the
         editor open across later replies, so later changes go through
         upsert_excalidraw_elements and appear in the same editor within about
         two seconds. Call it again only if the user asks to see the drawing.
 
         :param elements: Optional elements to add before showing. See the element format below.
         """
-        chat_id = _tool_chat_id(__metadata__)
-        scene = await Scene.show(chat_id, elements)
-        src = f"{PREFIX}/view/{quote(chat_id, safe='')}"
-        # The function's outlet adds this to the reply as an ```html block for the Artifacts panel.
-        artifact = (
-            f'<iframe src="{src}" title="Excalidraw" '
-            'style="position:fixed;inset:0;width:100%;height:100%;border:0" '
-            'allow="clipboard-read; clipboard-write"></iframe>'
-        )
+        scene = await Scene.show(_tool_chat_id(__metadata__), elements)
         return {
             "status": (
                 "The editor opens in the Artifacts side panel when your reply "
-                "finishes. Do not paste a link, iframe or code for it."
+                "finishes. Do not paste a link for it."
             ),
             "version": scene["version"],
             "note": "Use upsert_excalidraw_elements to change it and read_excalidraw to see the user's edits.",
-            MARKER: artifact,
+            # Asks the function's outlet to add the editor to this reply.
+            MARKER: True,
         }
 
     async def read_excalidraw(self, __metadata__: dict | None = None) -> str:

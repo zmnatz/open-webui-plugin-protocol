@@ -3,6 +3,7 @@
 import json
 import re
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -93,15 +94,25 @@ def _shown(message: dict) -> str:
     )
 
 
-def _artifacts(output: list[dict]) -> list[str]:
-    found = []
+def _editor_artifact(chat_id: str) -> str:
+    """The artifact that opens this chat's editor in the Artifacts panel."""
+    src = f"{PREFIX}/view/{quote(chat_id, safe='')}"
+    return (
+        f'<iframe src="{src}" title="Excalidraw" '
+        'style="position:fixed;inset:0;width:100%;height:100%;border:0" '
+        'allow="clipboard-read; clipboard-write"></iframe>'
+    )
+
+
+def _asks_for_editor(output: list[dict]) -> bool:
+    """Whether a tool result in this reply is show_excalidraw's."""
     for item in output:
         if item.get("type") != "function_call_output":
             continue
         result = _first_json_object(_text(item.get("output")))
-        if isinstance(result, dict) and isinstance(result.get(MARKER), str):
-            found.append(result[MARKER])
-    return found
+        if isinstance(result, dict) and result.get(MARKER) is True:
+            return True
+    return False
 
 
 def _first_json_object(text: str) -> Any:
@@ -143,24 +154,25 @@ class Filter:
         return body
 
     # ----------------------------------------------------------- artifact
-    def outlet(self, body: dict, __request__=None) -> dict:
+    def outlet(self, body: dict, __request__=None, __metadata__: dict | None = None) -> dict:
         self._ensure(__request__)
         message = _reply(body)
         if message is None:
             return body
         output = message.get("output") or []
+        if not _asks_for_editor(output):
+            return body
+        chat_id = body.get("chat_id") or (__metadata__ or {}).get("chat_id")
+        if not chat_id or not _ID.fullmatch(chat_id):
+            return body
+        html = _editor_artifact(chat_id)
         # The panel keeps blocks from every reply, so add the editor only once per chat.
-        shown = "".join(
-            _shown(m) for m in body.get("messages") or [] if m.get("role") == "assistant"
-        )
-        blocks = []
-        for html in _artifacts(output):
-            if html not in shown and html not in blocks:
-                blocks.append(html)
-        if not blocks:
+        if any(
+            html in _shown(m) for m in body.get("messages") or [] if m.get("role") == "assistant"
+        ):
             return body
 
-        text = "".join(f"\n\n```html\n{html}\n```" for html in blocks)
+        text = f"\n\n```html\n{html}\n```"
         message["content"] = (message.get("content") or "") + text
         if output:
             output.append(
@@ -172,11 +184,7 @@ class Filter:
                     "content": [{"type": "output_text", "text": text.lstrip()}],
                 }
             )
-        log.info(
-            "Excalidraw: added %d artifact(s) to message %s",
-            len(blocks),
-            message.get("id"),
-        )
+        log.info("Excalidraw: added the editor to message %s", message.get("id"))
         return body
 
     async def _stored_valves(self) -> "Filter.Valves":

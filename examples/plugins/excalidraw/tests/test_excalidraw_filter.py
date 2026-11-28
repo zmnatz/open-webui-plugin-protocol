@@ -31,10 +31,18 @@ def token_for(owui, ada, chat):
 # ---- outlet: the artifact ------------------------------------------------------------
 
 
-def reply_with_tool_result(artifact: str, earlier: list | None = None) -> dict:
-    result = json.dumps({"version": 1, "excalidraw_artifact": artifact})
+EDITOR = (
+    '<iframe src="/excalidraw/view/c1" title="Excalidraw" '
+    'style="position:fixed;inset:0;width:100%;height:100%;border:0" '
+    'allow="clipboard-read; clipboard-write"></iframe>'
+)
+
+
+def reply_with_tool_result(earlier: list | None = None, chat_id: str | None = "c1") -> dict:
+    result = json.dumps({"version": 1, "excalidraw_artifact": True})
     return {
         "id": "m2",
+        "chat_id": chat_id,
         "messages": [
             *(earlier or []),
             {"role": "user", "content": "draw it"},
@@ -49,27 +57,38 @@ def reply_with_tool_result(artifact: str, earlier: list | None = None) -> dict:
 
 
 def test_the_tools_artifact_is_added_to_the_reply_as_an_html_block(plugin):
-    """When the tool's result carries an artifact, the filter appends it to the reply as an html
-    code block.
+    """When show_excalidraw ran in the reply, the filter appends the chat's editor to it as an
+    html code block.
 
     By hand: ask the model to draw something. The reply ends with an html code block and the
     editor opens in the Artifacts panel.
     """
-    body = plugin.outlet(reply_with_tool_result("<iframe src='/x'></iframe>"))
+    body = plugin.outlet(reply_with_tool_result())
     reply = body["messages"][-1]
-    assert reply["content"] == "Here it is.\n\n```html\n<iframe src='/x'></iframe>\n```"
+    assert reply["content"] == f"Here it is.\n\n```html\n{EDITOR}\n```"
     assert reply["output"][-1]["type"] == "message"
 
 
+def test_the_chat_id_may_come_from_the_metadata(plugin):
+    """With no chat id in the outlet's body, the filter takes it from __metadata__. With neither,
+    it leaves the reply alone.
+
+    By hand: not visible: Open-WebUI sends both.
+    """
+    body = plugin.outlet(reply_with_tool_result(chat_id=None), chat_id="c1")
+    assert EDITOR in body["messages"][-1]["content"]
+    body = plugin.outlet(reply_with_tool_result(chat_id=None))
+    assert body["messages"][-1]["content"] == "Here it is."
+
+
 def test_an_artifact_an_earlier_reply_already_shows_is_not_added_again(plugin):
-    """An artifact that an earlier reply in the chat already shows is not appended again.
+    """When an earlier reply in the chat already shows the editor, it is not appended again.
 
     By hand: in a chat that has a drawing, ask the model to show the drawing again. The new
     reply has no second html block, and the Artifacts panel still shows one editor.
     """
-    html = "<iframe src='/x'></iframe>"
-    earlier = [{"role": "assistant", "content": f"```html\n{html}\n```"}]
-    body = plugin.outlet(reply_with_tool_result(html, earlier))
+    earlier = [{"role": "assistant", "content": f"```html\n{EDITOR}\n```"}]
+    body = plugin.outlet(reply_with_tool_result(earlier))
     assert body["messages"][-1]["content"] == "Here it is."
 
 
