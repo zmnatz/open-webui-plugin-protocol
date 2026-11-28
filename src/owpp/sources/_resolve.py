@@ -276,6 +276,11 @@ class Sources:
         got = self.fetcher(git, sha, [prefix or "./"])
         return {k[len(prefix) :]: v for k, v in got.items() if k.startswith(prefix)}
 
+    def file(self, git: str, sha: str, path: str) -> Value | None:
+        """The file `path` of `git` at the commit `sha`, or None when it is not there: for a
+        file no `source:` names yet."""
+        return self.fetcher(git, sha, [path]).get(path)
+
     def resolve(
         self, folder: Path | str, ref: str | None = None, scratch: bool = False
     ) -> ResolvedPlugin:

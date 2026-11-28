@@ -31,7 +31,7 @@ The command looks for these in the folder:
 | a tool | a `.py` with `class Tools` | `tool: {id, file}` |
 | skills | each `SKILL.md`, alone or in a folder of its own | `skills: {<name>: {dir}}` or `{file}` |
 
-For the function and the tool, the command reads only the `.py` files in the folder itself, not in its subfolders. It also looks for skills in subfolders. It refuses two functions or two tools in one folder. To choose one function, give the URL of its file.
+For the function and the tool, the command reads only the `.py` files in the folder itself, not in its subfolders. It also looks for skills in subfolders. For the id of each skill, see [the skill id](../creating.md#the-skill-id-it-suggests). It refuses two functions or two tools in one folder. To choose one function, give the URL of its file.
 
 If there is a tool or a skill but no function, the plugin is an installer: owpp generates the function that installs them. Except for a whole owpp plugin, the folder also gets a README, a CHANGELOG and tests. These are the files that [`owpp create`](create.md) writes for a plugin from git. The tests fetch the pinned files.
 
