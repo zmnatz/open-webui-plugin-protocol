@@ -4,18 +4,7 @@ import json
 from typing import Any
 from urllib.parse import quote
 
-from shared import (
-    _ID,
-    MARKER,
-    PREFIX,
-    _as_list,
-    _empty,
-    _load,
-    _merge,
-    _mutate,
-    _simplify,
-    _with_ids,
-)
+from shared import _ID, MARKER, PREFIX, Scene
 
 ELEMENT_DOC = """\
 Elements use Excalidraw's skeleton format. Every element, arrows included, needs
@@ -53,15 +42,7 @@ class Tools:
         :param elements: Optional elements to add before showing. See the element format below.
         """
         chat_id = _tool_chat_id(__metadata__)
-        incoming = _as_list(elements)
-        scene = await _mutate(
-            chat_id,
-            lambda current, new: (
-                _merge(current, incoming) if incoming else (None if not new else [])
-            ),
-            "tool",
-            pass_new=True,
-        )
+        scene = await Scene.show(chat_id, elements)
         src = f"{PREFIX}/view/{quote(chat_id, safe='')}"
         # The function's outlet adds this to the reply as an ```html block for the Artifacts panel.
         artifact = (
@@ -86,8 +67,8 @@ class Tools:
         `end` shape ids. Call this before changing a drawing the user has been
         editing.
         """
-        scene = await _load(_tool_chat_id(__metadata__)) or _empty()
-        return json.dumps({"version": scene["version"], "elements": _simplify(scene["elements"])})
+        scene = await Scene.read(_tool_chat_id(__metadata__))
+        return json.dumps(Scene.for_model(scene))
 
     async def upsert_excalidraw_elements(
         self, elements: list[dict[str, Any]], __metadata__: dict | None = None
@@ -99,12 +80,7 @@ class Tools:
 
         :param elements: Elements to add or update. See the element format below.
         """
-        incoming = _as_list(elements)
-        scene = await _mutate(
-            _tool_chat_id(__metadata__),
-            lambda current: _merge(current, incoming),
-            "tool",
-        )
+        scene = await Scene.upsert(_tool_chat_id(__metadata__), elements)
         return f"Updated. The open editor will show it shortly (version {scene['version']})."
 
     async def replace_excalidraw_elements(
@@ -116,8 +92,7 @@ class Tools:
 
         :param elements: The complete new set of elements. See the element format below.
         """
-        incoming = _with_ids(_as_list(elements))
-        scene = await _mutate(_tool_chat_id(__metadata__), lambda _: incoming, "tool")
+        scene = await Scene.replace(_tool_chat_id(__metadata__), elements)
         return f"Replaced (version {scene['version']})."
 
     async def delete_excalidraw_elements(
@@ -128,14 +103,7 @@ class Tools:
 
         :param ids: Ids of the elements to remove.
         """
-        drop = set(ids)
-        scene = await _mutate(
-            _tool_chat_id(__metadata__),
-            lambda current: [
-                e for e in current if e.get("id") not in drop and e.get("containerId") not in drop
-            ],
-            "tool",
-        )
+        scene = await Scene.delete(_tool_chat_id(__metadata__), ids)
         return f"Deleted (version {scene['version']})."
 
 

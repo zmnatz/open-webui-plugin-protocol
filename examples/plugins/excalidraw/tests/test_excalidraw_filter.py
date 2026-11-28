@@ -213,14 +213,79 @@ def test_the_editor_saves_the_users_edits_for_the_model_to_read(owui, ada, chat)
     assert read["elements"][0]["x"] == 300
 
 
-def test_a_malformed_save_is_refused(owui, ada, chat):
-    """A save that is not JSON, has no client, or whose elements is not a list gets 400.
+def save(owui, chat, token, elements, base, client="browser-1"):
+    got = owui.client().post(
+        f"/excalidraw/api/scenes/{chat}",
+        params={"t": token},
+        content=json.dumps({"client": client, "base": base, "elements": elements}),
+        headers={"content-type": "application/json"},
+    )
+    assert got.status_code == 200, got.text
+    return got.json()
 
-    By hand: `curl -i -X POST '<host>/excalidraw/api/scenes/<chat id>?t=<token>' -d 'not json'`:
-    400. The same with `-d '{"elements": []}'` and with `-d '{"client": "c", "elements": {}}'`.
+
+def test_a_save_from_an_older_version_keeps_what_the_model_changed_since(owui, ada, chat):
+    """The user edits while the model changes the drawing. The user's save, made from the version
+    before the model's change, keeps the model's change, and the editor is sent the merged
+    drawing to show.
+
+    By hand: with the editor open, ask the model to add a circle and, before the reply ends,
+    drag the rectangle. Once both are saved, the rectangle is where you left it and the circle
+    is there too, also after a reload.
     """
     token = token_for(owui, ada, chat)
-    for body in ("not json", '{"elements": []}', '{"client": "c", "elements": {}}'):
+    circle = {"type": "ellipse", "id": "c", "x": 300, "y": 0, "width": 80, "height": 80}
+    owui.tool("excalidraw").call("upsert_excalidraw_elements", elements=[circle], chat_id=chat)
+    moved = {**RECT, "x": 50}
+    reply = save(owui, chat, token, [moved], base=1)  # the editor still shows version 1
+    assert reply == {"version": 3, "merged": True, "elements": [moved, circle]}
+    assert owui.chat(chat).meta["excalidraw"]["elements"] == [moved, circle]
+
+
+def test_a_shape_the_model_changed_or_removed_since_keeps_the_models_state(owui, ada, chat):
+    """When the user's save and the model both touched elements since the editor's version, the
+    model's state wins for the elements it changed or removed. The user's other edits and new
+    elements are kept.
+
+    By hand: hard to time: ask the model to delete the rectangle while you add a text in the
+    editor. The rectangle stays deleted and your text is kept.
+    """
+    token = token_for(owui, ada, chat)
+    owui.tool("excalidraw").call("delete_excalidraw_elements", ids=["a"], chat_id=chat)
+    note = {"type": "text", "id": "n", "x": 0, "y": 200, "text": "note"}
+    reply = save(owui, chat, token, [{**RECT, "x": 50}, note], base=1)
+    assert reply["elements"] == [note]
+
+
+def test_a_save_from_the_current_version_replaces_the_drawing(owui, ada, chat):
+    """A save made from the version the server has replaces the drawing, including elements the
+    user removed. A save that names no version, from an editor opened before this plugin
+    version, does too.
+
+    By hand: in the editor, delete the rectangle and draw a circle. Reload: only the circle.
+    """
+    token = token_for(owui, ada, chat)
+    circle = {"type": "ellipse", "id": "c", "x": 0, "y": 0}
+    assert save(owui, chat, token, [circle], base=1) == {"version": 2}
+    assert save(owui, chat, token, [RECT], base=None) == {"version": 3}
+    assert owui.chat(chat).meta["excalidraw"]["elements"] == [RECT]
+
+
+def test_a_malformed_save_is_refused(owui, ada, chat):
+    """A save that is not JSON, has no client, whose elements is not a list, or whose base is not a
+    version number gets 400.
+
+    By hand: `curl -i -X POST '<host>/excalidraw/api/scenes/<chat id>?t=<token>' -d 'not json'`:
+    400. The same with `-d '{"elements": []}'`, `-d '{"client": "c", "elements": {}}'` and
+    `-d '{"client": "c", "elements": [], "base": "1"}'`.
+    """
+    token = token_for(owui, ada, chat)
+    for body in (
+        "not json",
+        '{"elements": []}',
+        '{"client": "c", "elements": {}}',
+        '{"client": "c", "elements": [], "base": "1"}',
+    ):
         got = owui.client().post(
             f"/excalidraw/api/scenes/{chat}", params={"t": token}, content=body
         )

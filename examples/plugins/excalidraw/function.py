@@ -26,9 +26,7 @@ from shared import (
     MARKER,
     NO_STORE,
     PREFIX,
-    _empty,
-    _load,
-    _mutate,
+    Scene,
     _NoChat,
     log,
 )
@@ -66,6 +64,11 @@ def _editor_page(token: str) -> str:
         .replace("__VERSION__", EXCALIDRAW_VERSION)
         .replace("__TOKEN__", token)
     )
+
+
+def _for_editor(scene: dict) -> dict:
+    """What the editor's poll gets: the scene without its per-element bookkeeping."""
+    return {k: v for k, v in scene.items() if k != "written"}
 
 
 def _reply(body: dict) -> dict | None:
@@ -213,27 +216,36 @@ class Filter:
         @api.get("/api/scenes/{chat_id}")
         async def get_scene(chat_id: str, since: int = -1):
             try:
-                scene = await _load(chat_id) or _empty()
+                scene = await Scene.read(chat_id)
             except _NoChat:
                 raise HTTPException(404, "Not found") from None
             if scene["version"] == since:
                 return JSONResponse({"changed": False, "version": since}, headers=NO_STORE)
-            return JSONResponse({"changed": True, **scene}, headers=NO_STORE)
+            return JSONResponse({"changed": True, **_for_editor(scene)}, headers=NO_STORE)
 
         @api.post("/api/scenes/{chat_id}")
         async def put_scene(request: Request, chat_id: str):
             try:
                 body = json.loads(await request.body())
                 elements, client = body["elements"], str(body["client"])
-                if not isinstance(elements, list):
+                base = body.get("base")
+                if not isinstance(elements, list) or not all(isinstance(e, dict) for e in elements):
+                    raise ValueError
+                if base is not None and (isinstance(base, bool) or not isinstance(base, int)):
                     raise ValueError
             except (ValueError, KeyError, TypeError):
-                raise HTTPException(400, "expected {client, elements}") from None
+                raise HTTPException(400, "expected {client, elements, base}") from None
             try:
-                scene = await _mutate(chat_id, lambda _: elements, client)
+                scene, merged = await Scene.save_from_editor(chat_id, client, elements, base)
             except _NoChat:
                 raise HTTPException(404, "Not found") from None
-            return JSONResponse({"version": scene["version"]}, headers=NO_STORE)
+            # Merged with changes made since base: the editor shows the result.
+            reply = (
+                {"version": scene["version"], "merged": True, "elements": scene["elements"]}
+                if merged
+                else {"version": scene["version"]}
+            )
+            return JSONResponse(reply, headers=NO_STORE)
 
         # The page mount replaces any earlier routes; the API mount uses the token guard.
         plugin_mount(app, page, PREFIX)

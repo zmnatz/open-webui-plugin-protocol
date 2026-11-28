@@ -121,16 +121,41 @@ const repair = (els, converted) => {
 const normalize = (els) =>
   repair(convertToExcalidrawElements(repair(els, false), { regenerateIds: false }), true);
 
+// version: the scene version this editor shows; saves are made from it (base).
 let api = null, version = -1, lastHash = "", pointerDown = false, timer = null;
+let saving = false, pending = null;
 
+function show(els, { refit = true } = {}) {
+  const shown = normalize(els);
+  lastHash = hash(shown);
+  api.updateScene({ elements: shown });
+  if (refit) fit(shown);
+}
+
+// One save at a time. A save made from an older version comes back merged with what changed
+// since; the editor shows that, unless the user has edited again, in which case it keeps its
+// base so the next save is merged too.
 async function save(elements) {
   timer = null;
-  const r = await fetch(url(), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client: me, elements }),
-  });
-  if (r.ok) version = (await r.json()).version;
+  if (saving) { pending = elements; return; }
+  saving = true;
+  try {
+    const r = await fetch(url(), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client: me, base: version, elements }),
+    });
+    if (r.ok) {
+      const d = await r.json();
+      if (!d.merged) version = d.version;
+      else if (timer === null && pending === null) {
+        version = d.version;
+        show(d.elements, { refit: false });
+      }
+    }
+  } catch (e) { /* server restarting; the next edit saves again */ }
+  saving = false;
+  if (pending) { const p = pending; pending = null; save(p); }
 }
 
 function onChange(elements) {
@@ -156,16 +181,11 @@ function recover() {
 
 async function poll() {
   try {
-    if (api && !pointerDown && timer === null) {
+    if (api && !pointerDown && timer === null && !saving) {
       const d = await (await fetch(url(`&since=${version}`))).json();
-      if (d.changed) {
+      if (d.changed && !saving && timer === null) {
         version = d.version;
-        if (d.writer !== me) {
-          const els = normalize(d.elements);
-          lastHash = hash(els);
-          api.updateScene({ elements: els });
-          fit(els);
-        }
+        show(d.elements);
       }
     }
   } catch (e) { /* server restarting; retry next tick */ }
