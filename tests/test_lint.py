@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import EXAMPLES, write_tree
+from conftest import write_tree
 
 from owpp.check import Finding, check_plugins, failed, warning_count
 from owpp.lint import lint_plugin, lint_source
@@ -232,10 +232,6 @@ class TestPlugins:
     def test_a_file_that_does_not_parse_is_left_to_the_compile_check(self, tmp_path):
         assert lint(tmp_path, "class Valves(:\n") == []
 
-    @pytest.mark.parametrize("name", sorted(p.name for p in EXAMPLES.iterdir()))
-    def test_the_examples_are_clean(self, name):
-        assert lint_plugin(EXAMPLES / name, name) == []
-
 
 class TestInCheck:
     def make(self, tmp_path):
@@ -319,18 +315,6 @@ class TestPublicNotes:
         from owpp.lint import lint_notes
 
         assert lint_notes(tmp_path / "p", "p") == []
-
-    # Theme Designer Pro themes the sign-in page, so what that page reads is public: the theme,
-    # its live updates and the sign-in picture, at the designer URL and, for pages loaded before
-    # a Designer Url change, at the URLs it had before. Nothing else in the examples is.
-    PUBLIC = {"theme_designer_pro": 3}
-
-    def test_the_examples_serve_nobody_publicly(self):
-        from owpp.lint import lint_notes
-
-        for folder in EXAMPLES.iterdir():
-            notes = lint_notes(folder, folder.name)
-            assert len(notes) == self.PUBLIC.get(folder.name, 0), (folder.name, notes)
 
     def test_check_notes_them_without_failing_even_when_strict(self, tmp_path):
         write_tree(

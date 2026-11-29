@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import yaml
-from conftest import EXAMPLES, FakeRepo, write_tree
+from conftest import ROOT, FakeRepo, write_tree
 
 from owpp.bundle import load_function_files
 from owpp.cli import main
@@ -419,7 +419,7 @@ class TestCommands:
 class TestTheAction:
     """action.yml keeps .owpp/store between runs, when asked."""
 
-    ACTION = yaml.safe_load((EXAMPLES.parent.parent / "action.yml").read_text())
+    ACTION = yaml.safe_load((ROOT / "action.yml").read_text())
 
     def step(self, **wanted):
         (found,) = [

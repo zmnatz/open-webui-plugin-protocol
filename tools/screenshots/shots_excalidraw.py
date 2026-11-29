@@ -68,7 +68,7 @@ def test_the_editor_opens_beside_the_reply(admin, api, shot, diagram_model):
         "opened in the Artifacts panel with the drawing.",
         illustrates=[
             "test_the_tools_artifact_is_added_to_the_reply_as_an_html_block",
-            "test_show_creates_the_drawing_and_hands_the_filter_an_artifact",
+            "test_show_creates_the_drawing_and_asks_the_filter_for_the_editor",
             "test_the_api_serves_the_drawing_with_the_pages_token",
         ],
     )

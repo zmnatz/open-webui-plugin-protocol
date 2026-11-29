@@ -3,6 +3,7 @@
 import json
 import re
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -15,6 +16,7 @@ from owpp.lib import (
     plugin_config,
     plugin_ensure,
     plugin_mount,
+    plugin_static_ensure,
     plugin_stored_valves,
     plugin_template_text,
     plugin_token,
@@ -26,17 +28,17 @@ from shared import (
     MARKER,
     NO_STORE,
     PREFIX,
-    _empty,
-    _load,
-    _mutate,
+    Scene,
     _NoChat,
     log,
 )
 
 # Editor assets: the browser loads React and Excalidraw from esm.sh (no integrity check), or
-# from EXCALIDRAW_ASSETS_URL when self-hosted (self-host/build.sh). To upgrade Excalidraw, change
-# EXCALIDRAW_VERSION in shared.py and self-host/package.json together.
-VIEWER = plugin_template_text("viewer.html")  # templates/viewer.html, rendered per request below
+# from EXCALIDRAW_ASSETS_URL when self-hosted (self-host/build.sh). _editor_page gives the page
+# an import map for the source it uses. To upgrade, change EXCALIDRAW_VERSION in shared.py (and
+# REACT_VERSION here) with self-host/package.json.
+VIEWER = plugin_template_text("viewer.html")
+REACT_VERSION = "18.3.1"
 
 # A plain http(s) URL or path, safe inside an HTML attribute and a JS string.
 _ASSETS_URL = re.compile(r"(?:https?://|/)[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]*")
@@ -54,18 +56,38 @@ def _assets_url() -> str:
 
 
 def _editor_page(token: str) -> str:
-    """The editor page for one signed-in view: the self-hosted head or the esm.sh one, the token."""
+    """The editor page for one signed-in view. Its import map and assets come from esm.sh, or
+    from the self-hosted build (self-host/build.sh) when assets_url is set."""
     url = _assets_url()
-    keep, drop = ("hosted", "esm.sh") if url else ("esm.sh", "hosted")
-    html = re.sub(
-        rf"<!--{re.escape(drop)}-->.*?<!--/{re.escape(drop)}-->\n?", "", VIEWER, flags=re.S
-    )
-    html = re.sub(rf"<!--/?{re.escape(keep)}-->\n?", "", html)
+    if url:
+        assets = url
+        imports = {
+            "react": f"{url}/react.js",
+            "react-dom/client": f"{url}/react-dom-client.js",
+            "@excalidraw/excalidraw": f"{url}/excalidraw.js",
+        }
+    else:
+        excalidraw = f"https://esm.sh/@excalidraw/excalidraw@{EXCALIDRAW_VERSION}"
+        react, react_dom = (f"https://esm.sh/{p}@{REACT_VERSION}" for p in ("react", "react-dom"))
+        assets = f"{excalidraw}/dist/prod"
+        imports = {
+            "react": react,
+            "react/jsx-runtime": f"{react}/jsx-runtime",
+            "react-dom": react_dom,
+            "react-dom/client": f"{react_dom}/client",
+            "@excalidraw/excalidraw": f"{excalidraw}?external=react,react-dom",
+        }
+    import_map = json.dumps({"imports": imports}).replace("</", "<\\/")
     return (
-        html.replace("__ASSETS_URL__", url)
-        .replace("__VERSION__", EXCALIDRAW_VERSION)
+        VIEWER.replace("__IMPORT_MAP__", import_map)
+        .replace("__ASSETS__", assets)
         .replace("__TOKEN__", token)
     )
+
+
+def _for_editor(scene: dict) -> dict:
+    """What the editor's poll gets: the scene without its per-element bookkeeping."""
+    return {k: v for k, v in scene.items() if k != "written"}
 
 
 def _reply(body: dict) -> dict | None:
@@ -90,15 +112,25 @@ def _shown(message: dict) -> str:
     )
 
 
-def _artifacts(output: list[dict]) -> list[str]:
-    found = []
+def _editor_artifact(chat_id: str) -> str:
+    """The artifact that opens this chat's editor in the Artifacts panel."""
+    src = f"{PREFIX}/view/{quote(chat_id, safe='')}"
+    return (
+        f'<iframe src="{src}" title="Excalidraw" '
+        'style="position:fixed;inset:0;width:100%;height:100%;border:0" '
+        'allow="clipboard-read; clipboard-write"></iframe>'
+    )
+
+
+def _asks_for_editor(output: list[dict]) -> bool:
+    """Whether a tool result in this reply is show_excalidraw's."""
     for item in output:
         if item.get("type") != "function_call_output":
             continue
         result = _first_json_object(_text(item.get("output")))
-        if isinstance(result, dict) and isinstance(result.get(MARKER), str):
-            found.append(result[MARKER])
-    return found
+        if isinstance(result, dict) and result.get(MARKER) is True:
+            return True
+    return False
 
 
 def _first_json_object(text: str) -> Any:
@@ -140,24 +172,25 @@ class Filter:
         return body
 
     # ----------------------------------------------------------- artifact
-    def outlet(self, body: dict, __request__=None) -> dict:
+    def outlet(self, body: dict, __request__=None, __metadata__: dict | None = None) -> dict:
         self._ensure(__request__)
         message = _reply(body)
         if message is None:
             return body
         output = message.get("output") or []
+        if not _asks_for_editor(output):
+            return body
+        chat_id = body.get("chat_id") or (__metadata__ or {}).get("chat_id")
+        if not chat_id or not _ID.fullmatch(chat_id):
+            return body
+        html = _editor_artifact(chat_id)
         # The panel keeps blocks from every reply, so add the editor only once per chat.
-        shown = "".join(
-            _shown(m) for m in body.get("messages") or [] if m.get("role") == "assistant"
-        )
-        blocks = []
-        for html in _artifacts(output):
-            if html not in shown and html not in blocks:
-                blocks.append(html)
-        if not blocks:
+        if any(
+            html in _shown(m) for m in body.get("messages") or [] if m.get("role") == "assistant"
+        ):
             return body
 
-        text = "".join(f"\n\n```html\n{html}\n```" for html in blocks)
+        text = f"\n\n```html\n{html}\n```"
         message["content"] = (message.get("content") or "") + text
         if output:
             output.append(
@@ -169,11 +202,7 @@ class Filter:
                     "content": [{"type": "output_text", "text": text.lstrip()}],
                 }
             )
-        log.info(
-            "Excalidraw: added %d artifact(s) to message %s",
-            len(blocks),
-            message.get("id"),
-        )
+        log.info("Excalidraw: added the editor to message %s", message.get("id"))
         return body
 
     async def _stored_valves(self) -> "Filter.Valves":
@@ -213,30 +242,40 @@ class Filter:
         @api.get("/api/scenes/{chat_id}")
         async def get_scene(chat_id: str, since: int = -1):
             try:
-                scene = await _load(chat_id) or _empty()
+                scene = await Scene.read(chat_id)
             except _NoChat:
                 raise HTTPException(404, "Not found") from None
             if scene["version"] == since:
                 return JSONResponse({"changed": False, "version": since}, headers=NO_STORE)
-            return JSONResponse({"changed": True, **scene}, headers=NO_STORE)
+            return JSONResponse({"changed": True, **_for_editor(scene)}, headers=NO_STORE)
 
         @api.post("/api/scenes/{chat_id}")
         async def put_scene(request: Request, chat_id: str):
             try:
                 body = json.loads(await request.body())
                 elements, client = body["elements"], str(body["client"])
-                if not isinstance(elements, list):
+                base = body.get("base")
+                if not isinstance(elements, list) or not all(isinstance(e, dict) for e in elements):
+                    raise ValueError
+                if base is not None and (isinstance(base, bool) or not isinstance(base, int)):
                     raise ValueError
             except (ValueError, KeyError, TypeError):
-                raise HTTPException(400, "expected {client, elements}") from None
+                raise HTTPException(400, "expected {client, elements, base}") from None
             try:
-                scene = await _mutate(chat_id, lambda _: elements, client)
+                scene, merged = await Scene.save_from_editor(chat_id, client, elements, base)
             except _NoChat:
                 raise HTTPException(404, "Not found") from None
-            return JSONResponse({"version": scene["version"]}, headers=NO_STORE)
+            # Merged with changes made since base: the editor shows the result.
+            reply = (
+                {"version": scene["version"], "merged": True, "elements": scene["elements"]}
+                if merged
+                else {"version": scene["version"]}
+            )
+            return JSONResponse(reply, headers=NO_STORE)
 
         # The page mount replaces any earlier routes; the API mount uses the token guard.
         plugin_mount(app, page, PREFIX)
         plugin_mount(app, api, PREFIX, name="api", guard=authorised)
+        plugin_static_ensure(app)  # static/elements.js: the editor's element repair
         self.mounted = True
         log.info("Excalidraw: mounted %s/*", PREFIX)

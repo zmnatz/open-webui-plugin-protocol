@@ -4,10 +4,8 @@ the fake (`open_webui`)."""
 
 from __future__ import annotations
 
-import shutil
-
 import pytest
-from conftest import EXAMPLES, FILTER
+from conftest import FILTER, write_tree
 
 from owpp.bundle import FunctionFile, load_function_files
 from owpp.deploy import (
@@ -460,11 +458,14 @@ class TestValves:
 
 class TestOnly:
     def test_deploys_only_the_named_plugins_and_never_prunes_then(self, tmp_path, real_open_webui):
-        for n in ("mcpo_sync", "stale_data"):  # no git sources: nothing to fetch
-            shutil.copytree(EXAMPLES / n, tmp_path / n)
+        for n in ("first", "second"):
+            write_tree(
+                tmp_path,
+                {f"{n}/plugin.yaml": "function: {title: T}\n", f"{n}/function.py": FILTER},
+            )
         m = real_open_webui(live=[{"id": "gone", "meta": {"managed_by": MANAGED_BY}}])
-        instance, choices = m.options(tmp_path, dry_run=True, only=["mcpo_sync"])
-        assert [r.id for r in deploy(instance, choices)] == ["mcpo_sync"]
+        instance, choices = m.options(tmp_path, dry_run=True, only=["first"])
+        assert [r.id for r in deploy(instance, choices)] == ["first"]
         assert not any(c.startswith("DELETE") for c in m.calls)
         choices.only = ["nope"]
         with pytest.raises(OwppError, match="no such plugin function nope"):

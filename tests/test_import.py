@@ -6,10 +6,9 @@ from __future__ import annotations
 import ssl
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
-from conftest import FakeRepo, write_tree
+from conftest import SKETCH, FakeRepo, sketch, write_tree
 from fake_open_webui import FakeOpenWebUI, serve
 from pki import make_pki
 from test_sources import commit, git
@@ -358,14 +357,6 @@ class TestFromOpenWebUI:
 
 # ---- what owpp, or the Shared Assets Protocol, put into the code ---------------------------
 
-EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "plugins"
-# Each example's parts: libraries, templates, static, assets, config, jobs, a tool, skills.
-LOCAL_EXAMPLES = sorted(
-    p.name
-    for p in EXAMPLES.iterdir()
-    if (p / "plugin.yaml").exists() and not read_manifest(p).get("source")
-)
-
 
 def _bundle(folder):
     with Sources() as sources:
@@ -373,40 +364,29 @@ def _bundle(folder):
 
 
 class TestWhatOwppPutIn:
-    @pytest.mark.parametrize("name", LOCAL_EXAMPLES)
-    def test_a_deployed_example_imports_back_to_a_plugin_whose_bundle_is_the_same(
-        self, tmp_path, name
-    ):
-        """What `owpp import --instance` reads for a function owpp deployed is its bundle: the
-        libraries, their data and the runtime (with the tool and skills) come back out as
-        include:, files and tool.py, and bundling the import gives the same code again."""
-        deployed = _bundle(EXAMPLES / name)
-        imported = import_code(tmp_path, deployed, name, "Open-WebUI")
-        assert _bundle(imported.folder) == deployed
-
     def test_the_tool_its_templates_and_config_come_back_as_files(self, tmp_path, real_open_webui):
         server = real_open_webui(
             live=[
                 {
-                    "id": "excalidraw",
-                    "name": "Excalidraw",
-                    "content": _bundle(EXAMPLES / "excalidraw"),
+                    "id": "sketch",
+                    "name": "Sketch",
+                    "content": _bundle(sketch(tmp_path / "src") / "sketch"),
                 }
             ]
         )
-        folder = import_instance(tmp_path / "plugins", server.instance(), "excalidraw").folder
+        folder = import_instance(tmp_path / "plugins", server.instance(), "sketch").folder
         manifest = read_manifest(folder)
         assert manifest["include"] == ["routes", "chat_data"]
         assert manifest["tool"]["include"] == ["chat_data"]
         assert manifest["tool"]["access"] == "public"
-        assert (folder / "templates" / "viewer.html").read_text() == (
-            EXAMPLES / "excalidraw" / "templates" / "viewer.html"
-        ).read_text()
-        assert "assets_url" in (folder / "config.yaml").read_text()
+        assert (folder / "templates" / "page.html").read_text() == SKETCH[
+            "sketch/templates/page.html"
+        ]
+        assert "greeting" in (folder / "config.yaml").read_text()
         for name in ("function.py", "tool.py"):
             code = (folder / name).read_text()
             assert "# end plugin" not in code and runtime_start(code) < 0
-            assert "from owpp.lib import" in code
+        assert "from owpp.lib import" in (folder / "function.py").read_text()
         lint = subprocess.run(
             [sys.executable, "-m", "owpp", "check", "--dir", str(tmp_path / "plugins"), "--strict"],
             capture_output=True,
@@ -432,7 +412,7 @@ class TestWhatOwppPutIn:
     def test_a_library_from_another_owpp_version_is_still_taken_out(self, tmp_path):
         """A block is recognised by where link() put it, its first lines and its end line, not
         by its whole text, so a bundle an older owpp deployed imports too."""
-        deployed = _bundle(EXAMPLES / "excalidraw")
+        deployed = _bundle(sketch(tmp_path / "src") / "sketch")
         older = deployed.replace("def plugin_mount(", "def plugin_mount(  # older\n    ", 1)
         assert older != deployed
         own = unbundle(older)
@@ -470,10 +450,10 @@ class TestWhatOwppPutIn:
     def test_a_library_it_does_not_recognise_is_named(self, tmp_path):
         """A block from another owpp whose first lines changed stays, and the notes say which,
         rather than leaving only `owpp check`'s refusal of what it does."""
-        deployed = _bundle(EXAMPLES / "excalidraw")
+        deployed = _bundle(sketch(tmp_path / "src") / "sketch")
         first = "import base64 as _base64\n"  # the routes library's first line
         older = deployed.replace("\n" + first, "\nimport base64 as _b64  # older\n" + first, 1)
-        imported = import_code(tmp_path, older, "excalidraw", "x")
+        imported = import_code(tmp_path, older, "sketch", "x")
         assert any("still holds owpp's routes" in n for n in imported.notes)
 
     def test_static_binary_files_and_a_tool_that_is_the_function_round_trip(

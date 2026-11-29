@@ -24,15 +24,17 @@ def page(plugin, monkeypatch):
 
 
 def test_by_default_it_comes_from_esm_sh(page):
-    """With EXCALIDRAW_ASSETS_URL unset, the editor loads Excalidraw 0.18.0 from esm.sh through an
-    import map, along with esm.sh's stylesheet.
+    """With EXCALIDRAW_ASSETS_URL unset, the page's import map sends React, ReactDOM and
+    Excalidraw 0.18.0 to esm.sh, and the page imports those bare names. The stylesheet comes
+    from esm.sh too.
 
-    By hand: with the variable unset, open the editor with the network tab open. The scripts and
-    index.css come from esm.sh.
+    By hand: with the variable unset, open the editor with the network tab open. The modules
+    and index.css come from esm.sh.
     """
     html = page()
     assert 'type="importmap"' in html and "https://esm.sh/@excalidraw/excalidraw@0.18.0" in html
-    assert "editor.js" not in html and "index.css" in html  # esm.sh's own stylesheet
+    assert "index.css" in html  # esm.sh's own stylesheet
+    assert 'await import("@excalidraw/excalidraw")' in html
 
 
 def test_an_empty_value_is_the_default_too(page):
@@ -45,17 +47,19 @@ def test_an_empty_value_is_the_default_too(page):
 
 
 def test_self_hosted_the_page_has_nothing_from_the_internet_in_it(page):
-    """With EXCALIDRAW_ASSETS_URL set to a URL, the page loads index.css, editor.js and the fonts
-    (EXCALIDRAW_ASSET_PATH) from there, and nothing from esm.sh.
+    """With EXCALIDRAW_ASSETS_URL set to a URL, the page's import map sends React, ReactDOM and
+    Excalidraw to that host, and index.css and the fonts (EXCALIDRAW_ASSET_PATH) come from there
+    too. Nothing comes from esm.sh.
 
     By hand: build self-host/ with build.sh, serve the result, set EXCALIDRAW_ASSETS_URL to its
     URL and restart. Open the editor with the network tab open: every file comes from your host
     and none from esm.sh.
     """
     html = page("https://static.example.com/excalidraw")
-    assert "esm.sh" not in html and "importmap" not in html
+    assert "esm.sh" not in html
     assert 'href="https://static.example.com/excalidraw/index.css"' in html
-    assert 'await import("https://static.example.com/excalidraw/editor.js")' in html
+    for module in ("react.js", "react-dom-client.js", "excalidraw.js"):
+        assert f'"https://static.example.com/excalidraw/{module}"' in html, module
     assert 'window.EXCALIDRAW_ASSET_PATH = "https://static.example.com/excalidraw/";' in html
 
 
@@ -63,7 +67,7 @@ def test_a_trailing_slash_does_not_double_up(page):
     """A trailing slash on EXCALIDRAW_ASSETS_URL does not produce // in the paths.
 
     By hand: set the URL with a trailing slash and restart. The network tab shows
-    .../excalidraw/editor.js, not .../excalidraw//editor.js.
+    .../excalidraw/excalidraw.js, not .../excalidraw//excalidraw.js.
     """
     assert "excalidraw//" not in page("https://static.example.com/excalidraw/")
 
@@ -77,7 +81,7 @@ def test_a_path_on_the_same_host_works_too(page):
     """
     html = page("/excalidraw-static")
     assert 'href="/excalidraw-static/index.css"' in html
-    assert 'import("/excalidraw-static/editor.js")' in html
+    assert '"/excalidraw-static/excalidraw.js"' in html
 
 
 @pytest.mark.parametrize("mode", [None, "https://static.example.com/x"])
@@ -104,6 +108,7 @@ def test_the_page_script_imports_everything_it_uses(page, mode):
     html = page(mode)
     script = html[html.index('<script type="module">') :]
     assert "await import(" in script
+    assert 'const React = (await import("react")).default;' in script
     for name in ("createRoot", "Excalidraw", "MainMenu", "convertToExcalidrawElements"):
         assert re.search(rf"const \{{[^}}]*\b{name}\b[^}}]*\}} =", script), name
 
@@ -150,47 +155,45 @@ def test_the_setting_is_in_config_yaml_and_listed_by_check(plugin_dir):
 
 def test_the_pinned_versions_are_the_ones_the_page_uses(plugin_dir):
     """self-host/package.json pins exact versions, and they match the page: @excalidraw/excalidraw
-    is EXCALIDRAW_VERSION in shared.py, and react and react-dom are the esm.sh react version in
-    templates/viewer.html.
+    is EXCALIDRAW_VERSION in shared.py, and react and react-dom are REACT_VERSION in function.py.
 
     By hand: compare those three files.
     """
     package = json.loads((plugin_dir / "self-host" / "package.json").read_text())["dependencies"]
     shared = (plugin_dir / "shared.py").read_text()
-    viewer = (plugin_dir / "templates" / "viewer.html").read_text()
+    function = (plugin_dir / "function.py").read_text()
     assert package["@excalidraw/excalidraw"] == re.search(
         r'EXCALIDRAW_VERSION = "([^"]+)"', shared
     ).group(1)
     assert (
         package["react"]
         == package["react-dom"]
-        == re.search(r"esm\.sh/react@([\d.]+)", viewer).group(1)
+        == re.search(r'REACT_VERSION = "([^"]+)"', function).group(1)
     )
     assert all(re.fullmatch(r"\d+\.\d+\.\d+", v) for v in package.values()), "pin exact versions"
 
 
-def test_the_built_module_exports_what_the_page_imports(plugin_dir):
-    """self-host/editor.js exports exactly the names that the page's self-hosted branch imports:
-    React, createRoot, Excalidraw, MainMenu, convertToExcalidrawElements.
+def test_the_self_host_entries_export_what_the_page_imports(plugin_dir):
+    """self-host/ has one entry module per name the page's import map gives it: react.js exports
+    React, react-dom-client.js exports createRoot, and excalidraw.js exports Excalidraw, MainMenu
+    and convertToExcalidrawElements. build.sh builds those three files.
 
-    By hand: compare the `export { ... }` line in self-host/editor.js with the `const { ... } =
-    await import(...)` in the <!--hosted--> block of templates/viewer.html.
+    By hand: compare the three files with the import map function.py renders for a self-hosted
+    page, and with the `bun build` line in build.sh.
     """
-    viewer = (plugin_dir / "templates" / "viewer.html").read_text()
-    hosted = re.search(r"<!--hosted-->\nwindow.*?<!--/hosted-->", viewer, re.S).group(0)
-    wanted = set(
-        re.search(r"const \{([^}]*)\} =\s*await import", hosted)
-        .group(1)
-        .replace(" ", "")
-        .split(",")
-    )
-    entry = (plugin_dir / "self-host" / "editor.js").read_text()
-    exported = set(re.search(r"export \{([^}]*)\}", entry).group(1).replace(" ", "").split(","))
-    assert (
-        wanted
-        == exported
-        == {"React", "createRoot", "Excalidraw", "MainMenu", "convertToExcalidrawElements"}
-    )
+    entries = {
+        "react.js": "export default React;",
+        "react-dom-client.js": 'export { createRoot } from "react-dom/client";',
+        "excalidraw.js": (
+            "export { Excalidraw, MainMenu, convertToExcalidrawElements } "
+            'from "@excalidraw/excalidraw";'
+        ),
+    }
+    page = (plugin_dir / "function.py").read_text()
+    build = (plugin_dir / "self-host" / "build.sh").read_text()
+    for name, exported in entries.items():
+        assert exported in (plugin_dir / "self-host" / name).read_text(), name
+        assert name in page and name in build, name
 
 
 def test_the_build_is_reproducible_and_runnable(plugin_dir):

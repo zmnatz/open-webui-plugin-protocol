@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 
 import pytest
-from conftest import EXAMPLES, FILTER, FakeRepo, fake_sources, write_tree
+from conftest import FILTER, FakeRepo, sketch, write_tree
 
 from owpp.bundle import load_function_files
 from owpp.check import (
@@ -109,9 +109,9 @@ class TestCheckBundle:
         assert check_bundle(code) == f"undefined names: {name}"
 
 
-def test_bundle_parts_lists_the_function_then_its_tools():
-    (fn,) = [f for f in load_function_files(EXAMPLES, fake_sources()) if f.id == "excalidraw"]
-    assert [name for name, _ in bundle_parts(fn)] == ["excalidraw", "tool excalidraw"]
+def test_bundle_parts_lists_the_function_then_its_tools(tmp_path):
+    (fn,) = load_function_files(sketch(tmp_path))
+    assert [name for name, _ in bundle_parts(fn)] == ["sketch", "tool sketch"]
 
 
 @pytest.mark.parametrize("kind", ["event", "filter", "action", "pipe"])
