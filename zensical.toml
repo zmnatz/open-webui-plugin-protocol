@@ -64,15 +64,19 @@ nav = [
   ] },
   { "Examples" = [
     { "Overview" = "examples/index.md" },
-    { "Excalidraw" = "examples/excalidraw.md" },
-    { "Inline Visualizer" = "examples/inline_visualizer.md" },
-    { "mcpo Sync" = "examples/mcpo_sync.md" },
-    { "Page Banners" = "examples/page_banners.md" },
-    { "Stale Data Dashboard" = "examples/stale_data.md" },
-    { "LiteLLM Model Sync" = "examples/litellm_model_sync.md" },
-    { "Clear thinking tags" = "examples/clear_thinking_tags.md" },
-    { "Dynamic Vision Router" = "examples/vision_router.md" },
-    { "Theme Designer Pro" = "examples/theme_designer_pro.md" },
+    { "Mine" = [
+      { "Excalidraw" = "examples/excalidraw.md" },
+      { "mcpo Sync" = "examples/mcpo_sync.md" },
+      { "Stale Data Dashboard" = "examples/stale_data.md" },
+      { "LiteLLM Model Sync" = "examples/litellm_model_sync.md" },
+    ] },
+    { "Upstream sourced" = [
+      { "Clear thinking tags" = "examples/clear_thinking_tags.md" },
+      { "Dynamic Vision Router" = "examples/vision_router.md" },
+      { "Inline Visualizer" = "examples/inline_visualizer.md" },
+      { "Page Banners" = "examples/page_banners.md" },
+      { "Theme Designer Pro" = "examples/theme_designer_pro.md" },
+    ] },
   ] },
   { "Review" = [
     { "Reviewing a change" = "reviewing.md" },

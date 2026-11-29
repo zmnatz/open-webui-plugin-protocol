@@ -2,6 +2,8 @@
 
 The examples in `examples/plugins/` are the protocol's showcase: each is a working plugin written to the plugin format, with tests, a README, screenshots from a real Open-WebUI, and a page on the docs site built from those (`tools/build_docs.py`). This is the whole process; a change to an existing example takes the steps its change touches.
 
+They split into two groups: the ones written here, and the ones sourced from upstream (adapted or taken whole from another repository, credited in the plugin's README and in [NOTICE.md](../../NOTICE.md)). The examples index and the README list them separately.
+
 ## 1. Take the code, and credit it
 
 An example may be adapted from someone else's function. Adapt it to the plugin format and keep what it does: the header moves to `plugin.yaml`, the code follows the [rules](../../skills/owpp/SKILL.md#the-rules-owpp-and-open-webui-hold-the-code-to), and its behaviour stays the same. Then **attribute** it in all five places:

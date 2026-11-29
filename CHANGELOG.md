@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Documentation
+
+- The examples split into the ones written here (`excalidraw`, `mcpo_sync`, `stale_data` and `litellm_model_sync`) and the ones sourced from upstream (`clear_thinking_tags`, `vision_router`, `inline_visualizer`, `page_banners` and `theme_designer_pro`), and the README, the docs menu, the examples index and the examples guide ([examples](https://github.com/zmnatz/open-webui-plugin-protocol/blob/develop/docs/agents/examples.md)) list them separately ([#167](https://github.com/zmnatz/open-webui-plugin-protocol/issues/167)).
+
 ## 0.8.1 (2026-11-29)
 
 ### Fixes
