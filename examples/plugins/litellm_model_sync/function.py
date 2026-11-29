@@ -1,6 +1,6 @@
 # Syncs LiteLLM's GET /model/info into Open-WebUI's model configs: display names, hidden
-# non-chat models, vision and tags. Skips non-LiteLLM connections, and only changes configs it
-# wrote, never on an empty or failed answer.
+# non-chat models, vision, tags, and context compaction thresholds. Skips non-LiteLLM
+# connections, and only changes configs it wrote, never on an empty or failed answer.
 
 from __future__ import annotations
 
@@ -31,7 +31,8 @@ def merge_models(data: list[dict]) -> dict[str, dict]:
     A name served by several providers has a row per deployment, tiered by
     litellm_params.order. The lowest order is the one that answers first, so it
     names the provider and family; a capability counts only when every tier
-    states it (the gateway already requires the tiers to agree).
+    states it (the gateway already requires the tiers to agree); max_input_tokens
+    takes the smallest positive value across tiers that state one.
     """
     grouped: dict[str, list[dict]] = {}
     for row in data:
@@ -48,12 +49,20 @@ def merge_models(data: list[dict]) -> dict[str, dict]:
             cap: all((i.get("capabilities") or {}).get(cap) is True for i in infos)
             for cap in CAPABILITIES
         }
+        input_tokens = [
+            tokens
+            for i in infos
+            if isinstance((tokens := i.get("max_input_tokens")), int)
+            and not isinstance(tokens, bool)
+            and tokens > 0
+        ]
         merged[name] = {
             "display_name": first.get("display_name") or name,
             "provider": first.get("litellm_provider"),
             "family": first.get("model_family"),
             "mode": first.get("mode"),
             "capabilities": caps,
+            "max_input_tokens": min(input_tokens) if input_tokens else None,
         }
     return merged
 
@@ -119,6 +128,22 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             description=(
                 "Set params.function_calling=native on models that state tools support. "
                 "Off by default because it changes how tool calls are made."
+            ),
+        )
+        SET_COMPACTION_THRESHOLD: bool = Field(
+            default=True,
+            description=(
+                "Set params.compact_token_threshold from the gateway's max_input_tokens "
+                "scaled by COMPACTION_THRESHOLD_RATIO."
+            ),
+        )
+        COMPACTION_THRESHOLD_RATIO: float = Field(
+            default=0.8,
+            gt=0,
+            le=1,
+            description=(
+                "Fraction of max_input_tokens to use for params.compact_token_threshold "
+                "(must be > 0 and <= 1)."
             ),
         )
         PRUNE_MISSING: bool = Field(
@@ -335,6 +360,10 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 meta["hidden"] = True
             if v.NATIVE_FUNCTION_CALLING and record["capabilities"]["tools"]:
                 params["function_calling"] = "native"
+            if v.SET_COMPACTION_THRESHOLD and record.get("max_input_tokens"):
+                params["compact_token_threshold"] = max(
+                    1, round(record["max_input_tokens"] * v.COMPACTION_THRESHOLD_RATIO)
+                )
 
             display = record["display_name"]
             # Hiding is enforced every sync; un-hiding a chat model by hand sticks. Hidden models stay

@@ -15,27 +15,63 @@ from owpp.testing import grants
 PUBLIC = {"principal_type": "user", "principal_id": "*", "permission": "read"}
 
 
-def deployment(name, display=None, provider="openai", family=None, mode="chat", order=None, **caps):
+def deployment(
+    name,
+    display=None,
+    provider="openai",
+    family=None,
+    mode="chat",
+    order=None,
+    max_input_tokens=None,
+    **caps,
+):
     """One row of LiteLLM's /model/info: a deployment of `name`."""
+    model_info = {
+        "display_name": display,
+        "litellm_provider": provider,
+        "model_family": family,
+        "mode": mode,
+        "capabilities": {k: v for k, v in caps.items()},
+    }
+    if max_input_tokens is not None:
+        model_info["max_input_tokens"] = max_input_tokens
     return {
         "model_name": name,
         "litellm_params": {"order": order} if order is not None else {},
-        "model_info": {
-            "display_name": display,
-            "litellm_provider": provider,
-            "model_family": family,
-            "mode": mode,
-            "capabilities": {k: v for k, v in caps.items()},
-        },
+        "model_info": model_info,
     }
 
 
 MODELS = [
-    deployment("gpt-fast", "GPT Fast", family="gpt", vision=True, tools=True),
-    deployment("embed", "Embeddings", mode="embedding"),
-    # Served by two providers: the lower order names it, and a capability needs both tiers.
-    deployment("smart", "Smart", provider="anthropic", family="claude", order=1, vision=True),
-    deployment("smart", "Smart (backup)", provider="openai", family="gpt", order=2, vision=False),
+    deployment(
+        "gpt-fast",
+        "GPT Fast",
+        family="gpt",
+        max_input_tokens=128000,
+        vision=True,
+        tools=True,
+    ),
+    deployment("embed", "Embeddings", mode="embedding", max_input_tokens=8192),
+    # Served by two providers: the lower order names it, a capability needs both tiers,
+    # and the compaction threshold takes the smallest positive max_input_tokens.
+    deployment(
+        "smart",
+        "Smart",
+        provider="anthropic",
+        family="claude",
+        order=1,
+        max_input_tokens=200000,
+        vision=True,
+    ),
+    deployment(
+        "smart",
+        "Smart (backup)",
+        provider="openai",
+        family="gpt",
+        order=2,
+        max_input_tokens=100000,
+        vision=False,
+    ),
 ]
 
 
@@ -102,8 +138,8 @@ def sync(owui, **valves):
     owui.set_valves("litellm_model_sync", SYNC_INTERVAL_MINUTES=0, **valves)
 
 
-def edit_by_hand(owui, model_id, name=None, meta=None):
-    """Save a model config as Admin Settings > Models does: a new name, or new meta."""
+def edit_by_hand(owui, model_id, name=None, meta=None, params=None):
+    """Save a model config as Admin Settings > Models does: a new name, meta, or params."""
     from open_webui.models.models import ModelForm, Models
 
     row = owui.models[model_id]
@@ -112,7 +148,7 @@ def edit_by_hand(owui, model_id, name=None, meta=None):
         base_model_id=row.base_model_id,
         name=name or row.name,
         meta=row.meta if meta is None else type(row.meta).model_validate(meta),
-        params=row.params,
+        params=row.params if params is None else type(row.params).model_validate(params),
         access_grants=grants(row),
     )
     owui.run(Models.update_model_by_id(model_id, form))
@@ -206,6 +242,110 @@ def test_capability_tags_are_optional(owui, plugin, connected):
     """
     sync(owui, TAG_CAPABILITIES=True)
     assert tags(owui.models["gw.gpt-fast"]) == ["openai", "gpt", "vision", "tools"]
+
+
+def test_compaction_threshold_uses_ratio_across_all_models(owui, plugin, connected):
+    """Every model with a positive max_input_tokens—including hidden non-chat models—gets
+    params.compact_token_threshold set to round(max_input_tokens * COMPACTION_THRESHOLD_RATIO)
+    (at least 1), defaulting to 0.8.
+
+    By hand: after a sync with default valves, open Admin Settings > Models > GPT Fast (and
+    Embeddings) and check Advanced Params: Context Compaction Threshold is 80% of the gateway's
+    max_input_tokens. Change COMPACTION_THRESHOLD_RATIO to 0.5 and save: both thresholds update.
+    """
+    sync(owui)
+    assert owui.models["gw.gpt-fast"].params.model_dump()["compact_token_threshold"] == 102400
+    assert owui.models["gw.embed"].params.model_dump()["compact_token_threshold"] == 6554
+
+    connected["models"].append(
+        deployment("tiny", "Tiny", max_input_tokens=1),
+    )
+    sync(owui, COMPACTION_THRESHOLD_RATIO=0.5)
+    assert owui.models["gw.gpt-fast"].params.model_dump()["compact_token_threshold"] == 64000
+    assert owui.models["gw.embed"].params.model_dump()["compact_token_threshold"] == 4096
+    assert owui.models["gw.tiny"].params.model_dump()["compact_token_threshold"] == 1
+
+
+def test_compaction_threshold_uses_minimum_across_deployments(owui, plugin, connected):
+    """When a model name has multiple deployments in /model/info, compact_token_threshold is
+    computed from the smallest positive max_input_tokens among deployments that declare it.
+
+    By hand: configure two deployments under one model name with different max_input_tokens (say
+    200000 and 100000), or omit it on one deployment. After a sync, the model's Context
+    Compaction Threshold uses 80% of the smaller positive limit.
+    """
+    sync(owui)
+    assert owui.models["gw.smart"].params.model_dump()["compact_token_threshold"] == 80000
+
+    # One deployment omitting max_input_tokens falls back to the remaining positive one.
+    del connected["models"][3]["model_info"]["max_input_tokens"]
+    sync(owui)
+    assert owui.models["gw.smart"].params.model_dump()["compact_token_threshold"] == 160000
+
+
+def test_set_compaction_threshold_off_leaves_thresholds_untouched(owui, plugin, connected):
+    """With SET_COMPACTION_THRESHOLD off, sync does not write compact_token_threshold on new
+    models and leaves existing thresholds untouched.
+
+    By hand: turn SET_COMPACTION_THRESHOLD off and save. Existing Context Compaction Threshold
+    values stay as they are, and newly added models keep the default (unset).
+    """
+    sync(owui)
+    assert owui.models["gw.gpt-fast"].params.model_dump()["compact_token_threshold"] == 102400
+    connected["models"][0]["model_info"]["max_input_tokens"] = 64000
+    connected["models"].append(deployment("extra", "Extra", max_input_tokens=32000))
+
+    sync(owui, SET_COMPACTION_THRESHOLD=False)
+    assert owui.models["gw.gpt-fast"].params.model_dump()["compact_token_threshold"] == 102400
+    assert "compact_token_threshold" not in owui.models["gw.extra"].params.model_dump()
+
+
+def test_missing_or_non_positive_max_input_tokens_leaves_threshold_untouched(
+    owui, plugin, connected
+):
+    """Models without a positive max_input_tokens keep whatever compact_token_threshold they
+    already have; when a positive max_input_tokens is present on a managed config, sync
+    overwrites any edited threshold.
+
+    By hand: remove max_input_tokens from a model in LiteLLM (or set it to 0) and save valves:
+    its existing Context Compaction Threshold is kept. Edit a synced model's Context Compaction
+    Threshold by hand while max_input_tokens is set and save valves: sync restores the gateway's
+    computed value.
+    """
+    connected["models"].extend(
+        [
+            deployment("no-limit", "No Limit"),
+            deployment("zero-limit", "Zero Limit", max_input_tokens=0),
+            deployment("neg-limit", "Negative Limit", max_input_tokens=-100),
+            deployment("bool-limit", "Bool Limit", max_input_tokens=True),
+        ]
+    )
+    sync(owui)
+    for mid in ("gw.no-limit", "gw.zero-limit", "gw.neg-limit", "gw.bool-limit"):
+        assert "compact_token_threshold" not in owui.models[mid].params.model_dump()
+
+    # Hand-editing compact_token_threshold on a managed config is overwritten when present...
+    edit_by_hand(owui, "gw.gpt-fast", params={"compact_token_threshold": 42000})
+    sync(owui)
+    assert owui.models["gw.gpt-fast"].params.model_dump()["compact_token_threshold"] == 102400
+
+    # ...but if max_input_tokens disappears later, the prior threshold stays untouched.
+    del connected["models"][0]["model_info"]["max_input_tokens"]
+    sync(owui)
+    assert owui.models["gw.gpt-fast"].params.model_dump()["compact_token_threshold"] == 102400
+
+
+def test_compaction_threshold_ratio_rejects_out_of_range_values(owui, plugin, connected):
+    """COMPACTION_THRESHOLD_RATIO must be strictly greater than 0 and at most 1.
+
+    By hand: enter 0 or 1.5 for COMPACTION_THRESHOLD_RATIO and save the valves: Open-WebUI
+    rejects the invalid valve value.
+    """
+    from owpp.errors import OwppError
+
+    for bad in (0, -0.1, 1.1):
+        with pytest.raises(OwppError, match="HTTP 400"):
+            sync(owui, COMPACTION_THRESHOLD_RATIO=bad)
 
 
 # ---- what it leaves alone ---------------------------------------------------------------

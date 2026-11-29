@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- LiteLLM Model Sync example: syncs `max_input_tokens` from `/model/info` into Open-WebUI's `compact_token_threshold` across all models, controlled by `SET_COMPACTION_THRESHOLD` and `COMPACTION_THRESHOLD_RATIO` ([`litellm_model_sync`](examples/plugins/litellm_model_sync), [#170](https://github.com/zmnatz/open-webui-plugin-protocol/issues/170)).
+
 ## 0.8.1 (2026-11-29)
 
 ### Fixes

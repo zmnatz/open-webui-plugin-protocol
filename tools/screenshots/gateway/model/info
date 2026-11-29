@@ -7,6 +7,7 @@
         "litellm_provider": "anthropic",
         "model_family": "claude",
         "mode": "chat",
+        "max_input_tokens": 128000,
         "capabilities": {
           "vision": true,
           "tools": true
@@ -19,6 +20,7 @@
         "display_name": "Screenshot Vision",
         "litellm_provider": "openai",
         "mode": "chat",
+        "max_input_tokens": 128000,
         "capabilities": {
           "vision": true,
           "tools": false
@@ -31,6 +33,7 @@
         "display_name": "Screenshot Embeddings",
         "litellm_provider": "openai",
         "mode": "embedding",
+        "max_input_tokens": 8192,
         "capabilities": {}
       }
     }
