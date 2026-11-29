@@ -2,9 +2,9 @@ protocol: "0.7"
 function:
   title: LiteLLM Model Sync
   author: zmnatz
-  version: 0.2.0
+  version: 0.3.0
   required_open_webui_version: 0.10.0
   license: MIT
-  description: Open-WebUI Event function that syncs LiteLLM gateway model metadata (display names, hidden non-chat models, vision, tags) into Open-WebUI's model configs.
+  description: Open-WebUI Event function that syncs LiteLLM gateway model metadata (display names, hidden non-chat models, vision, tags, context compaction thresholds) into Open-WebUI's model configs.
 jobs:
   sync_every_minutes: ${LITELLM_SYNC_MINUTES:-60}
