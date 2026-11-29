@@ -320,31 +320,60 @@ def main(argv: list[str] | None = None) -> int:
 # ---- examples overview -----------------------------------------------------------------
 
 
-def _examples_index() -> str:
+def _upstream_sourced(plugin: Path) -> bool:
+    manifest = yaml.safe_load((plugin / "plugin.yaml").read_text()) or {}
+    if manifest.get("source"):
+        return True
+    description = (manifest.get("function", {}) or {}).get("description", "") or ""
+    lowered = description.lower()
+    return "adapted from" in lowered or "variant of" in lowered or lowered.startswith("installs ")
+
+
+def _example_rows(plugins: list[Path]) -> list[str]:
     rows = []
-    for plugin in _plugins():
+    for plugin in plugins:
         manifest = yaml.safe_load((plugin / "plugin.yaml").read_text()) or {}
-        function = manifest.get("function", {})
+        function = manifest.get("function", {}) or {}
         tests = sum(_count_tests(f) for f in (plugin / "tests").glob("test_*.py"))
         rows.append(
             f"| [{function.get('title', plugin.name)}](examples/plugins/{plugin.name}) | "
             f"{function.get('description', '')} | {tests} |"
         )
-    return "\n".join(
-        [
-            "# Example plugins",
-            "",
-            "Working plugins in [`examples/plugins/`](examples/plugins), each with a README "
-            "(what it is, how to test it, how to deploy it) and its own unit tests. Their tests, "
-            "with the steps to repeat each one by hand, are in the "
-            "[test catalogue](docs/reference/test-catalogue.md).",
-            "",
-            "| Plugin | What it does | Tests |",
-            "| --- | --- | --- |",
-            *rows,
-            "",
-        ]
-    )
+    return rows
+
+
+def _examples_index() -> str:
+    mine = [p for p in _plugins() if not _upstream_sourced(p)]
+    upstream = [p for p in _plugins() if _upstream_sourced(p)]
+    header = [
+        "# Example plugins",
+        "",
+        "Working plugins in [`examples/plugins/`](examples/plugins), each with a README "
+        "(what it is, how to test it, how to deploy it) and its own unit tests. Their tests, "
+        "with the steps to repeat each one by hand, are in the "
+        "[test catalogue](docs/reference/test-catalogue.md).",
+        "",
+        "They split into two groups: the ones written here, and the ones sourced from upstream "
+        "(adapted or taken whole from another repository, and credited in each plugin's README "
+        "and in [NOTICE.md](NOTICE.md)).",
+        "",
+    ]
+    out = list(header)
+    out += [
+        "## Mine (written here)",
+        "",
+        "| Plugin | What it does | Tests |",
+        "| --- | --- | --- |",
+        *_example_rows(mine),
+        "",
+        "## Upstream sourced",
+        "",
+        "| Plugin | What it does | Tests |",
+        "| --- | --- | --- |",
+        *_example_rows(upstream),
+        "",
+    ]
+    return "\n".join(out)
 
 
 # ---- screenshots ---------------------------------------------------------------------------
