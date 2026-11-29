@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Excalidraw example: an edit saved in the editor no longer overwrites a change the model made while the user was editing. The editor now sends the version it edits from, the server keeps what changed after that version, and the editor shows the merged drawing.
+
+### Refactor
+
+- Excalidraw example: the filter builds the editor's artifact from the chat id. `show_excalidraw`'s result now holds only `"excalidraw_artifact": true`, so the model no longer sees the iframe HTML.
+- Excalidraw example: the editor's element repair moved from the page into `static/elements.js`, which Open-WebUI serves at `/excalidraw/elements.js`. Its tests run it with Node.
+- Excalidraw example: the editor page is one template with one import map that the server fills in, so the page imports the same bare names whether React and Excalidraw come from esm.sh or from the self-hosted build. The two head templates and the two editor modules are gone.
+
 ## 0.8.0 (2026-11-28)
 
 ### New Features

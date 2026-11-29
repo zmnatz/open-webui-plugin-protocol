@@ -72,7 +72,7 @@ assert owui.stream_text(streamed) == "Hello from Hello"
 A function installs its tool, so get the tool with `owui.tool(id)`. Open-WebUI's loader loads the tool from its stored code, with its stored valves:
 
 ```python
-def test_show_creates_the_drawing_and_hands_the_filter_an_artifact(owui, plugin):
+def test_show_creates_the_drawing_and_asks_the_filter_for_the_editor(owui, plugin):
     """By hand: in a new chat with the tool on, ask "draw a rectangle". The editor opens with one
     rectangle in it."""
     ada = owui.add_user("Ada")
@@ -80,7 +80,7 @@ def test_show_creates_the_drawing_and_hands_the_filter_an_artifact(owui, plugin)
     result = owui.tool("excalidraw").call(
         "show_excalidraw", elements=[RECT], chat_id=chat, user=ada
     )
-    assert f'src="/excalidraw/view/{chat}"' in result["excalidraw_artifact"]
+    assert result["excalidraw_artifact"] is True
     assert owui.chat(chat).meta["excalidraw"]["elements"] == [RECT]
 ```
 

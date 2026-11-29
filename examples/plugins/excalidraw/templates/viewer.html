@@ -4,21 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Excalidraw</title>
-<!--esm.sh-->
-<link rel="stylesheet" href="https://esm.sh/@excalidraw/excalidraw@__VERSION__/dist/prod/index.css">
-<script type="importmap">
-{"imports":{
-  "react":"https://esm.sh/react@18.3.1",
-  "react/jsx-runtime":"https://esm.sh/react@18.3.1/jsx-runtime",
-  "react-dom":"https://esm.sh/react-dom@18.3.1",
-  "react-dom/client":"https://esm.sh/react-dom@18.3.1/client",
-  "@excalidraw/excalidraw":"https://esm.sh/@excalidraw/excalidraw@__VERSION__?external=react,react-dom"
-}}
-</script>
-<!--/esm.sh-->
-<!--hosted-->
-<link rel="stylesheet" href="__ASSETS_URL__/index.css">
-<!--/hosted-->
+<link rel="stylesheet" href="__ASSETS__/index.css">
+<script type="importmap">__IMPORT_MAP__</script>
 <style>
 html,body,#root{height:100%;margin:0}
 /* Opens libraries.excalidraw.com in a new window, which Open-WebUI's iframe
@@ -29,21 +16,11 @@ html,body,#root{height:100%;margin:0}
 <body>
 <div id="root"></div>
 <script type="module">
-// The server keeps one of the two marked blocks (CDN or self-hosted); the markers must not appear
-// elsewhere in this file.
-<!--esm.sh-->
-window.EXCALIDRAW_ASSET_PATH =
-  "https://esm.sh/@excalidraw/excalidraw@__VERSION__/dist/prod/";
-const React = await import("react");
+window.EXCALIDRAW_ASSET_PATH = "__ASSETS__/";
+const React = (await import("react")).default;
 const { createRoot } = await import("react-dom/client");
 const { Excalidraw, MainMenu, convertToExcalidrawElements } =
   await import("@excalidraw/excalidraw");
-<!--/esm.sh-->
-<!--hosted-->
-window.EXCALIDRAW_ASSET_PATH = "__ASSETS_URL__/";
-const { React, createRoot, Excalidraw, MainMenu, convertToExcalidrawElements } =
-  await import("__ASSETS_URL__/editor.js");
-<!--/hosted-->
 
 // API calls carry the token rendered into this page.
 const parts = location.pathname.split("/");
@@ -56,81 +33,52 @@ const url = (query = "") =>
 const me = crypto.randomUUID();
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 const hash = (els) => els.map((e) => e.id + ":" + e.version).join(",");
-// A non-finite x/y blanks the canvas (zoom "NaN%") with no recovery; LLM skeletons can have
-// one, so repair geometry before and after conversion.
-const num = (v) => (typeof v === "boolean" || v === "" ? NaN : Number(v));
-const finite = (v) => Number.isFinite(num(v));
-const mid = (e) => [
-  num(e.x) + Math.abs(num(e.width) || 0) / 2,
-  num(e.y) + Math.abs(num(e.height) || 0) / 2,
-];
-// Where the line from e's centre towards `to` leaves e's box, so a bound
-// arrow starts and ends at the shapes rather than through their middles.
-const edge = (e, to) => {
-  const [cx, cy] = mid(e);
-  const [tx, ty] = to;
-  const dx = tx - cx, dy = ty - cy;
-  const w = Math.abs(num(e.width) || 0) / 2, h = Math.abs(num(e.height) || 0) / 2;
-  const s = Math.min(dx ? w / Math.abs(dx) : Infinity, dy ? h / Math.abs(dy) : Infinity);
-  return Number.isFinite(s) ? [cx + dx * s, cy + dy * s] : [cx, cy];
-};
-const repair = (els, converted) => {
-  const list = (Array.isArray(els) ? els : [])
-    .filter((e) => e && typeof e === "object" && !Array.isArray(e))
-    .map((e) => ({ ...e, id: e.id || crypto.randomUUID() }));
-  const byId = new Map(list.map((e) => [e.id, e]));
-  // A bound arrow without x/y would start at the origin; route it between its shapes.
-  const route = (e) => {
-    const a = byId.get(e.start?.id), b = byId.get(e.end?.id);
-    if (!a || !b || !finite(a.x) || !finite(a.y) || !finite(b.x) || !finite(b.y)) return null;
-    const p = edge(a, mid(b)), q = edge(b, mid(a));
-    return { x: p[0], y: p[1], points: [[0, 0], [q[0] - p[0], q[1] - p[1]]] };
-  };
-  return list.map((source) => {
-    const e = { ...source };
-    const ends =
-      !converted && (e.type === "arrow" || e.type === "line") && !(finite(e.x) && finite(e.y))
-        ? route(e)
-        : null;
-    e.x = finite(e.x) ? num(e.x) : 0;
-    e.y = finite(e.y) ? num(e.y) : 0;
-    for (const k of ["width", "height", "angle", "fontSize"]) {
-      const fallback = k === "fontSize" ? 16 : 0;
-      if (!(k in e)) {
-        if (converted && k !== "fontSize") e[k] = fallback;
-        continue;
-      }
-      if (finite(e[k])) e[k] = num(e[k]);
-      else if (converted) e[k] = fallback;
-      else delete e[k];
-    }
-    if (Array.isArray(e.points)) {
-      e.points = e.points
-        .filter((p) => Array.isArray(p) && finite(p[0]) && finite(p[1]))
-        .map(([x, y]) => [num(x), num(y)]);
-      if (!e.points.length) {
-        if (converted && (e.type === "arrow" || e.type === "line")) e.points = [[0, 0], [1, 0]];
-        else delete e.points;
-      }
-    }
-    if (ends) Object.assign(e, ends);
-    return e;
-  });
-};
-// Skeletons and full elements may be mixed; conversion fills in the skeletons.
-const normalize = (els) =>
-  repair(convertToExcalidrawElements(repair(els, false), { regenerateIds: false }), true);
+// static/elements.js, served by Open-WebUI itself in both modes.
+const elements = await import(`${base}/elements.js`);
+const normalize = (els) => elements.normalize(els, convertToExcalidrawElements);
 
+// version: the scene version this editor shows; saves are made from it (base).
 let api = null, version = -1, lastHash = "", pointerDown = false, timer = null;
+let saving = false, pending = null;
 
+function show(els, { refit = true } = {}) {
+  const shown = normalize(els);
+  lastHash = hash(shown);
+  api.updateScene({ elements: shown });
+  if (refit) fit(shown);
+  return shown;
+}
+
+// Show version `ver` of the drawing. Only Excalidraw can convert what the model wrote (labels,
+// arrow bindings, text sizes), so the editor saves the converted elements straight back: the
+// stored drawing then holds Excalidraw's own elements only.
+function adopt(els, ver, options) {
+  version = ver;
+  const shown = show(els, options);
+  if (elements.needsConversion(els)) save(shown);
+}
+
+// One save at a time. A save made from an older version comes back merged with what changed
+// since; the editor shows that, unless the user has edited again, in which case it keeps its
+// base so the next save is merged too.
 async function save(elements) {
   timer = null;
-  const r = await fetch(url(), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client: me, elements }),
-  });
-  if (r.ok) version = (await r.json()).version;
+  if (saving) { pending = elements; return; }
+  saving = true;
+  try {
+    const r = await fetch(url(), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client: me, base: version, elements }),
+    });
+    if (r.ok) {
+      const d = await r.json();
+      if (!d.merged) version = d.version;
+      else if (timer === null && pending === null) adopt(d.elements, d.version, { refit: false });
+    }
+  } catch (e) { /* server restarting; the next edit saves again */ }
+  saving = false;
+  if (pending) { const p = pending; pending = null; save(p); }
 }
 
 function onChange(elements) {
@@ -156,17 +104,9 @@ function recover() {
 
 async function poll() {
   try {
-    if (api && !pointerDown && timer === null) {
+    if (api && !pointerDown && timer === null && !saving) {
       const d = await (await fetch(url(`&since=${version}`))).json();
-      if (d.changed) {
-        version = d.version;
-        if (d.writer !== me) {
-          const els = normalize(d.elements);
-          lastHash = hash(els);
-          api.updateScene({ elements: els });
-          fit(els);
-        }
-      }
+      if (d.changed && !saving && timer === null) adopt(d.elements, d.version);
     }
   } catch (e) { /* server restarting; retry next tick */ }
   recover();
@@ -203,6 +143,7 @@ createRoot(document.getElementById("root")).render(
     UIOptions: { canvasActions: { loadScene: false } },
   }, menu),
 );
+if (elements.needsConversion(first.elements)) save(initial);
 poll();
 </script>
 </body>

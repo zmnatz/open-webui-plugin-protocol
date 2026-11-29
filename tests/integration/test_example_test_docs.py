@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "plugins"
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "plugins"
 TESTS = [
     (path, node)
     for path in sorted(EXAMPLES.glob("*/tests/test_*.py"))

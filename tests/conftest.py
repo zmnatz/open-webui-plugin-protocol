@@ -13,8 +13,8 @@ from owpp.embedding import runtime_data, runtime_start
 from owpp.openwebui import MANAGED_BY
 from owpp.sources import SHA40, Sources
 
-EXAMPLES = Path(__file__).resolve().parent.parent / "examples" / "plugins"
-DOCS = Path(__file__).resolve().parent.parent / "docs"
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
 
 FILTER = '''"""
 title: Demo Filter
@@ -72,6 +72,36 @@ def write_plugin(root: Path, files: dict[str, str | bytes]) -> Path:
             for name, content in files.items()
         },
     )
+
+
+SKETCH = {
+    "sketch/plugin.yaml": 'protocol: "0.7"\n'
+    "function: {title: Sketch, description: A small plugin with every part., global: true}\n"
+    "tool: {id: sketch, title: Sketch, include: [chat_data], access: public}\n"
+    "include: [routes, chat_data]\n",
+    "sketch/function.py": "from owpp.lib import plugin_config, plugin_template_text\n\n"
+    "from shared import greeting\n\n"
+    'PAGE = plugin_template_text("page.html")\n\n\n'
+    "class Filter:\n"
+    "    def inlet(self, body: dict) -> dict:\n"
+    '        body["greeting"] = greeting(plugin_config()["greeting"])\n'
+    "        return body\n",
+    "sketch/tool.py": "from shared import greeting\n\n\n"
+    "class Tools:\n"
+    "    def hello(self) -> str:\n"
+    '        """Say hello."""\n'
+    '        return greeting("hello")\n',
+    "sketch/shared.py": "def greeting(word: str) -> str:\n    return word.title()\n",
+    "sketch/templates/page.html": "<p>__GREETING__</p>\n",
+    "sketch/config.yaml": "greeting: ${SKETCH_GREETING:-hi}\n",
+}
+
+
+def sketch(root: Path) -> Path:
+    """A small plugin with each part a bundle can have: a global filter and its tool, shared.py,
+    libraries, a template and a config. Unit tests use it instead of an example, so that
+    changing an example never changes owpp's tests. Returns the plugins folder."""
+    return write_tree(root, SKETCH)
 
 
 def embedded(code: str) -> dict:

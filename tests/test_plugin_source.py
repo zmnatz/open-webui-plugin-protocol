@@ -5,8 +5,7 @@ from __future__ import annotations
 
 import sys
 
-import pytest
-from conftest import EXAMPLES, write_tree
+from conftest import sketch, write_tree
 
 from owpp.testing import Harness, plugin_source
 
@@ -41,7 +40,7 @@ def test_sys_modules_is_left_as_it_was(tmp_path):
 
 
 def test_the_libraries_carry_the_plugins_own_data(tmp_path):
-    """A plugin may read its templates or config.yaml as it imports (as excalidraw does), so the
+    """A plugin may read its templates or config.yaml as it imports, so the
     libraries it imports are built as its bundle has them."""
     write_tree(
         tmp_path / "p",
@@ -61,19 +60,14 @@ def test_the_libraries_carry_the_plugins_own_data(tmp_path):
     assert src.shared is None and src.tool is None
 
 
-def test_shared_py_is_imported_once_per_bundle_like_open_webui_does():
+def test_shared_py_is_imported_once_per_bundle_like_open_webui_does(tmp_path):
     """The function and the tool are separate modules there, each with a copy of shared.py."""
+    folder = sketch(tmp_path) / "sketch"
+    (folder / "tests").mkdir()
     with Harness():
-        src = plugin_source(EXAMPLES / "excalidraw" / "tests")  # any path inside the plugin
+        src = plugin_source(folder / "tests")  # any path inside the plugin
     assert src.function and src.tool and src.shared and src.tool_shared
     assert src.shared is not src.tool_shared
-    assert src.function._load is src.shared._load and src.tool._load is src.tool_shared._load
-    assert "Excalidraw" in src.function.VIEWER
-
-
-@pytest.mark.parametrize(
-    "name", sorted(p.name for p in EXAMPLES.iterdir() if (p / "plugin.yaml").exists())
-)
-def test_every_example_imports(name):
-    with Harness():
-        plugin_source(EXAMPLES / name)
+    assert src.function.greeting is src.shared.greeting
+    assert src.tool.greeting is src.tool_shared.greeting
+    assert "__GREETING__" in src.function.PAGE

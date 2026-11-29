@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 import pytest
-from conftest import EXAMPLES, FILTER, fake_sources, write_tree
+from conftest import FILTER, sketch, write_tree
 
 from owpp import __version__, cli
 from owpp.bundle import load_function_files
@@ -78,8 +78,9 @@ class TestCommands:
 
     def test_bundle_writes_the_exact_deployed_code(self, tmp_path):
         out = tmp_path / "out.py"
-        assert main(["bundle", "mcpo_sync", str(out), "--dir", str(EXAMPLES)], env={}) == 0
-        (fn,) = [f for f in load_function_files(EXAMPLES, fake_sources()) if f.id == "mcpo_sync"]
+        plugins = sketch(tmp_path / "plugins")
+        assert main(["bundle", "sketch", str(out), "--dir", str(plugins)], env={}) == 0
+        (fn,) = load_function_files(plugins)
         assert out.read_bytes() == fn.content.encode("utf-8")
 
     def test_init_creates_the_folder(self, tmp_path, capsys):
