@@ -268,7 +268,9 @@ class TestBundling:
         code = '"""\ntitle: Up\n"""\nclass Filter:\n    pass\n'
         (fn,) = load_function_files(d.parent, Sources(repo({"x/event.py": code})))
         assert fn.content.startswith('"""\ntitle: Up\n"""')
-        assert fn.content.endswith(code.split('"""\n', 2)[2])  # the file, below the identity library
+        assert fn.content.endswith(
+            code.split('"""\n', 2)[2]
+        )  # the file, below the identity library
         assert fn.want_global is True
         assert fn.name == "Up"
 
