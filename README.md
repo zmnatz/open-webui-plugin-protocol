@@ -70,7 +70,7 @@ The deploy reads the instance and the credentials from the environment: [`OPEN_W
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: zmnatz/open-webui-plugin-protocol@v0.8.1
+- uses: zmnatz/open-webui-plugin-protocol@v0.8.2
   with:
     url: https://chat.example.com
     api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
@@ -118,7 +118,7 @@ The ones sourced from upstream (adapted or taken whole from another repository, 
 
 ## Status
 
-0.8.1, written against Open-WebUI v0.13.5, the one version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI v0.13.5, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI v0.13.5 ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
+0.8.2, written against Open-WebUI v0.13.5, the one version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI v0.13.5, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI v0.13.5 ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
 
 ## Development
 
