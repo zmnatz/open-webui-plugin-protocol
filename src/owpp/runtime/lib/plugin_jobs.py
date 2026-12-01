@@ -12,11 +12,11 @@ import types as _types
 from .plugin_core import (
     plugin_app,
     plugin_env,
-    plugin_function_id,
     plugin_is_active,
     plugin_stored_valves,
 )
 from .plugin_events import PluginEvents, on
+from .plugin_identity import PLUGIN_FUNCTION_ID
 
 _jlog = _logging.getLogger(__name__ + ".jobs")
 
@@ -30,7 +30,7 @@ def plugin_sync_markers() -> set:
     of an earlier sync that plugin.yaml's `jobs: adopt_markers` names. Entries carrying one are
     replaced and pruned like the sync's own; everything else is left alone. Empty when the
     function id is unknown, so nothing can match by accident."""
-    own = plugin_function_id()
+    own = PLUGIN_FUNCTION_ID
     if not own:
         return set()
     return {own, *_JOBS.get("adopt_markers", [])}
@@ -72,7 +72,7 @@ def _sync_valves(base):
 def _jobs_state():
     """Survives this module being loaded again (Open-WebUI reloads functions), so a
     new load replaces the old load's loops instead of doubling them."""
-    key = f"_plugin_jobs_{plugin_function_id() or __name__}"
+    key = f"_plugin_jobs_{PLUGIN_FUNCTION_ID or __name__}"
     state = _sys.modules.get(key)
     if state is None:
         state = _types.ModuleType(key)
@@ -93,7 +93,7 @@ async def plugin_claim(key: str, ttl_seconds: float) -> bool:
     redis = _jobs_redis()
     if redis is not None:
         try:
-            return bool(await redis.set(f"plugin:{plugin_function_id()}:{key}", "1", nx=True, ex=ttl))
+            return bool(await redis.set(f"plugin:{PLUGIN_FUNCTION_ID}:{key}", "1", nx=True, ex=ttl))
         except Exception:
             _jlog.warning("jobs: Redis claim failed, using the in-process fallback", exc_info=True)
     claims, now = _jobs_state().claims, _time.time()
@@ -108,7 +108,7 @@ async def plugin_unclaim(key: str) -> None:
     redis = _jobs_redis()
     if redis is not None:
         try:
-            await redis.delete(f"plugin:{plugin_function_id()}:{key}")
+            await redis.delete(f"plugin:{PLUGIN_FUNCTION_ID}:{key}")
             return
         except Exception:
             _jlog.debug("jobs: Redis unclaim failed", exc_info=True)

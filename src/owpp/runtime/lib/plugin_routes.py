@@ -21,7 +21,8 @@ from fastapi import (
     Response as _Response,
 )
 
-from .plugin_core import plugin_function_id, plugin_is_active
+from .plugin_core import plugin_is_active
+from .plugin_identity import PLUGIN_FUNCTION_ID
 
 
 
@@ -208,7 +209,7 @@ def _token_key() -> bytes:
     """Scoped to this function, so one plugin's tokens never validate in another."""
     from open_webui.env import WEBUI_SECRET_KEY
 
-    return _hashlib.sha256(f"owpp-token:{plugin_function_id()}:{WEBUI_SECRET_KEY}".encode()).digest()
+    return _hashlib.sha256(f"owpp-token:{PLUGIN_FUNCTION_ID}:{WEBUI_SECRET_KEY}".encode()).digest()
 
 
 def _token_mac(subject: str, expiry: int) -> str:

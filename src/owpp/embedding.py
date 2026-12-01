@@ -11,17 +11,24 @@ from __future__ import annotations
 import re
 from functools import cache
 
-from .layout import data_line, fill, json_literal, read_data
-from .libraries import RUNTIME_FILE
+from .flatten import strip_relative_imports
+from .layout import add_blocks, data_line, fill, json_literal, read_data
+from .libraries import RUNTIME_FILE, always_text
 from .manifest import read_text
 
 _PLACEHOLDER = "__PLUGIN_DATA__"
 
 
 @cache
+def _source() -> str:
+    """The runtime without its relative imports: a bundle has those names already."""
+    return strip_relative_imports(read_text(RUNTIME_FILE), "runtime/plugin_runtime.py")
+
+
+@cache
 def _banner() -> str:
     """The runtime's source up to the end of its first line that is not blank."""
-    return re.match(r"\n*.*\n", read_text(RUNTIME_FILE)).group()
+    return re.match(r"\n*.*\n", _source()).group()
 
 
 @cache
@@ -39,8 +46,12 @@ def _find_data(content: str) -> re.Match | None:
 
 
 def embed_runtime(code: str, data: dict) -> str:
-    """`code` with the runtime appended, carrying `data`: {"tools": [...], "skills": [...]}."""
-    return code + fill(read_text(RUNTIME_FILE), _PLACEHOLDER, json_literal(data))
+    """`code` with the runtime appended, carrying `data`: {"tools": [...], "skills": [...]}.
+    The runtime also gets the always-on libraries, even code bundled without any."""
+    base = always_text()
+    if base and "# end plugin identity library" not in code:
+        code = add_blocks(code, [base])
+    return code + fill(_source(), _PLACEHOLDER, json_literal(data))
 
 
 def runtime_data(content: str | None) -> dict:

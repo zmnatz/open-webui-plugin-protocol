@@ -20,11 +20,13 @@ CORE = None
 
 
 def core():
-    """The core library, run on its own."""
+    """The core library, run on its own, with the identity library it is built on."""
+    from owpp.flatten import strip_relative_imports
     from owpp.libraries import LIB_DIR
 
+    text = (LIB_DIR / "plugin_identity.py").read_text() + (LIB_DIR / "plugin_core.py").read_text()
     namespace: dict = {"__name__": "function_demo_" + HEX}
-    exec(compile((LIB_DIR / "plugin_core.py").read_text(), "core.py", "exec"), namespace)
+    exec(compile(strip_relative_imports(text, "core.py"), "core.py", "exec"), namespace)
     return namespace
 
 

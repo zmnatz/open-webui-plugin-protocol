@@ -535,7 +535,7 @@ def _event_body(spec: PluginSpec) -> list[str]:
         out += [
             "    async def sync(self):",
             '        """Runs on startup, when the function is enabled or its valves are saved,',
-            "        and every SYNC_INTERVAL_MINUTES. Mark what it writes with plugin_function_id()",
+            "        and every SYNC_INTERVAL_MINUTES. Mark what it writes with PLUGIN_FUNCTION_ID",
             '        and touch only that (plugin_sync_markers())."""',
             '        log.info("%s: sync", TITLE)',
             "",

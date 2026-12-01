@@ -49,10 +49,10 @@ def test_every_library_file_is_in_the_catalogue_and_ends_with_its_marker():
 @pytest.mark.parametrize(
     ("asked", "expected"),
     [
-        (["jobs"], ["core", "events", "jobs"]),
-        (["assets"], ["shared_assets", "core", "events", "assets"]),
-        (["static"], ["core", "routes", "static"]),
-        (["routes", "config"], ["core", "routes", "config"]),
+        (["jobs"], ["identity", "core", "events", "jobs"]),
+        (["assets"], ["identity", "shared_assets", "core", "events", "assets"]),
+        (["static"], ["identity", "core", "routes", "static"]),
+        (["routes", "config"], ["identity", "core", "routes", "config"]),
         (["chat_data"], ["chat_data"]),
     ],
 )
@@ -63,12 +63,12 @@ def test_a_library_pulls_in_what_it_is_built_on_in_catalogue_order(asked, expect
 @pytest.mark.parametrize(
     ("held", "expected"),
     [
-        ({"static/"}, ["core", "routes", "static"]),
-        ({"jobs:"}, ["core", "events", "jobs"]),
-        ({"templates/"}, ["templates"]),
-        ({"config.yaml"}, ["core", "config"]),
-        ({"assets/"}, ["shared_assets", "core", "events", "assets"]),
-        (set(), []),
+        ({"static/"}, ["identity", "core", "routes", "static"]),
+        ({"jobs:"}, ["identity", "core", "events", "jobs"]),
+        ({"templates/"}, ["identity", "templates"]),
+        ({"config.yaml"}, ["identity", "core", "config"]),
+        ({"assets/"}, ["identity", "shared_assets", "core", "events", "assets"]),
+        (set(), ["identity"]),
     ],
 )
 def test_what_a_plugin_holds_turns_its_libraries_on(held, expected):
@@ -111,10 +111,20 @@ def test_include_needs_a_docstring_header():
         link("x = 1\n", ["core"], "p")
 
 
+def test_code_without_a_header_still_gets_the_identity():
+    """An upstream function used as it is has no header, and still needs its id."""
+    out = link("x = 1\n", None, "p")
+    assert out.startswith("import re as _re")
+    assert out.endswith("x = 1\n")
+
+
 def test_the_docs_table_has_a_row_per_library():
     rows = table().splitlines()[2:]
     assert [r.split("|")[1].strip() for r in rows] == [f"`{lib.name}`" for lib in LIBRARIES]
-    assert "| `static` | `core`, `routes` | a `static/` folder | a `static/` folder |" in rows
+    assert (
+        "| `static` | `identity`, `core`, `routes` | a `static/` folder | a `static/` folder |"
+        in rows
+    )
 
 
 def test_owpp_lib_exports_every_public_library_name_from_its_library():

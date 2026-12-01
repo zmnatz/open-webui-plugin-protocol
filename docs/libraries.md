@@ -1,6 +1,6 @@
 # Libraries
 
-A library is built-in code that owpp links into a plugin's bundle. Each library is a plain Python file in `src/owpp/runtime/lib/`. A plugin gets a library when `include:` lists it. It also gets one when the plugin holds something that turns it on, such as a `static/` folder. Libraries sit above the plugin's code in the bundle ([order](bundling.md#order)).
+A library is built-in code that owpp links into a plugin's bundle. Each library is a plain Python file in `src/owpp/runtime/lib/`. A plugin gets a library when `include:` lists it. It also gets one when the plugin holds something that turns it on, such as a `static/` folder. Every bundle gets `identity`, so it knows its kind and id ([identity](#identity)). Libraries sit above the plugin's code in the bundle ([order](bundling.md#order)).
 
 The libraries are **vendored**: the bundle contains a copy, so a plugin has no runtime dependency on owpp. When you upgrade owpp, the next deploy puts the new library code into every plugin that uses it.
 
@@ -18,7 +18,8 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 
 | Library | Adds |
 | --- | --- |
-| [`core`](#core) | function id, app, is-enabled, stored valves, environment templates |
+| [`identity`](#identity) | the bundle's kind and id as constants |
+| [`core`](#core) | app, is-enabled, stored valves, environment templates |
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
 | [`jobs`](#jobs) | background and repeating jobs, one worker per period |
 | [`chat_data`](#chat_data) | JSON values saved with a chat |
@@ -33,12 +34,22 @@ A library brings in the libraries it is built on. Some plugin content turns a li
 
 <!-- library catalogue -->
 
+## identity
+
+Every bundle gets this library. It derives the identity once, when the bundle loads. Open-WebUI names a function module `function_<id>`, and a tool module `tool_<id>`. Newer versions add `_<32 hex>`.
+
+- `PLUGIN_KIND`: `"function"`, `"tool"`, or `None` outside Open-WebUI.
+- `PLUGIN_ID`: the function or tool id, or `None` outside Open-WebUI.
+- `PLUGIN_FUNCTION_ID`: the function id for a function bundle. It is `None` for a tool bundle and outside Open-WebUI.
+- `PLUGIN_TOOL_ID`: the tool id for a tool bundle. It is `None` for a function bundle and outside Open-WebUI.
+
+An ownership guard stops when its id is `None`. A `None` marker would match entries that have no marker.
+
 ## core
 
-- `plugin_function_id()`: returns this function's id, from the module name `function_<id>_<32 hex>`. Outside Open-WebUI it returns `None`.
 - `plugin_app()`: returns Open-WebUI's FastAPI app. Before Open-WebUI imports the app, it returns `None`.
-- `await plugin_is_active(function_id=None)`: tells you whether the function is still installed and enabled. Use it to decide when to stop work. If it cannot tell (no id, or a failed lookup), it returns **True**. To stop work after a short fault is worse than to continue.
-- `await plugin_stored_valves(valves_cls, function_id=None, ttl=0)`: returns the valves as the database stores them. A running instance applies valves only when it handles an event or a chat, so routes and jobs must read them here. `ttl` reuses a read for that many seconds (for a page that polls).
+- `await plugin_is_active(function_id=None)`: tells you whether the function is still installed and enabled. Use it to decide when to stop work. If it cannot tell (no id, or a failed lookup), it returns **True**. To stop work after a short fault is worse than to continue. Without `function_id`, it uses `PLUGIN_FUNCTION_ID`.
+- `await plugin_stored_valves(valves_cls, function_id=None, ttl=0)`: returns the valves as the database stores them. Without `function_id`, it uses `PLUGIN_FUNCTION_ID`. A running instance applies valves only when it handles an event or a chat, so routes and jobs must read them here. `ttl` reuses a read for that many seconds (for a page that polls).
 - `plugin_env(value)`: resolves **environment templates** (`${NAME}`, `${NAME:-default}`) from the Open-WebUI container's environment. [Environment templates](plugin-format.md#environment-templates) gives the rules for defaults, value types and `$${`.
     - It accepts a string, or a dict or list. In a dict or list, it resolves the strings and leaves the keys alone.
     - A template inside a longer string, with no value and no default, becomes empty text, with a warning.
