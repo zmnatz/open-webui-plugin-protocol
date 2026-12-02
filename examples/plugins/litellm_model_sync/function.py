@@ -7,10 +7,14 @@ from __future__ import annotations
 import logging
 from urllib.parse import urlparse
 
-import aiohttp
 from pydantic import BaseModel, Field
 
-from owpp.lib import PluginScheduledSync, plugin_sync_markers
+from owpp.lib import (
+    PluginScheduledSync,
+    managed_plan,
+    plugin_fetch_json,
+    plugin_sync_markers,
+)
 
 log = logging.getLogger(__name__)
 
@@ -233,17 +237,22 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
     async def prune(self, current: set[str], answered: set[str], failed: bool) -> int:
         """Delete managed configs the gateway stopped returning.
 
-        A config is only ever deleted if this function created it
-        (meta.managed_by) and its source connection answered with models this
-        run. Configs from before sources were recorded have no source, so they
-        are pruned only when every connection answered.
+        Which configs count as this function's own is its rule, and so is when a
+        source may be trusted: one is deletable only when the connection that wrote
+        it answered with models this run. Configs from before sources were recorded
+        have no source, so they are deletable only when every connection answered.
+        The shared managed decision turns what is safe to touch into the ids to
+        remove, and prunes nothing at all when it owns nothing it may touch.
         """
         from open_webui.models.models import Models
 
-        removed = 0
+        present: list[str] = []
+        owned: set[str] = set()
+        sources: dict[str, str] = {}
         for row in await Models.get_all_models():
-            if row.base_model_id is not None or row.id in current:
+            if row.base_model_id is not None:
                 continue
+            present.append(row.id)
             meta = row.meta.model_dump()
             if not self.mine(meta):
                 continue
@@ -253,12 +262,17 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                     continue
             elif source not in answered:
                 continue
-            if await Models.delete_model_by_id(row.id):
+            owned.add(row.id)
+            sources[row.id] = source or "gateway"
+
+        removed = 0
+        for model_id in managed_plan(present, list(current), owned).remove:
+            if await Models.delete_model_by_id(model_id):
                 removed += 1
                 log.info(
                     "LiteLLM Model Sync: removed %s (no longer returned by %s)",
-                    row.id,
-                    source or "gateway",
+                    model_id,
+                    sources[model_id],
                 )
         return removed
 
@@ -291,18 +305,11 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         return out
 
     async def fetch_info(self, base: str, key: str) -> list[dict]:
-        url = info_url(base, self.valves.INFO_PATH)
-        headers = {"Accept": "application/json"}
-        if key:
-            headers["Authorization"] = f"Bearer {key}"
-        timeout = aiohttp.ClientTimeout(total=self.valves.REQUEST_TIMEOUT)
-        async with (
-            aiohttp.ClientSession(timeout=timeout, trust_env=True) as session,
-            session.get(url, headers=headers) as resp,
-        ):
-            if resp.status != 200:
-                raise RuntimeError(f"HTTP {resp.status}")
-            body = await resp.json()
+        body = await plugin_fetch_json(
+            info_url(base, self.valves.INFO_PATH),
+            key=key,
+            timeout=self.valves.REQUEST_TIMEOUT,
+        )
         data = body.get("data") if isinstance(body, dict) else None
         if not isinstance(data, list) or not any(
             isinstance(r, dict) and "model_name" in r for r in data
@@ -317,23 +324,41 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         admin = await Users.get_super_admin_user()
         v = self.valves
         hide_modes = {m.strip() for m in v.HIDE_MODES.split(",") if m.strip()}
+
+        # Each config takes the id Open-WebUI gives the connection's model, so it overrides it.
+        ids = {name: model_id(conn["prefix"], name) for name in records}
+        rows = {mid: await Models.get_model_by_id(mid) for mid in ids.values()}
+        present = [mid for mid, row in rows.items() if row is not None]
+        owned = {
+            mid
+            for name, mid in ids.items()
+            if (row := rows[mid]) is not None
+            # Its marker, or no name of anyone's to lose: an unnamed config is Open-WebUI's
+            # own bookkeeping (e.g. toggling a model off), so writing it is safe.
+            and (self.mine(row.meta.model_dump()) or row.name in ("", mid, name))
+        }
+        wanted = list(ids.values())
+        # A config it is about to write is its own too.
+        owned |= set(wanted) - set(present)
+        decision = managed_plan(present, wanted, owned, take_over=v.ADOPT_EXISTING)
+        to_write = set(decision.add) | set(decision.replace)
+        # A config that is there and is not being written: someone else named it, and
+        # ADOPT_EXISTING is off (or it owns nothing, which changes nothing at all).
+        for mid in wanted:
+            if mid not in present or mid in to_write:
+                continue
+            log.info(
+                "LiteLLM Model Sync: leaving hand-edited config %s (%r) alone; "
+                "enable ADOPT_EXISTING to overwrite",
+                mid,
+                rows[mid].name,
+            )
         written = 0
         for name, record in records.items():
-            # Same id as the connection's model, so this config overrides it.
-            mid = model_id(conn["prefix"], name)
-            existing = await Models.get_model_by_id(mid)
-            if existing and not v.ADOPT_EXISTING:
-                managed = self.mine(existing.meta.model_dump())
-                # An unnamed config is Open-WebUI's bookkeeping (e.g. toggling a model off): safe to adopt.
-                unnamed = existing.name in ("", mid, name)
-                if not managed and not unnamed:
-                    log.info(
-                        "LiteLLM Model Sync: leaving hand-edited config %s (%r) alone; "
-                        "enable ADOPT_EXISTING to overwrite",
-                        mid,
-                        existing.name,
-                    )
-                    continue
+            mid = ids[name]
+            if mid not in to_write:
+                continue
+            existing = rows[mid]
 
             meta = existing.meta.model_dump() if existing else {}
             params = existing.params.model_dump() if existing else {}
