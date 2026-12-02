@@ -1,4 +1,5 @@
 protocol: "0.7"
+include: [json_fetch]
 function:
   title: LiteLLM Model Sync
   author: zmnatz
