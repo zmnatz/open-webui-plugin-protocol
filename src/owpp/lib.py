@@ -52,6 +52,9 @@ from .runtime.lib.plugin_jobs import (  # jobs
     plugin_sync_markers,
     plugin_unclaim,
 )
+from .runtime.lib.plugin_json_fetch import (  # json_fetch
+    plugin_fetch_json,
+)
 from .runtime.lib.plugin_managed import (  # managed
     ManagedPlan,
     managed_plan,
@@ -163,6 +166,7 @@ __all__ = [
     "asset_strip_block",
     "asset_withdraw_deleted",
     "managed_plan",
+    "plugin_fetch_json",
     "on",
     "plugin_app",
     "plugin_assets_register",

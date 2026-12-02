@@ -7,13 +7,13 @@ import os
 import re
 from urllib.parse import quote
 
-import aiohttp
 from pydantic import BaseModel, Field
 
 from owpp.lib import (
     PluginScheduledSync,
     managed_plan,
     plugin_config,
+    plugin_fetch_json,
     plugin_sync_markers,
 )
 
@@ -75,18 +75,9 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
 
     async def fetch_servers(self, base: str, key: str) -> list[str]:
         # The server list is in the root OpenAPI document's description.
-        url = f"{base}/openapi.json"
-        headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
-        timeout = aiohttp.ClientTimeout(total=self.valves.REQUEST_TIMEOUT)
-        async with (
-            aiohttp.ClientSession(timeout=timeout, trust_env=True) as session,
-            session.get(url, headers=headers) as resp,
-        ):
-            if resp.status != 200:
-                body = await resp.text()
-                raise RuntimeError(f"HTTP {resp.status}: {body[:300]}")
-            data = await resp.json()
-
+        data = await plugin_fetch_json(
+            f"{base}/openapi.json", key=key, timeout=self.valves.REQUEST_TIMEOUT
+        )
         description = (data.get("info") or {}).get("description") or ""
         return [route for _label, route in MCPO_SERVER_LINK.findall(description)]
 
