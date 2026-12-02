@@ -7,8 +7,11 @@ import asyncio
 import json
 import pathlib
 import sys
+import threading
+import time
 import types
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from owpp.flatten import strip_relative_imports
 from owpp.layout import fill
@@ -35,6 +38,71 @@ def load(name, module_name):
     sys.modules[module_name] = module
     exec(compile(text, str(LIB / f"{name}.py"), "exec"), module.__dict__)
     return module
+
+
+class JsonServer:
+    """A local stand-in for a sync's source: records the Authorization header it got."""
+
+    def __init__(self, body, status=200, delay=0):
+        self.seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.server.seen.append(self.headers.get("Authorization"))
+                if delay:
+                    time.sleep(delay)
+                payload = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(payload)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.seen = self.seen
+        threading.Thread(
+            target=self.httpd.serve_forever,
+            kwargs={"poll_interval": 0.01},
+            daemon=True,
+        ).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class JsonFetchLib(unittest.TestCase):
+    def setUp(self):
+        self.lib = load("plugin_json_fetch", "function_demo_" + HEX)
+
+    def test_it_returns_json_and_sends_a_bearer_only_when_given(self):
+        with JsonServer({"ok": True}) as server:
+            self.assertEqual(asyncio.run(self.lib.plugin_fetch_json(server.url)), {"ok": True})
+            self.assertEqual(server.seen, [None])
+            asyncio.run(self.lib.plugin_fetch_json(server.url, key="secret"))
+            self.assertEqual(server.seen, [None, "Bearer secret"])
+
+    def test_a_non_ok_answer_is_logged_with_its_status_and_raises(self):
+        with (
+            JsonServer({"detail": "bad key"}, status=401) as server,
+            self.assertLogs(level="ERROR") as logs,
+            self.assertRaisesRegex(RuntimeError, "HTTP 401"),
+        ):
+            asyncio.run(self.lib.plugin_fetch_json(server.url, key="wrong"))
+        self.assertIn("HTTP 401", "\n".join(logs.output))
+
+    def test_the_timeout_applies(self):
+        with (
+            JsonServer({"ok": True}, delay=0.2) as server,
+            self.assertRaises((asyncio.TimeoutError, TimeoutError)),
+        ):
+            asyncio.run(self.lib.plugin_fetch_json(server.url, timeout=0.05))
 
 
 class IdentityLib(unittest.TestCase):

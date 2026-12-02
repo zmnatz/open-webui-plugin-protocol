@@ -20,6 +20,7 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 | --- | --- |
 | [`identity`](#identity) | the bundle's kind and id as constants |
 | [`managed`](#managed) | the keep/add/replace/remove decision for a managed collection |
+| [`json_fetch`](#json_fetch) | read a JSON document over HTTP |
 | [`core`](#core) | app, is-enabled, stored valves, environment templates |
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
 | [`jobs`](#jobs) | background and repeating jobs, one worker per period |
@@ -65,6 +66,11 @@ It returns a `ManagedPlan`, with these id tuples:
 - `blocked`: wanted ids that an entry not the plugin's already has. Its owner keeps it.
 
 With no `owned` id the plan is a no-op: it keeps every existing entry and adds nothing. A guard that cannot tell what it owns must not prune by accident.
+
+## json_fetch
+
+- `await plugin_fetch_json(url, key=None, timeout=15, trust_env=True)`: returns the JSON document at `url`. It sends `Authorization: Bearer <key>` only when `key` is set, and applies `timeout` seconds to the session. `trust_env` lets the container's proxy environment variables apply.
+- A non-ok answer is logged with its status, and raises `RuntimeError` with the status and the start of the body. Read and parse the document only after it returns, so a refused or failed request writes nothing.
 
 ## core
 
