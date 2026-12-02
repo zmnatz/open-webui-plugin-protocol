@@ -10,7 +10,12 @@ from urllib.parse import quote
 import aiohttp
 from pydantic import BaseModel, Field
 
-from owpp.lib import PluginScheduledSync, plugin_config, plugin_sync_markers
+from owpp.lib import (
+    PluginScheduledSync,
+    managed_plan,
+    plugin_config,
+    plugin_sync_markers,
+)
 
 log = logging.getLogger(__name__)
 
@@ -129,20 +134,34 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         from open_webui.models.config import Config
 
         existing = await Config.get("tool_server.connections", []) or []
-        synced_ids = {connection["info"]["id"] for connection in connections}
+        synced_ids = [connection["info"]["id"] for connection in connections]
 
         mine = plugin_sync_markers()
-        kept = []
-        for connection in existing:
-            info = connection.get("info") or {}
-            if info.get("managed_by") in mine:
-                # Drop entries being replaced, and stale ones when pruning.
-                if info.get("id") in synced_ids or self.valves.PRUNE_MANAGED:
-                    continue
-            elif info.get("id") in synced_ids:
-                # Replace manual entries that collide with a synced server id.
-                continue
-            kept.append(connection)
+        owned = {
+            (connection.get("info") or {}).get("id")
+            for connection in existing
+            if (connection.get("info") or {}).get("managed_by") in mine
+        }
+        if mine:
+            owned |= set(synced_ids)  # what it is about to write is its own too
+        decision = managed_plan(
+            [(connection.get("info") or {}).get("id") for connection in existing],
+            synced_ids,
+            owned,
+            prune=self.valves.PRUNE_MANAGED,
+            take_over=True,
+        )
+        if not (decision.add or decision.replace or decision.remove):
+            return
 
-        await Config.upsert({"tool_server.connections": kept + connections})
-        log.info("mcpo Sync: %d server(s) synced", len(connections))
+        kept = [
+            connection
+            for connection in existing
+            if (connection.get("info") or {}).get("id") in decision.keep
+        ]
+        written_ids = set(decision.add) | set(decision.replace)
+        written = [
+            connection for connection in connections if connection["info"]["id"] in written_ids
+        ]
+        await Config.upsert({"tool_server.connections": kept + written})
+        log.info("mcpo Sync: %d server(s) synced", len(written))

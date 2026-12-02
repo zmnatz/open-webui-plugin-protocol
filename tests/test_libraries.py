@@ -63,12 +63,12 @@ def test_a_library_pulls_in_what_it_is_built_on_in_catalogue_order(asked, expect
 @pytest.mark.parametrize(
     ("held", "expected"),
     [
-        ({"static/"}, ["identity", "core", "routes", "static"]),
-        ({"jobs:"}, ["identity", "core", "events", "jobs"]),
-        ({"templates/"}, ["identity", "templates"]),
-        ({"config.yaml"}, ["identity", "core", "config"]),
-        ({"assets/"}, ["identity", "shared_assets", "core", "events", "assets"]),
-        (set(), ["identity"]),
+        ({"static/"}, ["identity", "managed", "core", "routes", "static"]),
+        ({"jobs:"}, ["identity", "managed", "core", "events", "jobs"]),
+        ({"templates/"}, ["identity", "managed", "templates"]),
+        ({"config.yaml"}, ["identity", "managed", "core", "config"]),
+        ({"assets/"}, ["identity", "managed", "shared_assets", "core", "events", "assets"]),
+        (set(), ["identity", "managed"]),
     ],
 )
 def test_what_a_plugin_holds_turns_its_libraries_on(held, expected):

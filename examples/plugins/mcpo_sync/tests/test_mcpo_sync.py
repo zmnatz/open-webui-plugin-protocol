@@ -360,26 +360,6 @@ def test_it_prunes_only_what_it_wrote(owui, plugin):
     assert persisted(owui, plugin, existing) == ["manual", "theirs", "mcpo-time"]
 
 
-def test_without_pruning_a_stale_entry_of_its_own_is_kept(owui, plugin):
-    """With PRUNE_MANAGED off, its own connection for a server that left mcpo is kept.
-
-    By hand: turn PRUNE_MANAGED off, take a server out of mcpo and sync. That server's
-    connection is still listed.
-    """
-    existing = [connection("mcpo-stale", "mcpo_sync"), connection("manual")]
-    assert persisted(owui, plugin, existing, prune=False) == ["mcpo-stale", "manual", "mcpo-time"]
-
-
-def test_a_hand_made_entry_with_a_synced_id_is_replaced_not_duplicated(owui, plugin):
-    """A hand-made connection with the same id as a synced one is replaced by it, not duplicated.
-
-    By hand: under External Tool Servers add a connection with the id mcpo-time, then sync. There is
-    one mcpo-time, the synced one.
-    """
-    existing = [connection("mcpo-time"), connection("manual")]  # someone typed it in by hand
-    assert persisted(owui, plugin, existing) == ["manual", "mcpo-time"]
-
-
 def test_it_will_not_sync_when_it_cannot_tell_which_function_it_is(owui, plugin_dir, caplog):
     """Loaded under a module name Open-WebUI would never use, it has no function id, so it refuses
     to sync ("cannot tell which function this is") rather than prune every hand-made connection.

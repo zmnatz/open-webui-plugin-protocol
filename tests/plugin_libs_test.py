@@ -82,6 +82,43 @@ class IdentityLib(unittest.TestCase):
         )
 
 
+class ManagedLib(unittest.TestCase):
+    def setUp(self):
+        self.lib = load("plugin_managed", "function_demo_" + HEX)
+
+    def test_no_owned_id_is_a_no_op(self):
+        plan = self.lib.managed_plan(["a", "b"], ["a", "c"], set())
+        self.assertEqual(plan.keep, ("a", "b"))
+        self.assertEqual((plan.add, plan.replace, plan.remove, plan.blocked), ((), (), (), ()))
+
+    def test_it_keeps_adds_replaces_and_removes_by_ownership(self):
+        plan = self.lib.managed_plan(["a", "b", "manual"], ["a", "c"], {"a", "b"}, prune=True)
+        self.assertEqual(plan.keep, ("manual",))
+        self.assertEqual(plan.add, ("c",))
+        self.assertEqual(plan.replace, ("a",))
+        self.assertEqual(plan.remove, ("b",))
+        self.assertEqual(plan.blocked, ())
+
+    def test_without_pruning_an_owned_entry_that_is_gone_keeps(self):
+        plan = self.lib.managed_plan(["a", "b"], ["a"], {"a", "b"}, prune=False)
+        self.assertEqual((plan.keep, plan.replace, plan.remove), (("b",), ("a",), ()))
+
+    def test_an_entry_not_ours_blocks_a_collision_unless_taken_over(self):
+        kept = self.lib.managed_plan(["a", "manual"], ["a", "manual", "new"], {"a"})
+        self.assertEqual(kept.keep, ("manual",))
+        self.assertEqual(kept.blocked, ("manual",))
+        self.assertEqual(kept.replace, ("a",))
+        self.assertEqual(kept.add, ("new",))
+
+        adopted = self.lib.managed_plan(
+            ["a", "manual"], ["a", "manual", "new"], {"a"}, take_over=True
+        )
+        self.assertEqual(adopted.keep, ())
+        self.assertEqual(adopted.blocked, ())
+        self.assertEqual(adopted.replace, ("a", "manual"))
+        self.assertEqual(adopted.add, ("new",))
+
+
 class JobsLib(unittest.TestCase):
     def setUp(self):
         self.name = f"function_jobs_{HEX}"

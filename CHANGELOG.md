@@ -5,6 +5,7 @@
 ### Refactor
 
 - Every bundle now knows its kind and id as `PLUGIN_KIND`, `PLUGIN_ID`, `PLUGIN_FUNCTION_ID` and `PLUGIN_TOOL_ID` from the always-on `identity` library, fixed when it loads. The old `plugin_function_id()` lookup is gone, and the scheduled sync, ownership markers, claim keys, stored-valve and token lookups, the runtime and both sync examples use the same values. Outside Open-WebUI the identity is unknown, and the new library's test keeps the derivation in step with the vendored protocol's `ASSET_KEY` and `RELOAD_FUNCTION_ID` ([the identity library](docs/libraries.md#identity), [#175](https://github.com/zmnatz/open-webui-plugin-protocol/issues/175)).
+- A new always-on `managed` library holds the keep/add/replace/remove decision for a collection a plugin owns, by entry id. The deploy's function prune and adoption, the runtime's tool and skill install/remove, and mcpo sync's tool-server write use it. Each caller keeps its reads, writes and safety policy, and an empty ownership set changes nothing ([the managed library](docs/libraries.md#managed), [#176](https://github.com/zmnatz/open-webui-plugin-protocol/issues/176)).
 
 ## 0.8.2 (2026-12-01)
 

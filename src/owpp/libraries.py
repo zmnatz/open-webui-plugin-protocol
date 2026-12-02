@@ -322,6 +322,7 @@ def _write_config(plugin: str, data: dict) -> tuple[dict[str, str | bytes], dict
 LIBRARIES: tuple[Library, ...] = (
     # The bundle's own identity, and the shared decision every ownership guard makes.
     Library("identity", "plugin_identity", "end plugin identity library", always=True),
+    Library("managed", "plugin_managed", "end plugin managed library", always=True),
     Library("live_reload", "live_reload", "end live reload block", needs="shared_assets"),
     Library("shared_assets", "shared_assets", "end shared asset block"),
     # Function id, app, is-it-enabled, stored valves: what most others build on.
@@ -438,13 +439,13 @@ def to_include(libs: list[str], held: set[str]) -> list[str]:
 
 
 def _text(lib: Library) -> str:
-    text = re.sub(r"\A(#.*\n)+\n?", "", read_text(LIB_DIR / f"{lib.file}.py"))
+    text = re.sub(r"\A(#.*\n)+\n*", "", read_text(LIB_DIR / f"{lib.file}.py"))
     return strip_relative_imports(text, f"runtime/lib/{lib.file}.py")
 
 
 def always_text() -> str:
     """The always-on libraries' text, for code that has no docstring header (the runtime alone)."""
-    return "".join(_text(lib) for lib in LIBRARIES if lib.always)
+    return "\n".join(_text(lib) for lib in LIBRARIES if lib.always)
 
 
 # The plugin runtime: its names can be imported from owpp.lib too, by a plugin that has it.

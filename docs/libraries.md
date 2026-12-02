@@ -1,6 +1,6 @@
 # Libraries
 
-A library is built-in code that owpp links into a plugin's bundle. Each library is a plain Python file in `src/owpp/runtime/lib/`. A plugin gets a library when `include:` lists it. It also gets one when the plugin holds something that turns it on, such as a `static/` folder. Every bundle gets `identity`, so it knows its kind and id ([identity](#identity)). Libraries sit above the plugin's code in the bundle ([order](bundling.md#order)).
+A library is built-in code that owpp links into a plugin's bundle. Each library is a plain Python file in `src/owpp/runtime/lib/`. A plugin gets a library when `include:` lists it. It also gets one when the plugin holds something that turns it on, such as a `static/` folder. Every bundle gets `identity` (its kind and id) and `managed` (the decision for a collection it owns). Libraries sit above the plugin's code in the bundle ([order](bundling.md#order)).
 
 The libraries are **vendored**: the bundle contains a copy, so a plugin has no runtime dependency on owpp. When you upgrade owpp, the next deploy puts the new library code into every plugin that uses it.
 
@@ -19,6 +19,7 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 | Library | Adds |
 | --- | --- |
 | [`identity`](#identity) | the bundle's kind and id as constants |
+| [`managed`](#managed) | the keep/add/replace/remove decision for a managed collection |
 | [`core`](#core) | app, is-enabled, stored valves, environment templates |
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
 | [`jobs`](#jobs) | background and repeating jobs, one worker per period |
@@ -44,6 +45,26 @@ Every bundle gets this library. It derives the identity once, when the bundle lo
 - `PLUGIN_TOOL_ID`: the tool id for a tool bundle. It is `None` for a function bundle and outside Open-WebUI.
 
 An ownership guard stops when its id is `None`. A `None` marker would match entries that have no marker.
+
+## managed
+
+Every bundle gets this library. `managed_plan(existing, wanted, owned, prune=True, take_over=False)` decides what to do with a collection the plugin manages, by entry id. The caller does the reads and writes, and keeps its own safety policy.
+
+- `existing`: the ids that are there now.
+- `wanted`: the ids that should be there.
+- `owned`: the ids that are this plugin's. Include the wanted ids it is about to write.
+- `prune`: remove an owned id that is no longer wanted. When false, keep it.
+- `take_over`: replace an entry that is not the plugin's when its id is wanted (adoption). When false, leave it and report it as blocked.
+
+It returns a `ManagedPlan`, with these id tuples:
+
+- `keep`: existing entries to leave as they are, in their order.
+- `add`: wanted ids with no existing entry, in wanted order.
+- `replace`: wanted ids that have an existing entry to replace, in wanted order.
+- `remove`: owned existing ids that are no longer wanted, in existing order.
+- `blocked`: wanted ids that an entry not the plugin's already has. Its owner keeps it.
+
+With no `owned` id the plan is a no-op: it keeps every existing entry and adds nothing. A guard that cannot tell what it owns must not prune by accident.
 
 ## core
 

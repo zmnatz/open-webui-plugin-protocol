@@ -279,7 +279,8 @@ class TestToolAndSkills:
         tool = embedded(fn.content)["tools"][0]["content"]
         for code in (fn.content, tool):
             assert "from shared" not in code and "    OTHER,\n" not in code
-            assert code.index("SHARED = 1") < code.index("class ")
+            plugin_class = "class Filter:" if "class Filter:" in code else "class Tools:"
+            assert code.index("SHARED = 1") < code.index(plugin_class)
         assert "# top\n\nclass Filter:" in fn.content
         assert "\n\nclass Tools:" in tool
 
@@ -610,6 +611,7 @@ class TestStaticAndTemplates:
                 served
             )  # nothing is mounted: no routes, no static, not even core
         assert "end plugin identity library" in c  # every bundle knows its id
+        assert "end plugin managed library" in c  # and its ownership decision
 
     def test_a_template_can_be_read_back_by_the_bundled_function(self, plugin):
         d = plugin(
