@@ -248,16 +248,25 @@ If the marker changed, use the marker that the existing functions have ([keep yo
 ### An older version than the instance's
 
 ```
-error: refusing to deploy older versions over newer ones on the instance: <id> (function 1.2.0 -> 1.1.0). Check you are deploying the right branch, or re-run with --force
+error: refusing to deploy older versions over newer ones on the instance: <id> (function 1.2.0 -> 1.1.0). Check you are deploying the right branch, re-run with --force for a rollback, or with --warn-on-downgrade to keep them and deploy the rest
 ```
 
 The instance runs a newer version than the repository. The usual cause is a deploy from an old branch.
 
 1. Deploy from the correct branch.
+2. If a plugin is older on purpose, re-run with `--warn-on-downgrade` (action input `warn-on-downgrade: "true"`). Each such function keeps the version on the instance, the report warns for it, and the rest of the deploy goes ahead. See [deploying an older version](commands/deploy.md#deploying-an-older-version).
 
 **Caution:** `--force` replaces the newer code on the instance with older code.
 
-2. For a deliberate rollback, use `--force`: see [deploying an older version](commands/deploy.md#deploying-an-older-version).
+3. For a deliberate rollback, use `--force`: see [deploying an older version](commands/deploy.md#deploying-an-older-version).
+
+### Both --force and --warn-on-downgrade
+
+```
+error: --force writes the older code over the newer, and --warn-on-downgrade keeps the newer: choose one
+```
+
+The two flags answer a downgrade in opposite ways. Give one of them. In a workflow, check that the inputs `force` and `warn-on-downgrade` are not both `"true"`.
 
 ### A page in the Artifacts panel answers 401
 

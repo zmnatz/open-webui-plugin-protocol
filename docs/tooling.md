@@ -55,7 +55,7 @@ jobs:
 | `plugins-dir` | The plugins folder, relative to the repository root (default `plugins`): [`OWPP_PLUGINS_DIR`](environment-variables.md#owpp_plugins_dir). |
 | `managed-by` | The [ownership marker](commands/deploy.md#the-ownership-marker) (default `open-webui-plugin-protocol`): [`OWPP_MANAGED_BY`](environment-variables.md#owpp_managed_by). |
 | `only` | [`owpp deploy --only`](commands/deploy.md): plugin ids, separated by commas. |
-| `dry-run`, `latest`, `force`, `no-prune` | [`owpp deploy`](commands/deploy.md)'s `--dry-run`, `--latest`, `--force` and `--no-prune`. Set `"true"` to turn one on. `latest` works only with `dry-run`. |
+| `dry-run`, `latest`, `force`, `warn-on-downgrade`, `no-prune` | [`owpp deploy`](commands/deploy.md)'s `--dry-run`, `--latest`, `--force`, `--warn-on-downgrade` and `--no-prune`. Set `"true"` to turn one on. `latest` works only with `dry-run`. `force` and `warn-on-downgrade` go one at a time. |
 | `from` | A folder that [`owpp build`](commands/build.md) wrote. The action deploys it instead of the plugins folder ([deploying a build](commands/deploy.md#deploying-a-build)). It skips `owpp check`: run that where you make the build. |
 | `check` | `"false"` skips `owpp check` before the deploy (default `"true"`). |
 | `cache` | `"true"` keeps [`.owpp/store/`](bundling.md#the-owpp-folder) between runs (default `"false"`). Read [the caution](testing/ci.md#caching-the-git-sources) first. |

@@ -1,7 +1,8 @@
 # owpp deploy
 
 ```
-owpp deploy [--from FOLDER] [--only id,id] [--dry-run [--latest]] [--force]
+owpp deploy [--from FOLDER] [--only id,id] [--dry-run [--latest]]
+            [--force | --warn-on-downgrade]
             [--no-prune | --force-prune]
             [--managed-by marker] [--ca-cert PEM] [--client-cert PEM] [--client-key PEM]
             [--dir FOLDER]
@@ -20,6 +21,7 @@ The command writes only **functions**, with their valves and their active and gl
 | `--dry-run` | Write nothing. [Report](#the-report-what-changes-in-versions) what changes, with versions. |
 | `--latest` | With `--dry-run`: report against the latest commit that each git-sourced plugin follows, as [`owpp pull`](pull.md) moves it. `plugin.yaml` does not change. Refused without `--dry-run`. |
 | `--force` | Deploy even where the instance runs a newer version than the repository. See [deploying an older version](#deploying-an-older-version). |
+| `--warn-on-downgrade` | Keep the newer version on the instance where the repository has an older one. The report warns for each one. The rest of the deploy goes ahead. Refused with `--force`. |
 | `--no-prune` | Create and update, but delete nothing. The report lists each function that a full deploy deletes, as `not deleted (--no-prune)`. |
 | `--force-prune` | Let one run delete two or more functions that are more than half of the managed functions. |
 | `--managed-by marker` | The [ownership marker](#the-ownership-marker). Default [`$OWPP_MANAGED_BY`](../environment-variables.md#owpp_managed_by), else `open-webui-plugin-protocol`. |
@@ -79,12 +81,14 @@ A deploy does these steps in this order:
 4. If a plugin [requires](../plugin-format.md#requires) `iframe_sandbox_allow_same_origin`, it reads the instance's admin config. If the setting is off, the report gets a **warning**. The deploy continues, and it does not change instance settings.
 5. It lists the functions (`GET /api/v1/functions/list`). A bad API key fails here, before the deploy writes anything.
 6. It stops if the run must delete two or more functions that are more than half of the managed functions. Thus renamed folders cannot delete them all. `--force-prune` removes this limit.
-7. It stops if a version goes back, unless you give `--force` ([older versions](#deploying-an-older-version)).
+7. It deals with each version that goes back: it stops, unless you give `--force` (write the older code) or `--warn-on-downgrade` (keep the newer one) ([older versions](#deploying-an-older-version)).
 8. It creates or updates each function. Then, if necessary, it activates the function and makes it global or not global.
 9. It sets the valves that the manifest declares. All other valves keep their values.
 10. It deletes each managed function that has no plugin.
 
 A dry run also stops at step 6, but not at step 7.
+
+With `--warn-on-downgrade`, a function whose version goes back is skipped in steps 8 and 9: nothing is written for it, code or valves. The report lists it as `kept at the live version (--warn-on-downgrade)`, and the run ends normally. Step 10 is unaffected: a function with a folder is never pruned.
 
 In step 8, the deploy compares each function with the one on the instance:
 
@@ -160,10 +164,19 @@ Before a deploy writes anything, it compares versions. It compares each function
 - filter function `viz` (viz/): would update
   - function: 1.2.0 -> 1.1.0, OLDER than the live version
 
-Warning: 1 function(s) would go back a version: `viz` (function 1.2.0 -> 1.1.0). The instance has newer versions than this repository: check the branch. A deploy refuses this without --force.
+Warning: 1 function(s) would go back a version: `viz` (function 1.2.0 -> 1.1.0). The instance has newer versions than this repository: check the branch. A deploy refuses this without --force, or keeps them with --warn-on-downgrade.
 ```
 
-A deploy that is not a dry run then stops and writes nothing.
+A deploy that is not a dry run then stops and writes nothing. Choose what the run does instead:
+
+| Give | What the run does with the older part |
+| --- | --- |
+| `--warn-on-downgrade` | Writes nothing for it: the function keeps its live code and its live valves. The report warns and lists it as `kept at the live version`. Every other plugin deploys, and the run exits 0. |
+| `--force` | Writes the repository's older code over the newer code on the instance: a rollback. The report warns and marks it `Deployed with --force`. |
+
+One flag at a time: a deploy refuses `--force` with `--warn-on-downgrade`, because they are opposite answers.
+
+Use `--warn-on-downgrade` when one plugin is older on purpose, for example while an upstream fix is prepared, and you want the rest of the run to stay green. Use `--force` only for a deliberate rollback.
 
 **Caution:** Use `--force` only for a deliberate rollback. It replaces newer code on the instance with older code.
 
@@ -172,6 +185,13 @@ To roll back:
 1. Run `owpp deploy --dry-run`.
 2. Read the warning, and make sure that you want each older version.
 3. Run `owpp deploy --force`. In the action, set the input `force: "true"`.
+
+To keep the instance's newer versions and deploy the rest:
+
+1. Run `owpp deploy --dry-run --warn-on-downgrade`, and read which functions are kept.
+2. Run `owpp deploy --warn-on-downgrade`. In the action, set the input `warn-on-downgrade: "true"`.
+
+A kept function stays as the instance has it. Move it forward the ordinary way: bring its new version into the repository, and deploy it without the flag.
 
 The deploy compares versions as numbers, so `1.10.0` is newer than `1.9.0`. A version that is not dotted numbers never counts as older. For the versions that a plugin has, see [versions](version.md).
 

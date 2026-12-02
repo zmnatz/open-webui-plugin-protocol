@@ -434,6 +434,18 @@ class TestTheAction:
         for step in (self.step(id="sources"), self.step(uses="actions/cache@")):
             assert step["if"] == "inputs.cache == 'true' && inputs.from == ''"
 
+    def test_both_answers_to_a_downgrade_reach_the_deploy(self):
+        """`force` writes the older code, `warn-on-downgrade` keeps the newer. owpp refuses the
+        pair, so the action only has to pass each one on when it is asked."""
+        step = self.step(name="Deploy plugins")
+        for name, var, flag in (
+            ("force", "FORCE", "--force"),
+            ("warn-on-downgrade", "WARN_ON_DOWNGRADE", "--warn-on-downgrade"),
+        ):
+            assert self.ACTION["inputs"][name]["default"] == "false"
+            assert step["env"][var] == "${{ inputs." + name + " }}"
+            assert f'if [ "${var}" = "true" ]; then args+=({flag}); fi' in step["run"]
+
     @pytest.mark.parametrize(
         ("folder", "own_repository"),
         [("project/plugins", False), ("project/plugins", True), ("plugins", False)],
