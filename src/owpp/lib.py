@@ -30,13 +30,18 @@ from .runtime.lib.plugin_config import (  # config
 from .runtime.lib.plugin_core import (  # core
     plugin_app,
     plugin_env,
-    plugin_function_id,
     plugin_is_active,
     plugin_stored_valves,
 )
 from .runtime.lib.plugin_events import (  # events
     PluginEvents,
     on,
+)
+from .runtime.lib.plugin_identity import (  # identity
+    PLUGIN_FUNCTION_ID,
+    PLUGIN_ID,
+    PLUGIN_KIND,
+    PLUGIN_TOOL_ID,
 )
 from .runtime.lib.plugin_jobs import (  # jobs
     PluginScheduledSync,
@@ -46,6 +51,13 @@ from .runtime.lib.plugin_jobs import (  # jobs
     plugin_stop_jobs,
     plugin_sync_markers,
     plugin_unclaim,
+)
+from .runtime.lib.plugin_json_fetch import (  # json_fetch
+    plugin_fetch_json,
+)
+from .runtime.lib.plugin_managed import (  # managed
+    ManagedPlan,
+    managed_plan,
 )
 from .runtime.lib.plugin_routes import (  # routes
     PluginAdmin,
@@ -123,6 +135,11 @@ def __getattr__(name: str):
 
 __all__ = [
     "ASSET_IMPL_ATTR",
+    "ManagedPlan",
+    "PLUGIN_FUNCTION_ID",
+    "PLUGIN_ID",
+    "PLUGIN_KIND",
+    "PLUGIN_TOOL_ID",
     "ASSET_IMPL_VERSION",
     "ASSET_KEY",
     "ASSET_REGISTRY_ATTR",
@@ -148,6 +165,8 @@ __all__ = [
     "asset_sort_key",
     "asset_strip_block",
     "asset_withdraw_deleted",
+    "managed_plan",
+    "plugin_fetch_json",
     "on",
     "plugin_app",
     "plugin_assets_register",
@@ -162,7 +181,6 @@ __all__ = [
     "plugin_ensure",
     "plugin_env",
     "plugin_every",
-    "plugin_function_id",
     "plugin_guard",
     "plugin_is_active",
     "plugin_mount",

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0 (2026-12-02)
+
+### New Features
+
+- `owpp deploy --warn-on-downgrade` (action input `warn-on-downgrade`) answers a version that goes back without refusing the run: each such function keeps its live code and its live valves, the report warns for it, and every other plugin deploys as usual, with exit 0. `--force` stays the deliberate rollback, and a deploy refuses the two together ([deploying an older version](docs/commands/deploy.md#deploying-an-older-version), [#174](https://github.com/zmnatz/open-webui-plugin-protocol/issues/174)).
+
+### Refactor
+
+- Every bundle now knows its kind and id as `PLUGIN_KIND`, `PLUGIN_ID`, `PLUGIN_FUNCTION_ID` and `PLUGIN_TOOL_ID` from the always-on `identity` library, fixed when it loads. The old `plugin_function_id()` lookup is gone, and the scheduled sync, ownership markers, claim keys, stored-valve and token lookups, the runtime and both sync examples use the same values. Outside Open-WebUI the identity is unknown, and the new library's test keeps the derivation in step with the vendored protocol's `ASSET_KEY` and `RELOAD_FUNCTION_ID` ([the identity library](docs/libraries.md#identity), [#175](https://github.com/zmnatz/open-webui-plugin-protocol/issues/175)).
+- A new always-on `managed` library holds the keep/add/replace/remove decision for a collection a plugin owns, by entry id. The deploy's function prune and adoption, the runtime's tool and skill install/remove, and mcpo sync's tool-server write use it. Each caller keeps its reads, writes and safety policy, and an empty ownership set changes nothing ([the managed library](docs/libraries.md#managed), [#176](https://github.com/zmnatz/open-webui-plugin-protocol/issues/176)).
+- A new `json_fetch` library reads a JSON document over HTTP with an optional bearer key and timeout, logs a non-ok status and raises before the caller writes. mcpo Sync reads its server list through it; parsing the list stays in the example ([the JSON fetch library](docs/libraries.md#json_fetch), [#177](https://github.com/zmnatz/open-webui-plugin-protocol/issues/177)).
+- LiteLLM Model Sync reads the gateway through `plugin_fetch_json` and decides which model configs to write and remove through `managed_plan`. Its own rules stay its own: a config someone renamed is left alone unless `ADOPT_EXISTING`, and a config is only deletable when the connection that wrote it answered with models, so an empty or failed answer still deletes nothing ([the example](examples/plugins/litellm_model_sync/README.md), [#178](https://github.com/zmnatz/open-webui-plugin-protocol/issues/178)).
+
 ## 0.8.2 (2026-12-01)
 
 ### New Features

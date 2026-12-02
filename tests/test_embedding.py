@@ -10,9 +10,12 @@ import random
 import pytest
 
 from owpp.embedding import embed_runtime, runtime_data, runtime_start, without_runtime_data
+from owpp.layout import add_blocks
+from owpp.libraries import always_text
 from owpp.unbundle import unbundle
 
 CODE = '"""\ntitle: T\n"""\n\n\nclass Filter:\n    pass\n'
+IDENTIFIED = add_blocks(CODE, [always_text()])
 EMPTY = {"tools": [], "skills": []}
 
 # What could end the data early, or be taken for the format around it.
@@ -83,7 +86,7 @@ def test_any_plugin_data_round_trips(seed):
     bundle = embed_runtime(CODE, data)
 
     assert runtime_data(bundle) == data
-    assert bundle[: runtime_start(bundle)] == CODE
+    assert bundle[: runtime_start(bundle)] == IDENTIFIED  # under the identity library
     assert without_runtime_data(bundle) == without_runtime_data(embed_runtime(CODE, other))
     own = unbundle(bundle)
     assert (own.code, own.tools, own.skills) == (CODE, data["tools"], data["skills"])
@@ -109,7 +112,7 @@ def test_a_tools_content_may_embed_a_runtime_of_its_own():
     bundle = embed_runtime(CODE, data)
     assert runtime_data(bundle) == data
     assert runtime_data(runtime_data(bundle)["tools"][0]["content"]) == ids
-    assert bundle[: runtime_start(bundle)] == CODE
+    assert bundle[: runtime_start(bundle)] == IDENTIFIED
 
 
 @pytest.mark.parametrize("content", [None, "", CODE])
@@ -141,4 +144,4 @@ def test_the_appended_runtimes_data_is_read_not_a_line_like_it_in_the_plugins_co
     data = {"tools": [{"id": "t"}], "skills": []}
     bundle = embed_runtime(own, data)
     assert runtime_data(bundle) == data
-    assert own in without_runtime_data(bundle)
+    assert add_blocks(own, [always_text()]) in without_runtime_data(bundle)

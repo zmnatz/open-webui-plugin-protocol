@@ -1,5 +1,3 @@
-
-
 # =============================================================== plugin runtime
 # Appended to a plugin's function by the bundler (src/owpp/bundle.py) when the
 # plugin also declares a tool or skills (docs/runtime.md). The function is the parent:
@@ -14,6 +12,9 @@ import time as _time
 import types as _types
 from typing import Optional as _Optional
 
+from .lib.plugin_identity import PLUGIN_FUNCTION_ID, PLUGIN_TOOL_ID
+from .lib.plugin_managed import managed_plan
+
 _plog = _logging.getLogger(__name__ + ".plugin")
 # {"tools": [{id, name, access, self, valves, content}], "skills": [{id, name, description, access, files: [{path, content, encoding?}]}]}
 __PLUGIN_DATA__ = '{"tools": [], "skills": []}'  # for imports; the bundler drops it
@@ -26,14 +27,6 @@ _PLUGIN_EVENTS = {
     "function.valves_updated",  # INSTALL_TOOLS, INSTALL_SKILLS, TOOL_VALVES apply on save
     "function.deleted",
 }
-
-
-def _plugin_module_id(prefix: str) -> _Optional[str]:
-    """Open-WebUI names a module <prefix>_<id>_<32 hex chars>."""
-    name = __name__
-    if not name.startswith(prefix + "_"):
-        return None
-    return name[len(prefix) + 1 :].rsplit("_", 1)[0] or None
 
 
 def _plugin_state(function_id: str) -> _types.ModuleType:
@@ -165,18 +158,34 @@ async def _plugin_install_tools(function, overrides: dict) -> None:
     from open_webui.utils.plugin import load_tool_module_by_id, replace_imports
     from open_webui.utils.tools import get_tool_specs
 
-    for item in _PLUGIN["tools"]:
-        content = replace_imports(function.content if item["self"] else item["content"])
-        tool = await Tools.get_tool_by_id(item["id"])
+    wanted = [item["id"] for item in _PLUGIN["tools"]]
+    found = {}
+    for tool_id in wanted:
+        tool = await Tools.get_tool_by_id(tool_id)
         if tool is not None:
-            parent = (tool.meta.manifest or {}).get("parent_function_id")
-            if parent != function.id:
-                _plog.warning(
-                    "plugin %s: tool %r exists and is not this plugin's; left alone",
-                    function.id,
-                    item["id"],
-                )
-                continue
+            found[tool_id] = tool
+    owned = {
+        tool_id
+        for tool_id, tool in found.items()
+        if (tool.meta.manifest or {}).get("parent_function_id") == function.id
+    }
+    # A tool it is about to install is its own too; one another owner has it does not claim.
+    claimed = owned | (set(wanted) - (set(found) - owned))
+    decision = managed_plan(list(found), wanted, claimed)
+
+    for item in _PLUGIN["tools"]:
+        tool = found.get(item["id"])
+        if tool is not None and item["id"] not in owned:
+            _plog.warning(
+                "plugin %s: tool %r exists and is not this plugin's; left alone",
+                function.id,
+                item["id"],
+            )
+            continue
+        if item["id"] not in decision.add and item["id"] not in decision.replace:
+            continue
+        content = replace_imports(function.content if item["self"] else item["content"])
+        if tool is not None:
             await _plugin_repair_public("tool", item, getattr(tool, "access_grants", None))
             if tool.content == content:
                 await _plugin_apply_valves(item, overrides)
@@ -218,8 +227,28 @@ async def _plugin_install_skills(function) -> None:
     from open_webui.models.skills import SkillForm, SkillMeta, Skills
 
     tag = _PLUGIN_TAG + function.id
+    wanted = [item["id"] for item in _PLUGIN["skills"]]
+    found = {}
+    for skill_id in wanted:
+        skill = await Skills.get_skill_by_id(skill_id)
+        if skill is not None:
+            found[skill_id] = skill
+    owned = {skill_id for skill_id, skill in found.items() if tag in (skill.meta.tags or [])}
+    # A skill it is about to install is its own too; one another owner has it does not claim.
+    claimed = owned | (set(wanted) - (set(found) - owned))
+    decision = managed_plan(list(found), wanted, claimed)
+
     for item in _PLUGIN["skills"]:
-        skill = await Skills.get_skill_by_id(item["id"])
+        skill = found.get(item["id"])
+        if skill is not None and item["id"] not in owned:
+            _plog.warning(
+                "plugin %s: skill %r exists and is not this plugin's; left alone",
+                function.id,
+                item["id"],
+            )
+            continue
+        if item["id"] not in decision.add and item["id"] not in decision.replace:
+            continue
         meta = SkillMeta(tags=[tag])
         # The whole skill folder: SKILL.md plus any supporting files, sorted by path
         # the way Open-WebUI stores them.
@@ -237,17 +266,16 @@ async def _plugin_install_skills(function) -> None:
                     access_grants=_plugin_public_read() if item["access"] == "public" else [],
                 ),
             )
-            _plog.info("plugin %s: installed skill %r (%d files)", function.id, item["id"], len(files))
-        elif tag not in (skill.meta.tags or []):
-            _plog.warning(
-                "plugin %s: skill %r exists and is not this plugin's; left alone",
-                function.id,
-                item["id"],
+            _plog.info(
+                "plugin %s: installed skill %r (%d files)", function.id, item["id"], len(files)
             )
-            continue
         else:
             await _plugin_repair_public("skill", item, getattr(skill, "access_grants", None))
-        if skill is not None and (skill.name, skill.description, (skill.data or {}).get("files")) != (
+        if skill is not None and (
+            skill.name,
+            skill.description,
+            (skill.data or {}).get("files"),
+        ) != (
             item["name"],
             item["description"],
             files,
@@ -264,7 +292,9 @@ async def _plugin_install_skills(function) -> None:
                 },
                 user_id=function.user_id,
             )
-            _plog.info("plugin %s: updated skill %r (%d files)", function.id, item["id"], len(files))
+            _plog.info(
+                "plugin %s: updated skill %r (%d files)", function.id, item["id"], len(files)
+            )
 
 
 async def _plugin_remove(function_id: str, tools: bool = True, skills: bool = True) -> None:
@@ -273,22 +303,39 @@ async def _plugin_remove(function_id: str, tools: bool = True, skills: bool = Tr
     from open_webui.models.skills import Skills
     from open_webui.models.tools import Tools
 
+    found_tools = {}
     for item in _PLUGIN["tools"] if tools else []:
         tool = await Tools.get_tool_by_id(item["id"])
-        if tool is not None and (tool.meta.manifest or {}).get("parent_function_id") == function_id:
-            await Tools.delete_tool_by_id(item["id"])
-            _plog.info("plugin %s: removed tool %r (function disabled or gone)", function_id, item["id"])
+        if tool is not None:
+            found_tools[item["id"]] = tool
+    owned_tools = {
+        tool_id
+        for tool_id, tool in found_tools.items()
+        if (tool.meta.manifest or {}).get("parent_function_id") == function_id
+    }
+    for tool_id in managed_plan(list(found_tools), [], owned_tools).remove:
+        await Tools.delete_tool_by_id(tool_id)
+        _plog.info("plugin %s: removed tool %r (function disabled or gone)", function_id, tool_id)
+
+    found_skills = {}
     for item in _PLUGIN["skills"] if skills else []:
         skill = await Skills.get_skill_by_id(item["id"])
-        if skill is not None and (_PLUGIN_TAG + function_id) in (skill.meta.tags or []):
-            await Skills.delete_skill_by_id(item["id"])
-            _plog.info("plugin %s: removed skill %r (function disabled or gone)", function_id, item["id"])
+        if skill is not None:
+            found_skills[item["id"]] = skill
+    owned_skills = {
+        skill_id
+        for skill_id, skill in found_skills.items()
+        if (_PLUGIN_TAG + function_id) in (skill.meta.tags or [])
+    }
+    for skill_id in managed_plan(list(found_skills), [], owned_skills).remove:
+        await Skills.delete_skill_by_id(skill_id)
+        _plog.info("plugin %s: removed skill %r (function disabled or gone)", function_id, skill_id)
 
 
 async def plugin_ensure() -> None:
     """Sync now unless a sync ran in the last few seconds. Cheap enough to call
     from a Filter's inlet, which retries a sync that failed at startup."""
-    function_id = _plugin_module_id("function")
+    function_id = PLUGIN_FUNCTION_ID
     if not function_id:
         return
     state = _plugin_state(function_id)
@@ -324,7 +371,7 @@ class _PluginSink:
 async def _plugin_check_parent() -> None:
     """Run when the tool's module loads: remove the plugin if its function was
     disabled while Open-WebUI was down (the function never loaded to notice)."""
-    tool_id = _plugin_module_id("tool")
+    tool_id = PLUGIN_TOOL_ID
     if not tool_id:
         return
     try:
@@ -347,7 +394,7 @@ def _plugin_start() -> None:
         loop = _asyncio.get_running_loop()
     except RuntimeError:
         return
-    function_id = _plugin_module_id("function")
+    function_id = PLUGIN_FUNCTION_ID
     if function_id:
         try:
             from open_webui.events import EVENT_SINKS
@@ -365,7 +412,7 @@ def _plugin_start() -> None:
         if state.sink is not None:
             state.sink.function_id = function_id
         loop.create_task(plugin_ensure())
-    elif _plugin_module_id("tool"):
+    elif PLUGIN_TOOL_ID:
         loop.create_task(_plugin_check_parent())
 
 

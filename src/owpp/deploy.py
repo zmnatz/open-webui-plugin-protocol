@@ -48,6 +48,7 @@ from .openwebui import (
     field_of,
     urllib_fetch,
 )
+from .runtime.lib.plugin_managed import ManagedPlan, managed_plan
 from .sources import Sources, follow_of, source_label
 from .versioning import version_of
 
@@ -151,6 +152,8 @@ class Choices:
     latest: bool = False
     # Deploy even where the live version is newer than the repository's (a downgrade).
     force: bool = False
+    # Write nothing for a part that goes back a version: it stays at its live version.
+    warn_on_downgrade: bool = False
     force_prune: bool = False
     # Create and update, but delete nothing: the functions a full deploy would prune are listed.
     no_prune: bool = False
@@ -313,6 +316,21 @@ def _flag_steps(f: FunctionFile, existing: dict | None) -> list[str]:
     return []
 
 
+def _managed(
+    files: list[FunctionFile], live: list[dict], managed_by: str, prune: bool = False
+) -> ManagedPlan:
+    """The deploy's decision: a function is its own when it carries the marker, and a file is
+    about to be written and so becomes its own. A marked one with no file is removed."""
+    owned = {f["id"] for f in live if FunctionMeta.of(f).managed_by == managed_by}
+    return managed_plan(
+        [f["id"] for f in live],
+        [f.id for f in files],
+        owned | {f.id for f in files},
+        prune=prune,
+        take_over=True,
+    )
+
+
 def plan_deploy(
     files: list[FunctionFile], live: list[dict], managed_by: str = MANAGED_BY
 ) -> list[PlanItem]:
@@ -320,6 +338,7 @@ def plan_deploy(
     `content`; see _with_content). A function whose code matches but that is not yet marked
     (or whose description is stale) is updated too, which is how an existing one is adopted."""
     by_id = {f["id"]: f for f in live}
+    decision = _managed(files, live, managed_by)
     plan = []
     for f in files:
         existing = by_id.get(f.id)
@@ -329,9 +348,12 @@ def plan_deploy(
             continue
         if existing is None:
             action = "create"
-        else:
+        elif f.id in decision.replace:
             same_meta = FunctionMeta.of(existing).same_as(replace(f.meta, managed_by=managed_by))
             action = "unchanged" if comparison.unchanged and same_meta else "update"
+        else:
+            # Not this deploy's and not adopted: leave it as it is.
+            action = "unchanged"
         steps = [*([] if action == "unchanged" else [action]), *_flag_steps(f, existing)]
         plan.append(PlanItem(f, action, comparison, existing, steps))
     return plan
@@ -341,8 +363,8 @@ def plan_prune(
     files: list[FunctionFile], live: list[dict], managed_by: str = MANAGED_BY
 ) -> list[dict]:
     """Marked functions whose folder is gone."""
-    keep = {f.id for f in files}
-    return [f for f in live if FunctionMeta.of(f).managed_by == managed_by and f["id"] not in keep]
+    removed = set(_managed(files, live, managed_by, prune=True).remove)
+    return [f for f in live if f["id"] in removed]
 
 
 # ---- deploying ----------------------------------------------------------------
@@ -358,6 +380,7 @@ class Result:
     version: str = ""  # the function's version, from its header
     details: list[str] = field(default_factory=list)  # what changes: versions, tools, skills
     downgrades: list[str] = field(default_factory=list)  # parts older than the live version
+    kept: bool = False  # --warn-on-downgrade wrote nothing: the live version stays
 
 
 # ---- what changes, in versions ------------------------------------------------
@@ -451,7 +474,22 @@ def _action(item: PlanItem, dry_run: bool) -> str:
     return ", ".join(done if item.action != "unchanged" else ["unchanged", *done])
 
 
+# The report's word for a function --warn-on-downgrade writes nothing for.
+_KEPT = "kept at the live version (--warn-on-downgrade)"
+_KEPT_DRY = "would keep the live version (--warn-on-downgrade)"
+
+
+def _check_flags(choices: Choices) -> None:
+    """The two answers to a downgrade are opposites: write the older code, or keep the newer."""
+    if choices.force and choices.warn_on_downgrade:
+        raise OwppError(
+            "--force writes the older code over the newer, and --warn-on-downgrade keeps the "
+            "newer: choose one"
+        )
+
+
 def _deploy_functions(instance: Instance, choices: Choices, plugins: Build) -> list[Result]:
+    _check_flags(choices)
     files, latest = plugins.files, plugins.latest
     # The list call is also the credential check: a bad key is a 401/403 here, before
     # anything is written. (A missing single function is a 401 too, so it cannot be used
@@ -481,17 +519,35 @@ def _deploy_functions(instance: Instance, choices: Choices, plugins: Build) -> l
 
     plan = plan_deploy(files, _with_content(instance, files, live), managed_by)
     changes = {p.file.id: describe_changes(p, latest) for p in plan}
-    # Going back a version is refused before anything is written, unless forced.
+    # Going back a version: refused, unless --force (write it) or --warn-on-downgrade (keep it).
     older = {i: c.downgrades for i, c in changes.items() if c.downgrades}
-    if older and not choices.dry_run and not choices.force:
+    if older and not choices.dry_run and not (choices.force or choices.warn_on_downgrade):
         raise OwppError(
             "refusing to deploy older versions over newer ones on the instance: "
             + "; ".join(f"{i} ({', '.join(d)})" for i, d in older.items())
-            + ". Check you are deploying the right branch, or re-run with --force"
+            + ". Check you are deploying the right branch, re-run with --force for a rollback, "
+            "or with --warn-on-downgrade to keep them and deploy the rest"
         )
+    # --warn-on-downgrade: write nothing for a function that goes back, valves included.
+    kept = older if choices.warn_on_downgrade else {}
     results: list[Result] = []
     for p in plan:
         f = p.file
+        if f.id in kept:
+            results.append(
+                Result(
+                    f.id,
+                    f.file,
+                    _KEPT_DRY if choices.dry_run else _KEPT,
+                    f.kind,
+                    f.type,
+                    version_of((p.existing or {}).get("content") or ""),
+                    changes[f.id].details,
+                    changes[f.id].downgrades,
+                    kept=True,
+                )
+            )
+            continue
         if not choices.dry_run:
             # The commit it was deployed from, for the next report; what plugin.yaml requires
             # of the instance, for `owpp import --instance`.
@@ -512,7 +568,7 @@ def _deploy_functions(instance: Instance, choices: Choices, plugins: Build) -> l
             )
         )
 
-    _valves_pass(instance, choices, plan, results)
+    _valves_pass(instance, choices, [p for p in plan if p.file.id not in kept], results)
 
     for o in orphans:
         if choices.dry_run:
@@ -678,6 +734,22 @@ def iframe_sandbox_warning(instance: Instance, plugins: Build) -> str | None:
     )
 
 
+def _older_note(older: list[Result], dry_run: bool) -> str:
+    """The closing words of the downgrade warning: what the run does about the older parts."""
+    if any(r.kept for r in older):
+        return (
+            ". --warn-on-downgrade keeps each at its live version and deploys the rest."
+            if dry_run
+            else ". --warn-on-downgrade kept each at its live version and deployed the rest."
+        )
+    if any("updated" in r.action for r in older):
+        return ". Deployed with --force."
+    return (
+        ". The instance has newer versions than this repository: check the branch. A deploy "
+        "refuses this without --force, or keeps them with --warn-on-downgrade."
+    )
+
+
 def render_report(
     results: list[Result], dry_run: bool, latest: bool = False, warnings: list[str] | None = None
 ) -> str:
@@ -691,17 +763,11 @@ def render_report(
     title = "Open-WebUI functions"
     older = [r for r in results if r.downgrades]
     if older:
-        forced = any("updated" in r.action for r in older)
         lines += [
             "",
             f"Warning: {len(older)} function(s) would go back a version: "
             + ", ".join(f"`{r.id}` ({', '.join(r.downgrades)})" for r in older)
-            + (
-                ". Deployed with --force."
-                if forced
-                else ". The instance has newer versions than this repository: check the branch. "
-                "A deploy refuses this without --force."
-            ),
+            + _older_note(older, dry_run),
         ]
     extra = [w for w in (warnings or []) if w]
     if extra:
@@ -723,6 +789,7 @@ def run_deploy(instance: Instance, choices: Choices, env: Mapping[str, str] | No
         )
         return 1
     try:
+        _check_flags(choices)  # before the instance is read, and reported like any other fault
         instance.open_webui.wait_for_health()
         how = sign_in(instance)
         plugins = plugins_for(choices)

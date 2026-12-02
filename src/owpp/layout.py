@@ -45,12 +45,14 @@ def hoist_future(code: str) -> tuple[str, str]:
 
 
 def add_blocks(code: str, texts: Sequence[str]) -> str:
-    """`code`, which starts with a header, with a block for each of `texts` after it."""
+    """`code` with a block for each of `texts` after its header. Code with no header (an upstream
+    function that is used as it is) gets them in front."""
     if not texts:
         return code
     header = HEADER.match(code)
-    assert header, "blocks go after a docstring header"
-    futures, rest = hoist_future(code[header.end() :])
+    futures, rest = hoist_future(code[header.end() :] if header else code)
+    if not header:
+        return futures + "".join(text + "\n" for text in texts) + rest
     return header.group() + futures + "".join("\n" + text for text in texts) + rest
 
 

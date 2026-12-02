@@ -1,6 +1,6 @@
 # Libraries
 
-A library is built-in code that owpp links into a plugin's bundle. Each library is a plain Python file in `src/owpp/runtime/lib/`. A plugin gets a library when `include:` lists it. It also gets one when the plugin holds something that turns it on, such as a `static/` folder. Libraries sit above the plugin's code in the bundle ([order](bundling.md#order)).
+A library is built-in code that owpp links into a plugin's bundle. Each library is a plain Python file in `src/owpp/runtime/lib/`. A plugin gets a library when `include:` lists it. It also gets one when the plugin holds something that turns it on, such as a `static/` folder. Every bundle gets `identity` (its kind and id) and `managed` (the decision for a collection it owns). Libraries sit above the plugin's code in the bundle ([order](bundling.md#order)).
 
 The libraries are **vendored**: the bundle contains a copy, so a plugin has no runtime dependency on owpp. When you upgrade owpp, the next deploy puts the new library code into every plugin that uses it.
 
@@ -18,7 +18,10 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 
 | Library | Adds |
 | --- | --- |
-| [`core`](#core) | function id, app, is-enabled, stored valves, environment templates |
+| [`identity`](#identity) | the bundle's kind and id as constants |
+| [`managed`](#managed) | the keep/add/replace/remove decision for a managed collection |
+| [`json_fetch`](#json_fetch) | read a JSON document over HTTP |
+| [`core`](#core) | app, is-enabled, stored valves, environment templates |
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
 | [`jobs`](#jobs) | background and repeating jobs, one worker per period |
 | [`chat_data`](#chat_data) | JSON values saved with a chat |
@@ -33,12 +36,47 @@ A library brings in the libraries it is built on. Some plugin content turns a li
 
 <!-- library catalogue -->
 
+## identity
+
+Every bundle gets this library. It derives the identity once, when the bundle loads. Open-WebUI names a function module `function_<id>`, and a tool module `tool_<id>`. Newer versions add `_<32 hex>`.
+
+- `PLUGIN_KIND`: `"function"`, `"tool"`, or `None` outside Open-WebUI.
+- `PLUGIN_ID`: the function or tool id, or `None` outside Open-WebUI.
+- `PLUGIN_FUNCTION_ID`: the function id for a function bundle. It is `None` for a tool bundle and outside Open-WebUI.
+- `PLUGIN_TOOL_ID`: the tool id for a tool bundle. It is `None` for a function bundle and outside Open-WebUI.
+
+An ownership guard stops when its id is `None`. A `None` marker would match entries that have no marker.
+
+## managed
+
+Every bundle gets this library. `managed_plan(existing, wanted, owned, prune=True, take_over=False)` decides what to do with a collection the plugin manages, by entry id. The caller does the reads and writes, and keeps its own safety policy.
+
+- `existing`: the ids that are there now.
+- `wanted`: the ids that should be there.
+- `owned`: the ids that are this plugin's. Include the wanted ids it is about to write.
+- `prune`: remove an owned id that is no longer wanted. When false, keep it.
+- `take_over`: replace an entry that is not the plugin's when its id is wanted (adoption). When false, leave it and report it as blocked.
+
+It returns a `ManagedPlan`, with these id tuples:
+
+- `keep`: existing entries to leave as they are, in their order.
+- `add`: wanted ids with no existing entry, in wanted order.
+- `replace`: wanted ids that have an existing entry to replace, in wanted order.
+- `remove`: owned existing ids that are no longer wanted, in existing order.
+- `blocked`: wanted ids that an entry not the plugin's already has. Its owner keeps it.
+
+With no `owned` id the plan is a no-op: it keeps every existing entry and adds nothing. A guard that cannot tell what it owns must not prune by accident.
+
+## json_fetch
+
+- `await plugin_fetch_json(url, key=None, timeout=15, trust_env=True)`: returns the JSON document at `url`. It sends `Authorization: Bearer <key>` only when `key` is set, and applies `timeout` seconds to the session. `trust_env` lets the container's proxy environment variables apply.
+- A non-ok answer is logged with its status, and raises `RuntimeError` with the status and the start of the body. Read and parse the document only after it returns, so a refused or failed request writes nothing.
+
 ## core
 
-- `plugin_function_id()`: returns this function's id, from the module name `function_<id>_<32 hex>`. Outside Open-WebUI it returns `None`.
 - `plugin_app()`: returns Open-WebUI's FastAPI app. Before Open-WebUI imports the app, it returns `None`.
-- `await plugin_is_active(function_id=None)`: tells you whether the function is still installed and enabled. Use it to decide when to stop work. If it cannot tell (no id, or a failed lookup), it returns **True**. To stop work after a short fault is worse than to continue.
-- `await plugin_stored_valves(valves_cls, function_id=None, ttl=0)`: returns the valves as the database stores them. A running instance applies valves only when it handles an event or a chat, so routes and jobs must read them here. `ttl` reuses a read for that many seconds (for a page that polls).
+- `await plugin_is_active(function_id=None)`: tells you whether the function is still installed and enabled. Use it to decide when to stop work. If it cannot tell (no id, or a failed lookup), it returns **True**. To stop work after a short fault is worse than to continue. Without `function_id`, it uses `PLUGIN_FUNCTION_ID`.
+- `await plugin_stored_valves(valves_cls, function_id=None, ttl=0)`: returns the valves as the database stores them. Without `function_id`, it uses `PLUGIN_FUNCTION_ID`. A running instance applies valves only when it handles an event or a chat, so routes and jobs must read them here. `ttl` reuses a read for that many seconds (for a page that polls).
 - `plugin_env(value)`: resolves **environment templates** (`${NAME}`, `${NAME:-default}`) from the Open-WebUI container's environment. [Environment templates](plugin-format.md#environment-templates) gives the rules for defaults, value types and `$${`.
     - It accepts a string, or a dict or list. In a dict or list, it resolves the strings and leaves the keys alone.
     - A template inside a longer string, with no value and no default, becomes empty text, with a warning.
@@ -219,6 +257,8 @@ Open-WebUI reloads functions. A new load replaces the old load's loops and does 
 Define `async def sync(self)` in your `class Event(PluginScheduledSync)`. The class runs `sync()` at these events: `system.startup.completed`, `function.enable_started` and `function.valves_updated` (the last two for this function only). It then repeats `sync()` every `SYNC_INTERVAL_MINUTES` minutes. With `0`, `sync()` runs only at those events.
 
 The class adds the `ENABLE` (bool) and `SYNC_INTERVAL_MINUTES` (int) valves to your `Valves`. [`jobs:`](plugin-format.md#jobs) in `plugin.yaml` sets the default interval. To change a valve's description or default, define the valve yourself.
+
+It also defines `owner`: the marker this sync writes on every entry it manages, and the only thing it prunes (`plugin_sync_markers()` covers it plus any [`jobs: adopt_markers`](plugin-format.md#jobs)). It is the function id, or `None` outside Open-WebUI; a sync that writes a marker stops rather than match entries with no marker. Override it to mark entries with something other than the function id.
 
 When `ENABLE` is off, each event stops the jobs, and no `@on` handler of the class runs.
 

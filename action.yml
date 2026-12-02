@@ -46,6 +46,9 @@ inputs:
   force:
     description: '"true" deploys even where the instance runs a newer version than the repository (a downgrade).'
     default: "false"
+  warn-on-downgrade:
+    description: '"true" keeps the newer version on the instance where the repository has an older one, reports each as a warning, and deploys the rest. Never with force: choose one.'
+    default: "false"
   no-prune:
     description: '"true" creates and updates but deletes nothing; the report lists what a full deploy would delete.'
     default: "false"
@@ -101,6 +104,7 @@ runs:
         DRY_RUN: ${{ inputs.dry-run }}
         LATEST: ${{ inputs.latest }}
         FORCE: ${{ inputs.force }}
+        WARN_ON_DOWNGRADE: ${{ inputs.warn-on-downgrade }}
         NO_PRUNE: ${{ inputs.no-prune }}
         FROM: ${{ inputs.from }}
       run: |
@@ -109,6 +113,7 @@ runs:
         if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
         if [ "$LATEST" = "true" ]; then args+=(--latest); fi
         if [ "$FORCE" = "true" ]; then args+=(--force); fi
+        if [ "$WARN_ON_DOWNGRADE" = "true" ]; then args+=(--warn-on-downgrade); fi
         if [ "$NO_PRUNE" = "true" ]; then args+=(--no-prune); fi
         if [ -n "$FROM" ]; then args+=(--from "$FROM"); fi
         uvx --from "$GITHUB_ACTION_PATH" owpp "${args[@]}"

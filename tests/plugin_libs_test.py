@@ -7,8 +7,11 @@ import asyncio
 import json
 import pathlib
 import sys
+import threading
+import time
 import types
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from owpp.flatten import strip_relative_imports
 from owpp.layout import fill
@@ -25,6 +28,8 @@ def lib_text(name, placeholder=None, data=None):
 
 def load(name, module_name):
     text = lib_text(name, "__JOBS_DATA__", {"sync_every_minutes": 60})
+    # Every bundle has the identity library first.
+    text = lib_text("plugin_identity") + "\n" + text
     if name in ("plugin_routes", "plugin_jobs", "plugin_static"):
         text = lib_text("plugin_core") + "\n" + text  # the bundler adds core ahead of these
     if name == "plugin_jobs":  # and the events library, which the sync mixin is built on
@@ -33,6 +38,153 @@ def load(name, module_name):
     sys.modules[module_name] = module
     exec(compile(text, str(LIB / f"{name}.py"), "exec"), module.__dict__)
     return module
+
+
+class JsonServer:
+    """A local stand-in for a sync's source: records the Authorization header it got."""
+
+    def __init__(self, body, status=200, delay=0):
+        self.seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.server.seen.append(self.headers.get("Authorization"))
+                if delay:
+                    time.sleep(delay)
+                payload = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(payload)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.seen = self.seen
+        threading.Thread(
+            target=self.httpd.serve_forever,
+            kwargs={"poll_interval": 0.01},
+            daemon=True,
+        ).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class JsonFetchLib(unittest.TestCase):
+    def setUp(self):
+        self.lib = load("plugin_json_fetch", "function_demo_" + HEX)
+
+    def test_it_returns_json_and_sends_a_bearer_only_when_given(self):
+        with JsonServer({"ok": True}) as server:
+            self.assertEqual(asyncio.run(self.lib.plugin_fetch_json(server.url)), {"ok": True})
+            self.assertEqual(server.seen, [None])
+            asyncio.run(self.lib.plugin_fetch_json(server.url, key="secret"))
+            self.assertEqual(server.seen, [None, "Bearer secret"])
+
+    def test_a_non_ok_answer_is_logged_with_its_status_and_raises(self):
+        with (
+            JsonServer({"detail": "bad key"}, status=401) as server,
+            self.assertLogs(level="ERROR") as logs,
+            self.assertRaisesRegex(RuntimeError, "HTTP 401"),
+        ):
+            asyncio.run(self.lib.plugin_fetch_json(server.url, key="wrong"))
+        self.assertIn("HTTP 401", "\n".join(logs.output))
+
+    def test_the_timeout_applies(self):
+        with (
+            JsonServer({"ok": True}, delay=0.2) as server,
+            self.assertRaises((asyncio.TimeoutError, TimeoutError)),
+        ):
+            asyncio.run(self.lib.plugin_fetch_json(server.url, timeout=0.05))
+
+
+class IdentityLib(unittest.TestCase):
+    def setUp(self):
+        self.saved = {
+            name: sys.modules.get(name)
+            for name in ("open_webui", "open_webui.utils", "open_webui.utils.json_codec")
+        }
+        for name in self.saved:
+            sys.modules[name] = types.ModuleType(name)
+        sys.modules["open_webui.utils.json_codec"].JSONCodec = object
+
+    def tearDown(self):
+        for name, module in self.saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+    def test_a_function_and_a_tool_know_their_id_and_kind(self):
+        for name, kind, id in (
+            (f"function_demo_{HEX}", "function", "demo"),
+            (f"tool_demo_{HEX}", "tool", "demo"),
+            ("function_old_style", "function", "old_style"),
+        ):
+            lib = load("plugin_identity", name)
+            self.assertEqual((lib.PLUGIN_KIND, lib.PLUGIN_ID), (kind, id))
+            self.assertEqual(lib.PLUGIN_FUNCTION_ID, id if kind == "function" else None)
+            self.assertEqual(lib.PLUGIN_TOOL_ID, id if kind == "tool" else None)
+            shared = load("shared_assets", name)
+            # The vendored protocol's key is the kind and id, joined as it writes them.
+            self.assertEqual(shared.ASSET_KEY, f"{kind}_{id}")
+            if kind == "function":
+                live = load("live_reload", name)
+                self.assertEqual(live.RELOAD_FUNCTION_ID, lib.PLUGIN_FUNCTION_ID)
+
+    def test_outside_open_webui_the_identity_is_unknown(self):
+        lib = load("plugin_identity", "not_an_open_webui_module")
+        self.assertEqual(
+            (lib.PLUGIN_KIND, lib.PLUGIN_ID, lib.PLUGIN_FUNCTION_ID, lib.PLUGIN_TOOL_ID),
+            (None, None, None, None),
+        )
+        self.assertEqual(
+            load("shared_assets", "not_an_open_webui_module").ASSET_KEY, "not_an_open_webui_module"
+        )
+
+
+class ManagedLib(unittest.TestCase):
+    def setUp(self):
+        self.lib = load("plugin_managed", "function_demo_" + HEX)
+
+    def test_no_owned_id_is_a_no_op(self):
+        plan = self.lib.managed_plan(["a", "b"], ["a", "c"], set())
+        self.assertEqual(plan.keep, ("a", "b"))
+        self.assertEqual((plan.add, plan.replace, plan.remove, plan.blocked), ((), (), (), ()))
+
+    def test_it_keeps_adds_replaces_and_removes_by_ownership(self):
+        plan = self.lib.managed_plan(["a", "b", "manual"], ["a", "c"], {"a", "b"}, prune=True)
+        self.assertEqual(plan.keep, ("manual",))
+        self.assertEqual(plan.add, ("c",))
+        self.assertEqual(plan.replace, ("a",))
+        self.assertEqual(plan.remove, ("b",))
+        self.assertEqual(plan.blocked, ())
+
+    def test_without_pruning_an_owned_entry_that_is_gone_keeps(self):
+        plan = self.lib.managed_plan(["a", "b"], ["a"], {"a", "b"}, prune=False)
+        self.assertEqual((plan.keep, plan.replace, plan.remove), (("b",), ("a",), ()))
+
+    def test_an_entry_not_ours_blocks_a_collision_unless_taken_over(self):
+        kept = self.lib.managed_plan(["a", "manual"], ["a", "manual", "new"], {"a"})
+        self.assertEqual(kept.keep, ("manual",))
+        self.assertEqual(kept.blocked, ("manual",))
+        self.assertEqual(kept.replace, ("a",))
+        self.assertEqual(kept.add, ("new",))
+
+        adopted = self.lib.managed_plan(
+            ["a", "manual"], ["a", "manual", "new"], {"a"}, take_over=True
+        )
+        self.assertEqual(adopted.keep, ())
+        self.assertEqual(adopted.blocked, ())
+        self.assertEqual(adopted.replace, ("a", "manual"))
+        self.assertEqual(adopted.add, ("new",))
 
 
 class JobsLib(unittest.TestCase):
@@ -170,6 +322,23 @@ class JobsLib(unittest.TestCase):
             before = len(calls)
             asyncio.run(fire(name, event))
             self.assertEqual(len(calls) - before, 1 if runs else 0, (name, event))
+
+    def test_the_mixin_names_its_owner_and_allows_a_subclass_to_override_it(self):
+        class Ev(self.lib.PluginScheduledSync):
+            def __init__(self):
+                self.valves = types.SimpleNamespace(ENABLE=True, SYNC_INTERVAL_MINUTES=0)
+
+            async def sync(self):
+                pass
+
+        self.assertEqual(Ev().owner, "jobs")  # the module name in load(): function_jobs_<hex>
+
+        class Sub(Ev):
+            @property
+            def owner(self):
+                return "mine"
+
+        self.assertEqual(Sub().owner, "mine")
 
     def test_the_sync_mixin_is_an_events_class_so_on_handlers_work_beside_it(self):
         lib, seen = self.lib, []

@@ -8,14 +8,9 @@ import re as _re
 import sys as _sys
 import time as _time
 
+from .plugin_identity import PLUGIN_FUNCTION_ID
+
 _core_valves_cache = {}
-
-
-def plugin_function_id():
-    """This function's id, from the module name Open-WebUI gives it
-    (function_<id>_<32 hex>), or None outside Open-WebUI."""
-    match = _re.fullmatch(r"function_(.+?)(?:_[0-9a-f]{32})?", __name__)
-    return match.group(1) if match else None
 
 
 def plugin_app():
@@ -27,7 +22,7 @@ async def plugin_is_active(function_id: str = None) -> bool:
     """Whether this function is still installed and enabled. True when that cannot
     be told (no id, or the lookup failed): callers use it to stop work, and
     stopping on a hiccup would be worse than carrying on."""
-    function_id = function_id or plugin_function_id()
+    function_id = function_id or PLUGIN_FUNCTION_ID
     if not function_id:
         return True
     try:
@@ -43,7 +38,7 @@ async def plugin_stored_valves(valves_cls, function_id: str = None, ttl: float =
     """The function's valves as stored. A running instance only has them applied
     when it handles an event or a chat, so routes and background jobs read them
     here. `ttl` reuses a read for that many seconds (a page that polls)."""
-    function_id = function_id or plugin_function_id()
+    function_id = function_id or PLUGIN_FUNCTION_ID
     key = (function_id, valves_cls)
     cached = _core_valves_cache.get(key)
     if ttl and cached and _time.monotonic() - cached[0] < ttl:

@@ -7,10 +7,15 @@ import os
 import re
 from urllib.parse import quote
 
-import aiohttp
 from pydantic import BaseModel, Field
 
-from owpp.lib import PluginScheduledSync, plugin_config, plugin_function_id, plugin_sync_markers
+from owpp.lib import (
+    PluginScheduledSync,
+    managed_plan,
+    plugin_config,
+    plugin_fetch_json,
+    plugin_sync_markers,
+)
 
 log = logging.getLogger(__name__)
 
@@ -45,13 +50,6 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             description="HTTP timeout in seconds for the mcpo request.",
         )
 
-    @property
-    def owner(self) -> str:
-        """The marker on every tool-server entry this function writes, and the only thing it
-        prunes: its own id, plus the markers plugin.yaml's jobs: adopt_markers names
-        (plugin_sync_markers). Never None where it matters: sync() stops if it cannot tell."""
-        return plugin_function_id()
-
     async def sync(self):
         if not self.owner:  # a missing marker would match, and prune, every hand-made entry
             log.warning("mcpo Sync: cannot tell which function this is; skipping")
@@ -77,18 +75,9 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
 
     async def fetch_servers(self, base: str, key: str) -> list[str]:
         # The server list is in the root OpenAPI document's description.
-        url = f"{base}/openapi.json"
-        headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
-        timeout = aiohttp.ClientTimeout(total=self.valves.REQUEST_TIMEOUT)
-        async with (
-            aiohttp.ClientSession(timeout=timeout, trust_env=True) as session,
-            session.get(url, headers=headers) as resp,
-        ):
-            if resp.status != 200:
-                body = await resp.text()
-                raise RuntimeError(f"HTTP {resp.status}: {body[:300]}")
-            data = await resp.json()
-
+        data = await plugin_fetch_json(
+            f"{base}/openapi.json", key=key, timeout=self.valves.REQUEST_TIMEOUT
+        )
         description = (data.get("info") or {}).get("description") or ""
         return [route for _label, route in MCPO_SERVER_LINK.findall(description)]
 
@@ -136,20 +125,34 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         from open_webui.models.config import Config
 
         existing = await Config.get("tool_server.connections", []) or []
-        synced_ids = {connection["info"]["id"] for connection in connections}
+        synced_ids = [connection["info"]["id"] for connection in connections]
 
         mine = plugin_sync_markers()
-        kept = []
-        for connection in existing:
-            info = connection.get("info") or {}
-            if info.get("managed_by") in mine:
-                # Drop entries being replaced, and stale ones when pruning.
-                if info.get("id") in synced_ids or self.valves.PRUNE_MANAGED:
-                    continue
-            elif info.get("id") in synced_ids:
-                # Replace manual entries that collide with a synced server id.
-                continue
-            kept.append(connection)
+        owned = {
+            (connection.get("info") or {}).get("id")
+            for connection in existing
+            if (connection.get("info") or {}).get("managed_by") in mine
+        }
+        if mine:
+            owned |= set(synced_ids)  # what it is about to write is its own too
+        decision = managed_plan(
+            [(connection.get("info") or {}).get("id") for connection in existing],
+            synced_ids,
+            owned,
+            prune=self.valves.PRUNE_MANAGED,
+            take_over=True,
+        )
+        if not (decision.add or decision.replace or decision.remove):
+            return
 
-        await Config.upsert({"tool_server.connections": kept + connections})
-        log.info("mcpo Sync: %d server(s) synced", len(connections))
+        kept = [
+            connection
+            for connection in existing
+            if (connection.get("info") or {}).get("id") in decision.keep
+        ]
+        written_ids = set(decision.add) | set(decision.replace)
+        written = [
+            connection for connection in connections if connection["info"]["id"] in written_ids
+        ]
+        await Config.upsert({"tool_server.connections": kept + written})
+        log.info("mcpo Sync: %d server(s) synced", len(written))

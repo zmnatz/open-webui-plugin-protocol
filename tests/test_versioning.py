@@ -10,7 +10,7 @@ from conftest import FakeRepo, write_tree
 from owpp.check import check_plugins, failed
 from owpp.cli import main
 from owpp.create import PluginSpec, SkillSpec, ToolSpec, write_plugin
-from owpp.deploy import deploy, render_report
+from owpp.deploy import deploy, render_report, run_deploy
 from owpp.errors import OwppError
 from owpp.manifest import read_manifest
 from owpp.versioning import (
@@ -366,7 +366,20 @@ class TestCheckSinceWithASource:
         assert findings(folder, upstream) == []
 
 
-# ---- deploy: never back a version without --force ------------------------------------
+# ---- deploy: what it does when a version goes back ------------------------------------
+
+
+# An event with a valve plugin.yaml can ask for, so a kept function is checked on both counts.
+WITH_VALVES = (
+    "from pydantic import BaseModel\n\n\nclass Event:\n    class Valves(BaseModel):\n"
+    "        LEVEL: str = 'loose'\n"
+)
+
+
+def manifest_at(version: str, title: str, valves: str | None = None) -> str:
+    """A manifest for a plugin at this version, asking for these valves."""
+    extra = f"  valves: {{LEVEL: {valves}}}\n" if valves else ""
+    return f'protocol: "0.7"\nfunction:\n  title: {title}\n  version: "{version}"\n{extra}'
 
 
 class TestDowngrade:
@@ -403,3 +416,75 @@ class TestDowngrade:
         bump(plugin, "viz", "0.5.0", tool=True)
         with pytest.raises(OwppError, match=r"viz \(tool `viz` 1.0.0 -> 0.5.0\)"):
             deploy(*m.options(plugin))
+
+    def test_warn_on_downgrade_keeps_it_and_deploys_the_rest(
+        self, real_open_webui, functions_dir, capsys
+    ):
+        """The plugin that goes back keeps its live code; the other one deploys, and the run
+        exits 0 with a warning.
+
+        By hand: keep one plugin on an old version on purpose, and change a different one. With
+        `--warn-on-downgrade` the changed one deploys, the old one is left as the instance has
+        it, and the job is green with a warning.
+        """
+        m = real_open_webui()
+        folder = functions_dir(
+            {
+                "stale/plugin.yaml": manifest_at("1.0.0", "Stale"),
+                "stale/function.py": WITH_VALVES,
+                "fresh/plugin.yaml": manifest_at("1.0.0", "Fresh"),
+                "fresh/function.py": WITH_VALVES,
+            }
+        )
+        deploy(*m.options(folder))
+        (folder / "stale" / "plugin.yaml").write_text(manifest_at("0.9.0", "Stale"))
+        (folder / "fresh" / "function.py").write_text(WITH_VALVES + "\nX = 1\n")
+        assert run_deploy(*m.options(folder, warn_on_downgrade=True), env={}) == 0
+        out = capsys.readouterr().out
+        assert "Warning: 1 function(s) would go back a version: `stale`" in out
+        assert "kept at the live version (--warn-on-downgrade)" in out
+        assert "kept each at its live version and deployed the rest" in out
+        assert not any("/functions/id/stale/update" in c for c in m.calls)
+        assert "/functions/id/fresh/update" in " ".join(m.calls)
+        assert "X = 1" in m.state["fresh"]["content"]
+        assert "X = 1" not in m.state["stale"]["content"]
+
+    def test_warn_on_downgrade_writes_no_valves_of_the_function_it_keeps(
+        self, real_open_webui, functions_dir
+    ):
+        """A kept function is left alone in every way, so its valves stay as the instance has
+        them even though plugin.yaml now asks for different ones.
+
+        By hand: with the flag on, give a kept plugin new `valves:` and an older version. The
+        valves on the instance do not change.
+        """
+        m = real_open_webui()
+        folder = functions_dir(
+            {
+                "stale/plugin.yaml": manifest_at("1.0.0", "S", valves="strict"),
+                "stale/function.py": WITH_VALVES,
+            }
+        )
+        deploy(*m.options(folder))
+        assert m.valves["stale"]["LEVEL"] == "strict"
+        (folder / "stale" / "plugin.yaml").write_text(manifest_at("0.9.0", "S", valves="loose"))
+        assert run_deploy(*m.options(folder, warn_on_downgrade=True), env={}) == 0
+        assert m.valves["stale"]["LEVEL"] == "strict"
+
+    def test_a_dry_run_with_warn_on_downgrade_says_it_would_keep(self, real_open_webui, plugin):
+        m = real_open_webui()
+        deploy(*m.options(plugin))
+        bump(plugin, "viz", "0.9.0")
+        res = deploy(*m.options(plugin, dry_run=True, warn_on_downgrade=True))
+        assert res[0].action == "would keep the live version (--warn-on-downgrade)"
+        assert res[0].version == "1.0.0"  # the live version: what stays
+        report = render_report(res, True)
+        assert "--warn-on-downgrade keeps each at its live version and deploys the rest" in report
+
+    def test_the_two_answers_to_a_downgrade_are_not_both_given(self, real_open_webui, plugin):
+        """--force writes the older code; --warn-on-downgrade keeps the newer: one run, one."""
+        m = real_open_webui()
+        with pytest.raises(OwppError, match="choose one"):
+            deploy(*m.options(plugin, force=True, warn_on_downgrade=True))
+        assert m.calls == []  # it stops before it reads the instance
+        assert run_deploy(*m.options(plugin, force=True, warn_on_downgrade=True), env={}) == 1

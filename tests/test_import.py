@@ -63,7 +63,8 @@ class TestFromAFile:
         }
         assert (folder / "function.py").read_text() == SHOUT_CODE
         (fn,) = load_function_files(plugins)
-        assert fn.content == SHOUT
+        assert fn.content.startswith('"""\ntitle: Shout\n')
+        assert fn.content.endswith(SHOUT_CODE)  # the file as it was, below the identity library
 
     def test_the_id_can_be_given(self, tmp_path):
         file = write_tree(tmp_path, {"Shout-It.py": SHOUT}) / "Shout-It.py"
@@ -343,7 +344,8 @@ class TestFromOpenWebUI:
         assert imported.folder == plugins / "shout"
         assert (imported.folder / "function.py").read_text() == SHOUT_CODE
         (fn,) = load_function_files(plugins)
-        assert fn.content == SHOUT
+        assert fn.content.startswith('"""\ntitle: Shout\n')
+        assert fn.content.endswith(SHOUT_CODE)  # the instance's code, below the identity library
         assert "GET /api/v1/functions/id/shout" in server.calls
         assert any("valves are not copied" in n for n in imported.notes)
         readme = (imported.folder / "README.md").read_text()
@@ -416,7 +418,15 @@ class TestWhatOwppPutIn:
         older = deployed.replace("def plugin_mount(", "def plugin_mount(  # older\n    ", 1)
         assert older != deployed
         own = unbundle(older)
-        assert own.found == ["core", "routes", "chat_data", "templates", "config"]
+        assert own.found == [
+            "identity",
+            "managed",
+            "core",
+            "routes",
+            "chat_data",
+            "templates",
+            "config",
+        ]
         assert "# older" not in own.code
 
     def test_the_shared_assets_protocols_block_becomes_include(self, tmp_path):
