@@ -194,7 +194,19 @@ class PluginScheduledSync(PluginEvents):
 
     The `ENABLE` and `SYNC_INTERVAL_MINUTES` valves are added to the class's `Valves` for you
     (the default interval is plugin.yaml's `jobs.sync_every_minutes`); define either yourself
-    to change its description or default."""
+    to change its description or default.
+
+    `owner` is this function's id: the marker on every entry this sync writes and the only
+    thing it prunes (`plugin_sync_markers()` covers it plus any `jobs: adopt_markers`). It
+    is None when the module is not a function bundle (outside Open-WebUI), so a sync that
+    writes a marker stops rather than match entries with no marker.
+
+    Override it to mark entries with something other than the function id.
+    """
+
+    @property
+    def owner(self) -> str:
+        return PLUGIN_FUNCTION_ID
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)

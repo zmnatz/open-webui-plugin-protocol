@@ -218,6 +218,23 @@ class JobsLib(unittest.TestCase):
             asyncio.run(fire(name, event))
             self.assertEqual(len(calls) - before, 1 if runs else 0, (name, event))
 
+    def test_the_mixin_names_its_owner_and_allows_a_subclass_to_override_it(self):
+        class Ev(self.lib.PluginScheduledSync):
+            def __init__(self):
+                self.valves = types.SimpleNamespace(ENABLE=True, SYNC_INTERVAL_MINUTES=0)
+
+            async def sync(self):
+                pass
+
+        self.assertEqual(Ev().owner, "jobs")  # the module name in load(): function_jobs_<hex>
+
+        class Sub(Ev):
+            @property
+            def owner(self):
+                return "mine"
+
+        self.assertEqual(Sub().owner, "mine")
+
     def test_the_sync_mixin_is_an_events_class_so_on_handlers_work_beside_it(self):
         lib, seen = self.lib, []
         lib.plugin_every = lambda *args, **kwargs: None

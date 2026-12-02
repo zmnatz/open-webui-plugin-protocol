@@ -231,6 +231,8 @@ Define `async def sync(self)` in your `class Event(PluginScheduledSync)`. The cl
 
 The class adds the `ENABLE` (bool) and `SYNC_INTERVAL_MINUTES` (int) valves to your `Valves`. [`jobs:`](plugin-format.md#jobs) in `plugin.yaml` sets the default interval. To change a valve's description or default, define the valve yourself.
 
+It also defines `owner`: the marker this sync writes on every entry it manages, and the only thing it prunes (`plugin_sync_markers()` covers it plus any [`jobs: adopt_markers`](plugin-format.md#jobs)). It is the function id, or `None` outside Open-WebUI; a sync that writes a marker stops rather than match entries with no marker. Override it to mark entries with something other than the function id.
+
 When `ENABLE` is off, each event stops the jobs, and no `@on` handler of the class runs.
 
 It is a [`PluginEvents`](#events) class, so your own `@on` handlers work with it.
