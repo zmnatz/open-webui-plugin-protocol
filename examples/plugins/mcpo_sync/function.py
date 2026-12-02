@@ -10,7 +10,7 @@ from urllib.parse import quote
 import aiohttp
 from pydantic import BaseModel, Field
 
-from owpp.lib import PluginScheduledSync, plugin_config, plugin_function_id, plugin_sync_markers
+from owpp.lib import PluginScheduledSync, plugin_config, plugin_sync_markers
 
 log = logging.getLogger(__name__)
 
@@ -44,13 +44,6 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             default=15,
             description="HTTP timeout in seconds for the mcpo request.",
         )
-
-    @property
-    def owner(self) -> str:
-        """The marker on every tool-server entry this function writes, and the only thing it
-        prunes: its own id, plus the markers plugin.yaml's jobs: adopt_markers names
-        (plugin_sync_markers). Never None where it matters: sync() stops if it cannot tell."""
-        return plugin_function_id()
 
     async def sync(self):
         if not self.owner:  # a missing marker would match, and prune, every hand-made entry

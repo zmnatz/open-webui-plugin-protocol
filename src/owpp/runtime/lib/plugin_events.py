@@ -15,7 +15,8 @@
 import inspect as _inspect
 import logging as _logging
 
-from .plugin_core import plugin_app, plugin_function_id
+from .plugin_core import plugin_app
+from .plugin_identity import PLUGIN_FUNCTION_ID
 
 _events_log = _logging.getLogger(__name__ + ".events")
 
@@ -71,7 +72,7 @@ class PluginEvents:
     ):
         handlers = self._plugin_handlers.get(__event_name__, ())
         if handlers:
-            own_id = __id__ or plugin_function_id()
+            own_id = __id__ or PLUGIN_FUNCTION_ID
             subject = ((event or {}).get("subject") or {}).get("id")
             context = {
                 "event": event,

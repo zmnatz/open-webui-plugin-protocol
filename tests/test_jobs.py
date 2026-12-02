@@ -239,7 +239,7 @@ class TestAdoptMarkers:
 
     def test_it_owns_nothing_when_it_cannot_tell_which_function_it_is(self, tmp_path):
         ns = load(tmp_path, SIMPLE, "function:\n  title: T\njobs:\n  adopt_markers: [old-sync]\n")
-        ns["plugin_function_id"] = lambda: None
+        ns["PLUGIN_FUNCTION_ID"] = None
         assert ns["plugin_sync_markers"]() == set()
 
     @pytest.mark.parametrize("value", ["old-sync", "[1]", '[""]', '[" old "]', "{a: b}"])

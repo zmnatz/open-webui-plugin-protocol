@@ -25,6 +25,8 @@ def lib_text(name, placeholder=None, data=None):
 
 def load(name, module_name):
     text = lib_text(name, "__JOBS_DATA__", {"sync_every_minutes": 60})
+    # Every bundle has the identity library first.
+    text = lib_text("plugin_identity") + "\n" + text
     if name in ("plugin_routes", "plugin_jobs", "plugin_static"):
         text = lib_text("plugin_core") + "\n" + text  # the bundler adds core ahead of these
     if name == "plugin_jobs":  # and the events library, which the sync mixin is built on
@@ -33,6 +35,51 @@ def load(name, module_name):
     sys.modules[module_name] = module
     exec(compile(text, str(LIB / f"{name}.py"), "exec"), module.__dict__)
     return module
+
+
+class IdentityLib(unittest.TestCase):
+    def setUp(self):
+        self.saved = {
+            name: sys.modules.get(name)
+            for name in ("open_webui", "open_webui.utils", "open_webui.utils.json_codec")
+        }
+        for name in self.saved:
+            sys.modules[name] = types.ModuleType(name)
+        sys.modules["open_webui.utils.json_codec"].JSONCodec = object
+
+    def tearDown(self):
+        for name, module in self.saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+    def test_a_function_and_a_tool_know_their_id_and_kind(self):
+        for name, kind, id in (
+            (f"function_demo_{HEX}", "function", "demo"),
+            (f"tool_demo_{HEX}", "tool", "demo"),
+            ("function_old_style", "function", "old_style"),
+        ):
+            lib = load("plugin_identity", name)
+            self.assertEqual((lib.PLUGIN_KIND, lib.PLUGIN_ID), (kind, id))
+            self.assertEqual(lib.PLUGIN_FUNCTION_ID, id if kind == "function" else None)
+            self.assertEqual(lib.PLUGIN_TOOL_ID, id if kind == "tool" else None)
+            shared = load("shared_assets", name)
+            # The vendored protocol's key is the kind and id, joined as it writes them.
+            self.assertEqual(shared.ASSET_KEY, f"{kind}_{id}")
+            if kind == "function":
+                live = load("live_reload", name)
+                self.assertEqual(live.RELOAD_FUNCTION_ID, lib.PLUGIN_FUNCTION_ID)
+
+    def test_outside_open_webui_the_identity_is_unknown(self):
+        lib = load("plugin_identity", "not_an_open_webui_module")
+        self.assertEqual(
+            (lib.PLUGIN_KIND, lib.PLUGIN_ID, lib.PLUGIN_FUNCTION_ID, lib.PLUGIN_TOOL_ID),
+            (None, None, None, None),
+        )
+        self.assertEqual(
+            load("shared_assets", "not_an_open_webui_module").ASSET_KEY, "not_an_open_webui_module"
+        )
 
 
 class JobsLib(unittest.TestCase):
@@ -170,6 +217,23 @@ class JobsLib(unittest.TestCase):
             before = len(calls)
             asyncio.run(fire(name, event))
             self.assertEqual(len(calls) - before, 1 if runs else 0, (name, event))
+
+    def test_the_mixin_names_its_owner_and_allows_a_subclass_to_override_it(self):
+        class Ev(self.lib.PluginScheduledSync):
+            def __init__(self):
+                self.valves = types.SimpleNamespace(ENABLE=True, SYNC_INTERVAL_MINUTES=0)
+
+            async def sync(self):
+                pass
+
+        self.assertEqual(Ev().owner, "jobs")  # the module name in load(): function_jobs_<hex>
+
+        class Sub(Ev):
+            @property
+            def owner(self):
+                return "mine"
+
+        self.assertEqual(Sub().owner, "mine")
 
     def test_the_sync_mixin_is_an_events_class_so_on_handlers_work_beside_it(self):
         lib, seen = self.lib, []

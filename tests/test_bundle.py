@@ -145,10 +145,11 @@ class TestFunctionFolders:
             "# note\ntitle: Demo\nglobal: true\ndescription: One line.\n",
             {"function.py": "A = 1\n", "page.html": "<p>x</p>\n"},
         )
-        assert (
-            bundle_function(dir_ / "demo")
-            == '"""\ntitle: Demo\nglobal: true\ndescription: One line.\n"""\nA = 1\n'
+        bundled = bundle_function(dir_ / "demo")
+        assert bundled.startswith(
+            '"""\ntitle: Demo\nglobal: true\ndescription: One line.\n"""\n\nimport re as _re'
         )
+        assert bundled.endswith("A = 1\n")  # the identity library is above the function's code
 
     def test_inlines_file_tokens_from_the_plugin_folder(self, folder):
         dir_ = folder(
@@ -216,7 +217,7 @@ class TestToolAndSkills:
         assert fn.content.endswith("_plugin_start()\n")
         tool = embedded(fn.content)["tools"][0]
         assert (tool["id"], tool["access"], tool["self"]) == ("viz", "public", False)
-        assert tool["content"].startswith('"""\ntitle: Viz Tool\n"""\nclass Tools:')
+        assert tool["content"].startswith('"""\ntitle: Viz Tool\n"""\n')
         assert 'quote \\" and \\\\' in tool["content"]
 
     def test_the_stub_parent_has_only_the_valves_that_apply(self, plugin, tmp_path):
@@ -259,7 +260,8 @@ class TestToolAndSkills:
         assert code.startswith('"""\ntitle: T')
         assert at("def plugin_mount(") < at("SHARED = 1") < at("class Filter:")
         tool = embedded(fn.content)["tools"][0]["content"]
-        assert tool.startswith('"""\ntitle: T\n"""\nSHARED = 1\nclass Tools:')
+        assert tool.startswith('"""\ntitle: T\n"""\n')
+        assert tool.index("SHARED = 1") < tool.index("class Tools:")
         assert "def plugin_mount(" not in tool  # include applies to the function only
 
     def test_from_shared_imports_are_removed_once_shared_py_is_inlined(self, plugin):
@@ -603,10 +605,11 @@ class TestStaticAndTemplates:
             data["page.html"]["content"] == "<p>__TOKEN__</p>\n"
             and data["img/b.bin"]["encoding"] == "base64"
         )
-        for served in ("def plugin_mount(", "def plugin_static_serve(", "plugin_function_id"):
+        for served in ("def plugin_mount(", "def plugin_static_serve(", "end plugin core library"):
             assert served not in c, (
                 served
             )  # nothing is mounted: no routes, no static, not even core
+        assert "end plugin identity library" in c  # every bundle knows its id
 
     def test_a_template_can_be_read_back_by_the_bundled_function(self, plugin):
         d = plugin(
@@ -1089,7 +1092,7 @@ class TestIncludeLibraries:
     ):
         (fn,) = load_function_files(mk("function: {title: T}\ninclude: [jobs, routes]\n"))
         c = fn.content
-        assert c.count("def plugin_function_id(") == 1
+        assert c.count("end plugin core library") == 1
         assert c.index("end plugin core library") < c.index("def plugin_mount(")
         assert c.index("end plugin core library") < c.index("async def plugin_claim(")
         write_tree(
@@ -1097,7 +1100,7 @@ class TestIncludeLibraries:
             {"plugin.yaml": "function: {title: T}\ninclude: [chat_data]\n", **self.FN},
         )
         (solo,) = load_function_files(tmp_path / "solo")
-        assert "plugin_function_id" not in solo.content
+        assert "end plugin core library" not in solo.content
 
     def test_refuses_unknown_libraries_and_live_reload_without_shared_assets(self, mk):
         with pytest.raises(OwppError, match="unknown include nope"):
@@ -1163,7 +1166,6 @@ class TestACompleteFunction:
             "_LifecycleSink",
             "def _prune_tool(",
             "SHARE_TOOL",
-            "TOOL_ID",
         ):
             assert gone not in fn.content, gone
 

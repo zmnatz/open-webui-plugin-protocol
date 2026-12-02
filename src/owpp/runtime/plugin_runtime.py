@@ -14,6 +14,8 @@ import time as _time
 import types as _types
 from typing import Optional as _Optional
 
+from .lib.plugin_identity import PLUGIN_FUNCTION_ID, PLUGIN_TOOL_ID
+
 _plog = _logging.getLogger(__name__ + ".plugin")
 # {"tools": [{id, name, access, self, valves, content}], "skills": [{id, name, description, access, files: [{path, content, encoding?}]}]}
 __PLUGIN_DATA__ = '{"tools": [], "skills": []}'  # for imports; the bundler drops it
@@ -26,14 +28,6 @@ _PLUGIN_EVENTS = {
     "function.valves_updated",  # INSTALL_TOOLS, INSTALL_SKILLS, TOOL_VALVES apply on save
     "function.deleted",
 }
-
-
-def _plugin_module_id(prefix: str) -> _Optional[str]:
-    """Open-WebUI names a module <prefix>_<id>_<32 hex chars>."""
-    name = __name__
-    if not name.startswith(prefix + "_"):
-        return None
-    return name[len(prefix) + 1 :].rsplit("_", 1)[0] or None
 
 
 def _plugin_state(function_id: str) -> _types.ModuleType:
@@ -288,7 +282,7 @@ async def _plugin_remove(function_id: str, tools: bool = True, skills: bool = Tr
 async def plugin_ensure() -> None:
     """Sync now unless a sync ran in the last few seconds. Cheap enough to call
     from a Filter's inlet, which retries a sync that failed at startup."""
-    function_id = _plugin_module_id("function")
+    function_id = PLUGIN_FUNCTION_ID
     if not function_id:
         return
     state = _plugin_state(function_id)
@@ -324,7 +318,7 @@ class _PluginSink:
 async def _plugin_check_parent() -> None:
     """Run when the tool's module loads: remove the plugin if its function was
     disabled while Open-WebUI was down (the function never loaded to notice)."""
-    tool_id = _plugin_module_id("tool")
+    tool_id = PLUGIN_TOOL_ID
     if not tool_id:
         return
     try:
@@ -347,7 +341,7 @@ def _plugin_start() -> None:
         loop = _asyncio.get_running_loop()
     except RuntimeError:
         return
-    function_id = _plugin_module_id("function")
+    function_id = PLUGIN_FUNCTION_ID
     if function_id:
         try:
             from open_webui.events import EVENT_SINKS
@@ -365,7 +359,7 @@ def _plugin_start() -> None:
         if state.sink is not None:
             state.sink.function_id = function_id
         loop.create_task(plugin_ensure())
-    elif _plugin_module_id("tool"):
+    elif PLUGIN_TOOL_ID:
         loop.create_task(_plugin_check_parent())
 
 

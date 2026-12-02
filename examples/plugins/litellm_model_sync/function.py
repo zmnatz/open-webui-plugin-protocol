@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 import aiohttp
 from pydantic import BaseModel, Field
 
-from owpp.lib import PluginScheduledSync, plugin_function_id, plugin_sync_markers
+from owpp.lib import PluginScheduledSync, plugin_sync_markers
 
 log = logging.getLogger(__name__)
 
@@ -178,13 +178,6 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             ),
         )
         REQUEST_TIMEOUT: int = Field(default=15, description="HTTP timeout in seconds.")
-
-    @property
-    def owner(self) -> str:
-        """The marker on every model config this function writes: its own id. It changes or
-        prunes only configs with this marker or one plugin.yaml's jobs: adopt_markers names
-        (plugin_sync_markers). Never None where it matters: sync() stops if it cannot tell."""
-        return plugin_function_id()
 
     def mine(self, meta: dict) -> bool:
         return meta.get("managed_by") in plugin_sync_markers()

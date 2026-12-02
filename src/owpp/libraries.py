@@ -62,6 +62,8 @@ class Library:
     needs: str | None = None
     # What the plugin holds that turns it on without `include:` (a HELD key).
     on_when: str | None = None
+    # Every bundle gets it, whatever `include:` says.
+    always: bool = False
     # The placeholder in the library that the plugin's data replaces.
     placeholder: str | None = None
     # What the plugin must hold for its data, when it cannot be had without it (a HELD key).
@@ -318,10 +320,12 @@ def _write_config(plugin: str, data: dict) -> tuple[dict[str, str | bytes], dict
 # the docstring header, so plugin code can call it without carrying a copy. live_reload goes
 # first because the Shared Assets Protocol wants it above the shared asset block.
 LIBRARIES: tuple[Library, ...] = (
+    # The bundle's own identity, and the shared decision every ownership guard makes.
+    Library("identity", "plugin_identity", "end plugin identity library", always=True),
     Library("live_reload", "live_reload", "end live reload block", needs="shared_assets"),
     Library("shared_assets", "shared_assets", "end shared asset block"),
     # Function id, app, is-it-enabled, stored valves: what most others build on.
-    Library("core", "plugin_core", "end plugin core library"),
+    Library("core", "plugin_core", "end plugin core library", ("identity",)),
     Library("routes", "plugin_routes", "end plugin routes library", ("core",), on_when="static/"),
     Library("events", "plugin_events", "end plugin events library", ("core",)),
     Library(
@@ -401,8 +405,8 @@ def closure(names: list[str] | tuple[str, ...]) -> list[str]:
 
 
 def wanted(include: Any, held: set[str], where: str) -> list[str]:
-    """The libraries a bundle gets: `include:` plus the ones what the plugin holds turns on,
-    and what they pull in. `where` names the manifest in errors."""
+    """The libraries a bundle gets: the always-on ones, `include:` plus the ones what the plugin
+    holds turns on, and what they pull in. `where` names the manifest in errors."""
     asked = [] if include is None else include
     if not isinstance(asked, list):
         raise OwppError(f"{where}: include must be a list")
@@ -410,7 +414,8 @@ def wanted(include: Any, held: set[str], where: str) -> list[str]:
     if bad:
         raise OwppError(f"{where}: unknown include {', '.join(bad)} (known: {', '.join(BY_NAME)})")
     on = [lib.name for lib in LIBRARIES if lib.on_when in held]
-    return closure(list(dict.fromkeys([*asked, *on])))
+    always = [lib.name for lib in LIBRARIES if lib.always]
+    return closure(list(dict.fromkeys([*always, *asked, *on])))
 
 
 def held_by(data: dict[str, Any]) -> set[str]:
@@ -424,16 +429,22 @@ def held_by(data: dict[str, Any]) -> set[str]:
 
 
 def to_include(libs: list[str], held: set[str]) -> list[str]:
-    """The `include:` that gives a bundle the libraries `libs`, in their order: without the ones
-    what the plugin `held` turns on, or that another one of them pulls in."""
+    """The `include:` that gives a bundle the libraries `libs`, in their order: without the
+    always-on ones, the ones what the plugin `held` turns on, or that another one pulls in."""
     on = {lib.name for lib in LIBRARIES if lib.on_when in held}
+    always = {lib.name for lib in LIBRARIES if lib.always}
     pulled = set(closure([p for name in [*libs, *on] for p in BY_NAME[name].pulls_in]))
-    return [name for name in libs if name not in on and name not in pulled]
+    return [name for name in libs if name not in on and name not in always and name not in pulled]
 
 
 def _text(lib: Library) -> str:
     text = re.sub(r"\A(#.*\n)+\n?", "", read_text(LIB_DIR / f"{lib.file}.py"))
     return strip_relative_imports(text, f"runtime/lib/{lib.file}.py")
+
+
+def always_text() -> str:
+    """The always-on libraries' text, for code that has no docstring header (the runtime alone)."""
+    return "".join(_text(lib) for lib in LIBRARIES if lib.always)
 
 
 # The plugin runtime: its names can be imported from owpp.lib too, by a plugin that has it.
@@ -476,7 +487,7 @@ def link(
     where = f"{name}/plugin.yaml"
     asked = [] if include is None else include
     libs = wanted(include, held, where)
-    if libs and not HEADER.match(code):
+    if not HEADER.match(code) and any(not BY_NAME[lib].always for lib in libs):
         raise OwppError(f"{name}: the function needs a docstring header for include")
     for lib_name in asked:
         lib = BY_NAME[lib_name]
@@ -515,7 +526,13 @@ def table() -> str:
         pulls = ", ".join(f"`{n}`" for n in closure(lib.pulls_in)) or "—"
         if lib.needs:
             pulls += f" (needs `{lib.needs}` in `include:`)"
-        on = HELD[lib.on_when] if lib.on_when else "`include:` only"
+        on = (
+            "every bundle"
+            if lib.always
+            else HELD[lib.on_when]
+            if lib.on_when
+            else "`include:` only"
+        )
         carries = HELD[lib.data_needs] if lib.data_needs else "its settings" if lib.default else "—"
         rows.append(f"| `{lib.name}` | {pulls} | {on} | {carries} |")
     return "\n".join(rows) + "\n"

@@ -30,13 +30,18 @@ from .runtime.lib.plugin_config import (  # config
 from .runtime.lib.plugin_core import (  # core
     plugin_app,
     plugin_env,
-    plugin_function_id,
     plugin_is_active,
     plugin_stored_valves,
 )
 from .runtime.lib.plugin_events import (  # events
     PluginEvents,
     on,
+)
+from .runtime.lib.plugin_identity import (  # identity
+    PLUGIN_FUNCTION_ID,
+    PLUGIN_ID,
+    PLUGIN_KIND,
+    PLUGIN_TOOL_ID,
 )
 from .runtime.lib.plugin_jobs import (  # jobs
     PluginScheduledSync,
@@ -123,6 +128,10 @@ def __getattr__(name: str):
 
 __all__ = [
     "ASSET_IMPL_ATTR",
+    "PLUGIN_FUNCTION_ID",
+    "PLUGIN_ID",
+    "PLUGIN_KIND",
+    "PLUGIN_TOOL_ID",
     "ASSET_IMPL_VERSION",
     "ASSET_KEY",
     "ASSET_REGISTRY_ATTR",
@@ -162,7 +171,6 @@ __all__ = [
     "plugin_ensure",
     "plugin_env",
     "plugin_every",
-    "plugin_function_id",
     "plugin_guard",
     "plugin_is_active",
     "plugin_mount",
