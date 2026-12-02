@@ -24,6 +24,13 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
 
+## 0.8 -> 0.9
+
+- **Nothing to migrate.** The protocol does not change, and no manifest key changes.
+- **Every bundle changes**, because two libraries are now always on: `identity` (the bundle's kind and id as `PLUGIN_KIND`, `PLUGIN_ID`, `PLUGIN_FUNCTION_ID` and `PLUGIN_TOOL_ID`) and `managed` (`managed_plan`, the keep/add/replace/remove decision for a collection a plugin owns). The next deploy updates every plugin to add them ([libraries](libraries.md#identity)).
+- **`plugin_function_id()` is gone.** It returned the function id by looking the module up at call time. Use the constant `PLUGIN_FUNCTION_ID` instead, which is the same value fixed when the bundle loads. Outside Open-WebUI each identity constant is `None`, so an ownership guard that cannot tell what it owns does nothing.
+- **A deploy can keep the instance's newer versions.** `owpp deploy --warn-on-downgrade` (action input `warn-on-downgrade`) writes nothing for a function whose version goes back, warns for it, and deploys the rest, so the run ends normally. `--force` stays the deliberate rollback, and a deploy refuses the two together ([deploying an older version](commands/deploy.md#deploying-an-older-version)).
+
 ## 0.7 -> 0.8
 
 - **Nothing to migrate.** The protocol does not change. For most plugins, the bundles that a deploy writes are the same.

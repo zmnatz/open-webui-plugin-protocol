@@ -22,7 +22,7 @@ Because the code that you deploy runs inside Open-WebUI with admin rights.
 
 - **Code from another repository** is pinned to a full commit SHA, never to a branch or tag. It changes only when [`owpp pull`](commands/pull.md) moves the SHA. You review that change to `plugin.yaml`, with the upstream diff that it links to, and commit it.
 - **owpp itself** is pinned in the same way. owpp copies the runtime and the libraries into each bundle, so a new owpp changes your deployed code. See [upgrading](upgrading.md).
-- **Your own plugins** get a new version with each change, and [`owpp check --since`](commands/check.md) fails on a change without one. Thus the deploy report shows what changed. A deploy refuses to go back a version without `--force`. See [versions](commands/version.md#versions).
+- **Your own plugins** get a new version with each change, and [`owpp check --since`](commands/check.md) fails on a change without one. Thus the deploy report shows what changed. A deploy refuses to go back a version without `--force`, or keeps the instance's newer version with `--warn-on-downgrade`. See [versions](commands/version.md#versions).
 
 ## Does it work without CI?
 

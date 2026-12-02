@@ -129,7 +129,7 @@ uvx owpp version hello minor -m "Says hello in French too."   # plugin.yaml and 
 uvx owpp check --since origin/main                             # fails on a change without a new version
 ```
 
-A deploy refuses to put an older version over a newer version on the instance, unless you give `--force`. See [deploying an older version](commands/deploy.md#deploying-an-older-version).
+A deploy refuses to put an older version over a newer version on the instance. Give `--force` for a deliberate rollback, or `--warn-on-downgrade` to keep the instance's newer version and deploy the rest. See [deploying an older version](commands/deploy.md#deploying-an-older-version).
 
 A plugin can take its code from another repository, pinned to a commit. To upgrade such a plugin, see [`owpp pull`](commands/pull.md#upgrade-a-plugin).
 

@@ -4,7 +4,8 @@
   owpp check [id ...]                bundle, compile, report undefined names
   owpp bundle <id> [out.py]          print (or write) the exact code that would be deployed
   owpp build [id ...] [--out dist] [--latest]   bundle the plugins into a folder to deploy elsewhere
-  owpp deploy [--from dist] [--only id,id] [--dry-run [--latest]] [--force] [--no-prune | --force-prune] [--managed-by marker]
+  owpp deploy [--from dist] [--only id,id] [--dry-run [--latest]] [--force | --warn-on-downgrade]
+            [--no-prune | --force-prune] [--managed-by marker]
   owpp test [id ...] [--upstream] [-- pytest args]  run each plugin's tests/ against the real Open-WebUI, in process
   owpp pull [id ...] [--dry-run] [--bump part]   move plugins taken from git to their latest commit
   owpp version [id] [patch|minor|major|X.Y.Z] [--tool | --skill name] [-m text]
@@ -167,6 +168,7 @@ def _cmd_deploy(args: argparse.Namespace, directory: Path, env: Mapping[str, str
         dry_run=args.dry_run,
         latest=args.latest,
         force=args.force,
+        warn_on_downgrade=args.warn_on_downgrade,
         force_prune=args.force_prune,
         no_prune=args.no_prune,
     )
@@ -435,6 +437,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--force",
         action="store_true",
         help="deploy even where the instance runs a newer version (a downgrade)",
+    )
+    deploy.add_argument(
+        "--warn-on-downgrade",
+        action="store_true",
+        help="keep the newer version where the repository has an older one, and deploy the rest",
     )
     deploy.add_argument(
         "--latest",
