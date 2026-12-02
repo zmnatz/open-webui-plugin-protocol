@@ -52,6 +52,10 @@ from .runtime.lib.plugin_jobs import (  # jobs
     plugin_sync_markers,
     plugin_unclaim,
 )
+from .runtime.lib.plugin_managed import (  # managed
+    ManagedPlan,
+    managed_plan,
+)
 from .runtime.lib.plugin_routes import (  # routes
     PluginAdmin,
     PluginUser,
@@ -128,6 +132,7 @@ def __getattr__(name: str):
 
 __all__ = [
     "ASSET_IMPL_ATTR",
+    "ManagedPlan",
     "PLUGIN_FUNCTION_ID",
     "PLUGIN_ID",
     "PLUGIN_KIND",
@@ -157,6 +162,7 @@ __all__ = [
     "asset_sort_key",
     "asset_strip_block",
     "asset_withdraw_deleted",
+    "managed_plan",
     "on",
     "plugin_app",
     "plugin_assets_register",

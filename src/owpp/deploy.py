@@ -48,6 +48,7 @@ from .openwebui import (
     field_of,
     urllib_fetch,
 )
+from .runtime.lib.plugin_managed import ManagedPlan, managed_plan
 from .sources import Sources, follow_of, source_label
 from .versioning import version_of
 
@@ -313,6 +314,21 @@ def _flag_steps(f: FunctionFile, existing: dict | None) -> list[str]:
     return []
 
 
+def _managed(
+    files: list[FunctionFile], live: list[dict], managed_by: str, prune: bool = False
+) -> ManagedPlan:
+    """The deploy's decision: a function is its own when it carries the marker, and a file is
+    about to be written and so becomes its own. A marked one with no file is removed."""
+    owned = {f["id"] for f in live if FunctionMeta.of(f).managed_by == managed_by}
+    return managed_plan(
+        [f["id"] for f in live],
+        [f.id for f in files],
+        owned | {f.id for f in files},
+        prune=prune,
+        take_over=True,
+    )
+
+
 def plan_deploy(
     files: list[FunctionFile], live: list[dict], managed_by: str = MANAGED_BY
 ) -> list[PlanItem]:
@@ -320,6 +336,7 @@ def plan_deploy(
     `content`; see _with_content). A function whose code matches but that is not yet marked
     (or whose description is stale) is updated too, which is how an existing one is adopted."""
     by_id = {f["id"]: f for f in live}
+    decision = _managed(files, live, managed_by)
     plan = []
     for f in files:
         existing = by_id.get(f.id)
@@ -329,9 +346,12 @@ def plan_deploy(
             continue
         if existing is None:
             action = "create"
-        else:
+        elif f.id in decision.replace:
             same_meta = FunctionMeta.of(existing).same_as(replace(f.meta, managed_by=managed_by))
             action = "unchanged" if comparison.unchanged and same_meta else "update"
+        else:
+            # Not this deploy's and not adopted: leave it as it is.
+            action = "unchanged"
         steps = [*([] if action == "unchanged" else [action]), *_flag_steps(f, existing)]
         plan.append(PlanItem(f, action, comparison, existing, steps))
     return plan
@@ -341,8 +361,8 @@ def plan_prune(
     files: list[FunctionFile], live: list[dict], managed_by: str = MANAGED_BY
 ) -> list[dict]:
     """Marked functions whose folder is gone."""
-    keep = {f.id for f in files}
-    return [f for f in live if FunctionMeta.of(f).managed_by == managed_by and f["id"] not in keep]
+    removed = set(_managed(files, live, managed_by, prune=True).remove)
+    return [f for f in live if f["id"] in removed]
 
 
 # ---- deploying ----------------------------------------------------------------

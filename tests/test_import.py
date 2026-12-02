@@ -418,7 +418,15 @@ class TestWhatOwppPutIn:
         older = deployed.replace("def plugin_mount(", "def plugin_mount(  # older\n    ", 1)
         assert older != deployed
         own = unbundle(older)
-        assert own.found == ["identity", "core", "routes", "chat_data", "templates", "config"]
+        assert own.found == [
+            "identity",
+            "managed",
+            "core",
+            "routes",
+            "chat_data",
+            "templates",
+            "config",
+        ]
         assert "# older" not in own.code
 
     def test_the_shared_assets_protocols_block_becomes_include(self, tmp_path):
