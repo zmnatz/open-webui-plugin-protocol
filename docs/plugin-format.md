@@ -191,7 +191,9 @@ owpp refuses anything else, `skills:` included: it installs the skills as the up
 
 ### `include:`
 
-`include:` lists the libraries that owpp puts into the function bundle. You can ask for `core`, `routes`, `jobs`, `events`, `chat_data`, `shared_assets` and `live_reload`, for example `include: [routes, chat_data]`.
+`include:` lists the libraries that owpp puts into the function bundle. You can ask for `core`, `routes`, `jobs`, `events`, `chat_data`, `json_fetch`, `shared_assets` and `live_reload`, for example `include: [routes, chat_data]`.
+
+Two libraries are in every bundle, and `include:` does not list them: `identity` (the bundle's kind and id) and `managed` (the decision for a collection the plugin owns). See [libraries](libraries.md#identity).
 
 The contents of the plugin turn on some libraries without `include:`, for example a `static/` folder or a `jobs:` section. A library can also add the libraries that it is built on. [Libraries](libraries.md) shows what turns on each library and what it adds.
 
