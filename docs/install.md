@@ -1,6 +1,6 @@
 # Install
 
-`owpp` is a Python package with one dependency (PyYAML). You do not have to install it: [uv](https://docs.astral.sh/uv/) runs it directly from PyPI.
+`owpp` is a Python package with two dependencies (PyYAML and pydantic-monty, which [`owpp check`](commands/check.md#tool-sandbox) uses). You do not have to install it: [uv](https://docs.astral.sh/uv/) runs it directly from PyPI.
 
 ## Requirements
 

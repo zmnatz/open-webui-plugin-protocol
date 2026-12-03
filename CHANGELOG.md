@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- `owpp check` writes a note for each tool that does not load in Open-WebUI's tool sandbox, and never fails the check for it ([tool sandbox](docs/commands/check.md#tool-sandbox), [#196](https://github.com/zmnatz/open-webui-plugin-protocol/issues/196)).
+
+### Fixes
+
+- The plugin runtime in a tool loads in Open-WebUI's tool sandbox. Before, every tool with the runtime failed to save with `No module named 'logging'`, because the runtime imported `logging` and `types`.
+
 ## 0.9.2 (2026-12-03)
 
 ### New Features
