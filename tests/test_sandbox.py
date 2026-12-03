@@ -71,7 +71,7 @@ def test_a_tool_the_sandbox_loads_has_no_problem():
             id="a nested class",
         ),
         pytest.param(
-            tool("    @staticmethod\n    def h():\n        return 1\n"),
+            tool("    @staticmethod\n    async def h():\n        return 1\n"),
             "NotImplementedError: The monty syntax parser does not yet support method decorators "
             "(classmethod/staticmethod/property)",
             id="a method decorator",
@@ -120,6 +120,18 @@ def test_a_tool_may_name_http_request_and_print_while_it_loads(capsys):
     )
     assert sandbox_problem(code) is None
     assert capsys.readouterr().out == ""
+
+
+def test_a_header_that_is_not_on_the_first_line_is_not_read():
+    code = '\n"""\nrequirements: requests\n"""\n\nclass Tools:\n    pass\n'
+    assert sandbox_problem(code) is None
+
+
+def test_a_from_future_import_is_refused_because_the_sandbox_puts_code_before_it():
+    code = "from __future__ import annotations\n\nclass Tools:\n    pass\n"
+    assert (
+        sandbox_problem(code) == "from __future__ imports must occur at the beginning of the file"
+    )
 
 
 def test_a_method_written_as_def_is_left_to_the_async_def_check():

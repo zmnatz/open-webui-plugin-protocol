@@ -17,10 +17,9 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import re
 
 from pydantic_monty import AsyncMonty, MontyError
-
-from .bundle import parse_frontmatter
 
 VALVES = ("Valves", "UserValves")
 FACTORIES = {"list": list, "dict": dict, "set": set}
@@ -48,6 +47,21 @@ class _UserValves:
         return dict(self._values)
 
 """
+
+
+def _requires_packages(code: str) -> bool:
+    """`requirements:` with a value in the header, read as Open-WebUI's `extract_frontmatter`
+    reads it: the header starts on the first line, with `\"\"\"` alone."""
+    lines = code.splitlines()
+    if not lines or lines[0].strip() != '"""':
+        return False
+    for line in lines[1:]:
+        if '"""' in line:
+            break
+        match = re.match(r"^\s*([a-z_]+):\s*(.*)\s*$", line, re.IGNORECASE)
+        if match and match.group(1).strip() == "requirements" and match.group(2).strip():
+            return True
+    return False
 
 
 def _name(node: ast.expr) -> str | None:
@@ -190,7 +204,7 @@ def sandbox_problem(code: str) -> str | None:
     """Why Open-WebUI's tool sandbox cannot load the tool `code`, or None when it can. It gives
     the first reason only: fix it and look again. Code that does not compile gets None, as
     `owpp check` reports that."""
-    if parse_frontmatter(code).get("requirements"):
+    if _requires_packages(code):
         return (
             "The tool sandbox cannot install packages; remove `requirements` from the frontmatter."
         )
