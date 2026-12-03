@@ -2,6 +2,10 @@
 
 ## 0.9.1 (2026-12-03)
 
+### Fixes
+
+- The runtime of a plugin with a tool or skill installs it on Open-WebUI builds where `replace_imports` is now `upgrade_source`. Before, the sync failed with `ImportError: cannot import name 'replace_imports'` ([#187](https://github.com/zmnatz/open-webui-plugin-protocol/issues/187)).
+
 ## 0.9.0 (2026-12-02)
 
 ### New Features
