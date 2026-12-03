@@ -21,6 +21,7 @@ from .flatten import undefined
 from .lint import NOT_ASYNC, lint_notes, lint_plugin, sync_entry_points
 from .manifest import read_manifest, require_plugins_folder
 from .protocol import report as protocol_report
+from .sandbox import sandbox_problem
 from .sources import Sources
 from .versioning import changelog_problem, check_since, version_of
 
@@ -109,6 +110,11 @@ def _check_function(directory: Path, fn: FunctionFile, sources: Sources) -> Iter
         else:
             yield Finding("ok", f"{part} ({len(code)} chars)")
             compiled.append((part, code))
+    for part, code in compiled:
+        # Only a tool runs in the sandbox, and what runs is the bundle (libraries and runtime).
+        problem = sandbox_problem(code) if part.startswith("tool ") else None
+        if problem:
+            yield Finding("note", f"{part}: does not load in the tool sandbox: {problem}")
     name = fn.file.rstrip("/")
     if fn.file.endswith("/") and read_manifest(directory / name).get("source"):
         # Upstream code is not linted, but its owner should know Open-WebUI may not load it.

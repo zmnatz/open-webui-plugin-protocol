@@ -23,7 +23,7 @@ A sync **installs and updates** the tool and skills while the function is enable
 - on each of these function events, through `EVENT_SINKS`: `function.enabled`, `.disabled`, `.updated` and `.deleted`;
 - when an admin saves the function's valves (`function.valves_updated`), so `INSTALL_TOOLS`, `INSTALL_SKILLS` and `TOOL_VALVES` apply on save. A user who saves their own UserValves does not start a sync;
 - when the function's `inlet` calls `plugin_ensure()` (`from owpp.lib import plugin_ensure`). This tries a failed startup sync again, at most once in 10 seconds;
-- when the tool's module loads (`_plugin_check_parent`). If the function was disabled during a restart, the tool then removes what the plugin installed.
+- when the tool's module loads (`_plugin_check_parent`). If the function was disabled during a restart, the tool then removes what the plugin installed. This does not happen with Open-WebUI's [tool sandbox](commands/check.md#tool-sandbox): it never runs the tool's module on the server.
 
 ## Valves on the parent
 

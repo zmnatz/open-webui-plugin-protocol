@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE.md"]
 requires-python = ">=3.12,<3.13"
-dependencies = ["PyYAML>=6.0"]
+dependencies = ["PyYAML>=6.0", "pydantic-monty==1.6.0"]  # Monty: the tool sandbox of Open-WebUI
 keywords = ["open-webui", "plugins", "functions", "tools", "skills", "deploy"]
 classifiers = [
   "Programming Language :: Python :: 3",

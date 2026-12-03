@@ -52,6 +52,7 @@ The check writes a `note` for these:
 - A place where the plugin serves people who are not signed in: a `public` mount, or `static: {access: public}`.
 - A mount whose access the code computes, so the check cannot tell if it is public.
 - In a plugin with a `source:`, a tool method or a function hook written as `def` ([async def](#async-def)).
+- A tool that cannot load in Open-WebUI's tool sandbox ([tool sandbox](#tool-sandbox)). This applies to every plugin, also to a plugin with a `source:`.
 
 ## async def
 
@@ -69,6 +70,31 @@ Newer Open-WebUI changes most `def` methods to `async def` when it loads the plu
 A `def` method that blocks (a network call, `time.sleep`) blocks Open-WebUI's event loop when it becomes `async def`. Move the blocking call into `await asyncio.to_thread(...)`.
 
 `owpp test` cannot find this problem. Its harness runs Open-WebUI v0.13.5, which still accepts `def` methods.
+
+## Tool sandbox
+
+Open-WebUI can run each workspace tool in a sandbox (`ENABLE_TOOL_SANDBOX=true`). The sandbox runs the tool in Monty, which supports less Python than CPython. When Monty cannot load a tool, Open-WebUI fails when you save the tool. Then the deploy fails.
+
+The check loads each bundled tool in Monty, in the way that Open-WebUI does. It uses the version of `pydantic-monty` that Open-WebUI pins. The check reads the bundled tool, which is the code that Open-WebUI saves. The bundled tool includes the libraries of the tool and the [runtime](../runtime.md). The check does not load the function, because the sandbox runs only tools.
+
+When the load fails, the check writes a `note` with the error of Monty:
+
+```
+note  tool excalidraw: does not load in the tool sandbox: NotImplementedError: The monty syntax parser does not yet support class inheritance and metaclasses
+```
+
+The sandbox is off by default, and the check cannot tell if your Open-WebUI uses it. Thus the problem is a `note`. A `note` never makes the check fail, also with `--strict`.
+
+The note gives the first error only. The error has no line, because the line is in the bundle, not in your file. Correct the error and run the check again. These are the causes of an error:
+
+- `requirements:` in the header. The sandbox cannot install packages.
+- An `import` of a module that Monty does not have, such as `uuid`, `logging`, `types`, `urllib.parse`, `fastapi`, `aiohttp` or `open_webui`. A submodule such as `collections.abc` does not exist.
+- A class with a base class, or a class inside a class. The `Valves` and `UserValves` classes of `Tools` are the exception.
+- A method with a decorator, such as `@staticmethod`.
+- A default of a valve or of a tool method that is not a literal. A default can be `Field(...)` with literal arguments.
+- An assignment to `__doc__`. The sandbox reads each docstring from the source.
+
+An `import` in a `try` block with `except ImportError` is fine. An `import` inside a function fails when the tool calls the function, not when Open-WebUI loads the tool. A tool method that is `def` has its own finding ([async def](#async-def)).
 
 ## Exit status
 

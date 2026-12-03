@@ -6,16 +6,23 @@
 # file in src/owpp/runtime/, not in a deployed copy.
 import asyncio as _asyncio
 import json as _json
-import logging as _logging
 import sys as _sys
 import time as _time
-import types as _types
 from typing import Optional as _Optional
 
 from .lib.plugin_identity import PLUGIN_FUNCTION_ID, PLUGIN_TOOL_ID
 from .lib.plugin_managed import managed_plan
 
-_plog = _logging.getLogger(__name__ + ".plugin")
+# Monty, which runs a tool when Open-WebUI's tool sandbox is on, has neither of these. It runs the
+# tool's module only to check it loads, never to start anything, so a tool without them is fine.
+try:
+    import logging as _logging
+    import types as _types
+except ImportError:
+    _logging = None
+    _types = None
+
+_plog = _logging.getLogger(__name__ + ".plugin") if _logging else None
 # {"tools": [{id, name, access, self, valves, content}], "skills": [{id, name, description, access, files: [{path, content, encoding?}]}]}
 __PLUGIN_DATA__ = '{"tools": [], "skills": []}'  # for imports; the bundler drops it
 _PLUGIN = _json.loads(__PLUGIN_DATA__)
@@ -29,7 +36,7 @@ _PLUGIN_EVENTS = {
 }
 
 
-def _plugin_state(function_id: str) -> _types.ModuleType:
+def _plugin_state(function_id: str) -> "_types.ModuleType":
     """State that survives this module being loaded again (Open-WebUI reloads
     function modules), keyed by function id."""
     key = f"_plugin_runtime_{function_id}"
@@ -421,4 +428,5 @@ def _plugin_start() -> None:
         loop.create_task(_plugin_check_parent())
 
 
-_plugin_start()
+if _logging is not None:  # not in the tool sandbox
+    _plugin_start()
