@@ -93,6 +93,7 @@ The note gives the first error only. The error has no line, because the line is 
 - An `import` of a module that Monty does not have, such as `uuid`, `logging`, `types`, `urllib.parse`, `fastapi`, `aiohttp` or `open_webui`. A submodule such as `collections.abc` does not exist.
 - A class with a base class, or a class inside a class. The `Valves` and `UserValves` classes of `Tools` are the exception.
 - A method with a decorator, such as `@staticmethod`.
+- A `from __future__` import. The sandbox puts its own code before it.
 - A default of a valve or of a tool method that is not a literal. A default can be `Field(...)` with literal arguments.
 - An assignment to `__doc__`. The sandbox reads each docstring from the source.
 
