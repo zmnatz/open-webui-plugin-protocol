@@ -75,9 +75,7 @@ A function installs its tool, so get the tool with `owui.tool(id)`. Open-WebUI's
 def test_the_launcher_opens_the_designer_in_the_chat(owui, td, launcher):
     """By hand: ask "open theme designer" in a chat with the Launcher on: the designer opens
     under the reply."""
-    frame, said = owui.tool("theme_designer_pro_launcher").call(
-        "open_theme_designer", user=td.ada
-    )
+    frame, said = owui.tool("theme_designer_pro_launcher").call("open_theme_designer", user=td.ada)
     assert frame.headers["content-disposition"] == "inline"
     assert "personal theme" in said
 ```

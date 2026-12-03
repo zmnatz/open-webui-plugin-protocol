@@ -6,7 +6,11 @@ Run with `owpp test excalidraw`."""
 
 import json
 
-from .conftest import DENIED, PENDING, RECT, Talk
+RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
+# What the tool answers for every call: the function makes the call (tool.py).
+PENDING = {"excalidraw_call": "pending"}
+DENIED = "Tool call denied by the user."
+
 
 NOT_APPLIED = "Not applied: the reply stopped before this change was saved."
 
@@ -43,14 +47,14 @@ def test_show_again_without_elements_changes_nothing(talk):
     assert json.loads(talk.call("show_excalidraw"))["version"] == 1
 
 
-def test_the_drawing_is_kept_beside_the_chats_other_metadata(owui, plugin, ada):
+def test_the_drawing_is_kept_beside_the_chats_other_metadata(owui, plugin, ada, talk_in):
     """The drawing is stored alongside the chat's other metadata, such as its tags, and they are
     kept.
 
     By hand: tag a chat, then have the model draw in it. The tag is still there.
     """
     chat = owui.add_chat(ada, meta={"tags": ["work"]})
-    Talk(owui, plugin, chat, user=ada).call("show_excalidraw", elements=[RECT])
+    talk_in(chat, user=ada).call("show_excalidraw", elements=[RECT])
     assert owui.chat(chat).meta["tags"] == ["work"]
 
 
@@ -135,25 +139,25 @@ def test_read_shows_the_model_a_compact_drawing(talk):
     ]
 
 
-def test_a_temporary_chat_keeps_its_drawing_in_memory(owui, plugin):
+def test_a_temporary_chat_keeps_its_drawing_in_memory(owui, plugin, talk_in):
     """In a temporary chat (id local:...), the drawing is kept in memory, not in the database.
 
     By hand: start a temporary chat, ask for a drawing, then ask the model to describe it. It
     reads back what it drew.
     """
-    talk = Talk(owui, plugin, "local:abc")
+    talk = talk_in("local:abc")
     talk.call("show_excalidraw", elements=[RECT])
     assert json.loads(talk.call("read_excalidraw"))["elements"] == [RECT]
 
 
-def test_without_a_saved_chat_the_model_is_told_what_to_do(owui, plugin):
+def test_without_a_saved_chat_the_model_is_told_what_to_do(owui, plugin, talk_in):
     """With no chat id, or a chat not saved yet, the model reads what to do ("send a message
     first", "not saved yet"), and the rest of the request goes on.
 
     By hand: hard to catch: it only happens before a new chat's first message is saved.
     """
-    assert "send a message first" in Talk(owui, plugin, None).call("show_excalidraw")
-    assert "not saved yet" in Talk(owui, plugin, "no-such-chat").call("show_excalidraw")
+    assert "send a message first" in talk_in(None).call("show_excalidraw")
+    assert "not saved yet" in talk_in("no-such-chat").call("show_excalidraw")
 
 
 def test_arguments_the_drawing_cannot_take_are_an_error_for_that_call_only(owui, talk):

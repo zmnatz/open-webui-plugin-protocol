@@ -6,21 +6,21 @@ import re
 
 import pytest
 
-from .conftest import RECT, Talk
+RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
 
 
 @pytest.fixture
-def chat(owui, plugin, ada):
+def chat(owui, plugin, ada, talk_in):
     """A chat with a drawing in it, made by the model."""
     chat_id = owui.add_chat(ada)
-    Talk(owui, plugin, chat_id, user=ada).call("show_excalidraw", elements=[RECT])
+    talk_in(chat_id, user=ada).call("show_excalidraw", elements=[RECT])
     return chat_id
 
 
 @pytest.fixture
-def model(owui, plugin, ada, chat):
+def model(owui, plugin, ada, chat, talk_in):
     """The model, answering Ada in that chat."""
-    return Talk(owui, plugin, chat, user=ada)
+    return talk_in(chat, user=ada)
 
 
 def token_for(owui, ada, chat):
@@ -111,14 +111,14 @@ def saved_results(body: dict) -> list[str]:
     ]
 
 
-def test_the_reply_is_saved_with_the_real_results_and_the_editor(owui, plugin, ada):
+def test_the_reply_is_saved_with_the_real_results_and_the_editor(owui, plugin, ada, talk_in):
     """The tool's answers in the finished reply become the results the model read, so the chat
     shows them and later messages send them. show_excalidraw's result adds the editor.
 
     By hand: ask for a drawing, then open the tool call under the reply: its result has the
     drawing's version, not a pending call. The editor opens in the Artifacts panel.
     """
-    talk = Talk(owui, plugin, owui.add_chat(ada), user=ada)
+    talk = talk_in(owui.add_chat(ada), user=ada)
     shown = talk.call("show_excalidraw", elements=[RECT])
     body = talk.finish()
     assert saved_results(body) == [shown]
@@ -126,13 +126,13 @@ def test_the_reply_is_saved_with_the_real_results_and_the_editor(owui, plugin, a
     assert f"/excalidraw/view/{talk.chat_id}" in body["messages"][-1]["content"]
 
 
-def test_a_call_still_waiting_when_the_reply_ends_is_made(owui, plugin, ada):
+def test_a_call_still_waiting_when_the_reply_ends_is_made(owui, plugin, ada, talk_in):
     """If the reply ends before the model's next call (so the request hook did not run), the
     outlet makes the call and saves its result.
 
     By hand: not reliably repeatable: Open-WebUI calls the model again after every tool call.
     """
-    talk = Talk(owui, plugin, owui.add_chat(ada), user=ada)
+    talk = talk_in(owui.add_chat(ada), user=ada)
     talk.ask(("show_excalidraw", {"elements": [RECT]}), stop=True)
     (result,) = saved_results(talk.finish())
     assert json.loads(result)["version"] == 1

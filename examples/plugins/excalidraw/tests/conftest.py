@@ -1,5 +1,6 @@
-"""Shared by Excalidraw's tests: a user, a rectangle, and `Talk`, a chat in which the model calls
-the tool as Open-WebUI runs it."""
+"""Shared by Excalidraw's tests: a user, and `Talk`, a chat in which the model calls the tool as
+Open-WebUI runs it. The tests get Talk through the `talk` and `talk_in` fixtures: owpp test
+imports test files with --import-mode=importlib, where they cannot import this module."""
 
 import copy
 import json
@@ -11,11 +12,6 @@ RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 
 # What the tool answers for every call: the function makes the call (tool.py, shared.py).
 PENDING = {"excalidraw_call": "pending"}
 DENIED = "Tool call denied by the user."
-
-
-@pytest.fixture
-def ada(owui):
-    return owui.add_user("Ada")
 
 
 class Talk:
@@ -128,6 +124,21 @@ class Talk:
 
 
 @pytest.fixture
-def talk(owui, plugin, ada):
+def ada(owui):
+    return owui.add_user("Ada")
+
+
+@pytest.fixture
+def talk_in(owui, plugin):
+    """Talk in a chat: `talk_in(chat_id, user=None)`."""
+
+    def make(chat_id: str | None, user=None) -> Talk:
+        return Talk(owui, plugin, chat_id, user=user)
+
+    return make
+
+
+@pytest.fixture
+def talk(owui, talk_in, ada):
     """A saved chat of Ada's, with the model about to answer her first message."""
-    return Talk(owui, plugin, owui.add_chat(ada), user=ada)
+    return talk_in(owui.add_chat(ada), user=ada)

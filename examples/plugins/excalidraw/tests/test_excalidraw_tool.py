@@ -9,7 +9,9 @@ import pytest
 
 from owpp.testing import grants
 
-from .conftest import PENDING, RECT
+RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
+# What the tool answers for every call: the function makes the call (tool.py).
+PENDING = {"excalidraw_call": "pending"}
 
 
 @pytest.fixture
