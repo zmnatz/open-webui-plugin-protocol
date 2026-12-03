@@ -155,8 +155,13 @@ async def _plugin_install_tools(function, overrides: dict) -> None:
         return
     # Imported lazily: these only exist inside Open-WebUI.
     from open_webui.models.tools import ToolForm, ToolMeta, Tools
-    from open_webui.utils.plugin import load_tool_module_by_id, replace_imports
+    from open_webui.utils.plugin import load_tool_module_by_id
     from open_webui.utils.tools import get_tool_specs
+
+    try:
+        from open_webui.utils.plugin import replace_imports as rewrite
+    except ImportError:  # newer Open-WebUI renamed it
+        from open_webui.utils.plugin import upgrade_source as rewrite
 
     wanted = [item["id"] for item in _PLUGIN["tools"]]
     found = {}
@@ -184,7 +189,7 @@ async def _plugin_install_tools(function, overrides: dict) -> None:
             continue
         if item["id"] not in decision.add and item["id"] not in decision.replace:
             continue
-        content = replace_imports(function.content if item["self"] else item["content"])
+        content = rewrite(function.content if item["self"] else item["content"])
         if tool is not None:
             await _plugin_repair_public("tool", item, getattr(tool, "access_grants", None))
             if tool.content == content:
