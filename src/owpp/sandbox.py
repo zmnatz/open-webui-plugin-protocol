@@ -168,15 +168,21 @@ def _source(tree: ast.Module, tools: ast.ClassDef, nested: dict[str, ast.ClassDe
     return source + "".join(f"Tools.{name} = _{name}\n" for name in nested)
 
 
+async def _http_request(*args, **kwargs):
+    """The sandbox's only way to the network. A load never calls it, and the check must not."""
+    raise RuntimeError("owpp check does not send requests")
+
+
 async def _load(source: str, valves: dict, user_valves: dict) -> None:
     async with (
         AsyncMonty() as pool,
-        pool.checkout(limits={"max_feed_duration_secs": 30}) as session,
+        pool.checkout(limits={"max_feed_duration_secs": 10}) as session,
     ):
         await session.feed_run(
             source + "Tools()\n",
             inputs={"__valves__": valves, "__user_valves__": user_valves, "__arguments__": {}},
-            external_lookup={},
+            external_lookup={"http_request": _http_request},
+            print_callback=lambda _stream, _text: None,  # Open-WebUI logs it; here it is noise
         )
 
 

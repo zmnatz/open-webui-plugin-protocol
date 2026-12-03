@@ -6,6 +6,8 @@ owpp check [id ...] [--strict] [--since ref] [--dir FOLDER]
 
 `owpp check` bundles each plugin exactly as [`owpp deploy`](deploy.md) does. Then it compiles the function and each tool that the function embeds. It lists each name that the code uses, but that is not defined or imported where Python looks for it. The cause can be a typo, or a library that the plugin does not `include`. A variable of a different function does not count.
 
+The check also loads each tool in [Open-WebUI's tool sandbox](#tool-sandbox).
+
 With no ids, the command checks every plugin. It reads the files that a `source:` takes from git, so it checks the real upstream code. For where owpp keeps them, see [the `.owpp/` folder](../bundling.md#the-owpp-folder).
 
 The [GitHub Action](../tooling.md#github-action) runs this check before it deploys the plugins folder. It skips the check with `check: "false"`, and when it deploys a build (`from:`).
@@ -75,7 +77,7 @@ A `def` method that blocks (a network call, `time.sleep`) blocks Open-WebUI's ev
 
 Open-WebUI can run each workspace tool in a sandbox (`ENABLE_TOOL_SANDBOX=true`). The sandbox runs the tool in Monty, which supports less Python than CPython. When Monty cannot load a tool, Open-WebUI fails when you save the tool. Then the deploy fails.
 
-The check loads each bundled tool in Monty, in the way that Open-WebUI does. It uses the version of `pydantic-monty` that Open-WebUI pins. The check reads the bundled tool, which is the code that Open-WebUI saves. The bundled tool includes the libraries of the tool and the [runtime](../runtime.md). The check does not load the function, because the sandbox runs only tools.
+The check loads each bundled tool in Monty, in the way that Open-WebUI does. It uses the version of `pydantic-monty` that Open-WebUI pins. The check reads the bundled tool, which is the code that Open-WebUI saves. The bundled tool includes its [libraries](../bundling.md) and the [runtime](../runtime.md). The check does not load the function, because the sandbox runs only tools.
 
 When the load fails, the check writes a `note` with the error of Monty:
 
@@ -85,7 +87,7 @@ note  tool excalidraw: does not load in the tool sandbox: NotImplementedError: T
 
 The sandbox is off by default, and the check cannot tell if your Open-WebUI uses it. Thus the problem is a `note`. A `note` never makes the check fail, also with `--strict`.
 
-The note gives the first error only. The error has no line, because the line is in the bundle, not in your file. Correct the error and run the check again. These are the causes of an error:
+The note gives the first error only. The error has no line, because the line is in the bundle, not in your file. Correct the error. Then run the check again. These are the causes of an error:
 
 - `requirements:` in the header. The sandbox cannot install packages.
 - An `import` of a module that Monty does not have, such as `uuid`, `logging`, `types`, `urllib.parse`, `fastapi`, `aiohttp` or `open_webui`. A submodule such as `collections.abc` does not exist.
@@ -94,7 +96,7 @@ The note gives the first error only. The error has no line, because the line is 
 - A default of a valve or of a tool method that is not a literal. A default can be `Field(...)` with literal arguments.
 - An assignment to `__doc__`. The sandbox reads each docstring from the source.
 
-An `import` in a `try` block with `except ImportError` is fine. An `import` inside a function fails when the tool calls the function, not when Open-WebUI loads the tool. A tool method that is `def` has its own finding ([async def](#async-def)).
+An `import` in a `try` block with `except ImportError` is fine. An `import` inside a tool method fails when the tool calls the method, not when Open-WebUI loads the tool. An `import` inside `__init__` fails when Open-WebUI loads the tool. A tool method that is `def` has its own finding ([async def](#async-def)).
 
 ## Exit status
 

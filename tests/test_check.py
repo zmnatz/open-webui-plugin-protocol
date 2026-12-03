@@ -276,8 +276,10 @@ class TestToolSandbox:
 
     def test_a_library_the_tool_includes_is_part_of_the_tool(self, tmp_path):
         found = self.plugin(tmp_path, include=", include: [chat_data]")
-        (note,) = self.notes(found)
-        assert note.startswith("tool ptool: does not load in the tool sandbox: ")
+        assert self.notes(found) == [
+            "tool ptool: does not load in the tool sandbox: NotImplementedError: "
+            "The monty syntax parser does not yet support class inheritance and metaclasses"
+        ]
 
     def test_the_runtime_in_a_tool_loads_in_the_sandbox(self, tmp_path):
         assert self.notes(self.plugin(tmp_path)) == []

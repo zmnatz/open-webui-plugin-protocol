@@ -4,7 +4,7 @@
 
 ### New Features
 
-- `owpp check` writes a note for each tool that does not load in Open-WebUI's tool sandbox. It loads the bundled tool in Monty (`pydantic-monty`, a new dependency of owpp), as Open-WebUI does, and gives the error. A note never fails the check ([tool sandbox](docs/commands/check.md#tool-sandbox), [#196](https://github.com/zmnatz/open-webui-plugin-protocol/issues/196)).
+- `owpp check` writes a note for each tool that does not load in Open-WebUI's tool sandbox, and never fails the check for it ([tool sandbox](docs/commands/check.md#tool-sandbox), [#196](https://github.com/zmnatz/open-webui-plugin-protocol/issues/196)).
 
 ### Fixes
 

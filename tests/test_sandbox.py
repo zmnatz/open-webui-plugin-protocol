@@ -114,6 +114,14 @@ def test_a_guarded_import_and_an_import_in_a_method_are_fine():
     assert sandbox_problem(code) is None
 
 
+def test_a_tool_may_name_http_request_and_print_while_it_loads(capsys):
+    code = "HTTP = http_request\nprint('loading')\n\n" + tool(
+        "    async def go(self):\n        return 1\n"
+    )
+    assert sandbox_problem(code) is None
+    assert capsys.readouterr().out == ""
+
+
 def test_a_method_written_as_def_is_left_to_the_async_def_check():
     assert sandbox_problem(tool("    def go(self):\n        return 1\n")) is None
 
