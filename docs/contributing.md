@@ -56,7 +56,8 @@ Write the prose in `docs/` in Simplified Technical English. Follow ASD-STE100's 
 7. Update the guide and the changelog.
 8. Check this site: `uv run --group docs python tools/build_docs.py`. A broken link fails the build.
 9. To run the [live suite](testing/live.md#this-repositorys-live-suite) before you push, run `uv run python tools/screenshots/run.py --live`.
-10. Open a pull request into `develop`. Say what changed, why, and which live checks you did.
+10. If you changed `src/owpp/sandbox.py`, run `uv run python tools/check_sandbox_parity.py <open-webui dev checkout>`. It compares the tool sandbox check with Open-WebUI's own loader and must print `0 difference(s)`.
+11. Open a pull request into `develop`. Say what changed, why, and which live checks you did.
 
 The live suite also runs on the pull request.
 
