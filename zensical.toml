@@ -84,6 +84,10 @@ nav = [
     { "Screenshots" = "reference/screenshots.md" },
     { "Taking screenshots" = "screenshots.md" },
   ] },
+  { "Blog" = [
+    { "Overview" = "blog/index.md" },
+    { "Tools and hooks must be async def" = "blog/async-def.md" },
+  ] },
   { "Project" = [
     { "Changelog" = "project/changelog.md" },
     { "Contributing" = "contributing.md" },

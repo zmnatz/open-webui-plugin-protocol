@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.2 (2026-12-03)
+
+### New Features
+
+- `owpp check` warns for a tool method or a function hook written as `def`: Open-WebUI now requires `async def`, and refuses to load the plugin otherwise. For a plugin with a `source:`, it gives a note, which never fails the check ([async def](docs/commands/check.md#async-def), [#191](https://github.com/zmnatz/open-webui-plugin-protocol/issues/191)).
+
+### Fixes
+
+- `owpp create` writes a pipe's `pipes` method as `async def`.
+- Excalidraw example 3.2.1 and Clear thinking tags example 0.2.2: the filter's `outlet` is `async def`, so newer Open-WebUI loads it.
+
 ## 0.9.1 (2026-12-03)
 
 ### Fixes

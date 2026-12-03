@@ -92,7 +92,7 @@ class Filter:
         )
         return True
 
-    def outlet(
+    async def outlet(
         self, body: dict[str, Any], __user__: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         if (

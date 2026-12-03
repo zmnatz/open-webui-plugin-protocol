@@ -8,6 +8,9 @@ Both are about what the people using the plugin see:
   mystery setting.
 - **Tools.** Open-WebUI builds the tool spec the model reads from each method's type hints and
   its docstring's `:param name:` lines, so a method without them gives the model a poor spec.
+- **async def.** Open-WebUI requires tool methods and function hooks to be `async def`
+  (open-webui#35240). Newer builds rewrite most plain `def` ones on load, builds before that
+  rewrite refuse them, and a decorated method is never rewritten.
 
 And two about the files becoming one module when bundled (docs/bundling.md):
 
@@ -30,6 +33,12 @@ from .libraries import exports
 from .manifest import read_manifest, read_text
 
 SOURCE_FILES = ("function.py", "tool.py", "shared.py")
+
+# The function classes Open-WebUI loads, and the hooks it calls on them (utils/plugin.py
+# FUNCTION_HOOKS). In `Tools`, every method whose name does not start with `_` is called.
+FUNCTION_CLASSES = ("Pipe", "Filter", "Action", "Event")
+FUNCTION_HOOKS = ("pipe", "pipes", "inlet", "request", "outlet", "stream", "action", "event")
+NOT_ASYNC = "is def: Open-WebUI requires async def for tool methods and function hooks"
 
 
 @dataclass(frozen=True)
@@ -111,6 +120,25 @@ def _lint_tool_method(method: ast.FunctionDef | ast.AsyncFunctionDef, file: str)
     return findings
 
 
+def sync_entry_points(tree: ast.Module) -> list[tuple[int, str]]:
+    """The tool methods and function hooks written as plain `def`, as (line, `Class.method()`).
+    Only module-level classes count: Open-WebUI looks for `Tools`, `Filter`, ... on the module."""
+    found = []
+    for cls in tree.body:
+        if not isinstance(cls, ast.ClassDef):
+            continue
+        if cls.name == "Tools":
+            called = [m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name[0] != "_"]
+        elif cls.name in FUNCTION_CLASSES:
+            called = [
+                m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name in FUNCTION_HOOKS
+            ]
+        else:
+            continue
+        found += [(m.lineno, f"{cls.name}.{m.name}()") for m in called]
+    return found
+
+
 def lint_source(path: Path, shown: str | None = None) -> list[Finding]:
     file = shown or path.name
     try:
@@ -127,6 +155,9 @@ def lint_source(path: Path, shown: str | None = None) -> list[Finding]:
                     method, (ast.FunctionDef, ast.AsyncFunctionDef)
                 ) and not method.name.startswith("_"):
                     findings += _lint_tool_method(method, file)
+    findings += [
+        Finding(file, line, f"{name} {NOT_ASYNC}") for line, name in sync_entry_points(tree)
+    ]
     return sorted(findings, key=lambda f: (f.file, f.line))
 
 
