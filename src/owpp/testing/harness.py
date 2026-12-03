@@ -433,13 +433,13 @@ class LoadedPlugin:
         model: str = "mock-model",
         **kwargs,
     ):
-        """Call a method of the function as Open-WebUI does: `inlet`, `outlet` and `stream`
-        through its `process_filter_function`, `action` through its `chat_action` (a button's
-        id as `__id__=`), `pipe` through its `generate_function_chat_completion` (what the chat
-        gets back). Any other method is called directly, with the stored valves applied and the
-        `__name__` arguments it takes, from the list Open-WebUI's chat middleware gives. For
-        the whole chat pipeline, use `owui.send()`."""
-        if method in ("inlet", "outlet", "stream"):
+        """Call a method of the function as Open-WebUI does: `inlet`, `request`, `outlet` and
+        `stream` through its `process_filter_function`, `action` through its `chat_action` (a
+        button's id as `__id__=`), `pipe` through its `generate_function_chat_completion` (what
+        the chat gets back). Any other method is called directly, with the stored valves applied
+        and the `__name__` arguments it takes, from the list Open-WebUI's chat middleware gives.
+        For the whole chat pipeline, use `owui.send()`."""
+        if method in ("inlet", "request", "outlet", "stream"):
             (body,) = args
             return self._filter(method, body, user, chat_id, model)
         if method == "action":

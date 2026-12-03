@@ -10,6 +10,7 @@
 ### Fixes
 
 - The plugin runtime in a tool loads in Open-WebUI's tool sandbox. Before, every tool with the runtime failed to save with `No module named 'logging'`, because the runtime imported `logging` and `types`.
+- The test harness runs a filter's `request` hook through Open-WebUI's `process_filter_function`, as it runs `inlet` and `outlet`: `plugin.call("request", body)` now gives the hook the user's valves in `__user__["valves"]` ([the test harness](docs/testing/harness.md#calling-the-plugin)).
 
 ## 0.9.2 (2026-12-03)
 
