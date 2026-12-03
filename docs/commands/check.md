@@ -37,19 +37,38 @@ The check warns about these:
 
 - A valve with no `description`. The admin UI shows each valve with its description.
 - A tool method with no docstring, a parameter with no type hint, or a parameter with no `:param name:` line in the docstring. Open-WebUI builds the tool spec for the model from these. The check ignores injected parameters such as `__user__` and `__metadata__`.
+- A tool method or a function hook written as `def`, not `async def` ([async def](#async-def)).
 - A name that the plugin defines and that a library in its bundle also defines. The bundle is one module, so the plugin's definition replaces the library's.
 - In a plugin with a `shared.py`, a `from __future__` line that is not in all of `shared.py`, `function.py` and `tool.py`. In a bundle, these lines move to the top, so they apply to the other files too.
 - A deprecated `{{file:NAME}}` ([bundling](../bundling.md#filename-deprecated)).
 - A `CHANGELOG.md` with no entry for the current version of the function ([`CHANGELOG.md`](version.md#changelogmd)).
 - A `plugin.yaml` with no `protocol:` key ([upgrading](../upgrading.md)).
 
-The warnings about code come from the plugin's own files: `function.py`, `tool.py`, `shared.py`, or a loose `<id>.py`. They give the real file and line. A plugin with a `source:` gets no warnings about code, because upstream code is not yours to correct.
+The warnings about code come from the plugin's own files: `function.py`, `tool.py`, `shared.py`, or a loose `<id>.py`. They give the real file and line. A plugin with a `source:` gets no warnings about code, because upstream code is not yours to correct. It gets a note for a method that is not `async def`.
 
 The check writes a `note` for these:
 
 - A manifest with an older [protocol version](../plugin-format.md#protocol). The note names [`owpp migrate`](migrate.md).
 - A place where the plugin serves people who are not signed in: a `public` mount, or `static: {access: public}`.
 - A mount whose access the code computes, so the check cannot tell if it is public.
+- In a plugin with a `source:`, a tool method or a function hook written as `def` ([async def](#async-def)).
+
+## async def
+
+Open-WebUI requires `async def` for each tool method and each function hook ([open-webui#35240](https://github.com/open-webui/open-webui/pull/35240)). It refuses to load a plugin with a `def` one, with HTTP 400: `Methods must be defined with async def`.
+
+The check looks at these methods, in a class at the top of the module:
+
+| Class | Methods |
+| --- | --- |
+| `Tools` | Each method whose name does not start with `_` |
+| `Pipe`, `Filter`, `Action`, `Event` | `pipe`, `pipes`, `inlet`, `request`, `outlet`, `stream`, `action`, `event` |
+
+Newer Open-WebUI changes most `def` methods to `async def` when it loads the plugin. It does not change a method with a decorator, or a method that the plugin calls as `self.name()`. Open-WebUI builds between the two changes refuse every `def` method. Thus write each of these methods as `async def`.
+
+A `def` method that blocks (a network call, `time.sleep`) blocks Open-WebUI's event loop when it becomes `async def`. Move the blocking call into `await asyncio.to_thread(...)`.
+
+`owpp test` cannot find this problem. Its harness runs Open-WebUI v0.13.5, which still accepts `def` methods.
 
 ## Exit status
 

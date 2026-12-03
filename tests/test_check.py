@@ -191,6 +191,30 @@ def test_a_plugin_taken_whole_from_git_is_checked_in_its_upstream_folder(tmp_pat
     assert "env   GREETING (default hello)" in found
 
 
+def test_upstream_code_with_a_def_hook_is_noted_and_never_fails(tmp_path):
+    """Code from a `source:` is not linted, but a hook Open-WebUI may refuse to load is noted.
+
+    By hand: point a plugin's `source:` at code whose `Filter.inlet` is `def`, and run
+    `owpp check --strict`: it prints a note for `Filter.inlet()` and exits 0."""
+    url, sha = "https://example.com/owner/repo.git", "a" * 40
+    write_tree(
+        tmp_path / "p",
+        {
+            "plugin.yaml": f'protocol: "0.7"\nsource: {{git: {url}, ref: {sha}, path: up, plugin: true}}\n'
+        },
+    )
+    upstream = {
+        "up/plugin.yaml": 'protocol: "0.7"\nfunction:\n  title: T\n',
+        "up/function.py": "class Filter:\n    def inlet(self, body):\n        return body\n",
+    }
+    found = list(check_plugins(tmp_path, FakeRepo(url, upstream).sources()))
+    notes = [f.message for f in found if f.kind == "note"]
+    assert notes == [
+        "p: Filter.inlet() is def: Open-WebUI requires async def for tool methods and function hooks"
+    ]
+    assert not failed(found, strict=True)
+
+
 class TestCheckProtocol:
     """A missing protocol is a warning (0.1 plugins predate the key); an older one is a note."""
 

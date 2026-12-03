@@ -74,11 +74,11 @@ class TestTools:
         assert messages(found) == ["tool method go() has no docstring: it is what the model reads"]
 
     def test_an_untyped_parameter(self, tmp_path):
-        code = 'class Tools:\n    def go(self, x):\n        """Go.\n\n        :param x: The thing.\n        """\n'
+        code = 'class Tools:\n    async def go(self, x):\n        """Go.\n\n        :param x: The thing.\n        """\n'
         assert messages(lint(tmp_path, code)) == ["go(): parameter x has no type hint"]
 
     def test_an_undescribed_parameter(self, tmp_path):
-        code = 'class Tools:\n    def go(self, x: int, y: int):\n        """Go.\n\n        :param x: The thing.\n        """\n'
+        code = 'class Tools:\n    async def go(self, x: int, y: int):\n        """Go.\n\n        :param x: The thing.\n        """\n'
         assert messages(lint(tmp_path, code)) == [
             "go(): parameter y is not described (`:param y:` in the docstring)"
         ]
@@ -96,7 +96,53 @@ class TestTools:
         assert lint(tmp_path, code) == []
 
     def test_a_function_class_is_not_a_tool(self, tmp_path):
-        assert lint(tmp_path, "class Filter:\n    def inlet(self, body):\n        pass\n") == []
+        code = "class Filter:\n    async def inlet(self, body):\n        pass\n"
+        assert lint(tmp_path, code) == []
+
+
+class TestAsync:
+    """Open-WebUI requires async def for tool methods and function hooks (open-webui#35240)."""
+
+    WHY = "is def: Open-WebUI requires async def for tool methods and function hooks"
+
+    def test_a_tool_method_written_with_def_is_flagged(self, tmp_path):
+        code = 'class Tools:\n    def go(self):\n        """Go."""\n'
+        found = lint(tmp_path, code, "tool.py")
+        assert [(f.line, f.message) for f in found] == [(2, f"Tools.go() {self.WHY}")]
+
+    @pytest.mark.parametrize(
+        ("cls", "hook"),
+        [
+            ("Filter", "inlet"),
+            ("Filter", "outlet"),
+            ("Filter", "stream"),
+            ("Pipe", "pipe"),
+            ("Pipe", "pipes"),
+            ("Action", "action"),
+            ("Event", "event"),
+        ],
+    )
+    def test_a_function_hook_written_with_def_is_flagged(self, tmp_path, cls, hook):
+        found = lint(tmp_path, f"class {cls}:\n    def {hook}(self, body):\n        return body\n")
+        assert messages(found) == [f"{cls}.{hook}() {self.WHY}"]
+
+    def test_async_private_helper_and_nested_methods_pass(self, tmp_path):
+        code = (
+            "class Tools:\n"
+            "    def __init__(self):\n        pass\n"
+            "    def _helper(self):\n        pass\n"
+            '    async def go(self):\n        """Go."""\n'
+            "class Filter:\n"
+            "    def helper(self):\n        pass\n"
+            "    async def inlet(self, body):\n        return body\n"
+            "class Other:\n"
+            "    def inlet(self, body):\n        return body\n"
+        )
+        assert lint(tmp_path, code) == []
+
+    def test_only_the_classes_open_webui_loads_count_not_nested_ones(self, tmp_path):
+        code = "def make():\n    class Filter:\n        def inlet(self, body):\n            return body\n"
+        assert lint(tmp_path, code) == []
 
 
 class TestPlugins:
@@ -108,7 +154,7 @@ class TestPlugins:
             {
                 "plugin.yaml": "function:\n  title: T\n",
                 "function.py": self.BAD,
-                "tool.py": "class Tools:\n    def go(self, x):\n        pass\n",
+                "tool.py": "class Tools:\n    async def go(self, x):\n        pass\n",
             },
         )
         assert [str(f) for f in lint_plugin(tmp_path / "p", "p")] == [

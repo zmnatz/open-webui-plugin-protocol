@@ -506,7 +506,7 @@ def _models_literal(spec: PluginSpec) -> str:
 
 def _pipe_body(spec: PluginSpec) -> list[str]:
     out = [
-        "    def pipes(self):",
+        "    async def pipes(self):",
         '        """The models this pipe adds. Each appears as "<function id>.<id>"."""',
         f"        return [{_models_literal(spec)}]",
         "",

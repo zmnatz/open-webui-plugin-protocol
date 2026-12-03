@@ -41,7 +41,7 @@ class Filter:
     def __init__(self):
         self.valves = self.Valves()
 
-    def outlet(self, body: dict) -> dict:
+    async def outlet(self, body: dict) -> dict:
         for message in body.get("messages", []):
             message["content"] = message["content"].upper()
         return body
