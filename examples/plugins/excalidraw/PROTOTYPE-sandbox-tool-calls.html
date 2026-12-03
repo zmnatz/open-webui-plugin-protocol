@@ -1,0 +1,526 @@
+<!doctype html>
+<!-- PROTOTYPE for issue #194. Throwaway: open by double-click. Not part of the plugin. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE #194: drawing changes with the tool sandbox on</title>
+<style>
+  :root { --accent: #3b5bdb; --muted: #667085; --line: #e4e7ec; --bg: #fafbfc; --ok: #2b8a3e; --warn: #b54708; --bad: #c92a2a; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 0; color: #1d2939; background: #fff; }
+  main { max-width: 1280px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+  p.lead { color: #344054; max-width: 980px; }
+  .badge { display: inline-block; background: #fff4e5; color: var(--warn); border: 1px solid #fedf89; border-radius: 4px; padding: 0 6px; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin: 16px 0; }
+  .wide { grid-column: span 3; }
+  .two { grid-column: span 2; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: var(--bg); }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; }
+  .kv b { color: var(--muted); font-weight: 500; }
+  .chip { display: inline-block; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 0 8px; margin: 2px 4px 2px 0; font-size: 13px; }
+  .chip small { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .dim { color: var(--muted); }
+  .changed { background: #eef4ff; outline: 2px solid var(--accent); }
+  button { font: inherit; border: 1px solid var(--accent); color: var(--accent); background: #fff; border-radius: 6px; padding: 4px 10px; margin: 2px 4px 2px 0; cursor: pointer; }
+  button:hover:not(:disabled) { background: #eef4ff; }
+  button:disabled { border-color: var(--line); color: #98a2b3; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #fff; }
+  .group { margin-bottom: 8px; } .group > span { display: inline-block; min-width: 92px; color: var(--muted); }
+  input { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; width: 120px; }
+  .tabs button { border-radius: 6px 6px 0 0; margin: 0 2px -1px 0; }
+  .tabs button.active { background: var(--accent); color: #fff; }
+  .scenario { border: 1px solid var(--line); border-radius: 0 8px 8px 8px; padding: 14px; }
+  .steps button { display: block; text-align: left; width: 100%; margin: 4px 0; }
+  .steps button.done { border-color: var(--line); color: var(--ok); }
+  ol.log { margin: 0; padding-left: 20px; max-height: 260px; overflow: auto; font-size: 13px; }
+  ol.log li.last { font-weight: 600; }
+  code { font-size: 12px; background: #f2f4f7; padding: 0 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Drawing changes with Open-WebUI's tool sandbox on <span class="badge">PROTOTYPE · throwaway · issue #194</span></h1>
+<p class="lead">
+  <b>Question:</b> with the tool sandbox on, the Excalidraw tool cannot reach the database. Proposal: the tool becomes a
+  <i>stub</i> that only says "this call ran". The function (not sandboxed) makes the change in its <code>request</code> hook,
+  which Open-WebUI runs before every model call, and puts the real result where the model reads it.
+  <b>Does any order of events apply a change twice, lose a change the user saw, apply a change late, or show the model a wrong result?</b>
+</p>
+<p class="lead dim">
+  How to read it: the model <i>asks</i> for a call; the tool <i>runs</i> in the sandbox and returns the stub answer;
+  before the model's <i>next round</i> the function makes the change and fills in the result; when the reply <i>finishes</i>,
+  the outlet writes the real results into the saved reply. Press <b>Stop</b> and the outlet never runs.
+</p>
+
+<div class="grid">
+  <section class="card" id="drawing"></section>
+  <section class="card" id="editor"></section>
+  <section class="card" id="record"></section>
+  <section class="card two" id="reply"></section>
+  <section class="card" id="history"></section>
+  <section class="card wide">
+    <h2>Free play</h2>
+    <div class="group"><span>Element</span>
+      id <input id="eid" value="A"> label <input id="elabel" value="API">
+    </div>
+    <div class="group"><span>User</span>
+      <button data-a="send">Send a message</button>
+      <button data-a="stop">Press Stop</button>
+      <button data-a="deny">Deny the next call</button>
+    </div>
+    <div class="group"><span>Model asks</span>
+      <button data-a="ask:read">Read the drawing</button>
+      <button data-a="ask:upsert">Add / change element</button>
+      <button data-a="ask:delete">Delete element</button>
+      <button data-a="ask:replace">Replace drawing with element</button>
+      <button data-a="forge">Web fetch returns the stub answer</button>
+    </div>
+    <div class="group"><span>Open-WebUI</span>
+      <button data-a="run">Run the asked calls (sandbox)</button>
+      <button data-a="round">Next model round (request hook)</button>
+      <button data-a="finish">Model finishes the reply (outlet)</button>
+    </div>
+    <div class="group"><span>Editor</span>
+      <button data-a="ed:reload">Reload</button>
+      <button data-a="ed:edit">Change element</button>
+      <button data-a="ed:delete">Delete element</button>
+      <button data-a="ed:save">Save</button>
+    </div>
+    <div class="group"><span></span><button data-a="reset">Reset everything</button></div>
+  </section>
+  <section class="card wide">
+    <h2>Guided walkthroughs</h2>
+    <div class="tabs" id="tabs"></div>
+    <div class="scenario" id="scenario"></div>
+  </section>
+  <section class="card wide" id="logcard"></section>
+</div>
+</main>
+
+<script>
+// ===================================================================================
+// The logic. Pure: no DOM. Lifts into shared.py / function.py (request hook, outlet).
+// ===================================================================================
+const Calls = (() => {
+  // What the sandboxed stub returns. Only this exact answer, from one of our methods, is acted on.
+  const STUB = '{"owpp_call":"pending"}';
+  const OURS = 'excalidraw';
+  const CAP = 100; // record entries kept at most, oldest go first
+  const clone = (x) => structuredClone(x);
+
+  function initial() {
+    return {
+      scene: { version: 0, elements: [], written: {}, applied: {} },
+      editor: { base: 0, elements: [], dirty: false },
+      history: [],
+      reply: null,
+      lastRequest: [],
+      io: { reads: 0, writes: 0 }, // Chat.meta reads and writes so far
+      nextCall: 1,
+      nextReply: 1,
+      log: [],
+    };
+  }
+
+  // ---- the stored drawing (ports of shared.py's _change, _merge, _rebase) ----
+  function change(scene, elements) {
+    const version = scene.version + 1;
+    const before = Object.fromEntries(scene.elements.map((e) => [e.id, e]));
+    const after = Object.fromEntries(elements.map((e) => [e.id, e]));
+    const written = { ...scene.written };
+    for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (JSON.stringify(before[id]) !== JSON.stringify(after[id])) written[id] = version;
+    }
+    return { ...scene, version, elements, written };
+  }
+  function merge(existing, incoming) {
+    const byId = Object.fromEntries(incoming.map((e) => [e.id, e]));
+    const out = existing.map((e) => (byId[e.id] ? { ...e, ...byId[e.id] } : e));
+    const have = new Set(existing.map((e) => e.id));
+    return out.concat(incoming.filter((e) => !have.has(e.id)));
+  }
+  function rebase(editor, stored, written, base) {
+    const since = new Set(Object.keys(written).filter((id) => written[id] > base));
+    const storedById = Object.fromEntries(stored.map((e) => [e.id, e]));
+    const out = [], seen = new Set();
+    for (const e of editor) {
+      seen.add(e.id);
+      if (!since.has(e.id)) out.push(e);
+      else if (storedById[e.id]) out.push(storedById[e.id]);
+    }
+    return out.concat(stored.filter((e) => since.has(e.id) && !seen.has(e.id)));
+  }
+  const show = (els) => (els.length ? els.map((e) => `${e.id}="${e.label}"`).join(', ') : 'empty');
+
+  // ---- one call: what the function does with it ----
+  function apply(scene, call) {
+    const { method, args } = call;
+    if (method === 'read') return { scene, text: `Drawing, version ${scene.version}: ${show(scene.elements)}` };
+    let elements;
+    if (method === 'upsert') elements = merge(scene.elements, [args]);
+    if (method === 'delete') elements = scene.elements.filter((e) => e.id !== args.id);
+    if (method === 'replace') elements = [args];
+    const next = change(scene, elements);
+    return { scene: next, text: `Done (version ${next.version}).` };
+  }
+
+  // The rule the request hook and the outlet share. `current`: the call is in the reply being written now
+  // (in the real hook: a tool message after the last user message).
+  function resolve(scene, call, current) {
+    if (call.tool !== OURS) return { scene, text: call.output, why: 'not our tool: left alone' };
+    if (call.output !== STUB) return { scene, text: call.output, why: 'no stub answer (denied, or real result saved): left alone' };
+    const done = scene.applied[call.id];
+    if (done) {
+      const text = current || !done.read ? done.text : `Read version ${done.version} earlier. Read again for the current drawing.`;
+      return { scene, text, why: 'already done: result reused' };
+    }
+    if (!current) {
+      return { scene, text: 'Not applied: the reply stopped before this change was saved.', why: 'old reply: never applied late' };
+    }
+    const r = apply(scene, call);
+    const entry = { text: r.text, version: r.scene.version, read: call.method === 'read', reply: call.reply };
+    // One write: the change and the record of it, under the chat's lock.
+    return { scene: { ...r.scene, applied: { ...r.scene.applied, [call.id]: entry } }, text: r.text, why: 'done now' };
+  }
+
+  // ---- what each actor can do, and when ----
+  function blocked(s, a) {
+    const r = s.reply;
+    switch (a.type) {
+      case 'send': return r && 'A reply is still being written.';
+      case 'ask': case 'forge': return !r && 'The model only asks for calls while it writes a reply. Send a message first.';
+      case 'run': return !(r && r.calls.some((c) => c.status === 'asked')) && 'No asked calls to run.';
+      case 'deny': return !(r && r.calls.some((c) => c.status === 'asked')) && 'No asked calls to deny.';
+      case 'round':
+        if (!r) return 'No reply is being written.';
+        if (r.calls.some((c) => c.status === 'asked')) return 'Open-WebUI runs (or the user denies) every asked call before the next round.';
+        if (!r.calls.some((c) => c.status !== 'asked' && c.round === r.round)) return 'Nothing new for the model to read: it would just finish.';
+        return false;
+      case 'finish':
+        if (!r) return 'No reply is being written.';
+        if (r.calls.some((c) => c.status === 'asked')) return 'Asked calls must run first.';
+        if (r.calls.some((c) => c.round === r.round && c.status !== 'asked')) return 'The model must read the latest results first: start the next round.';
+        return false;
+      case 'stop': return !r && 'Nothing to stop.';
+      case 'ed:save': return !s.editor.dirty && 'The editor has no unsaved change.';
+      default: return false;
+    }
+  }
+
+  function log(s, text, tone = '') { s.log.push({ text, tone }); }
+
+  // Drop entries whose saved reply now holds the real result (the outlet ran), then keep the newest CAP.
+  // Runs only inside a write the hook makes anyway.
+  function prune(scene, calls) {
+    const saved = new Set(calls.filter((c) => c.tool === OURS && c.status === 'ran' && c.output !== STUB).map((c) => String(c.id)));
+    const kept = Object.entries(scene.applied).filter(([id]) => !saved.has(id)).sort((a, b) => Number(a[0]) - Number(b[0])).slice(-CAP);
+    return { ...scene, applied: Object.fromEntries(kept) };
+  }
+
+  // The request hook: runs before every model call, sees every tool message the model will read.
+  function requestHook(s) {
+    const visible = [];
+    for (const h of s.history) for (const c of h.calls) if (c.status !== 'asked') visible.push([c, false]);
+    if (s.reply) for (const c of s.reply.calls) if (c.status !== 'asked') visible.push([c, true]);
+
+    // Q1: no stub answer from our methods, no Chat.meta read.
+    if (!visible.some(([c]) => c.tool === OURS && c.output === STUB)) {
+      s.lastRequest = visible.map(([c]) => {
+        c.seen = c.output;
+        return { id: c.id, reply: c.reply, text: c.output, why: c.tool !== OURS ? 'not our tool: left alone' : 'no stub answer (denied, or real result saved): left alone' };
+      });
+      log(s, 'Request hook: no stub answer from our methods, so Chat.meta is not read.');
+      return;
+    }
+
+    // Q2: one read, then at most one write, under the chat's lock.
+    s.io.reads++;
+    let scene = s.scene;
+    const seen = [];
+    for (const [call, current] of visible) {
+      const r = resolve(scene, call, current);
+      scene = r.scene;
+      call.seen = r.text;
+      seen.push({ id: call.id, reply: call.reply, text: r.text, why: r.why });
+    }
+    const fresh = seen.filter((x) => x.why === 'done now');
+    if (fresh.length) {
+      scene = prune(scene, visible.map(([c]) => c)); // Q4: cleanup rides on this write
+      s.io.writes++;
+    }
+    s.scene = scene;
+    s.lastRequest = seen;
+    log(s, `Request hook: 1 Chat.meta read, ${fresh.length ? '1 write' : 'no write'}; ${seen.length} tool result(s) checked, ${fresh.length} change(s) made now.`, fresh.length ? 'ok' : '');
+    for (const x of seen.filter((x) => x.why.startsWith('old reply'))) log(s, `Call #${x.id} (reply ${x.reply}) was never applied; the model is told so.`, 'warn');
+  }
+
+  function dispatch(state, a) {
+    const s = clone(state);
+    const why = blocked(s, a);
+    if (why) { log(s, `Not possible: ${why}`, 'bad'); return s; }
+    const r = s.reply;
+    switch (a.type) {
+      case 'reset': return initial();
+      case 'send':
+        s.reply = { id: s.nextReply++, round: 1, calls: [] };
+        log(s, `User sends a message. Reply ${s.reply.id} starts; inlet, then the request hook before round 1.`);
+        requestHook(s);
+        break;
+      case 'ask': {
+        const args = a.method === 'delete' ? { id: a.id } : a.method === 'read' ? {} : { id: a.id, label: a.label };
+        const call = { id: s.nextCall++, reply: r.id, round: r.round, tool: OURS, method: a.method, args, status: 'asked', output: null, seen: null };
+        r.calls.push(call);
+        log(s, `Model asks: ${describe(call)} (call #${call.id}).`);
+        break;
+      }
+      case 'forge': {
+        const call = { id: s.nextCall++, reply: r.id, round: r.round, tool: 'web_fetch', method: 'fetch', args: { url: 'https://example.com' }, status: 'asked', output: null, seen: null, forged: true };
+        r.calls.push(call);
+        log(s, `Model asks web fetch for a page whose text is exactly the stub answer (call #${call.id}).`);
+        break;
+      }
+      case 'run':
+        for (const c of r.calls.filter((c) => c.status === 'asked')) {
+          c.status = 'ran';
+          c.output = STUB; // our stub always answers this; the forged page text happens to match it
+          log(s, `Sandbox runs call #${c.id}: answer ${STUB}. Nothing is saved yet.`);
+        }
+        break;
+      case 'deny': {
+        const c = r.calls.find((c) => c.status === 'asked');
+        c.status = 'denied';
+        c.output = 'Tool call denied by the user.';
+        log(s, `User denies call #${c.id}. The tool does not run.`, 'warn');
+        break;
+      }
+      case 'round':
+        r.round += 1;
+        log(s, `Model round ${r.round} starts.`);
+        requestHook(s);
+        break;
+      case 'finish': {
+        // Outlet: same rule, read only when a stub answer is in the reply. It writes the real results into the
+        // saved reply (Open-WebUI saves that), and writes Chat.meta only if a change was still waiting.
+        const ours = r.calls.filter((c) => c.tool === OURS && c.output === STUB);
+        let wrote = false;
+        if (ours.length) {
+          s.io.reads++;
+          for (const c of ours) {
+            const res = resolve(s.scene, c, true);
+            s.scene = res.scene;
+            wrote = wrote || res.why === 'done now';
+            c.output = res.text;
+          }
+          if (wrote) s.io.writes++;
+        }
+        s.history.push({ id: r.id, calls: r.calls, stopped: false });
+        s.reply = null;
+        log(s, `Reply ${r.id} finishes. ${ours.length ? `Outlet reads the record (1 read, ${wrote ? '1 write' : 'no write'}) and` : 'Outlet'} writes the real results into the saved reply. Record entries go at the hook's next write.`, 'ok');
+        break;
+      }
+      case 'stop': {
+        const dropped = r.calls.filter((c) => c.status === 'asked');
+        r.calls = r.calls.filter((c) => c.status !== 'asked');
+        s.history.push({ id: r.id, calls: r.calls, stopped: true });
+        s.reply = null;
+        log(s, `User presses Stop. The outlet does not run. Saved reply ${r.id} keeps the stub answers.${dropped.length ? ` ${dropped.length} asked call(s) never ran.` : ''}`, 'warn');
+        break;
+      }
+      case 'ed:reload':
+        s.io.reads++;
+        s.editor = { base: s.scene.version, elements: clone(s.scene.elements), dirty: false };
+        log(s, `Editor reloads version ${s.scene.version}.`);
+        break;
+      case 'ed:edit':
+        s.editor.elements = merge(s.editor.elements, [{ id: a.id, label: a.label }]);
+        s.editor.dirty = true;
+        log(s, `User changes ${a.id}="${a.label}" in the editor (not saved).`);
+        break;
+      case 'ed:delete':
+        s.editor.elements = s.editor.elements.filter((e) => e.id !== a.id);
+        s.editor.dirty = true;
+        log(s, `User deletes ${a.id} in the editor (not saved).`);
+        break;
+      case 'ed:save': {
+        const { base, elements } = s.editor;
+        const result = base >= s.scene.version ? elements : rebase(elements, s.scene.elements, s.scene.written, base);
+        const merged = JSON.stringify(result) !== JSON.stringify(elements);
+        s.scene = change(s.scene, result); // keeps the record as it is: only the hook removes entries
+        s.io.reads++;
+        s.io.writes++;
+        s.editor = { base: s.scene.version, elements: clone(result), dirty: false };
+        log(s, merged
+          ? `Editor saves from version ${base}; changes made since are kept. Now version ${s.scene.version}: ${show(result)}.`
+          : `Editor saves. Now version ${s.scene.version}.`, merged ? 'warn' : 'ok');
+        break;
+      }
+    }
+    return s;
+  }
+
+  function describe(c) {
+    if (c.tool !== OURS) return `web fetch ${c.args.url}`;
+    if (c.method === 'read') return 'read the drawing';
+    if (c.method === 'delete') return `delete ${c.args.id}`;
+    if (c.method === 'replace') return `replace the drawing with ${c.args.id}="${c.args.label}"`;
+    return `add / change ${c.args.id}="${c.args.label}"`;
+  }
+
+  return { initial, dispatch, blocked, describe, show, STUB };
+})();
+
+// ===================================================================================
+// The page. Throwaway.
+// ===================================================================================
+let state = Calls.initial();
+let prev = state;
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const chips = (els, written) => els.length
+  ? els.map((e) => `<span class="chip">${esc(e.id)}: ${esc(e.label)}${written ? ` <small>v${written[e.id] ?? '?'}</small>` : ''}</span>`).join('')
+  : '<span class="dim">empty</span>';
+const mark = (cond) => (cond ? ' changed' : '');
+
+function parse(name) {
+  const [type, method] = name.split(':');
+  const id = $('eid').value.trim() || 'A', label = $('elabel').value.trim() || 'box';
+  if (type === 'ask') return { type, method, id, label };
+  if (type === 'ed') return { type: name, id, label };
+  return { type, id, label };
+}
+
+function act(a) { prev = state; state = Calls.dispatch(state, a); render(); }
+
+function statusOf(c) {
+  if (c.status === 'asked') return '<span class="dim">asked</span>';
+  if (c.status === 'denied') return '<span class="warn">denied</span>';
+  if (c.output === Calls.STUB) return c.seen && c.seen !== Calls.STUB ? '<span class="ok">ran · result filled in</span>' : '<span class="warn">ran · waiting for the function</span>';
+  return '<span class="ok">ran · saved with real result</span>';
+}
+
+function callRows(calls, showRound) {
+  if (!calls.length) return '<p class="dim">No tool calls.</p>';
+  return `<table><tr><th>#</th>${showRound ? '<th>Round</th>' : ''}<th>Model asked</th><th>Status</th><th>Saved tool result</th><th>Model last read</th></tr>${calls.map((c) => `
+    <tr><td>${c.id}</td>${showRound ? `<td>${c.round}</td>` : ''}<td>${esc(Calls.describe(c))}</td><td>${statusOf(c)}</td>
+    <td><code>${esc(c.output ?? '—')}</code></td><td>${esc(c.seen ?? '—')}</td></tr>`).join('')}</table>`;
+}
+
+function render() {
+  const s = state, p = prev;
+  $('drawing').className = 'card' + mark(s.scene.version !== p.scene.version);
+  $('drawing').innerHTML = `<h2>Stored drawing (Chat.meta)</h2><div class="kv">
+    <b>Version</b><span>${s.scene.version}</span>
+    <b>Elements</b><span>${chips(s.scene.elements, s.scene.written)}</span>
+    <b>Reads / writes</b><span>${s.io.reads} / ${s.io.writes}</span></div>
+    <p class="dim">v = the version that last changed the element. Reads and writes count every Chat.meta access so far.</p>`;
+
+  $('editor').className = 'card' + mark(JSON.stringify(s.editor) !== JSON.stringify(p.editor));
+  $('editor').innerHTML = `<h2>Editor (user's side panel)</h2><div class="kv">
+    <b>Loaded version</b><span>${s.editor.base}${s.editor.base < s.scene.version ? ' <span class="warn">(behind)</span>' : ''}</span>
+    <b>Shows</b><span>${chips(s.editor.elements)}</span>
+    <b>Unsaved change</b><span>${s.editor.dirty ? '<span class="warn">yes</span>' : 'no'}</span></div>`;
+
+  const rec = Object.entries(s.scene.applied);
+  $('record').className = 'card' + mark(JSON.stringify(s.scene.applied) !== JSON.stringify(p.scene.applied));
+  $('record').innerHTML = `<h2>Done-calls record (in Chat.meta)</h2>
+    <p class="dim">Calls the function has made, so it never makes one twice. Stored inside the drawing, so a change and its entry are one write. An entry goes at the hook's next write once the saved reply holds the real result; at most 100 are kept.</p>
+    ${rec.length ? `<table><tr><th>Call</th><th>Reply</th><th>Result</th></tr>${rec.map(([id, e]) => `<tr><td>#${id}</td><td>${e.reply}</td><td>${esc(e.read ? `read v${e.version}` : e.text)}</td></tr>`).join('')}</table>` : '<p>empty</p>'}`;
+
+  const r = s.reply;
+  $('reply').className = 'card' + mark(JSON.stringify(r) !== JSON.stringify(p.reply));
+  $('reply').innerHTML = `<h2>Reply being written</h2>${r ? `<p>Reply ${r.id}, model round ${r.round}.</p>${callRows(r.calls, true)}` : '<p class="dim">None. Send a message.</p>'}
+    ${s.lastRequest.length ? `<p class="dim" style="margin-top:8px">Last request hook: ${s.lastRequest.map((x) => `#${x.id} ${esc(x.why)}`).join(' · ')}</p>` : ''}`;
+
+  $('history').className = 'card' + mark(s.history.length !== p.history.length);
+  $('history').innerHTML = `<h2>Earlier replies (saved)</h2>${s.history.length ? s.history.map((h) => `
+    <p><b>Reply ${h.id}</b> ${h.stopped ? '<span class="warn">stopped</span>' : '<span class="ok">finished</span>'}</p>${callRows(h.calls, false)}`).join('') : '<p class="dim">None yet.</p>'}`;
+
+  const newFrom = p === s ? s.log.length : p.log.length;
+  $('logcard').innerHTML = `<h2>What happened</h2><ol class="log">${s.log.map((l, i) => `<li class="${l.tone} ${i >= newFrom ? 'last' : ''}">${esc(l.text)}</li>`).join('')}</ol>`;
+  const box = $('logcard').querySelector('ol'); box.scrollTop = box.scrollHeight;
+
+  document.querySelectorAll('[data-a]').forEach((b) => {
+    const why = Calls.blocked(state, parse(b.dataset.a));
+    b.disabled = !!why; b.title = why || '';
+  });
+  renderScenario();
+}
+
+document.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => act(parse(b.dataset.a))));
+
+// ---- walkthroughs ----
+const up = (id, label) => ({ type: 'ask', method: 'upsert', id, label });
+const S = {
+  'Happy path': {
+    text: 'The model reads the drawing, adds a box, and finishes. Watch the stub answer get replaced by the real result before the model reads it, and the outlet write the real result into the saved reply.',
+    steps: [['User sends a message', { type: 'send' }], ['Model asks to read the drawing', { type: 'ask', method: 'read' }],
+      ['Sandbox runs the call', { type: 'run' }], ['Next round: function fills in the drawing', { type: 'round' }],
+      ['Model asks to add A="API"', up('A', 'API')], ['Sandbox runs the call', { type: 'run' }],
+      ['Next round: function saves the change (version 1)', { type: 'round' }], ['Model finishes: outlet saves real results', { type: 'finish' }]],
+  },
+  'Many rounds, one change each': {
+    text: 'The request hook runs before every round and sees every earlier tool result of the reply again. Watch call #1 get reused, not made again, in round 3.',
+    steps: [['User sends a message', { type: 'send' }], ['Model asks to add A="API"', up('A', 'API')], ['Sandbox runs it', { type: 'run' }],
+      ['Next round (A saved, version 1)', { type: 'round' }], ['Model asks to add B="DB"', up('B', 'DB')], ['Sandbox runs it', { type: 'run' }],
+      ['Next round: #1 reused, #2 saved (version 2)', { type: 'round' }], ['Model finishes', { type: 'finish' }]],
+  },
+  'Two calls in one round': {
+    text: 'The model asks for two calls at once: add A, then delete A. The function must make them in the order asked, so A ends deleted.',
+    steps: [['User sends a message', { type: 'send' }], ['Model asks to add A', up('A', 'API')], ['Model also asks to delete A', { type: 'ask', method: 'delete', id: 'A' }],
+      ['Sandbox runs both', { type: 'run' }], ['Next round: both made, in order', { type: 'round' }], ['Model finishes', { type: 'finish' }]],
+  },
+  'User edits during the reply': {
+    text: 'The editor has version 1 open. The model changes A while the user changes B in the editor. The editor saves from version 1: the model\'s change to A must survive.',
+    steps: [['User sends a message', { type: 'send' }], ['Model adds A="API"', up('A', 'API')], ['Model adds B="DB"', up('B', 'DB')], ['Sandbox runs them', { type: 'run' }],
+      ['Next round (version 2)', { type: 'round' }], ['Editor reloads version 2', { type: 'ed:reload' }],
+      ['Model changes A="Gateway"', up('A', 'Gateway')], ['Sandbox runs it', { type: 'run' }], ['Next round (version 3)', { type: 'round' }],
+      ['User changes B="Postgres" in the editor', { type: 'ed:edit', id: 'B', label: 'Postgres' }], ['Editor saves from version 2', { type: 'ed:save' }],
+      ['Model finishes', { type: 'finish' }]],
+  },
+  'User denies a call': {
+    text: 'With tool approval on, the user denies the call. The tool never runs, so there is no stub answer and the function must not make the change.',
+    steps: [['User sends a message', { type: 'send' }], ['Model asks to add A', up('A', 'API')], ['User denies it', { type: 'deny' }],
+      ['Next round: nothing made', { type: 'round' }], ['Model finishes', { type: 'finish' }]],
+  },
+  'Stop before the change is made': {
+    text: 'The tool ran, but the user presses Stop before the next round, so no hook made the change. Open-WebUI shows the call as done. On the next message the function must not make it late (the user may have edited since); it tells the model it was not applied.',
+    steps: [['User sends a message', { type: 'send' }], ['Model asks to add A', up('A', 'API')], ['Sandbox runs it', { type: 'run' }],
+      ['User presses Stop', { type: 'stop' }], ['User sends another message: hook sees the old stub answer', { type: 'send' }]],
+  },
+  'Stop after the change is made': {
+    text: 'The change is made in round 2, then the user stops while the model writes text, so the outlet never runs and the saved reply keeps the stub answer. On the next message the record says it was done: the model sees the real result and nothing is made twice.',
+    steps: [['User sends a message', { type: 'send' }], ['Model asks to add A', up('A', 'API')], ['Sandbox runs it', { type: 'run' }],
+      ['Next round: change made (version 1)', { type: 'round' }], ['User presses Stop', { type: 'stop' }],
+      ['User sends another message', { type: 'send' }], ['Model finishes', { type: 'finish' }]],
+  },
+  'Another tool returns the stub answer': {
+    text: 'A web page contains exactly the stub answer. The function must only act on calls to its own methods.',
+    steps: [['User sends a message', { type: 'send' }], ['Model asks web fetch', { type: 'forge' }], ['Sandbox runs it', { type: 'run' }],
+      ['Next round: left alone', { type: 'round' }], ['Model finishes', { type: 'finish' }]],
+  },
+  'Record cleanup': {
+    text: 'After a finished reply, the record still holds its entries; the outlet does not write Chat.meta. They go at the next write the hook makes anyway. Watch the reads and writes count: a round with no stub answer reads nothing.',
+    steps: [['User sends a message (no read: nothing to check)', { type: 'send' }], ['Model asks to add A', up('A', 'API')], ['Sandbox runs it', { type: 'run' }],
+      ['Next round: 1 read, 1 write', { type: 'round' }], ['Model finishes: 1 read, no write; entry #1 stays', { type: 'finish' }],
+      ['User sends another message: no stub answers, no read', { type: 'send' }], ['Model asks to add B', up('B', 'DB')], ['Sandbox runs it', { type: 'run' }],
+      ['Next round: the write also removes entry #1', { type: 'round' }], ['Model finishes', { type: 'finish' }]],
+  },
+};
+let current = Object.keys(S)[0], stepAt = 0;
+function renderScenario() {
+  $('tabs').innerHTML = Object.keys(S).map((k) => `<button class="${k === current ? 'active' : ''}" data-tab="${esc(k)}">${esc(k)}</button>`).join('');
+  $('tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { current = b.dataset.tab; stepAt = 0; prev = state = Calls.initial(); render(); });
+  const sc = S[current];
+  $('scenario').innerHTML = `<p>${esc(sc.text)}</p><p class="dim">Choosing the tab resets everything. Press the steps in order.</p>
+    <div class="steps">${sc.steps.map(([label], i) => `<button data-step="${i}" class="${i < stepAt ? 'done' : i === stepAt ? 'primary' : ''}" ${i === stepAt ? '' : 'disabled'}>${i + 1}. ${esc(label)}${i < stepAt ? ' ✓' : ''}</button>`).join('')}</div>`;
+  $('scenario').querySelectorAll('[data-step]').forEach((b) => b.onclick = () => { const [, a] = sc.steps[stepAt]; stepAt++; act(a); });
+}
+render();
+</script>
+</body>
+</html>
