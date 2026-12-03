@@ -63,7 +63,7 @@ class Obj:
 class Fake:
     """In-memory stand-ins for the Open-WebUI modules the runtime imports."""
 
-    def __init__(self):
+    def __init__(self, rewrite="replace_imports"):
         self.function = Obj(
             id="demo", user_id="u1", is_active=True, content="# the function file\n"
         )
@@ -162,7 +162,7 @@ class Fake:
             "open_webui.utils": {},
             "open_webui.utils.plugin": {
                 "load_tool_module_by_id": load_tool_module_by_id,
-                "replace_imports": lambda c: c,
+                rewrite: lambda c: c,
             },
             "open_webui.utils.tools": {"get_tool_specs": lambda m: []},
             "open_webui.events": {"EVENT_SINKS": self.sinks},
@@ -217,6 +217,18 @@ class PluginRuntime(unittest.TestCase):
         self.assertEqual(
             [f["path"] for f in skills["visualize"].data["files"]], ["SKILL.md", "references/a.md"]
         )
+
+    def test_a_sync_works_where_open_webui_renamed_replace_imports_to_upgrade_source(self):
+        """Open-WebUI dev renamed `utils.plugin.replace_imports` to `upgrade_source`: the sync
+        still installs the tools and skills.
+
+        By hand: on an Open-WebUI build that has only `upgrade_source`, enable the function.
+        The log shows the tool and skill installed, with no ImportError."""
+        self.fake.close()
+        self.fake = Fake(rewrite="upgrade_source")
+        self.sync()
+        self.assertEqual(set(self.fake.tools), {"demo_tool", "self_tool"})
+        self.assertEqual(set(self.fake.skills), {"visualize"})
 
     def test_a_second_sync_changes_nothing_and_an_update_is_applied(self):
         self.sync()
