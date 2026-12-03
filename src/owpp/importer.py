@@ -34,6 +34,7 @@ from .create import (
     default_skill_id,
     write_plugin,
 )
+from .embedding import runtime_start
 from .errors import OwppError
 from .imports import add_lib_imports
 from .libraries import BY_NAME, LIBRARIES, VENDORED
@@ -134,10 +135,14 @@ def _taken_out(
             keys_of_tool.append(Key("from", "function"))
             notes.append(f"the tool {tool['id']} is the function itself (tool: from: function)")
             continue
-        code = unbundle(tool.get("content") or "")
+        content = tool.get("content") or ""
+        code = unbundle(content)
         m = DOCSTRING.match(code.code)
         keys = _header_keys(parse_frontmatter(code.code)) if m else {}
         keys_of_tool += [Key(k, _header_value(v)) for k, v in keys.items()]
+        # Only a `sandbox: true` tool is bundled with no runtime and no libraries.
+        if runtime_start(content) < 0 and not code.found:
+            keys_of_tool.append(Key("sandbox", "true"))
         # A tool's libraries are never turned on by the plugin's files: it names them all.
         tool_include = [
             lib.name

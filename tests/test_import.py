@@ -411,6 +411,25 @@ class TestWhatOwppPutIn:
         skill = (folder / "skills" / "draw" / "SKILL.md").read_text()
         assert skill == "---\nname: draw\ndescription: Draws.\naccess: public\n---\n\nDraw.\n"
 
+    def test_a_sandbox_tool_comes_back_with_sandbox_true(self, tmp_path):
+        """A tool bundled with no runtime and no libraries was a `sandbox: true` tool: the key
+        comes back, and bundling the import gives the same function again."""
+        tool_py = "class Tools:\n    async def hello(self) -> str:\n        return 'hi'\n"
+        write_tree(
+            tmp_path / "src",
+            {
+                "box/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Box}\n'
+                "tool: {id: box, title: Box, sandbox: true}\n",
+                "box/function.py": "class Filter:\n    pass\n",
+                "box/tool.py": tool_py,
+            },
+        )
+        deployed = _bundle(tmp_path / "src" / "box")
+        folder = import_code(tmp_path / "plugins", deployed, "box", "x").folder
+        assert read_manifest(folder)["tool"]["sandbox"] is True
+        assert (folder / "tool.py").read_text() == tool_py
+        assert _bundle(folder) == deployed
+
     def test_a_library_from_another_owpp_version_is_still_taken_out(self, tmp_path):
         """A block is recognised by where link() put it, its first lines and its end line, not
         by its whole text, so a bundle an older owpp deployed imports too."""

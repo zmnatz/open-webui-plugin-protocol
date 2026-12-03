@@ -5,6 +5,7 @@
 ### New Features
 
 - `owpp check` writes a note for each tool that does not load in Open-WebUI's tool sandbox, and never fails the check for it ([tool sandbox](docs/commands/check.md#tool-sandbox), [#196](https://github.com/zmnatz/open-webui-plugin-protocol/issues/196)).
+- `tool.sandbox: true` in plugin.yaml bundles a tool for Open-WebUI's tool sandbox (`ENABLE_TOOL_SANDBOX=true`): the tool bundle is its header and `tool.py`, with no shared.py, libraries or runtime, which the sandbox cannot run. `owpp import` sets the key again for such a tool ([tools in the tool sandbox](docs/plugin-format.md#tools-in-the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194)).
 
 ### Fixes
 

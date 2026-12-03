@@ -478,6 +478,62 @@ class TestToolAndSkills:
         assert tool.endswith("_plugin_start()\n")
         assert embedded(tool) == {"tools": [{"id": "t"}], "skills": [{"id": "s"}]}
 
+    def test_a_sandbox_tool_is_its_header_and_tool_py_only(self, plugin):
+        """Open-WebUI's tool sandbox cannot run shared.py, owpp's libraries or the runtime, so
+        `sandbox: true` leaves them out: the tool bundle is the header, then tool.py."""
+        tool_py = "class Tools:\n    async def hello(self) -> str:\n        return 'hi'\n"
+        d = plugin(
+            "function:\n  title: T\ntool:\n  id: t\n  title: T\n  sandbox: true\n",
+            {
+                "shared.py": "SHARED = 1\n",
+                "function.py": "from shared import SHARED\n\nclass Filter:\n    pass\n",
+                "tool.py": tool_py,
+            },
+        )
+        (fn,) = load_function_files(d)
+        tool = embedded(fn.content)["tools"][0]
+        assert tool["content"] == '"""\ntitle: T\n"""\n' + tool_py
+        assert "SHARED = 1" in above_runtime(fn.content)  # the function still has shared.py
+
+    @pytest.mark.parametrize(
+        ("tool_py", "error"),
+        [
+            ("from shared import X\n\nclass Tools:\n    pass\n", r"tool\.py:1: .*sandbox.*shared"),
+            (
+                "from owpp.lib import plugin_chat_read\n\nclass Tools:\n    pass\n",
+                r"tool\.py:1: .*sandbox.*owpp\.lib",
+            ),
+        ],
+    )
+    def test_a_sandbox_tool_cannot_use_shared_py_or_owpps_libraries(self, plugin, tool_py, error):
+        """They would not be in its bundle, so the names would be undefined in the sandbox."""
+        d = plugin(
+            "function:\n  title: T\ntool:\n  id: t\n  sandbox: true\n",
+            {
+                "shared.py": "X = 1\n",
+                "function.py": "class Filter:\n    pass\n",
+                "tool.py": tool_py,
+            },
+        )
+        with pytest.raises(OwppError, match=error):
+            load_function_files(d)
+
+    def test_a_sandbox_tool_includes_no_libraries(self, plugin):
+        d = plugin(
+            "function:\n  title: T\ntool:\n  id: t\n  sandbox: true\n  include: [chat_data]\n",
+            {"function.py": "class Filter:\n    pass\n", "tool.py": "class Tools:\n    pass\n"},
+        )
+        with pytest.raises(OwppError, match=r"viz/plugin\.yaml: .*sandbox.*include"):
+            load_function_files(d)
+
+    def test_tool_sandbox_must_be_true_or_false(self, plugin):
+        d = plugin(
+            "function:\n  title: T\ntool:\n  id: t\n  sandbox: yes please\n",
+            {"function.py": "class Filter:\n    pass\n", "tool.py": "class Tools:\n    pass\n"},
+        )
+        with pytest.raises(OwppError, match=r"tool\.sandbox must be true or false"):
+            load_function_files(d)
+
     def test_the_tool_can_reuse_the_functions_own_bundle(self, plugin):
         d = plugin(
             "function:\n  title: Draw\ntool:\n  id: Draw_Tool\n  from: function\n",
