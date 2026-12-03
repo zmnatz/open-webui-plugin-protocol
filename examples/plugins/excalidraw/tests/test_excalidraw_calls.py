@@ -242,14 +242,17 @@ def test_a_change_the_reply_stopped_before_is_never_made_later(owui, talk):
 def test_a_change_made_before_the_reply_stopped_is_not_made_twice(owui, talk):
     """When the user presses Stop after the change was made, the saved reply still holds the
     tool's answer. On the next message the model reads the real result, and the change is not
-    made again.
+    made again. This holds after later rounds too, in which Open-WebUI sends the request the hook
+    already changed.
 
-    By hand: ask for a drawing, wait for the editor to show it, then press Stop while the model
-    writes. Ask "did that work?": the model says yes, and the drawing is at version 1.
+    By hand: ask for two drawing changes in one message, wait for the editor to show both, then
+    press Stop while the model writes. Ask "did that work?": the model says yes to both, and the
+    drawing is at version 2.
     """
-    made = talk.call("upsert_excalidraw_elements", elements=[RECT])
-    assert talk.say() == [made]
-    assert scene(owui, talk.chat_id)["version"] == 1
+    first = talk.call("upsert_excalidraw_elements", elements=[RECT])
+    second = talk.call("upsert_excalidraw_elements", elements=[{**RECT, "id": "b"}])
+    assert talk.say() == [first, second]
+    assert scene(owui, talk.chat_id)["version"] == 2
 
 
 def test_another_tools_result_that_looks_like_the_answer_is_left_alone(owui, plugin, talk):
@@ -259,7 +262,7 @@ def test_another_tools_result_that_looks_like_the_answer_is_left_alone(owui, plu
     By hand: not visible: it needs a second tool that returns exactly this text.
     """
     text = json.dumps(PENDING, separators=(",", ":"))
-    talk.messages += [
+    talk.append(
         {
             "role": "assistant",
             "content": None,
@@ -268,7 +271,7 @@ def test_another_tools_result_that_looks_like_the_answer_is_left_alone(owui, plu
             ],
         },
         {"role": "tool", "tool_call_id": "web", "content": text},
-    ]
+    )
     assert talk.next_round() == [text]
     assert "excalidraw" not in owui.chat(talk.chat_id).meta
 
@@ -286,18 +289,17 @@ def test_a_request_with_no_drawing_call_does_not_read_the_chat(owui, plugin):
 # ---- the record of the calls made -----------------------------------------------------
 
 
-def test_the_record_keeps_a_call_until_its_real_result_is_saved(owui, talk):
-    """The chat keeps a record of each call made, so it is never made twice. Once the reply is
-    saved with the real result, the record of it goes at the next change.
+def test_the_record_keeps_a_call_until_the_reply_is_saved_with_its_result(owui, talk):
+    """The chat keeps a record of each call made, so it is never made twice. When the reply ends,
+    the outlet saves the real results in it, and their records go.
 
     By hand: not visible: it is the chat's metadata, under excalidraw.calls.
     """
     talk.call("upsert_excalidraw_elements", elements=[RECT])
-    talk.finish()
     assert list(scene(owui, talk.chat_id)["calls"]) == [talk.call_ids[0]]
+    talk.finish()
+    assert scene(owui, talk.chat_id)["calls"] == {}
     assert talk.say() == ["Updated. The open editor will show it shortly (version 1)."]
-    talk.call("upsert_excalidraw_elements", elements=[{**RECT, "id": "b"}])
-    assert list(scene(owui, talk.chat_id)["calls"]) == [talk.call_ids[1]]
 
 
 def test_the_record_keeps_the_last_100_calls(owui, talk):

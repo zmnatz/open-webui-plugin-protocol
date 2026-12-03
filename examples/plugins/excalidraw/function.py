@@ -157,7 +157,7 @@ async def _save_results(output: list[dict], chat_id: str | None) -> None:
         Call(item["call_id"], call["name"], _arguments(call.get("arguments")), True)
         for item, call in waiting
     ]
-    results = await Scene.make(chat_id, calls, set())
+    results = await Scene.make(chat_id, calls, saved=True)
     for item, _ in waiting:
         text = results[item["call_id"]]
         old = item.get("output")
@@ -188,10 +188,10 @@ class Filter:
         and give the model their real results. The tool cannot make them: it may run in
         Open-WebUI's tool sandbox (tool.py)."""
         messages = body.get("messages") or []
-        calls, saved = calls_in(messages)
+        calls = calls_in(messages)
         if not calls:
             return body
-        results = await Scene.make((__metadata__ or {}).get("chat_id"), calls, saved)
+        results = await Scene.make((__metadata__ or {}).get("chat_id"), calls)
         for m in messages:
             if m.get("role") == "tool" and m.get("tool_call_id") in results:
                 m["content"] = results[m["tool_call_id"]]

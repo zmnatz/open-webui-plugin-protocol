@@ -75,14 +75,15 @@ class Scene:
         return _valid(await plugin_chat_read(chat_id, META_KEY)) or Scene.empty()
 
     @staticmethod
-    async def make(chat_id: str | None, calls: list[Call], saved: set[str]) -> dict[str, str]:
+    async def make(chat_id: str | None, calls: list[Call], saved: bool = False) -> dict[str, str]:
         """Make the model's calls, in order, as one change of the drawing, and return the result
         the model reads for each, by call id.
 
         A call already made gets the result recorded then. A call of an earlier reply that was
         never made (the user pressed Stop first) is not made now: the drawing may have changed
-        since. `saved` are calls whose real result the chat now holds: their records go, with the
-        oldest past KEEP_CALLS, when this changes the drawing anyway."""
+        since. With `saved`, the chat is about to hold the real results of `calls` (the outlet
+        writes them into the reply), so their records go. A request cannot tell this: Open-WebUI
+        sends the request that the hook changed again in the next round."""
         if not chat_id or not _ID.fullmatch(chat_id):
             return dict.fromkeys((c.id for c in calls), NO_CHAT)
         results: dict[str, str] = {}
@@ -90,7 +91,7 @@ class Scene:
         def apply(stored: Any, _is_new: bool) -> dict | None:
             scene = _valid(stored) or Scene.empty()
             record = dict(scene.get("calls") or {})
-            made = False
+            before, made = dict(record), False
             for call in calls:
                 if call.id in record:
                     results[call.id] = record[call.id]
@@ -100,12 +101,12 @@ class Scene:
                     scene, results[call.id] = _make(scene, call)
                     record[call.id] = results[call.id]
                     made = True
-            if not made:
-                return None
-            record = {i: r for i, r in record.items() if i not in saved}
+            if saved:
+                record = {i: r for i, r in record.items() if i not in results}
             current = {c.id for c in calls if c.current}
             old = [i for i in record if i not in current][: max(0, len(record) - KEEP_CALLS)]
-            return {**scene, "calls": {i: r for i, r in record.items() if i not in old}}
+            record = {i: r for i, r in record.items() if i not in old}
+            return {**scene, "calls": record} if made or record != before else None
 
         try:
             await plugin_chat_update(chat_id, apply, META_KEY)
@@ -191,9 +192,8 @@ def is_pending(content: Any) -> bool:
     return _first_json_object(_text(content)) == PENDING
 
 
-def calls_in(messages: list[dict]) -> tuple[list[Call], set[str]]:
-    """The drawing calls in a request's messages that the tool answered with PENDING, in order,
-    and the ids of those whose real result the chat holds (the outlet saved it)."""
+def calls_in(messages: list[dict]) -> list[Call]:
+    """The drawing calls in a request's messages that the tool answered with PENDING, in order."""
     last_user = max(
         (
             i
@@ -208,17 +208,13 @@ def calls_in(messages: list[dict]) -> tuple[list[Call], set[str]]:
         if m.get("role") == "assistant"
         for call in m.get("tool_calls") or []
     }
-    calls, saved = [], set()
+    calls = []
     for i, m in enumerate(messages):
         function = asked.get(m.get("tool_call_id")) if m.get("role") == "tool" else None
-        if function is None or function.get("name") not in METHODS:
-            continue
-        if is_pending(m.get("content")):
+        if function and function.get("name") in METHODS and is_pending(m.get("content")):
             args = _arguments(function.get("arguments"))
             calls.append(Call(m["tool_call_id"], function["name"], args, i > last_user))
-        else:
-            saved.add(m["tool_call_id"])
-    return calls, saved
+    return calls
 
 
 def _arguments(text: Any) -> dict:

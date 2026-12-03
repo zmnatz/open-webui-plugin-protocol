@@ -21,8 +21,12 @@ def ada(owui):
 class Talk:
     """A chat as Open-WebUI runs it with the Excalidraw tool. The model asks for calls, the tool
     answers each (in the tool sandbox, or not), and the function's `request` hook runs before
-    each call to the model. `messages` is what Open-WebUI makes from the saved chat each round:
-    the tool's own answers, which the hook replaces only in the request it passes on."""
+    each call to the model.
+
+    `messages` is the saved chat: the tool's own answers, until the outlet saves the real
+    results. A reply's rounds share one list of messages, made from the saved chat when the user
+    sends a message, as Open-WebUI's tool loop does: what the hook changed in a round is still
+    changed in the next."""
 
     def __init__(self, owui, plugin, chat_id: str | None, user=None):
         self.owui, self.plugin, self.chat_id, self.user = owui, plugin, chat_id, user
@@ -31,11 +35,13 @@ class Talk:
         self.read: list[str] = []  # what the model read for each tool result, last round
         self.call_ids: list[str] = []  # each call's id, in the order asked
         self._prefix = uuid.uuid4().hex[:8]  # ids differ between two Talks in one chat
+        self._request = copy.deepcopy(self.messages)  # the reply's messages, in Open-WebUI
 
     def say(self, text: str = "and now?") -> list[str]:
         """The user sends another message: the reply before it is over. The request hook runs
         before the model's first call."""
         self.messages.append({"role": "user", "content": text})
+        self._request = copy.deepcopy(self.messages)
         return self.next_round()
 
     def ask(
@@ -62,7 +68,9 @@ class Talk:
                 answer = self.tool.call(method, chat_id=self.chat_id, user=self.user, **args)
                 content = json.dumps(answer, separators=(",", ":"))  # as Open-WebUI writes it
             answers.append({"role": "tool", "tool_call_id": call_id, "content": content})
-        self.messages += [{"role": "assistant", "content": None, "tool_calls": asked}, *answers]
+        turn = [{"role": "assistant", "content": None, "tool_calls": asked}, *answers]
+        self.messages += turn
+        self._request += copy.deepcopy(turn)
         return [] if stop else self.next_round()[-len(calls) :]
 
     def call(self, method: str, **args) -> str:
@@ -70,12 +78,15 @@ class Talk:
         (result,) = self.ask((method, args))
         return result
 
+    def append(self, *messages: dict) -> None:
+        """Messages another tool added to the reply, saved and in the request alike."""
+        self.messages += messages
+        self._request += copy.deepcopy(list(messages))
+
     def next_round(self) -> list[str]:
         """The request hook runs before the model's next call. Returns what the model reads for
         every tool result in the chat."""
-        body = self.plugin.call(
-            "request", {"messages": copy.deepcopy(self.messages)}, chat_id=self.chat_id
-        )
+        body = self.plugin.call("request", {"messages": self._request}, chat_id=self.chat_id)
         self.read = [m["content"] for m in body["messages"] if m["role"] == "tool"]
         return self.read
 

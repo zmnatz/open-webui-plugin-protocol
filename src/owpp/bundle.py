@@ -723,6 +723,8 @@ def library_code(folder: Path | str, name: str = "function") -> str:
     res = _plugin_resources(plugin)
     if name == "tool":
         tool = manifest.get("tool") if isinstance(manifest.get("tool"), dict) else {}
+        if tool.get("sandbox") is True:  # bundled alone (_sandbox_tool_code)
+            return header
         code = link(header, tool.get("include"), folder.name, None, _tool_data(folder, tool))
         ids = {
             "tools": [{"id": t["id"]} for t in res["tools"]],
