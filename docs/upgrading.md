@@ -24,6 +24,11 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
 
+## 0.9.1 -> 0.9.2
+
+- **Nothing to migrate.** The protocol does not change.
+- **`owpp check` has a new warning.** A tool method or a function hook written as `def` gets a warning, and `--strict` makes it a failure. Write the method as `async def` ([async def](commands/check.md#async-def)).
+
 ## 0.8 -> 0.9
 
 - **Nothing to migrate.** The protocol does not change, and no manifest key changes.

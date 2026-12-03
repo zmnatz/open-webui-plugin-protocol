@@ -172,7 +172,7 @@ class Filter:
         return body
 
     # ----------------------------------------------------------- artifact
-    def outlet(self, body: dict, __request__=None, __metadata__: dict | None = None) -> dict:
+    async def outlet(self, body: dict, __request__=None, __metadata__: dict | None = None) -> dict:
         self._ensure(__request__)
         message = _reply(body)
         if message is None:

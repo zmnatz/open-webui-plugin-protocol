@@ -83,12 +83,12 @@ SKETCH = {
     "from shared import greeting\n\n"
     'PAGE = plugin_template_text("page.html")\n\n\n'
     "class Filter:\n"
-    "    def inlet(self, body: dict) -> dict:\n"
+    "    async def inlet(self, body: dict) -> dict:\n"
     '        body["greeting"] = greeting(plugin_config()["greeting"])\n'
     "        return body\n",
     "sketch/tool.py": "from shared import greeting\n\n\n"
     "class Tools:\n"
-    "    def hello(self) -> str:\n"
+    "    async def hello(self) -> str:\n"
     '        """Say hello."""\n'
     '        return greeting("hello")\n',
     "sketch/shared.py": "def greeting(word: str) -> str:\n    return word.title()\n",

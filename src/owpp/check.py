@@ -18,7 +18,7 @@ from .bundle import FunctionFile, env_references, load_function_files
 from .embedding import runtime_data
 from .errors import OwppError
 from .flatten import undefined
-from .lint import lint_notes, lint_plugin
+from .lint import NOT_ASYNC, lint_notes, lint_plugin, sync_entry_points
 from .manifest import read_manifest, require_plugins_folder
 from .protocol import report as protocol_report
 from .sources import Sources
@@ -101,13 +101,20 @@ def check_plugins(
 
 
 def _check_function(directory: Path, fn: FunctionFile, sources: Sources) -> Iterator[Finding]:
+    compiled = []
     for part, code in bundle_parts(fn):
         problem = check_bundle(code, f"{fn.id}.py")
         if problem:
             yield Finding("fail", f"{part}: {problem}")
         else:
             yield Finding("ok", f"{part} ({len(code)} chars)")
+            compiled.append((part, code))
     name = fn.file.rstrip("/")
+    if fn.file.endswith("/") and read_manifest(directory / name).get("source"):
+        # Upstream code is not linted, but its owner should know Open-WebUI may not load it.
+        for part, code in compiled:
+            for _, method in sync_entry_points(ast.parse(code)):
+                yield Finding("note", f"{part}: {method} {NOT_ASYNC}")
     for found in lint_plugin(directory / name, name):
         yield Finding("warn", str(found))
     for found in lint_notes(directory / name, name):
