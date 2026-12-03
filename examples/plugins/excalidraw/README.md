@@ -22,7 +22,7 @@ Valve (Admin Panel > Functions > Excalidraw): `SESSION_TOKEN_HOURS`.
 
 ## The tool sandbox
 
-With `ENABLE_TOOL_SANDBOX=true`, Open-WebUI runs every workspace tool in Monty, not in the server process. There the tool cannot read or write the chat's metadata, where the drawing lives. The function is not sandboxed. So the work moves to the function, with the sandbox on or off:
+With `ENABLE_TOOL_SANDBOX=true`, the tool runs in Open-WebUI's [tool sandbox](../../../docs/plugin-format.md#tools-in-the-tool-sandbox). There it cannot read or write the chat's metadata, where the drawing lives. The function is not sandboxed. So the work moves to the function, with the sandbox on or off:
 
 1. The tool's methods keep their names and parameters. Each one returns `{"excalidraw_call": "pending"}` and nothing else. `tool: {sandbox: true}` in `plugin.yaml` bundles `tool.py` alone ([tools in the tool sandbox](../../../docs/plugin-format.md#tools-in-the-tool-sandbox)).
 2. Before each call to the model, the filter's `request` hook finds the tool results that are this answer. It makes those calls in the order the model asked, in one change of the drawing. Then it gives the model the real results.

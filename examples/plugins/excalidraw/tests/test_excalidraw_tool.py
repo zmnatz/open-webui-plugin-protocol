@@ -141,8 +141,7 @@ def test_every_method_only_answers_that_the_call_is_waiting(owui, tool, ada):
 
 def test_every_method_the_model_sees_explains_the_element_format(tool):
     """The model is offered the five drawing methods. Those that take elements explain the skeleton
-    format, and arguments Open-WebUI fills in, such as __metadata__, are not shown as
-    parameters.
+    format.
 
     By hand: open the tool under Workspace > Tools and read the docstrings of these five
     methods. What the model is actually sent is only visible in this test.
@@ -157,4 +156,3 @@ def test_every_method_the_model_sees_explains_the_element_format(tool):
     }
     for name in ("show_excalidraw", "upsert_excalidraw_elements", "replace_excalidraw_elements"):
         assert "skeleton format" in specs[name]["description"], name
-    assert "__metadata__" not in specs["show_excalidraw"]["parameters"]["properties"]

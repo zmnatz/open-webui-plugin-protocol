@@ -173,6 +173,7 @@ def _make(scene: dict, call: Call) -> tuple[dict, str]:
         if call.method == "replace_excalidraw_elements":
             scene = _next(scene, _with_ids(_as_list(args.get("elements"))), "tool")
             return scene, f"Replaced (version {scene['version']})."
+        # delete_excalidraw_elements: calls_in passes only the five METHODS.
         drop = set(args.get("ids") or [])
         kept = [
             e

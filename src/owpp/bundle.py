@@ -288,7 +288,7 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
     folder, manifest = plugin.root, plugin.manifest
     parts = upstream_parts(manifest)
     tools: list[dict] = []
-    sandboxed: set[str] = set()  # tool ids bundled for the tool sandbox: no runtime
+    sandbox = False  # the tool is bundled for the tool sandbox: no runtime
     tool = manifest.get("tool")
     if isinstance(tool, dict):
         is_self = parts.tool_is_function
@@ -317,8 +317,6 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
             libs = wanted(tool.get("include"), set(), f"{folder.name}/plugin.yaml")
             _check_lib_imports(folder, from_lib, libs, runtime=True, include="tool.include")
             content = link(code, tool.get("include"), folder.name, None, _tool_data(folder, tool))
-        if sandbox:
-            sandboxed.add(tool_id)
         tools.append(
             {
                 "id": tool_id,
@@ -391,7 +389,7 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
         "skills": [{"id": k["id"]} for k in skills],
     }
     for t in tools:
-        if not t["self"] and t["id"] not in sandboxed:
+        if not t["self"] and not sandbox:
             t["content"] = embed_runtime(t["content"], ids)
     return {"tools": tools, "skills": skills}
 

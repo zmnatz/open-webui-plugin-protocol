@@ -113,7 +113,7 @@ With `sandbox: true`, owpp bundles the tool for the sandbox:
 - The tool bundle is the header, then `tool.py`. It has no shared.py, no libraries and no runtime.
 - owpp refuses `tool.include`, and an import of `shared`, `function` or `owpp.lib` in `tool.py`.
 - owpp refuses `sandbox: true` together with `from: function`.
-- The tool does not remove itself after a restart. The function still removes it when you disable or delete the function. See [when it syncs](runtime.md#when-it-syncs).
+- For what a tool without the runtime does not do, see [when it syncs](runtime.md#when-it-syncs).
 
 The tool must also obey the sandbox's own rules. Open-WebUI refuses to save a tool that breaks them. A sandboxed tool cannot read the database, so the function must do that work. The [Excalidraw example](examples/excalidraw.md) shows one way.
 
