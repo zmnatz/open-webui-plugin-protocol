@@ -1,4 +1,5 @@
-# Shared by the function and the tool: constants, the Scene and the model's view of elements.
+# The function's drawing code: constants, the Scene, the model's calls and its view of elements.
+# The tool does not use it: it may run in Open-WebUI's tool sandbox (tool.py).
 
 import json
 import logging
@@ -6,6 +7,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from owpp.lib import ChatNotSaved, plugin_chat_read, plugin_chat_update
@@ -13,7 +15,7 @@ from owpp.lib import ChatNotSaved, plugin_chat_read, plugin_chat_update
 log = logging.getLogger(__name__)
 
 PREFIX = "/excalidraw"
-# Key the tool sets in show_excalidraw's result: the outlet adds the editor to that reply.
+# Key in show_excalidraw's result: the outlet adds the editor to that reply.
 MARKER = "excalidraw_artifact"
 # Key under chat.meta that holds the drawing.
 META_KEY = "excalidraw"
@@ -23,16 +25,44 @@ _ID = re.compile(r"[A-Za-z0-9_:-]{1,128}")  # chat UUIDs, plus "local:..." tempo
 
 _NoChat = ChatNotSaved
 
+# What every tool method answers (tool.py writes it too): the function makes the call.
+PENDING = {"excalidraw_call": "pending"}
+METHODS = (
+    "show_excalidraw",
+    "read_excalidraw",
+    "upsert_excalidraw_elements",
+    "replace_excalidraw_elements",
+    "delete_excalidraw_elements",
+)
+# How many made calls a drawing remembers (Scene.make).
+KEEP_CALLS = 100
+NO_CHAT = "No chat id: send a message first, then retry."
+NOT_APPLIED = (
+    "Not applied: the reply stopped before this change was saved. Ask again if it is still wanted."
+)
+# The message Open-WebUI adds after tool results that hold images: not the user's.
+_IMAGES_NOTE = "Here are the images from the tool results above."
+
+
+@dataclass(frozen=True)
+class Call:
+    """A drawing call the tool answered with PENDING. `current`: it is in the reply being
+    written, not in an earlier one."""
+
+    id: str
+    method: str
+    args: dict
+    current: bool
+
 
 class Scene:
     """The chat's drawing, under chat.meta["excalidraw"]; temporary chats keep theirs in memory.
 
-    A scene is {"version", "writer", "elements", "updated_at", "written"}. Every change goes
-    through one of the operations below and makes a new version. `written` maps each element id
-    to the version that last added, changed or removed it, so an editor save made from an older
-    version keeps what changed since instead of overwriting it.
-
-    Each operation returns the scene now in effect, and raises _NoChat for a chat not saved yet.
+    A scene is {"version", "writer", "elements", "updated_at", "written", "calls"}. Every change
+    makes a new version. `written` maps each element id to the version that last added, changed
+    or removed it, so an editor save made from an older version keeps what changed since instead
+    of overwriting it. `calls` maps each model call made to the result the model read, so a call
+    is never made twice.
     """
 
     @staticmethod
@@ -41,44 +71,47 @@ class Scene:
 
     @staticmethod
     async def read(chat_id: str) -> dict:
+        """The drawing; raises _NoChat for a chat not saved yet."""
         return _valid(await plugin_chat_read(chat_id, META_KEY)) or Scene.empty()
 
     @staticmethod
-    async def show(chat_id: str, elements: Any = None) -> dict:
-        """Add the model's elements, or create an empty drawing; nothing changes otherwise."""
-        incoming = _as_list(elements)
+    async def make(chat_id: str | None, calls: list[Call], saved: set[str]) -> dict[str, str]:
+        """Make the model's calls, in order, as one change of the drawing, and return the result
+        the model reads for each, by call id.
 
-        def change(scene: dict, new: bool) -> list[dict] | None:
-            if incoming:
-                return _merge(scene["elements"], incoming)
-            return [] if new else None
+        A call already made gets the result recorded then. A call of an earlier reply that was
+        never made (the user pressed Stop first) is not made now: the drawing may have changed
+        since. `saved` are calls whose real result the chat now holds: their records go, with the
+        oldest past KEEP_CALLS, when this changes the drawing anyway."""
+        if not chat_id or not _ID.fullmatch(chat_id):
+            return dict.fromkeys((c.id for c in calls), NO_CHAT)
+        results: dict[str, str] = {}
 
-        return await _change(chat_id, change, "tool")
+        def apply(stored: Any, _is_new: bool) -> dict | None:
+            scene = _valid(stored) or Scene.empty()
+            record = dict(scene.get("calls") or {})
+            made = False
+            for call in calls:
+                if call.id in record:
+                    results[call.id] = record[call.id]
+                elif not call.current:
+                    results[call.id] = NOT_APPLIED
+                else:
+                    scene, results[call.id] = _make(scene, call)
+                    record[call.id] = results[call.id]
+                    made = True
+            if not made:
+                return None
+            record = {i: r for i, r in record.items() if i not in saved}
+            current = {c.id for c in calls if c.current}
+            old = [i for i in record if i not in current][: max(0, len(record) - KEEP_CALLS)]
+            return {**scene, "calls": {i: r for i, r in record.items() if i not in old}}
 
-    @staticmethod
-    async def upsert(chat_id: str, elements: Any) -> dict:
-        """Update the model's elements by id and add the rest; others are untouched."""
-        incoming = _as_list(elements)
-        return await _change(chat_id, lambda scene, _: _merge(scene["elements"], incoming), "tool")
-
-    @staticmethod
-    async def replace(chat_id: str, elements: Any) -> dict:
-        incoming = _with_ids(_as_list(elements))
-        return await _change(chat_id, lambda _scene, _new: incoming, "tool")
-
-    @staticmethod
-    async def delete(chat_id: str, ids: list[str]) -> dict:
-        """Remove elements by id, with the text bound to them."""
-        drop = set(ids)
-        return await _change(
-            chat_id,
-            lambda scene, _: [
-                e
-                for e in scene["elements"]
-                if e.get("id") not in drop and e.get("containerId") not in drop
-            ],
-            "tool",
-        )
+        try:
+            await plugin_chat_update(chat_id, apply, META_KEY)
+        except _NoChat as e:
+            return dict.fromkeys((c.id for c in calls), str(e))
+        return results
 
     @staticmethod
     async def save_from_editor(
@@ -91,7 +124,7 @@ class Scene:
         the editor sent, in which case the editor must show the returned elements."""
         merged = False
 
-        def change(scene: dict, _new: bool) -> list[dict]:
+        def change(scene: dict) -> list[dict]:
             nonlocal merged
             if base is None or base >= scene["version"]:
                 return elements
@@ -107,6 +140,117 @@ class Scene:
         return {"version": scene["version"], "elements": _simplify(scene["elements"])}
 
 
+def _make(scene: dict, call: Call) -> tuple[dict, str]:
+    """One model call on the drawing: the scene after it, and the result the model reads.
+    Arguments the drawing cannot take are an error for this call only."""
+    args = call.args
+    try:
+        if call.method == "read_excalidraw":
+            return scene, json.dumps(Scene.for_model(scene))
+        if call.method == "show_excalidraw":
+            incoming = _as_list(args.get("elements"))
+            if incoming:
+                scene = _next(scene, _merge(scene["elements"], incoming), "tool")
+            elif scene["version"] == 0:  # no drawing yet: show an empty one
+                scene = _next(scene, [], "tool")
+            return scene, json.dumps(
+                {
+                    "status": (
+                        "The editor opens in the Artifacts side panel when your reply "
+                        "finishes. Do not paste a link for it."
+                    ),
+                    "version": scene["version"],
+                    "note": "Use upsert_excalidraw_elements to change it and read_excalidraw "
+                    "to see the user's edits.",
+                    MARKER: True,
+                }
+            )
+        if call.method == "upsert_excalidraw_elements":
+            scene = _next(scene, _merge(scene["elements"], _as_list(args.get("elements"))), "tool")
+            return scene, (
+                f"Updated. The open editor will show it shortly (version {scene['version']})."
+            )
+        if call.method == "replace_excalidraw_elements":
+            scene = _next(scene, _with_ids(_as_list(args.get("elements"))), "tool")
+            return scene, f"Replaced (version {scene['version']})."
+        drop = set(args.get("ids") or [])
+        kept = [
+            e
+            for e in scene["elements"]
+            if e.get("id") not in drop and e.get("containerId") not in drop
+        ]
+        scene = _next(scene, kept, "tool")
+        return scene, f"Deleted (version {scene['version']})."
+    except (ValueError, TypeError, AttributeError, KeyError) as e:
+        return scene, f"Error: {type(e).__name__}: {e}"
+
+
+def is_pending(content: Any) -> bool:
+    """Whether a tool result is the tool's PENDING answer (Open-WebUI may append context)."""
+    return _first_json_object(_text(content)) == PENDING
+
+
+def calls_in(messages: list[dict]) -> tuple[list[Call], set[str]]:
+    """The drawing calls in a request's messages that the tool answered with PENDING, in order,
+    and the ids of those whose real result the chat holds (the outlet saved it)."""
+    last_user = max(
+        (
+            i
+            for i, m in enumerate(messages)
+            if m.get("role") == "user" and not _text(m.get("content")).startswith(_IMAGES_NOTE)
+        ),
+        default=-1,
+    )
+    asked = {
+        call.get("id"): call.get("function") or {}
+        for m in messages
+        if m.get("role") == "assistant"
+        for call in m.get("tool_calls") or []
+    }
+    calls, saved = [], set()
+    for i, m in enumerate(messages):
+        function = asked.get(m.get("tool_call_id")) if m.get("role") == "tool" else None
+        if function is None or function.get("name") not in METHODS:
+            continue
+        if is_pending(m.get("content")):
+            args = _arguments(function.get("arguments"))
+            calls.append(Call(m["tool_call_id"], function["name"], args, i > last_user))
+        else:
+            saved.add(m["tool_call_id"])
+    return calls, saved
+
+
+def _arguments(text: Any) -> dict:
+    """A tool call's arguments: JSON text in a request, sometimes already a dict."""
+    if isinstance(text, dict):
+        return text
+    try:
+        args = json.loads(text or "{}")
+    except ValueError:
+        return {}
+    return args if isinstance(args, dict) else {}
+
+
+def _first_json_object(text: str) -> Any:
+    """The tool result, even if Open-WebUI appended context after it."""
+    start = text.find("{")
+    if start == -1:
+        return None
+    try:
+        return json.JSONDecoder().raw_decode(text, start)[0]
+    except ValueError:
+        return None
+
+
+def _text(value: Any) -> str:
+    """Content and output fields are either a string or a list of {"text": ...} parts."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in value)
+    return ""
+
+
 def _valid(scene: Any) -> dict | None:
     if not (isinstance(scene, dict) and isinstance(scene.get("elements"), list)):
         return None
@@ -114,25 +258,27 @@ def _valid(scene: Any) -> dict | None:
     return {**scene, "written": written if isinstance(written, dict) else {}}
 
 
-async def _change(chat_id: str, change: Callable, writer: str) -> dict:
-    """Apply change(scene, is_new), which returns the new elements, under the chat's lock and save a new version, or
-    keep the scene when it returns None. Records in `written` which ids the change touched."""
+def _next(scene: dict, elements: list[dict], writer: str) -> dict:
+    """The scene with `elements`, as the next version by `writer`. Records in `written` which
+    ids changed; keeps the rest of the scene (the calls made)."""
+    version = scene["version"] + 1
+    return {
+        **scene,
+        "version": version,
+        "writer": writer,
+        "elements": elements,
+        "updated_at": int(time.time()),
+        "written": _written(scene["written"], scene["elements"], elements, version),
+    }
 
-    def apply(saved: Any, is_new: bool) -> dict | None:
-        scene = _valid(saved)
-        new = is_new or scene is None
-        scene = scene or Scene.empty()
-        elements = change(scene, new)
-        if elements is None:
-            return None
-        version = scene["version"] + 1
-        return {
-            "version": version,
-            "writer": writer,
-            "elements": elements,
-            "updated_at": int(time.time()),
-            "written": _written(scene["written"], scene["elements"], elements, version),
-        }
+
+async def _change(chat_id: str, change: Callable, writer: str) -> dict:
+    """Apply change(scene), which returns the new elements, under the chat's lock and save them
+    as the next version. Raises _NoChat for a chat not saved yet."""
+
+    def apply(saved: Any, _is_new: bool) -> dict:
+        scene = _valid(saved) or Scene.empty()
+        return _next(scene, change(scene), writer)
 
     return _valid(await plugin_chat_update(chat_id, apply, META_KEY)) or Scene.empty()
 

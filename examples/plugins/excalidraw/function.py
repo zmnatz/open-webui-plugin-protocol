@@ -2,7 +2,6 @@
 
 import json
 import re
-from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
@@ -26,10 +25,17 @@ from shared import (
     _ID,
     EXCALIDRAW_VERSION,
     MARKER,
+    METHODS,
     NO_STORE,
     PREFIX,
+    Call,
     Scene,
+    _arguments,
+    _first_json_object,
     _NoChat,
+    _text,
+    calls_in,
+    is_pending,
     log,
 )
 
@@ -86,8 +92,8 @@ def _editor_page(token: str) -> str:
 
 
 def _for_editor(scene: dict) -> dict:
-    """What the editor's poll gets: the scene without its per-element bookkeeping."""
-    return {k: v for k, v in scene.items() if k != "written"}
+    """What the editor's poll gets: the scene without its bookkeeping (per element, per call)."""
+    return {k: v for k, v in scene.items() if k not in ("written", "calls")}
 
 
 def _reply(body: dict) -> dict | None:
@@ -133,24 +139,29 @@ def _asks_for_editor(output: list[dict]) -> bool:
     return False
 
 
-def _first_json_object(text: str) -> Any:
-    """The tool result, even if Open-WebUI appended context after it."""
-    start = text.find("{")
-    if start == -1:
-        return None
-    try:
-        return json.JSONDecoder().raw_decode(text, start)[0]
-    except ValueError:
-        return None
-
-
-def _text(value: Any) -> str:
-    """Output fields are either a string or a list of {"text": ...} parts."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list):
-        return "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in value)
-    return ""
+async def _save_results(output: list[dict], chat_id: str | None) -> None:
+    """Put the real result of each drawing call in a finished reply in place of the tool's
+    PENDING answer, so the chat shows it and later requests send it. A call still waiting (the
+    reply ended before the model's next call) is made now."""
+    asked = {i.get("call_id"): i for i in output if i.get("type") == "function_call"}
+    waiting = [
+        (item, asked[item.get("call_id")])
+        for item in output
+        if item.get("type") == "function_call_output"
+        and asked.get(item.get("call_id"), {}).get("name") in METHODS
+        and is_pending(item.get("output"))
+    ]
+    if not waiting:
+        return
+    calls = [
+        Call(item["call_id"], call["name"], _arguments(call.get("arguments")), True)
+        for item, call in waiting
+    ]
+    results = await Scene.make(chat_id, calls, set())
+    for item, _ in waiting:
+        text = results[item["call_id"]]
+        old = item.get("output")
+        item["output"] = [{"type": "input_text", "text": text}] if isinstance(old, list) else text
 
 
 class Filter:
@@ -171,6 +182,21 @@ class Filter:
         await plugin_ensure()
         return body
 
+    # ------------------------------------------------------ the model's calls
+    async def request(self, body: dict, __metadata__: dict | None = None) -> dict:
+        """Before each call to the model: make the drawing calls the tool answered with PENDING,
+        and give the model their real results. The tool cannot make them: it may run in
+        Open-WebUI's tool sandbox (tool.py)."""
+        messages = body.get("messages") or []
+        calls, saved = calls_in(messages)
+        if not calls:
+            return body
+        results = await Scene.make((__metadata__ or {}).get("chat_id"), calls, saved)
+        for m in messages:
+            if m.get("role") == "tool" and m.get("tool_call_id") in results:
+                m["content"] = results[m["tool_call_id"]]
+        return body
+
     # ----------------------------------------------------------- artifact
     async def outlet(self, body: dict, __request__=None, __metadata__: dict | None = None) -> dict:
         self._ensure(__request__)
@@ -178,9 +204,10 @@ class Filter:
         if message is None:
             return body
         output = message.get("output") or []
+        chat_id = body.get("chat_id") or (__metadata__ or {}).get("chat_id")
+        await _save_results(output, chat_id)
         if not _asks_for_editor(output):
             return body
-        chat_id = body.get("chat_id") or (__metadata__ or {}).get("chat_id")
         if not chat_id or not _ID.fullmatch(chat_id):
             return body
         html = _editor_artifact(chat_id)

@@ -6,6 +6,8 @@
 
 - `owpp check` writes a note for each tool that does not load in Open-WebUI's tool sandbox, and never fails the check for it ([tool sandbox](docs/commands/check.md#tool-sandbox), [#196](https://github.com/zmnatz/open-webui-plugin-protocol/issues/196)).
 - `tool.sandbox: true` in plugin.yaml bundles a tool for Open-WebUI's tool sandbox (`ENABLE_TOOL_SANDBOX=true`): the tool bundle is its header and `tool.py`, with no shared.py, libraries or runtime, which the sandbox cannot run. `owpp import` sets the key again for such a tool ([tools in the tool sandbox](docs/plugin-format.md#tools-in-the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194)).
+- Excalidraw example 3.3.0 works with Open-WebUI's tool sandbox. Its tool is a `sandbox: true` tool that only answers that each call is waiting. The filter's `request` hook makes the call before the model reads the result, records it so it is made once, and never makes a stopped call later ([the tool sandbox](examples/plugins/excalidraw/README.md#the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194)).
+- `tools/screenshots/run.py --sandbox` runs the live suite on Open-WebUI's `dev-slim` image with `ENABLE_TOOL_SANDBOX=true` ([this repository's live suite](docs/testing/live.md#this-repositorys-live-suite)).
 
 ### Fixes
 

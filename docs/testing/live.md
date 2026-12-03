@@ -182,6 +182,12 @@ uv run python tools/screenshots/run.py --live
 
 `run.py` is `owpp live` with these parts. Its `--up` and `--keep` flags work as in `owpp live`. It needs Docker and Chromium (`uv run playwright install chromium`). To run it without the `docker` group, see [taking screenshots](../screenshots.md#taking-them). `uv run pytest` does not collect these tests. The suite runs on v0.13.5 only.
 
+`--sandbox` runs Open-WebUI's `dev-slim` image with the tool sandbox on (`ENABLE_TOOL_SANDBOX=true`), because only the dev image has the sandbox. `run.py` writes `tools/screenshots/sandbox.compose.yaml` from `compose.yaml` for it. Select the tests that the sandbox concerns:
+
+```sh
+uv run python tools/screenshots/run.py --live --sandbox -- -k "chat_page_runs_the_tool"
+```
+
 | Test | What it shows on a real Open-WebUI |
 | --- | --- |
 | `test_the_deployed_functions_are_installed_and_active` | `owpp deploy` leaves the examples installed and active. |
@@ -194,7 +200,7 @@ uv run python tools/screenshots/run.py --live
 | `test_theme_designer_pros_designer_is_for_admins` | A route marked `PluginAdmin` refuses a user who is not an admin, on the real server. |
 | `test_theme_designer_pros_save_reaches_a_signed_out_page` | A page with no session immediately gets what `theme_designer_pro` saves. |
 | `test_theme_designer_pros_launcher_and_skill_reach_a_user` | A user who is not an admin gets a tool and a skill that an event function installs. |
-| `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls, and the model answers with the result. (The API returns the call to the caller.) |
+| `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) With `--sandbox`, the tool runs in the tool sandbox. |
 
 To add a test:
 

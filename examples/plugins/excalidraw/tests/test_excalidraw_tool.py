@@ -1,21 +1,15 @@
-"""The Excalidraw tool and the plugin runtime that installs it, on the test harness.
+"""The Excalidraw tool and the plugin runtime that installs it, on the test harness. The tool
+only answers that each call is waiting; the function makes the calls (test_excalidraw_calls.py).
 
 Run with `owpp test excalidraw`. The `owui` and `plugin` fixtures come with owpp
 (docs/testing.md): `plugin` is this folder, bundled as the deploy would and loaded.
 """
 
-import json
-
 import pytest
 
 from owpp.testing import grants
 
-RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
-
-
-@pytest.fixture
-def ada(owui):
-    return owui.add_user("Ada")
+from .conftest import PENDING, RECT
 
 
 @pytest.fixture
@@ -124,6 +118,27 @@ def test_a_hand_made_tool_with_the_same_id_is_left_alone(owui, plugin_dir):
     assert "excalidraw" in owui.tools  # not this plugin's, so not removed either
 
 
+def test_every_method_only_answers_that_the_call_is_waiting(owui, tool, ada):
+    """Each method answers the same and changes nothing. The tool may run in Open-WebUI's tool
+    sandbox, which cannot reach the chat, so the function makes the call before the model reads
+    the result.
+
+    By hand: with ENABLE_TOOL_SANDBOX=true, deploy the plugin: Workspace > Tools lists
+    Excalidraw, and a chat with it can draw.
+    """
+    chat = owui.add_chat(ada)
+    calls = {
+        "show_excalidraw": {"elements": [RECT]},
+        "read_excalidraw": {},
+        "upsert_excalidraw_elements": {"elements": [RECT]},
+        "replace_excalidraw_elements": {"elements": [RECT]},
+        "delete_excalidraw_elements": {"ids": ["a"]},
+    }
+    for method, args in calls.items():
+        assert tool.call(method, chat_id=chat, user=ada, **args) == PENDING, method
+    assert "excalidraw" not in owui.chat(chat).meta
+
+
 def test_every_method_the_model_sees_explains_the_element_format(tool):
     """The model is offered the five drawing methods. Those that take elements explain the skeleton
     format, and arguments Open-WebUI fills in, such as __metadata__, are not shown as
@@ -143,159 +158,3 @@ def test_every_method_the_model_sees_explains_the_element_format(tool):
     for name in ("show_excalidraw", "upsert_excalidraw_elements", "replace_excalidraw_elements"):
         assert "skeleton format" in specs[name]["description"], name
     assert "__metadata__" not in specs["show_excalidraw"]["parameters"]["properties"]
-
-
-# ---- the drawing ---------------------------------------------------------------------
-
-
-def scene(owui, chat_id):
-    return owui.chat(chat_id).meta["excalidraw"]
-
-
-def test_show_creates_the_drawing_and_asks_the_filter_for_the_editor(owui, tool, ada):
-    """show_excalidraw stores the elements in the chat (version 1, written by the tool). Its result
-    asks the filter to add the editor, and holds no HTML for the model to copy.
-
-    By hand: in a new chat with the tool on, ask "draw a rectangle". The editor opens at this
-    chat's /excalidraw/view/ URL with one rectangle in it.
-    """
-    chat = owui.add_chat(ada)
-    result = tool.call("show_excalidraw", elements=[RECT], chat_id=chat, user=ada)
-    assert result["version"] == 1
-    assert result["excalidraw_artifact"] is True
-    assert "iframe" not in json.dumps(result)
-    assert scene(owui, chat)["elements"] == [RECT]
-    assert scene(owui, chat)["writer"] == "tool"
-
-
-def test_show_again_without_elements_changes_nothing(owui, tool, ada):
-    """Calling show_excalidraw again with no elements only shows the drawing; the version stays the
-    same.
-
-    By hand: after the first drawing, ask "show the drawing again". It is the same drawing.
-    """
-    chat = owui.add_chat(ada)
-    tool.call("show_excalidraw", elements=[RECT], chat_id=chat)
-    assert tool.call("show_excalidraw", chat_id=chat)["version"] == 1
-
-
-def test_the_drawing_is_kept_beside_the_chats_other_metadata(owui, tool, ada):
-    """The drawing is stored alongside the chat's other metadata, such as its tags, and they are
-    kept.
-
-    By hand: tag a chat, then have the model draw in it. The tag is still there.
-    """
-    chat = owui.add_chat(ada, meta={"tags": ["work"]})
-    tool.call("show_excalidraw", elements=[RECT], chat_id=chat)
-    assert owui.chat(chat).meta["tags"] == ["work"]
-
-
-def test_upsert_merges_by_id_and_gives_new_elements_an_id(owui, tool, ada):
-    """upsert_excalidraw_elements updates the elements whose id matches and adds the rest, giving
-    each new one an id.
-
-    By hand: after a rectangle, ask the model to "move the rectangle right and add the text hi".
-    The rectangle moves (there is not a second one) and the text appears.
-    """
-    chat = owui.add_chat(ada)
-    tool.call("show_excalidraw", elements=[RECT], chat_id=chat)
-    tool.call(
-        "upsert_excalidraw_elements",
-        elements=[{**RECT, "x": 50}, {"type": "text", "x": 0, "y": 0, "text": "hi"}],
-        chat_id=chat,
-    )
-    elements = scene(owui, chat)["elements"]
-    assert elements[0] == {**RECT, "x": 50}
-    assert elements[1]["text"] == "hi" and elements[1]["id"]
-
-
-def test_models_may_pass_elements_as_json_text(owui, tool, ada):
-    """Elements passed as a JSON string, as some models do, are accepted.
-
-    By hand: not reliably repeatable: whether the model sends a string depends on the model.
-    """
-    chat = owui.add_chat(ada)
-    tool.call("upsert_excalidraw_elements", elements=json.dumps(RECT), chat_id=chat)
-    assert scene(owui, chat)["elements"] == [RECT]
-
-
-def test_replace_discards_everything_and_delete_takes_bound_text_with_its_shape(owui, tool, ada):
-    """replace_excalidraw_elements discards the drawing and stores exactly what it is given.
-    Deleting a shape also deletes the text bound to it.
-
-    By hand: ask for a box labelled B and a second box, then "delete box B". Its label goes with
-    it, and the other box stays.
-    """
-    chat = owui.add_chat(ada)
-    label = {"type": "text", "id": "t", "containerId": "b", "x": 0, "y": 0, "text": "B"}
-    tool.call(
-        "replace_excalidraw_elements",
-        elements=[{**RECT, "id": "b"}, label, RECT],
-        chat_id=chat,
-    )
-    assert [e["id"] for e in scene(owui, chat)["elements"]] == ["b", "t", "a"]
-    tool.call("delete_excalidraw_elements", ids=["b"], chat_id=chat)
-    assert [e["id"] for e in scene(owui, chat)["elements"]] == ["a"]
-
-
-def test_read_shows_the_model_a_compact_drawing(owui, tool, ada):
-    """read_excalidraw gives the model a compact drawing: rendering detail (roughness, seed) and
-    deleted elements are left out, a shape's bound text becomes its label, and an arrow's
-    binding is shown as start: {id}.
-
-    By hand: draw a labelled box with an arrow from it, then ask the model to describe the
-    drawing. It names the box by its label and says the arrow starts at it.
-    """
-    chat = owui.add_chat(ada)
-    tool.call(
-        "replace_excalidraw_elements",
-        elements=[
-            {**RECT, "roughness": 1, "seed": 99},
-            {"type": "text", "id": "t", "containerId": "a", "x": 0, "y": 0, "text": "API"},
-            {"type": "ellipse", "id": "gone", "x": 0, "y": 0, "isDeleted": True},
-            {
-                "type": "arrow",
-                "id": "r",
-                "x": 0,
-                "y": 0,
-                "points": [[0, 0], [1, 0]],
-                "startBinding": {"elementId": "a"},
-            },
-        ],
-        chat_id=chat,
-    )
-    read = json.loads(tool.call("read_excalidraw", chat_id=chat))
-    assert read["version"] == 1
-    assert read["elements"] == [
-        {**RECT, "label": "API"},
-        {
-            "id": "r",
-            "type": "arrow",
-            "x": 0,
-            "y": 0,
-            "points": [[0, 0], [1, 0]],
-            "start": {"id": "a"},
-        },
-    ]
-
-
-def test_a_temporary_chat_keeps_its_drawing_in_memory(owui, tool):
-    """In a temporary chat (id local:...), the drawing is kept in memory, not in the database.
-
-    By hand: start a temporary chat, ask for a drawing, then ask the model to describe it. It
-    reads back what it drew.
-    """
-    tool.call("show_excalidraw", elements=[RECT], chat_id="local:abc")
-    assert json.loads(tool.call("read_excalidraw", chat_id="local:abc"))["elements"] == [RECT]
-
-
-def test_without_a_saved_chat_the_model_is_told_what_to_do(tool):
-    """With no chat id, or a chat not saved yet, the tool fails with a message that tells the model
-    what to do ("send a message first", "not saved yet").
-
-    By hand: hard to catch: it only happens before a new chat's first message is saved.
-    """
-    with pytest.raises(RuntimeError, match="send a message first"):
-        tool.call("show_excalidraw", chat_id=None)
-    with pytest.raises(RuntimeError, match="not saved yet"):
-        tool.call("show_excalidraw", chat_id="no-such-chat")
