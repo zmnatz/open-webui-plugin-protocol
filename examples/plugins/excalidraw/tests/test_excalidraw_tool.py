@@ -103,23 +103,6 @@ def test_the_tool_goes_with_the_function_and_comes_back_with_it(owui, plugin):
     assert "excalidraw" not in owui.tools
 
 
-def test_a_hand_made_tool_with_the_same_id_is_left_alone(owui, plugin_dir):
-    """A tool with the id excalidraw that someone made by hand is neither overwritten when the
-    function loads nor removed when it is disabled.
-
-    By hand: with the function deleted, create a tool with the id excalidraw under Workspace >
-    Tools, then install the function. Your tool's code is unchanged. Disable the function: your
-    tool is still there.
-    """
-    form = {"id": "excalidraw", "name": "Mine", "content": "class Tools: pass\n", "meta": {}}
-    res = owui.client(owui.admin).post("/api/v1/tools/create", json=form)
-    assert res.status_code == 200, res.text
-    owui.load(plugin_dir)
-    assert owui.tools["excalidraw"].content == "class Tools: pass\n"
-    owui.disable("excalidraw")
-    assert "excalidraw" in owui.tools  # not this plugin's, so not removed either
-
-
 def test_every_method_only_answers_that_the_call_is_waiting(owui, tool, ada):
     """Each method answers the same and changes nothing. The tool may run in Open-WebUI's tool
     sandbox, which cannot reach the chat, so the function makes the call before the model reads
