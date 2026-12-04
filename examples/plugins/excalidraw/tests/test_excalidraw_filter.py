@@ -122,7 +122,7 @@ def test_the_reply_is_saved_with_the_real_results_and_the_editor(owui, plugin, a
     shown = talk.call("show_excalidraw", elements=[RECT])
     body = talk.finish()
     assert saved_results(body) == [shown]
-    assert "excalidraw_call" not in json.dumps(body)
+    assert "owpp_call" not in json.dumps(body)
     assert f"/excalidraw/view/{talk.chat_id}" in body["messages"][-1]["content"]
 
 

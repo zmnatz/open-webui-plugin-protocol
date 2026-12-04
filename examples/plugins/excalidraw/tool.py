@@ -1,17 +1,24 @@
-# The methods the model sees for the chat's drawing. With Open-WebUI's tool sandbox on, this runs
-# in Monty, which cannot reach the chat. So each method only answers that its call is waiting, and
-# the function makes the call (Filter.request) before the model reads the result. plugin.yaml
-# bundles this file alone (tool.sandbox), so it imports nothing from shared.py or owpp.lib, and
-# each docstring is written in full: the sandbox reads them from the source.
+# The methods the model sees for the chat's drawing. plugin.yaml has `sandbox: true`: Open-WebUI
+# installs a stub of this file, which loads in its tool sandbox, and the function runs these
+# methods in the server process. The stub copies each docstring and annotation from this source,
+# so they are written in full here and use only names from typing.
 
 from typing import Any
 
-# The answer the function looks for (shared.py's PENDING, which this file cannot import).
-PENDING = {"excalidraw_call": "pending"}
+from shared import (
+    Scene,
+    delete_call,
+    read_call,
+    replace_call,
+    show_call,
+    upsert_call,
+)
 
 
 class Tools:
-    async def show_excalidraw(self, elements: list[dict[str, Any]] | None = None) -> dict:
+    async def show_excalidraw(
+        self, elements: list[dict[str, Any]] | None = None, __chat_id__: str | None = None
+    ) -> str:
         """
         Show this chat's Excalidraw drawing to the user as a live editor they can
         draw in. Creates it on first use. Call this whenever the user asks for a
@@ -37,18 +44,20 @@ class Tools:
 
         :param elements: Optional elements to add before showing. See the element format above.
         """
-        return PENDING
+        return await Scene.call(__chat_id__, show_call, {"elements": elements})
 
-    async def read_excalidraw(self) -> dict:
+    async def read_excalidraw(self, __chat_id__: str | None = None) -> str:
         """
         Read the drawing as the user currently sees it, including their edits.
         Bound text is folded into each shape's `label`; arrows list `start` and
         `end` shape ids. Call this before changing a drawing the user has been
         editing.
         """
-        return PENDING
+        return await Scene.call(__chat_id__, read_call, {})
 
-    async def upsert_excalidraw_elements(self, elements: list[dict[str, Any]]) -> dict:
+    async def upsert_excalidraw_elements(
+        self, elements: list[dict[str, Any]], __chat_id__: str | None = None
+    ) -> str:
         """
         Add elements to the drawing, or update existing ones by id. Elements not
         mentioned are untouched, so the user's work is preserved. Prefer this
@@ -69,9 +78,11 @@ class Tools:
 
         :param elements: Elements to add or update. See the element format above.
         """
-        return PENDING
+        return await Scene.call(__chat_id__, upsert_call, {"elements": elements})
 
-    async def replace_excalidraw_elements(self, elements: list[dict[str, Any]]) -> dict:
+    async def replace_excalidraw_elements(
+        self, elements: list[dict[str, Any]], __chat_id__: str | None = None
+    ) -> str:
         """
         Replace everything in the drawing. This discards the user's edits, so use
         it only to start over.
@@ -91,12 +102,14 @@ class Tools:
 
         :param elements: The complete new set of elements. See the element format above.
         """
-        return PENDING
+        return await Scene.call(__chat_id__, replace_call, {"elements": elements})
 
-    async def delete_excalidraw_elements(self, ids: list[str]) -> dict:
+    async def delete_excalidraw_elements(
+        self, ids: list[str], __chat_id__: str | None = None
+    ) -> str:
         """
         Remove elements from the drawing by id (get ids from read_excalidraw).
 
         :param ids: Ids of the elements to remove.
         """
-        return PENDING
+        return await Scene.call(__chat_id__, delete_call, {"ids": ids})

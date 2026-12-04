@@ -46,6 +46,7 @@ HELD = {
     "assets/": "an `assets/` folder",
     "config.yaml": "a `config.yaml`",
     "jobs:": "a `jobs:` section in `plugin.yaml`",
+    "tool.sandbox": "`sandbox: true` under `tool:` in `plugin.yaml`",
 }
 
 
@@ -342,6 +343,16 @@ LIBRARIES: tuple[Library, ...] = (
         write=_write_jobs,
     ),
     Library("chat_data", "plugin_chat_data", "end plugin chat data library"),
+    # A `sandbox: true` tool's calls, which the function makes with the real tool.py.
+    Library(
+        "tool_calls",
+        "plugin_tool_calls",
+        "end plugin tool calls library",
+        ("chat_data",),
+        on_when="tool.sandbox",
+        placeholder="__TOOL_CALLS_DATA__",
+        data_needs="tool.sandbox",
+    ),
     Library(
         "static",
         "plugin_static",
@@ -506,9 +517,13 @@ def link(
         text = _text(lib)
         if lib.placeholder:
             value = data.get(lib.name)
-            text = fill(
-                text, lib.placeholder, json_literal(lib.default if value is None else value)
-            )
+            literal = json_literal(lib.default if value is None else value)
+            if lib.name == "tool_calls":
+                # Its data is a tool's bundle, whose libraries' end lines would end the blocks
+                # of the function's own (take_blocks): JSON writes their `e` as \u0065 too.
+                for other in LIBRARIES:
+                    literal = literal.replace(other.end, "\\\\u0065" + other.end[1:])
+            text = fill(text, lib.placeholder, literal)
         add.append(text)
     out = add_blocks(code, add)
     for lib_name in libs:

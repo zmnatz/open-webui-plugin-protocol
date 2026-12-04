@@ -1,5 +1,6 @@
-"""The Excalidraw tool and the plugin runtime that installs it, on the test harness. The tool
-only answers that each call is waiting; the function makes the calls (test_excalidraw_calls.py).
+"""The Excalidraw tool and the plugin runtime that installs it, on the test harness. The installed
+tool is a stub of tool.py that only answers that each call is pending; the function makes the
+calls (test_excalidraw_calls.py).
 
 Run with `owpp test excalidraw`. The `owui` and `plugin` fixtures come with owpp
 (docs/testing.md): `plugin` is this folder, bundled as the deploy would and loaded.
@@ -10,8 +11,8 @@ import pytest
 from owpp.testing import grants
 
 RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
-# What the tool answers for every call: the function makes the call (tool.py).
-PENDING = {"excalidraw_call": "pending"}
+# What the installed tool (the stub of tool.py) answers for every call.
+PENDING = {"owpp_call": "pending", "tool": "excalidraw"}
 
 
 @pytest.fixture
@@ -104,9 +105,9 @@ def test_the_tool_goes_with_the_function_and_comes_back_with_it(owui, plugin):
 
 
 def test_every_method_only_answers_that_the_call_is_waiting(owui, tool, ada):
-    """Each method answers the same and changes nothing. The tool may run in Open-WebUI's tool
-    sandbox, which cannot reach the chat, so the function makes the call before the model reads
-    the result.
+    """Each method of the installed stub answers the same and changes nothing. The stub loads in
+    Open-WebUI's tool sandbox, which cannot reach the chat, so the function makes the call before
+    the model reads the result.
 
     By hand: with ENABLE_TOOL_SANDBOX=true, deploy the plugin: Workspace > Tools lists
     Excalidraw, and a chat with it can draw.
