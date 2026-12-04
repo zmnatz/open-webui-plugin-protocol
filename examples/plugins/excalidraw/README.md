@@ -36,7 +36,7 @@ These do not change:
 - The editor saves its elements with the version that it started from. A save from an older version keeps the changes made since then (the rebase).
 - The editor polls for changes and uses its short-lived token, as before.
 - The editor opens in the Artifacts side panel.
-- A temporary chat (id `local:...`) keeps its drawing in memory.
+- A temporary chat keeps its drawing in memory.
 
 These limits apply:
 

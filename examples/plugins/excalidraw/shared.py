@@ -22,7 +22,7 @@ MARKER = "excalidraw_artifact"
 META_KEY = "excalidraw"
 EXCALIDRAW_VERSION = "0.18.0"
 NO_STORE = {"Cache-Control": "no-store"}
-_ID = re.compile(r"[A-Za-z0-9_:-]{1,128}")  # chat UUIDs, plus "local:..." temporary chats
+_ID = re.compile(r"[A-Za-z0-9_:-]{1,128}")  # chat UUIDs, plus "temporary:..." chats
 
 _NoChat = ChatNotSaved
 

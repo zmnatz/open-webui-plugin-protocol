@@ -313,10 +313,13 @@ class TestChatAccessMarker:
         assert site.get("/demo/write/c1").status_code == 401
         assert site.chat_checks == []  # nobody was looked up for an anonymous request
 
-    def test_a_temporary_chat_has_no_record_so_any_signed_in_user_passes(self, site, ns):
-        assert site.get("/demo/write/local:abc", USER).json() == {"chat": "local:abc"}
+    @pytest.mark.parametrize(
+        "chat_id", ["temporary:sid:0b9f3f2e-1c5d-4f5e-9a39-2a8f1c7d3e10", "local:abc"]
+    )
+    def test_a_temporary_chat_has_no_record_so_any_signed_in_user_passes(self, site, ns, chat_id):
+        assert site.get(f"/demo/write/{chat_id}", USER).json() == {"chat": chat_id}
         assert site.chat_checks == []
-        assert site.get("/demo/write/local:abc").status_code == 401
+        assert site.get(f"/demo/write/{chat_id}").status_code == 401
 
     def test_a_disabled_function_serves_nothing(self, site, ns):
         site.active = False

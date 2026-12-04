@@ -38,7 +38,13 @@ def _chat_key(key: str) -> str:
 
 
 def plugin_chat_is_temp(chat_id: str) -> bool:
-    return str(chat_id).startswith("local:")
+    """Whether the chat is temporary (no database row), as Open-WebUI decides: its ids start
+    with `temporary:`, or `local:` in older versions."""
+    try:
+        from open_webui.utils.chat_id import is_temporary_chat_id
+    except ImportError:  # an Open-WebUI from before utils.chat_id
+        return str(chat_id).startswith(("temporary:", "local:"))
+    return is_temporary_chat_id(str(chat_id))
 
 
 async def plugin_chat_read(chat_id: str, key: str):

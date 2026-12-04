@@ -8,6 +8,8 @@ import copy
 import hashlib
 import json
 
+import pytest
+
 RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
 # What the tool answers for every call: the function makes the call (tool.py).
 PENDING = {"excalidraw_call": "pending"}
@@ -141,13 +143,19 @@ def test_read_shows_the_model_a_compact_drawing(talk):
     ]
 
 
-def test_a_temporary_chat_keeps_its_drawing_in_memory(owui, plugin, talk_in):
-    """In a temporary chat (id local:...), the drawing is kept in memory, not in the database.
+@pytest.mark.parametrize(
+    "chat_id",
+    ["temporary:sid123:0b9f3f2e-1c5d-4f5e-9a39-2a8f1c7d3e10", "local:abc"],
+    ids=["temporary", "legacy local"],
+)
+def test_a_temporary_chat_keeps_its_drawing_in_memory(owui, plugin, talk_in, chat_id):
+    """In a temporary chat (id temporary:..., or local:... in older Open-WebUI), the drawing is
+    kept in memory, not in the database.
 
     By hand: start a temporary chat, ask for a drawing, then ask the model to describe it. It
     reads back what it drew.
     """
-    talk = talk_in("local:abc")
+    talk = talk_in(chat_id)
     talk.call("show_excalidraw", elements=[RECT])
     assert json.loads(talk.call("read_excalidraw"))["elements"] == [RECT]
 
