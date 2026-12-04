@@ -128,13 +128,20 @@ def test_the_open_editor_shows_the_drawing_after_the_models_changes(admin, aimoc
     Then ask "Read the drawing, add one box, replace everything with two boxes, then delete the
     second box." The open editor shows one box, "First".
     """
-    scenes: list[dict] = []  # each drawing the editor fetched, in order
+    scenes: list[dict] = []  # each drawing the editor showed, in order
 
     def fetched(response) -> None:
-        if "/excalidraw/api/scenes/" in response.url and response.request.method == "GET":
-            body = response.json()
-            if body.get("changed"):
-                scenes.append(body)
+        if "/excalidraw/api/scenes/" not in response.url or not response.ok:
+            return
+        body = response.json()
+        if response.request.method == "GET" and body.get("changed"):
+            scenes.append(body)
+        elif response.request.method == "POST":
+            # A save made from an older version comes back merged with the changes since, and
+            # the editor shows those, so later polls find nothing new; otherwise it shows what
+            # it sent.
+            sent = response.request.post_data_json["elements"]
+            scenes.append({**body, "elements": body.get("elements", sent)})
 
     admin.on("response", fetched)
     admin.goto(f"{url()}/?models={diagram_model}")

@@ -274,7 +274,9 @@ class _Runtime:
         """Let the tasks that were started (an event dispatch, a runtime sync, a request to a
         server the test runs) run until they finish or wait. A task that sleeps (a repeating
         job) counts as waiting, and so does one whose await has not moved for `idle` seconds
-        (a page's stream waiting for news). Open-WebUI's own background tasks are left alone."""
+        (a page's stream waiting for news), except an event function's handler, which runs to
+        its end (a sync whose request is slow to answer). Open-WebUI's own background tasks
+        are left alone."""
         me = asyncio.current_task()
         loop = asyncio.get_running_loop()
         start = changed = loop.time()
@@ -293,12 +295,18 @@ class _Runtime:
                 return
             if busy != last:
                 last, changed = busy, now
-            elif now - changed > idle:
+            elif now - changed > idle and not any(map(_handling_event, busy)):
                 return
             await asyncio.sleep(0.001)
 
 
 _SLEEPING = object()
+
+
+def _handling_event(task: asyncio.Task) -> bool:
+    """Open-WebUI is running the event functions' handlers for an event in this task."""
+    code = getattr(task.get_coro(), "cr_code", None)
+    return code is not None and code.co_name == "dispatch_event_functions"
 
 
 def _awaiting(task: asyncio.Task):
