@@ -21,6 +21,124 @@
     {
       "match": {
         "model": "screenshot-model",
+        "toolName": "read_excalidraw",
+        "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "read_excalidraw",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
+        "toolName": "read_excalidraw",
+        "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
+        "toolResultContains": "\"elements\""
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "upsert_excalidraw_elements",
+            "arguments": {
+              "elements": [
+                {
+                  "type": "rectangle",
+                  "id": "added",
+                  "x": 0,
+                  "y": 0,
+                  "width": 160,
+                  "height": 90,
+                  "label": {
+                    "text": "Added"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
+        "toolName": "read_excalidraw",
+        "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
+        "toolResultContains": "Updated"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "replace_excalidraw_elements",
+            "arguments": {
+              "elements": [
+                {
+                  "type": "rectangle",
+                  "id": "first",
+                  "x": 0,
+                  "y": 0,
+                  "width": 160,
+                  "height": 90,
+                  "label": {
+                    "text": "First"
+                  }
+                },
+                {
+                  "type": "rectangle",
+                  "id": "second",
+                  "x": 260,
+                  "y": 0,
+                  "width": 160,
+                  "height": 90,
+                  "label": {
+                    "text": "Second"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
+        "toolName": "read_excalidraw",
+        "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
+        "toolResultContains": "Replaced"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "delete_excalidraw_elements",
+            "arguments": {
+              "ids": [
+                "second"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
+        "toolName": "read_excalidraw",
+        "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
+        "toolResultContains": "Deleted"
+      },
+      "response": {
+        "content": "All four drawing calls worked: I read it, added a box, replaced everything and deleted one."
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
         "toolName": "show_excalidraw",
         "toolResultContains": "excalidraw_artifact"
       },
