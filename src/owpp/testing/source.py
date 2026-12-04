@@ -36,7 +36,7 @@ class PluginSource:
     """The plugin's files as modules: None for a file the plugin does not have. shared.py is in
     both bundles, each with its own libraries, so it is imported for each, as Open-WebUI does:
     `shared` is the function's copy (the tool's when there is no function), `tool_shared` the
-    tool's. A `sandbox: true` tool is bundled alone, so it has no copy."""
+    tool's."""
 
     folder: Path
     shared: types.ModuleType | None
@@ -72,13 +72,10 @@ def plugin_source(path: Path | str) -> PluginSource:
     """Import the plugin `path` is in (its folder, or any file inside it): shared.py, then
     function.py and tool.py, each with the plugin's own shared and libraries."""
     from ..bundle import library_code
-    from ..manifest import read_manifest
 
     folder = plugin_folder(path)
     base = f"{PREFIX}{folder.name}_"
     has_shared = (folder / "shared.py").exists()
-    tool = read_manifest(folder).get("tool")
-    sandboxed = isinstance(tool, dict) and tool.get("sandbox") is True
 
     def load(name: str) -> tuple[types.ModuleType | None, types.ModuleType | None]:
         """function.py or tool.py, and the copy of shared.py its bundle has."""
@@ -88,7 +85,7 @@ def plugin_source(path: Path | str) -> PluginSource:
         where = Path(f"<owpp.lib as bundled with {folder.name}/{name}.py>")
         lib = _module(f"{base}{name}_lib", where, library_code(folder, name))
         shared = None
-        if has_shared and not (name == "tool" and sandboxed):
+        if has_shared:
             shared = _swapped(
                 {"owpp.lib": lib}, lambda: _module(f"{base}{name}_shared", folder / "shared.py")
             )

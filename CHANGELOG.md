@@ -5,8 +5,10 @@
 ### New Features
 
 - `owpp check` writes a note for each tool that does not load in Open-WebUI's tool sandbox, and never fails the check for it ([tool sandbox](docs/commands/check.md#tool-sandbox), [#196](https://github.com/zmnatz/open-webui-plugin-protocol/issues/196)).
-- `tool: {sandbox: true}` in plugin.yaml bundles a tool that loads in Open-WebUI's tool sandbox (`ENABLE_TOOL_SANDBOX=true`) ([tools in the tool sandbox](docs/plugin-format.md#tools-in-the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194)).
-- Excalidraw example 3.3.0 works with Open-WebUI's tool sandbox on ([the tool sandbox](examples/plugins/excalidraw/README.md#the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194)).
+- `tool: {sandbox: true}` in plugin.yaml makes a tool work with Open-WebUI's tool sandbox (`ENABLE_TOOL_SANDBOX=true`). Open-WebUI installs a stub of `tool.py` that loads in the sandbox, and the function makes the calls with the real `tool.py`, which can use `shared.py`, `owpp.lib` and the database ([tools in the tool sandbox](docs/plugin-format.md#tools-in-the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194), [#197](https://github.com/zmnatz/open-webui-plugin-protocol/issues/197)).
+- The `tool_calls` library makes those calls: `class Filter(PluginToolCalls)`, or `plugin_tool_calls()` and `plugin_tool_results()` in the Filter's own hooks. It records each call, so a call is made once ([tool_calls](docs/libraries.md#tool_calls), [#197](https://github.com/zmnatz/open-webui-plugin-protocol/issues/197)).
+- `owpp.testing.Talk` runs a chat in which the model calls a tool, as Open-WebUI's tool loop does, to test a `sandbox: true` tool ([a chat that calls a tool](docs/testing/harness.md#a-chat-that-calls-a-tool)).
+- Excalidraw example 3.3.0 works with Open-WebUI's tool sandbox on, through `sandbox: true` and the `tool_calls` library ([the tool sandbox](examples/plugins/excalidraw/README.md#the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194), [#197](https://github.com/zmnatz/open-webui-plugin-protocol/issues/197)).
 - `OWPP_LIVE_IMAGE` runs `owpp live` on another Open-WebUI image, such as one with a feature the pinned release lacks ([live in your own repository](docs/commands/live.md#your-own-services-and-settings)).
 - `owpp live` prints the Open-WebUI image it runs, and pulls the `OWPP_LIVE_IMAGE` image before each run, so a tag such as `dev-slim` never runs an old copy ([live in your own repository](docs/commands/live.md#your-own-services-and-settings)).
 - `plugin_chat_update` in the `chat_data` library no longer loses a write from another `UVICORN_WORKERS` worker or replica ([concurrent changes](docs/libraries.md#concurrent-changes), [#198](https://github.com/zmnatz/open-webui-plugin-protocol/issues/198)).
@@ -14,6 +16,7 @@
 
 ### Fixes
 
+- A `sandbox: true` tool's stub answers `{"owpp_call": "recorded", "tool": ..., "note": ...}`, not `pending`. A model read "pending" as "not done yet", sent the call again, and the change was made twice ([tool_calls](docs/libraries.md#tool_calls), [#211](https://github.com/zmnatz/open-webui-plugin-protocol/issues/211)).
 - A tool with the plugin runtime no longer fails to save in Open-WebUI's tool sandbox with `No module named 'logging'`.
 - In the test harness, saving valves (and anything else that runs event functions) waits for their handlers to finish. Before, a handler whose request took longer than 50ms to answer, such as a scheduled sync on a busy CI runner, could still be running when the test checked what it wrote.
 - The `chat_data` and `routes` libraries treat Open-WebUI's `temporary:` chat ids as temporary chats. Before, a temporary chat failed with "is not saved yet", and `WritableChat` answered 404 for it.

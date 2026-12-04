@@ -25,6 +25,7 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
 | [`jobs`](#jobs) | background and repeating jobs, one worker per period |
 | [`chat_data`](#chat_data) | JSON values saved with a chat |
+| [`tool_calls`](#tool_calls) | the calls of a `sandbox: true` tool, made by the function |
 | [`events`](#events) | `@on("event.name")` handlers instead of an `event()` full of `if` checks |
 | [`static`](#static) | files from `static/`, served as they are |
 | [`templates`](#templates) | files from `templates/`, embedded and rendered by the function, never served |
@@ -324,6 +325,42 @@ A lock in each process stops changes in that process from racing each other. `pl
 The check does not protect a value from Open-WebUI itself. Open-WebUI writes all of `meta` again when the folder status or folder priority of a chat changes. If a plugin writes between Open-WebUI's read and write, Open-WebUI puts back the old value and its old revision.
 
 A temporary chat keeps its values in the memory of one process. With more than one worker, a request on another worker does not see them. Nothing removes them before Open-WebUI restarts.
+
+## tool_calls
+
+This library makes the calls of a [`sandbox: true` tool](plugin-format.md#tools-in-the-tool-sandbox). `sandbox: true` turns it on. It pulls in `chat_data`.
+
+The installed tool is a stub. Each of its methods answers that the call is recorded. The function then makes the call with the real `tool.py`, in the server process:
+
+The answer is `{"owpp_call": "recorded", "tool": "<tool id>", "note": ...}`. It does not say "pending": a model reads a queue word as "not done yet", sends the call again, and a repeat makes the change twice. The note says that the function makes the call, and that a read asked before the changes shows the state before them.
+
+- `class PluginToolCalls`: a base for the Filter. It gives the Filter a `request` hook and an outlet that call the two functions below.
+- `await plugin_tool_calls(body, **extras)`: for the `request` hook. It finds the stub's answers in the messages and makes those calls. Then it puts the real results where the model reads them.
+- `await plugin_tool_results(body, **extras)`: for the outlet. It puts the real results into the saved reply. It makes a call that the reply ended before making.
+- `plugin_tool_recorded_answer()`: the stub's answer.
+
+`extras` are the `__name__` arguments that the hook gets. A method gets those that it takes, as from Open-WebUI: `__user__` (with the user's valves for the tool), `__metadata__`, `__request__`, `__model__`, `__event_emitter__`, `__event_call__`, `__chat_id__` and `__id__`. The tool's valves are the valves stored on the installed tool.
+
+The model reads a method's result as Open-WebUI makes it for a tool (`process_tool_result`). An exception becomes the result `Error: <type>: <message>`.
+
+### The record of calls
+
+Open-WebUI sends every tool result of a reply again in each round. The browser also keeps its copy of a reply with the stub's answers, and can send it again. So the library records each call that it made, with its result. A recorded call is not made again, and the model reads the recorded result.
+
+- The record is in the chat's metadata, under `owpp_calls_<tool id>`. A chat without a row keeps its record in memory, in one process.
+- A call of an earlier reply that was never made is not made later. This occurs when the user presses Stop before the model's next call. The model reads "Not applied".
+- The record keeps the last 100 calls. It always keeps the calls of the reply that is being written.
+- After its reply, a result longer than 2000 characters gives way to a short note.
+- The library finds a method that Open-WebUI renamed because another tool of the chat has the same name.
+
+These limits apply:
+
+- **Native function calling only.** In Open-WebUI's legacy (prompt-based) function calling, tool results do not go through the `request` hook.
+- **No HTML results.** Open-WebUI makes an embed from a tool's `HTMLResponse` before the `request` hook runs. The stub's answer gives no embed, and the library keeps only the text.
+- **A guided regeneration or Continue can make a stopped call.** Open-WebUI puts the earlier reply after the last user message. A call in it that Stop interrupted is then current, so the hook makes it.
+- **During the reply**, the tool-call display shows the stub's answer until the outlet saves the real result. After Stop, it keeps showing it.
+
+Test a plugin with a `sandbox: true` tool with [`Talk`](testing/harness.md#a-chat-that-calls-a-tool).
 
 ## static
 
