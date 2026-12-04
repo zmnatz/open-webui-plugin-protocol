@@ -9,7 +9,7 @@
 - Excalidraw example 3.3.0 works with Open-WebUI's tool sandbox on ([the tool sandbox](examples/plugins/excalidraw/README.md#the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194)).
 - `OWPP_LIVE_IMAGE` runs `owpp live` on another Open-WebUI image, such as one with a feature the pinned release lacks ([live in your own repository](docs/commands/live.md#your-own-services-and-settings)).
 - `owpp live` prints the Open-WebUI image it runs, and pulls the `OWPP_LIVE_IMAGE` image before each run, so a tag such as `dev-slim` never runs an old copy ([live in your own repository](docs/commands/live.md#your-own-services-and-settings)).
-- `plugin_chat_update` in the `chat_data` library does not lose a write from another process, such as another `UVICORN_WORKERS` worker or replica. It retries when the value changed after its read, and raises `ChatDataConflict` after 10 tries ([concurrent changes](docs/libraries.md#concurrent-changes), [#198](https://github.com/zmnatz/open-webui-plugin-protocol/issues/198)).
+- `plugin_chat_update` in the `chat_data` library no longer loses a write from another `UVICORN_WORKERS` worker or replica ([concurrent changes](docs/libraries.md#concurrent-changes), [#198](https://github.com/zmnatz/open-webui-plugin-protocol/issues/198)).
 - In the test harness, `plugin.call("request", body)` runs a filter's `request` hook as Open-WebUI does, with the user's valves ([the test harness](docs/testing/harness.md#calling-the-plugin)).
 
 ### Fixes

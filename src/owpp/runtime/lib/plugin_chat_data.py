@@ -12,12 +12,12 @@ import sys as _sys
 import types as _types
 import uuid as _uuid
 
-# meta key that holds each plugin key's revision: {key: token}. A write sets a new
-# token; plugin_chat_update writes only if the token is still the one it read.
+# meta key that holds each plugin key's revision: {key: revision}. A write sets a new
+# random revision; plugin_chat_update writes only if the token is still the one it read.
 _REVISIONS = "owpp_rev"
 # How many times plugin_chat_update reads, changes and tries to write.
 _TRIES = 10
-_ANY = object()  # _db_set: write whatever the saved revision is
+_UNCHECKED = object()  # _db_set: write whatever the saved revision is
 
 
 class ChatNotSaved(RuntimeError):
@@ -86,7 +86,7 @@ async def _db_read(chat_id: str, key: str):
     return meta.get(key), _meta_dict(meta.get(_REVISIONS)).get(key)
 
 
-async def _db_set(chat_id: str, key: str, value, expect=_ANY) -> bool:
+async def _db_set(chat_id: str, key: str, value, expect=_UNCHECKED) -> bool:
     """Save the value with a new revision. With `expect`, only if the saved revision is
     still `expect` (None: no revision yet). Returns whether a row changed."""
     from open_webui.internal.db import get_async_db_context
@@ -94,7 +94,9 @@ async def _db_set(chat_id: str, key: str, value, expect=_ANY) -> bool:
     from sqlalchemy import select, text, update
 
     table = Chat.__tablename__
-    params = {"v": _json.dumps(value), "rev": _uuid.uuid4().hex, "id": chat_id, "old": expect}
+    params = {"v": _json.dumps(value), "rev": _uuid.uuid4().hex, "id": chat_id}
+    if expect is not _UNCHECKED:
+        params["old"] = expect
     async with get_async_db_context() as session:
         dialect = session.get_bind().dialect.name
         # Set only our key and its revision, in place, so this never overwrites what
@@ -106,7 +108,7 @@ async def _db_set(chat_id: str, key: str, value, expect=_ANY) -> bool:
                 f"UPDATE {table} SET meta = json_set(COALESCE(meta, '{{}}'), "
                 f"'$.{key}', json(:v), '$.{_REVISIONS}.{key}', :rev) WHERE id = :id"
             )
-            if expect is not _ANY:
+            if expect is not _UNCHECKED:
                 sql += f" AND json_extract(meta, '$.{_REVISIONS}.{key}') IS :old"
             result = await session.execute(text(sql), params)
         elif dialect == "postgresql":
@@ -117,7 +119,7 @@ async def _db_set(chat_id: str, key: str, value, expect=_ANY) -> bool:
                 f"'{_REVISIONS}', COALESCE({meta} -> '{_REVISIONS}', CAST('{{}}' AS jsonb)) "
                 f"|| jsonb_build_object('{key}', CAST(:rev AS text))) AS json) WHERE id = :id"
             )
-            if expect is not _ANY:
+            if expect is not _UNCHECKED:
                 sql += f" AND ({meta} -> '{_REVISIONS}' ->> '{key}') IS NOT DISTINCT FROM CAST(:old AS text)"
             result = await session.execute(text(sql), params)
         else:  # no JSON functions we know: read, then write (not atomic)
@@ -126,7 +128,7 @@ async def _db_set(chat_id: str, key: str, value, expect=_ANY) -> bool:
                 return False
             meta = _meta_dict(row[0])
             revisions = _meta_dict(meta.get(_REVISIONS))
-            if expect is not _ANY and revisions.get(key) != expect:
+            if expect is not _UNCHECKED and revisions.get(key) != expect:
                 return False
             meta = {**meta, key: value, _REVISIONS: {**revisions, key: params["rev"]}}
             result = await session.execute(update(Chat).filter_by(id=chat_id).values(meta=meta))
@@ -186,7 +188,8 @@ async def plugin_chat_update(chat_id: str, change, key: str, default=None):
                 return new
             if await _db_set(chat_id, key, new, expect=rev):
                 return new
-            await _asyncio.sleep(_random.uniform(0, min(0.1, 0.005 * 2**attempt)))
+            if attempt < _TRIES - 1:
+                await _asyncio.sleep(_random.uniform(0, min(0.1, 0.005 * 2**attempt)))
     raise ChatDataConflict(chat_id)
 
 
