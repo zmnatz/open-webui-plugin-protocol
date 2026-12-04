@@ -10,6 +10,8 @@ import pytest
 from owpp.live import send, url
 
 MODEL = "live-diagram-assistant"
+# aimock answers this message with a call to show_excalidraw, and a fixed drawing.
+DRAW = "Draw the API of the live suite and its database."
 # aimock answers this message with four drawing calls, one per round (aimock/models.json).
 CHAIN = (
     "Read the drawing, add one box, replace everything with two boxes, then delete the second box."
@@ -46,7 +48,7 @@ def test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result
     By hand: in a chat with a model that has the Excalidraw tool, ask for a drawing. The reply
     says "Here is the diagram".
     """
-    ask = "Draw the API of the live suite and its database."
+    ask = DRAW
     admin.goto(f"{url()}/?models={MODEL}")
     send(admin, ask)
     admin.get_by_text("Here is the diagram").first.wait_for(timeout=60_000)
@@ -75,7 +77,7 @@ def test_the_chat_page_makes_every_drawing_call_the_model_asks_for(admin, aimock
     # only the tool loop asks for a model with the drawing tools: a suggestions request repeats
     # the conversation and names no tools.
     asked = [r for r in aimock.requests() if CHAIN in str(r["messages"]) and r.get("tools")]
-    rounds = [[str(m.get("content")) for m in r["messages"] if m["role"] == "tool"] for r in asked]
+    rounds = [drawing_results(r) for r in asked]
     # each round's request holds the results of the calls before it
     assert [len(r) for r in rounds] == [0, 1, 2, 3, 4], rounds
     read, changed, replaced, removed = rounds[-1]
@@ -86,3 +88,77 @@ def test_the_chat_page_makes_every_drawing_call_the_model_asks_for(admin, aimock
     versions = [version_of(t) for t in (read, changed, replaced, removed)]
     assert versions == sorted(set(versions)), versions  # each call made a new version
     assert not any("excalidraw_call" in t for r in rounds for t in r), rounds
+
+
+def drawing_results(request: dict) -> list[str]:
+    """The tool results in a request to the model, without the list of skills that Open-WebUI
+    adds as a tool result of its own when a skill is installed."""
+    return [
+        str(m.get("content"))
+        for m in request["messages"]
+        if m["role"] == "tool" and not str(m.get("content")).startswith("<available_skills>")
+    ]
+
+
+def editor_frame(page):
+    """The editor in the Artifacts panel: the frame at /excalidraw/view/<chat_id>."""
+    for _ in range(120):
+        for frame in page.frames:
+            if "/excalidraw/view/" in frame.url:
+                return frame
+        page.wait_for_timeout(500)
+    raise AssertionError("the Artifacts panel never opened the editor")
+
+
+def texts(scene: dict) -> set[str]:
+    """The text a drawing shows: the model's labels, or the text elements the editor made of them."""
+    return {
+        e.get("text") or (e.get("label") or {}).get("text")
+        for e in scene["elements"]
+        if not e.get("isDeleted") and (e.get("text") or e.get("label"))
+    }
+
+
+def test_the_open_editor_shows_the_drawing_after_the_models_changes(admin, aimock, diagram_model):
+    """show_excalidraw opens the editor in the Artifacts panel. While it stays open, the editor
+    gets the drawing after each change that the function makes for the model. With `run.py
+    --sandbox` the tool runs in Open-WebUI's tool sandbox.
+
+    By hand: ask for a drawing. The editor opens beside the reply with the API and the database.
+    Then ask "Read the drawing, add one box, replace everything with two boxes, then delete the
+    second box." The open editor shows one box, "First".
+    """
+    scenes: list[dict] = []  # each drawing the editor fetched, in order
+
+    def fetched(response) -> None:
+        if "/excalidraw/api/scenes/" in response.url and response.request.method == "GET":
+            body = response.json()
+            if body.get("changed"):
+                scenes.append(body)
+
+    admin.on("response", fetched)
+    admin.goto(f"{url()}/?models={diagram_model}")
+    send(admin, DRAW)
+    admin.get_by_text("Here is the diagram").first.wait_for(timeout=60_000)
+    frame = editor_frame(admin)
+    frame.locator(".excalidraw canvas").first.wait_for(timeout=60_000)
+    wait_for(admin, lambda: scenes, "the editor never fetched the drawing")
+    assert {"API", "Database"} <= texts(scenes[0]), scenes
+
+    send(admin, CHAIN)
+    admin.get_by_text("All four drawing calls worked").first.wait_for(timeout=90_000)
+    asked = [r for r in aimock.requests() if CHAIN in str(r["messages"]) and r.get("tools")]
+    removed = str(asked[-1]["messages"][-1]["content"])
+    assert removed.startswith("Deleted ("), removed
+    # the editor asks for changes every 1.5 seconds
+    wait_for(admin, lambda: scenes[-1]["version"] >= version_of(removed), scenes[-1])
+    assert texts(scenes[-1]) == {"First"}, scenes[-1]
+
+
+def wait_for(page, check, failure) -> None:
+    """Wait up to 30 seconds for check() to be true."""
+    for _ in range(60):
+        if check():
+            return
+        page.wait_for_timeout(500)
+    raise AssertionError(failure)

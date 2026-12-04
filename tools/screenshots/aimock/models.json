@@ -39,6 +39,22 @@
         "model": "screenshot-model",
         "toolName": "read_excalidraw",
         "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
+        "toolResultContains": "<available_skills>"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "read_excalidraw",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
+        "toolName": "read_excalidraw",
+        "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
         "toolResultContains": "\"elements\""
       },
       "response": {

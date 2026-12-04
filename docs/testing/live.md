@@ -202,6 +202,7 @@ uv run python tools/screenshots/run.py --live --sandbox -- -k "chat_page"
 | `test_theme_designer_pros_launcher_and_skill_reach_a_user` | A user who is not an admin gets a tool and a skill that an event function installs. |
 | `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) With `--sandbox`, the tool runs in the tool sandbox. |
 | `test_the_chat_page_makes_every_drawing_call_the_model_asks_for` | In the browser, one reply reads, changes, replaces and deletes in the drawing. The model reads the real result of each call before it asks for the next. |
+| `test_the_open_editor_shows_the_drawing_after_the_models_changes` | In the browser, the editor opens in the Artifacts panel. After the model's changes in a later reply, the editor's poll shows the new drawing. |
 
 To add a test:
 
@@ -228,6 +229,9 @@ The mock that the unit tests used then showed none of these:
 | --- | --- | --- |
 | `model: screenshot-vision` | "I am the vision model: ..." | [`vision_router`](../examples/vision_router.md): the reply shows which model got the picture. |
 | a last user message that contains `[reasoning only]` | reasoning and no answer | [`clear_thinking_tags`](../examples/clear_thinking_tags.md) |
+| `read_excalidraw` offered, the user asks to "Read the drawing, add one box, ...", and no tool result yet | a call to `read_excalidraw` | [`excalidraw`](../examples/excalidraw.md): the first call of one reply that makes every drawing call. |
+| the same, with only the `<available_skills>` result in the request | a call to `read_excalidraw` | `excalidraw`: Open-WebUI adds that result when a skill is installed. |
+| the same, with a result that holds `"elements"`, `Updated`, `Replaced` or `Deleted` | the next call: upsert, replace, delete, then "All four drawing calls worked: ..." | `excalidraw`: each call follows the real result of the call before it. |
 | `show_excalidraw` offered, and its result in the request | "Here is the diagram: ..." | [`excalidraw`](../examples/excalidraw.md): the answer after the tool runs. |
 | `show_excalidraw` offered | a call to it, with a fixed drawing | `excalidraw`: "draw something" gives the same drawing every time. |
 | `create_theme` offered, and its result in the request | "Here is Teal Lagoon: ..." | [`theme_designer_pro`](../examples/theme_designer_pro.md): the answer under the Launcher's card. |
