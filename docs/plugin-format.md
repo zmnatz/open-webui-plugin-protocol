@@ -106,7 +106,7 @@ A function has one type. owpp finds it as Open-WebUI does, from the class at the
 
 #### Tools in the tool sandbox
 
-With `ENABLE_TOOL_SANDBOX=true`, Open-WebUI runs each workspace tool in Monty, not in the server process. Monty cannot run shared.py, owpp's libraries or the plugin runtime. Thus a usual owpp tool bundle does not load there.
+A usual owpp tool bundle does not load in Open-WebUI's [tool sandbox](commands/check.md#tool-sandbox). The sandbox cannot run shared.py, owpp's libraries or the plugin runtime.
 
 With `sandbox: true`, owpp bundles the tool for the sandbox:
 
@@ -115,7 +115,7 @@ With `sandbox: true`, owpp bundles the tool for the sandbox:
 - owpp refuses `sandbox: true` together with `from: function`.
 - For what a tool without the runtime does not do, see [when it syncs](runtime.md#when-it-syncs).
 
-The tool must also obey the sandbox's own rules. `owpp check` writes a note for a tool that breaks them ([tool sandbox](commands/check.md#tool-sandbox)). A sandboxed tool cannot read the database, so the function must do that work. The [Excalidraw example](examples/excalidraw.md) shows one way.
+The tool must also obey the sandbox's own rules. `owpp check` writes a note for a tool that breaks them. A sandboxed tool cannot read the database, so the function must do that work. The [Excalidraw example](examples/excalidraw.md) shows one way.
 
 ### `skills:`
 

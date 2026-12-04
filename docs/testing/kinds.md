@@ -84,7 +84,9 @@ def test_the_launcher_opens_the_designer_in_the_chat(owui, td, launcher):
 - `.specs` is the information that the model gets: the name, description and parameters of each method. If the model follows the docstrings as instructions, test `.specs`.
 - Open-WebUI and the model decide if the model calls the tool. This repository's [live suite](live.md#this-repositorys-live-suite) tests this, with aimock as the model.
 
-Example: [`theme_designer_pro`](../examples/theme_designer_pro.md) (`tests/test_tdp_launcher.py`). A tool with `sandbox: true` only answers, and its function does the work: test that through the function's hooks. Example: [`excalidraw`](../examples/excalidraw.md) (`tests/test_excalidraw_calls.py`).
+Example: [`theme_designer_pro`](../examples/theme_designer_pro.md) (`tests/test_tdp_launcher.py`).
+
+A tool can leave its work to its function. Test that work through the function's hooks. Example: [`excalidraw`](../examples/excalidraw.md) (`tests/test_excalidraw_calls.py`), whose tool only answers that each call waits.
 
 ## Events and scheduled jobs
 
