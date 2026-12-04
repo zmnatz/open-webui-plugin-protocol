@@ -301,13 +301,29 @@ This library saves a JSON value with a chat, in the chat's metadata, under a key
 
 - `await plugin_chat_read(chat_id, key)`: returns the saved value, or `None`.
 - `await plugin_chat_write(chat_id, value, key)`: saves a JSON value.
-- `await plugin_chat_update(chat_id, change, key, default=None)`: reads, changes and writes the value under a lock. `change(current, is_new)` is sync or async. `current` is the saved value, or `default` when nothing is saved, and `is_new` says which. `change` returns the new value, or `None` to keep the old one. The call returns the value now in effect. The lock covers one process.
+- `await plugin_chat_update(chat_id, change, key, default=None)`: reads, changes and writes the value. A write from another process does not get lost ([concurrent changes](#concurrent-changes)). `change(current, is_new)` is sync or async. `current` is the saved value, or `default` when nothing is saved, and `is_new` says which. `change` returns the new value, or `None` to keep the old one. The call returns the value now in effect.
 - `plugin_chat_is_temp(chat_id)`: Open-WebUI's test for a temporary chat. Its id starts with `temporary:` (`local:` in older versions), and it has no database row. Its values stay in memory until a restart.
 - `ChatNotSaved`: raised for a chat that has no row yet. The model sees its message ("send a message first, then retry").
+- `ChatDataConflict`: raised when `plugin_chat_update` loses the race to other writes 10 times. The model sees its message ("retry").
 
-A write sets only your plugin's key, in place. It does not rewrite the rest of `meta`, and does not change `updated_at`, so the chat list keeps its order. The `key` goes into SQL, so it must be a plain identifier (`[A-Za-z_][A-Za-z0-9_]{0,63}`). Use a different key in each plugin, such as the plugin id.
+A write sets only your plugin's key, in place. It does not rewrite the rest of `meta`, and does not change `updated_at`, so the chat list keeps its order. The `key` goes into SQL, so it must be a plain identifier (`[A-Za-z_][A-Za-z0-9_]{0,63}`). Use a different key in each plugin, such as the plugin id. The library keeps its own data under `owpp_rev`, so a plugin cannot use that key.
 
 The library works with SQLite (`json_set`) and PostgreSQL (`jsonb_build_object`). A function bundle and its tool bundle share the store for temporary chats through `sys.modules`.
+
+### Concurrent changes
+
+Each write also saves a new revision of the value, in `meta.owpp_rev`. `plugin_chat_update` writes only if the revision is still the one it read. This check works across processes, such as several `UVICORN_WORKERS` or replicas.
+
+When the check fails, `plugin_chat_update` reads the new value and calls `change` again. It waits a short random time before each new try. After 10 tries, it raises `ChatDataConflict`.
+
+> [!WARNING]
+> `change` can run more than once for one call. Do not send messages, call services or change other state in `change`.
+
+A lock in each process stops changes in that process from racing each other. `plugin_chat_write` does not check the revision: the last write wins.
+
+The check does not protect a value from Open-WebUI itself. Open-WebUI writes all of `meta` again when the folder status or folder priority of a chat changes. If a plugin writes between Open-WebUI's read and write, Open-WebUI puts back the old value and its old revision.
+
+A temporary chat keeps its values in the memory of one process. With more than one worker, a request on another worker does not see them. Nothing removes them before Open-WebUI restarts.
 
 ## static
 
