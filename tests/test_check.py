@@ -19,6 +19,7 @@ from owpp.check import (
 )
 from owpp.cli import scaffold
 from owpp.errors import OwppError
+from owpp.protocol import VERSION
 
 CLEAN = {
     "plugin.yaml": 'protocol: "0.7"\nfunction:\n  title: T\n',
@@ -235,7 +236,7 @@ class TestCheckProtocol:
         assert "owpp migrate" in found.message
 
     def test_the_current_protocol_is_quiet(self, tmp_path):
-        assert self.check(tmp_path, 'protocol: "0.7"\n') == []
+        assert self.check(tmp_path, f'protocol: "{VERSION}"\n') == []
 
 
 class TestToolSandbox:
