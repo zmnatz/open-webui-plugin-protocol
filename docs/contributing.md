@@ -98,11 +98,12 @@ Those three workflows need a `RELEASE_TOKEN` Actions secret, and fail at once wi
 
 To make a release:
 
-1. Update your checkout of Open-WebUI's `dev` branch. Run the parity script on it ([step 10](#step-by-step)). Correct each difference before you continue.
+1. Update your checkout of Open-WebUI's `dev` branch. Run the parity script on it ([step 9](#step-by-step)). Correct each difference before you continue.
 2. Run **Actions > release > Run workflow** with the version: `patch`, `minor`, `major`, or a number such as `0.5.0`.
-3. Push only fixes for this release to the `release/<version>` branch.
-4. Wait until CI is green.
-5. Merge the pull request into `main` with a merge commit.
+3. Take the [screenshots](screenshots.md#taking-them) on the `release/<version>` branch, and push them to it.
+4. Push only fixes for this release to the `release/<version>` branch.
+5. Wait until CI is green.
+6. Merge the pull request into `main` with a merge commit.
 
 In step 2, `.github/workflows/release.yml` creates `release/<version>` from `develop`, prepares it with `tools/release.py`, and opens its pull request into `main`. The script sets `__version__` in `src/owpp/__init__.py`. It turns `## Unreleased` in `CHANGELOG.md` into `## <version> (<date>)`. It also moves the version pins in the README, the docs and the skills. To prepare a branch by hand instead, run `python tools/release.py prepare <version>` on it.
 

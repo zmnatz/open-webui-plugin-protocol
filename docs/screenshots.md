@@ -6,6 +6,8 @@ The screenshots are in `docs/screenshots/`. The file `screenshots.json` there sa
 
 ## Taking them
 
+A dev build or a release takes the screenshots. A change does not have to take them: it can add or edit a `shots_*.py` script without them. If a change needs new screenshots for its review, you can take them on its branch.
+
 You need Docker, and internet access, because the Excalidraw editor loads from esm.sh.
 
 1. Make sure that your user can reach Docker (the `docker` group). Without the group, `sudo -u "$USER" -g docker env "PATH=$PATH" uv run ...` runs a command as you.
@@ -20,7 +22,8 @@ You need Docker, and internet access, because the Excalidraw editor loads from e
     uv run --group screenshots python tools/screenshots/run.py --keep      # leave it running
     ```
 
-4. Commit the changed PNGs and `screenshots.json` with the change that they show.
+4. Compare the new screenshots with the committed ones. Make sure that each difference comes from a change since the last run.
+5. Commit the changed PNGs and `screenshots.json`.
 
 A full run takes about two minutes after Docker has pulled the images. To check the examples without screenshots, run [the live suite](testing/live.md#this-repositorys-live-suite).
 

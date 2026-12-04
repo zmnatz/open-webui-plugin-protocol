@@ -36,15 +36,11 @@ When the plugin depends on something only the real Open-WebUI does (which model 
 
 ## 5. Run it
 
-```sh
-uv run --group screenshots python tools/screenshots/run.py -- -k <id>   # its screenshots
-```
+Nothing here needs Docker before you commit. The pull request runs the live suite ([the live suite](../testing/live.md#this-repositorys-live-suite)). The next dev build or release takes the screenshots, with your `shots_<id>.py` ([taking them](../screenshots.md#taking-them)). Commit the script. Take the screenshots on the branch only when the change needs them for its review (`run.py -- -k <id>`).
 
-It starts Open-WebUI in Docker; `run.py --up` starts it and leaves it running, to try something by hand ([trying things out](../testing/live.md#trying-things-out)). When `docker ps` says "permission denied", the user running the agent is not in the `docker` group: hand the user the command to run in their own terminal (`sudo -u "$USER" -g docker env "PATH=$PATH" uv run ...`), and work from the output they paste back. Each failure prints Open-WebUI's response body; its `detail` says what went wrong.
+To run the live suite here when a change needs it (for example, to find the cause of a failure the pull request reports), run `uv run --group screenshots python tools/screenshots/run.py --live -- -k <name>`. It starts Open-WebUI in Docker; `run.py --up` starts it and leaves it running, to try something by hand ([trying things out](../testing/live.md#trying-things-out)). When `docker ps` says "permission denied", the user running the agent is not in the `docker` group: hand the user the command to run in their own terminal (`sudo -u "$USER" -g docker env "PATH=$PATH" uv run ...`), and work from the output they paste back. Each failure prints Open-WebUI's response body; its `detail` says what went wrong.
 
-Do not run the live suite before you commit: the pull request runs it ([the live suite](../testing/live.md#this-repositorys-live-suite)). Run `run.py --live -- -k <name>` here only to find the cause of a failure it reports.
-
-Done when the new PNGs and `docs/screenshots/screenshots.json` are in the commit, and the pull request's live suite passes.
+Done when the pull request's live suite passes.
 
 ## 6. Document it
 
