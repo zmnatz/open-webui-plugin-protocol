@@ -246,8 +246,8 @@ def test_a_change_the_reply_stopped_before_is_never_made_later(owui, talk):
 def test_a_change_made_before_the_reply_stopped_is_not_made_twice(owui, talk):
     """When the user presses Stop after the change was made, the saved reply still holds the
     tool's answer. On the next message the model reads the real result, and the change is not
-    made again. This holds after later rounds too, in which Open-WebUI sends the request the hook
-    already changed.
+    made again. This holds after later rounds too, in which Open-WebUI sends the tool's answer
+    again.
 
     By hand: ask for two drawing changes in one message, wait for the editor to show both, then
     press Stop while the model writes. Ask "did that work?": the model says yes to both, and the
@@ -266,18 +266,25 @@ def test_another_tools_result_that_looks_like_the_answer_is_left_alone(owui, plu
     By hand: not visible: it needs a second tool that returns exactly this text.
     """
     text = json.dumps(PENDING, separators=(",", ":"))
-    talk.append(
-        {
-            "role": "assistant",
-            "content": None,
-            "tool_calls": [
-                {"id": "web", "type": "function", "function": {"name": "fetch", "arguments": "{}"}}
-            ],
-        },
-        {"role": "tool", "tool_call_id": "web", "content": text},
-    )
+    talk.other_tool("fetch", text)
     assert talk.next_round() == [text]
     assert "excalidraw" not in owui.chat(talk.chat_id).meta
+
+
+def test_the_images_of_a_tool_result_do_not_end_the_reply(owui, talk):
+    """Open-WebUI sends the images of tool results to the model in a message of their own, as the
+    user. That message is not the user's: a change asked for before it is still made.
+
+    By hand: with a tool on that returns an image, ask for the image and a drawing in one
+    message. The drawing is made.
+    """
+    talk.ask(("upsert_excalidraw_elements", {"elements": [RECT]}), stop=True)
+    talk.other_tool("camera", "A photo.", image="data:image/png;base64,AAAA")
+    assert talk.next_round() == [
+        "Updated. The open editor will show it shortly (version 1).",
+        "A photo.",
+    ]
+    assert scene(owui, talk.chat_id)["elements"] == [RECT]
 
 
 def test_a_request_with_no_drawing_call_does_not_read_the_chat(owui, plugin):
@@ -293,17 +300,38 @@ def test_a_request_with_no_drawing_call_does_not_read_the_chat(owui, plugin):
 # ---- the record of the calls made -----------------------------------------------------
 
 
-def test_the_record_keeps_a_call_until_the_reply_is_saved_with_its_result(owui, talk):
-    """The chat keeps a record of each call made, so it is never made twice. When the reply ends,
-    the outlet saves the real results in it, and their records go.
+def test_a_reply_the_browser_kept_with_the_tools_answers_reads_the_real_results(owui, talk):
+    """The outlet saves the real results in the reply, but the browser keeps its copy with the
+    tool's answers, and sends it again. The chat still records each call, so the model reads
+    the real result, and the change is not made twice. Ending a reply writes nothing to the chat.
+
+    By hand: in a temporary chat, ask for a drawing. When the reply ends, ask "did that work?":
+    the model says yes, and the drawing is at version 1.
+    """
+    first = talk.call("upsert_excalidraw_elements", elements=[RECT])
+    before = owui.chat(talk.chat_id).meta
+    talk.finish(kept=True)
+    assert owui.chat(talk.chat_id).meta == before
+    assert talk.say() == [first]
+    assert scene(owui, talk.chat_id)["version"] == 1
+
+
+def test_a_read_of_an_earlier_reply_keeps_only_its_version(owui, talk):
+    """A read's result is the whole drawing. Once its reply is over, the next change keeps only
+    the version in the record, so many reads of a big drawing do not fill the chat. The reply
+    that makes the change still shows the model the whole drawing; the next message does not.
 
     By hand: not visible: it is the chat's metadata, under excalidraw.calls.
     """
-    talk.call("upsert_excalidraw_elements", elements=[RECT])
-    assert list(scene(owui, talk.chat_id)["calls"]) == [talk.call_ids[0]]
-    talk.finish()
-    assert scene(owui, talk.chat_id)["calls"] == {}
-    assert talk.say() == ["Updated. The open editor will show it shortly (version 1)."]
+    talk.call("show_excalidraw", elements=[RECT])
+    full = talk.call("read_excalidraw")
+    assert json.loads(full)["elements"]
+    talk.say()
+    talk.call("upsert_excalidraw_elements", elements=[{**RECT, "id": "b"}])
+    assert talk.read[1] == full  # this reply keeps what the model read
+    done = "Read version 1 of the drawing. Call read_excalidraw again to see it now."
+    assert scene(owui, talk.chat_id)["calls"][talk.call_ids[1]] == done
+    assert talk.say()[1] == done
 
 
 def test_the_record_keeps_the_last_100_calls(owui, talk):

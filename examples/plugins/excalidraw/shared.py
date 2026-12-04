@@ -36,11 +36,14 @@ METHODS = (
 )
 # How many made calls a drawing remembers (Scene.make).
 KEEP_CALLS = 100
+# A read's record once its reply is over: the version, not the whole drawing (Scene.make).
+READ_DONE = "Read version {version} of the drawing. Call read_excalidraw again to see it now."
 NO_CHAT = "No chat id: send a message first, then retry."
 NOT_APPLIED = (
     "Not applied: the reply stopped before this change was saved. Ask again if it is still wanted."
 )
-# The message Open-WebUI adds after tool results that hold images: not the user's.
+# The message Open-WebUI adds after tool results that hold images: not the user's. Its start, as
+# Open-WebUI writes it (test_the_images_of_a_tool_result_do_not_end_the_reply checks it).
 _IMAGES_NOTE = "Here are the images from the tool results above."
 
 
@@ -75,15 +78,16 @@ class Scene:
         return _valid(await plugin_chat_read(chat_id, META_KEY)) or Scene.empty()
 
     @staticmethod
-    async def make(chat_id: str | None, calls: list[Call], saved: bool = False) -> dict[str, str]:
+    async def make(chat_id: str | None, calls: list[Call]) -> dict[str, str]:
         """Make the model's calls, in order, as one change of the drawing, and return the result
         the model reads for each, by call id.
 
         A call already made gets the result recorded then. A call of an earlier reply that was
         never made (the user pressed Stop first) is not made now: the drawing may have changed
-        since. With `saved`, the chat is about to hold the real results of `calls` (the outlet
-        writes them into the reply), so their records go. A request cannot tell this: Open-WebUI
-        sends the request that the hook changed again in the next round."""
+        since. The record outlives the reply: the browser keeps its copy of a reply with the
+        tool's answers, and a temporary chat sends that copy again, as does a saved chat after
+        the browser saves its whole history. Only a change writes the chat. It also shortens the
+        reads of earlier replies (READ_DONE) and keeps the last KEEP_CALLS calls."""
         if not chat_id or not _ID.fullmatch(chat_id):
             return dict.fromkeys((c.id for c in calls), NO_CHAT)
         results: dict[str, str] = {}
@@ -91,7 +95,7 @@ class Scene:
         def apply(stored: Any, _is_new: bool) -> dict | None:
             scene = _valid(stored) or Scene.empty()
             record = dict(scene.get("calls") or {})
-            before, made = dict(record), False
+            made = False
             for call in calls:
                 if call.id in record:
                     results[call.id] = record[call.id]
@@ -101,12 +105,15 @@ class Scene:
                     scene, results[call.id] = _make(scene, call)
                     record[call.id] = results[call.id]
                     made = True
-            if saved:
-                record = {i: r for i, r in record.items() if i not in results}
+            if not made:
+                return None
             current = {c.id for c in calls if c.current}
-            old = [i for i in record if i not in current][: max(0, len(record) - KEEP_CALLS)]
-            record = {i: r for i, r in record.items() if i not in old}
-            return {**scene, "calls": record} if made or record != before else None
+            old = [i for i in record if i not in current]
+            gone = set(old[: max(0, len(record) - KEEP_CALLS)])
+            record = {
+                i: r if i in current else _read_done(r) for i, r in record.items() if i not in gone
+            }
+            return {**scene, "calls": record}
 
         try:
             await plugin_chat_update(chat_id, apply, META_KEY)
@@ -185,6 +192,18 @@ def _make(scene: dict, call: Call) -> tuple[dict, str]:
         return scene, f"Deleted (version {scene['version']})."
     except (ValueError, TypeError, AttributeError, KeyError) as e:
         return scene, f"Error: {type(e).__name__}: {e}"
+
+
+def _read_done(result: str) -> str:
+    """A recorded result as an earlier reply's: a read keeps only its version (READ_DONE), so
+    the record does not hold a copy of the drawing for each read."""
+    try:
+        read = json.loads(result)
+    except ValueError:
+        return result
+    if isinstance(read, dict) and read.keys() == {"version", "elements"}:
+        return READ_DONE.format(version=read["version"])
+    return result
 
 
 def is_pending(content: Any) -> bool:

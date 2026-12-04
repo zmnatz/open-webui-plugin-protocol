@@ -157,7 +157,7 @@ async def _save_results(output: list[dict], chat_id: str | None) -> None:
         Call(item["call_id"], call["name"], _arguments(call.get("arguments")), True)
         for item, call in waiting
     ]
-    results = await Scene.make(chat_id, calls, saved=True)
+    results = await Scene.make(chat_id, calls)
     for item, _ in waiting:
         text = results[item["call_id"]]
         old = item.get("output")
