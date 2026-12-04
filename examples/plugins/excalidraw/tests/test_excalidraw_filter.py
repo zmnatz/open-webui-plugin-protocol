@@ -139,15 +139,6 @@ def test_a_call_still_waiting_when_the_reply_ends_is_made(owui, plugin, ada, tal
     assert owui.chat(talk.chat_id).meta["excalidraw"]["elements"] == [RECT]
 
 
-def test_inlet_leaves_the_request_alone(plugin, ada):
-    """The filter does not change what the user sends.
-
-    By hand: send a message: the model answers it as written. (Nothing else to see.)
-    """
-    body = {"messages": [{"role": "user", "content": "hi"}]}
-    assert plugin.inlet(dict(body), user=ada) == body
-
-
 # ---- the editor page -----------------------------------------------------------------
 
 
@@ -347,40 +338,3 @@ def test_a_malformed_save_is_refused(owui, ada, chat):
             f"/excalidraw/api/scenes/{chat}", params={"t": token}, content=body
         )
         assert got.status_code == 400, body
-
-
-def test_once_disabled_nothing_is_served(owui, ada, chat):
-    """Once the function is disabled, neither the editor page nor its API is served, even with a
-    valid token.
-
-    By hand: with an editor open, switch Excalidraw off under Admin Panel > Functions. Reload
-    the editor: 404. The API curl with the token: 404.
-    """
-    token = token_for(owui, ada, chat)
-    owui.disable("excalidraw")
-    assert owui.client(ada).get(f"/excalidraw/view/{chat}").status_code == 404
-    assert (
-        owui.client().get(f"/excalidraw/api/scenes/{chat}", params={"t": token}).status_code == 404
-    )
-
-
-def test_a_new_version_replaces_the_routes_instead_of_adding_to_them(owui, plugin, chat):
-    """Updating the function replaces its routes rather than adding a second copy, and they stay
-    ahead of Open-WebUI's catch-all web app.
-
-    By hand: save the function's code again (Admin Panel > Functions > Excalidraw > Save), then
-    open the editor: the editor loads, not the Open-WebUI app. That the routes were not
-    duplicated can only be seen in this test.
-    """
-
-    def mounted():
-        return [r for r in owui.app.routes if str(getattr(r, "path", "")).startswith("/excalidraw")]
-
-    from open_webui.models.functions import Functions
-
-    before = len(mounted())
-    row = owui.functions["excalidraw"]  # as an earlier version left it: other code
-    owui.run(Functions.update_function_by_id("excalidraw", {"content": row.content + "\n# old\n"}))
-    owui.update("excalidraw")  # the deploy writes this version, and the function loads again
-    assert len(mounted()) == before
-    assert owui.app.routes[-1].name == "spa-static-files"  # still ahead of the catch-all

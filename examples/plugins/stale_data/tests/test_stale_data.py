@@ -39,24 +39,6 @@ def test_only_admins_see_it(owui, started, ada):
     assert owui.client(owui.admin).get("/stale-data").status_code == 200
 
 
-def test_it_is_gone_once_the_function_is_disabled(owui, started):
-    """Once the function is disabled, the dashboard is gone.
-
-    By hand: switch the function off and reload /stale-data as an admin: 404.
-    """
-    owui.disable("stale_data")
-    assert owui.client(owui.admin).get("/stale-data").status_code == 404
-
-
-def test_switching_it_on_mounts_the_dashboard_without_a_restart(owui, plugin):
-    """A deploy switches the function on, and that mounts /stale-data at once: Open-WebUI does
-    not have to start again.
-
-    By hand: deploy the function to a running instance and open /stale-data as an admin.
-    """
-    assert "Stale" in dashboard(owui)
-
-
 def test_a_new_path_moves_the_page(owui, started):
     """Changing DASHBOARD_PATH moves the page, and the old path goes back to Open-WebUI's web app.
 

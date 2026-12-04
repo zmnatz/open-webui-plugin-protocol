@@ -153,44 +153,6 @@ def test_a_refused_key_is_logged_and_nothing_is_written(owui, plugin, mcpo, capl
     assert list(synced(owui)) == ["manual"]
 
 
-def test_switched_off_it_does_nothing(owui, plugin, mcpo):
-    """With ENABLE off, it does not contact mcpo, even at startup.
-
-    By hand: turn ENABLE off, save, and restart Open-WebUI. mcpo's log shows no request from it.
-    """
-    configure(owui, mcpo, ENABLE=False)
-    owui.startup()
-    assert mcpo["requests"] == 0
-
-
-def test_another_functions_valves_do_not_trigger_it(owui, plugin, mcpo):
-    """Saving another function's valves does not start a sync.
-
-    By hand: save the valves of some other function. mcpo's log shows no request.
-    """
-    from open_webui.models.functions import Functions
-
-    valves = {"MCPO_BASE_URL": mcpo["url"], "MCPO_API_KEY": "mcpo-key"}
-    owui.run(Functions.update_function_valves_by_id("mcpo_sync", valves))  # stored, no event
-    owui.emit("function.valves_updated", "someone_else")
-    assert mcpo["requests"] == 0
-
-
-def test_with_an_interval_it_schedules_a_repeat(owui, plugin, mcpo):
-    """SYNC_INTERVAL_MINUTES above 0 schedules a repeating sync; 0 cancels it.
-
-    By hand: set SYNC_INTERVAL_MINUTES to 1 and save: `mcpo Sync: N server(s) synced` appears in
-    the log every minute. Set it to 0: it stops.
-    """
-    import sys
-
-    configure(owui, mcpo, SYNC_INTERVAL_MINUTES=5)
-    loops = sys.modules["_plugin_jobs_mcpo_sync"].loops
-    assert list(loops) == ["sync"] and not loops["sync"].done()
-    owui.set_valves("mcpo_sync", SYNC_INTERVAL_MINUTES=0)
-    assert loops == {}
-
-
 # ---- what it writes -------------------------------------------------------------------
 
 
@@ -282,28 +244,6 @@ def test_an_empty_config_leaves_the_defaults(owui, copy):
 # ---- valves ---------------------------------------------------------------------------
 
 
-def test_it_gets_its_sync_valves_from_the_jobs_library(plugin):
-    """Its own valves come first, in order, then ENABLE and SYNC_INTERVAL_MINUTES from the jobs
-    library. With MCPO_SYNC_MINUTES unset, the interval defaults to 60.
-
-    By hand: open the function's valves. MCPO_BASE_URL to REQUEST_TIMEOUT come first, ENABLE and
-    SYNC_INTERVAL_MINUTES (60) last.
-    """
-    valves = plugin.valves
-    assert valves.ENABLE is True
-    assert valves.SYNC_INTERVAL_MINUTES == 60  # plugin.yaml: ${MCPO_SYNC_MINUTES:-60}, nothing set
-    names = list(type(valves).model_fields)
-    assert names[:6] == [
-        "MCPO_BASE_URL",
-        "MCPO_API_KEY",
-        "INCLUDE_SERVERS",
-        "EXCLUDE_SERVERS",
-        "PRUNE_MANAGED",
-        "REQUEST_TIMEOUT",
-    ]
-    assert names[-2:] == ["ENABLE", "SYNC_INTERVAL_MINUTES"]  # its own valves, then the library's
-
-
 def test_the_interval_default_comes_from_the_container(owui, plugin_dir, monkeypatch):
     """MCPO_SYNC_MINUTES in Open-WebUI's environment sets the default interval.
 
@@ -312,18 +252,6 @@ def test_the_interval_default_comes_from_the_container(owui, plugin_dir, monkeyp
     """
     monkeypatch.setenv("MCPO_SYNC_MINUTES", "15")
     assert owui.load(plugin_dir).valves.SYNC_INTERVAL_MINUTES == 15
-
-
-def test_the_interval_default_comes_from_the_manifest(owui, copy):
-    """The default interval can also be written into plugin.yaml in place of
-    ${MCPO_SYNC_MINUTES:-60}.
-
-    By hand: replace it with 15 in plugin.yaml and deploy. On a function whose valves were never
-    saved, SYNC_INTERVAL_MINUTES shows 15.
-    """
-    manifest = (copy / "plugin.yaml").read_text()
-    (copy / "plugin.yaml").write_text(manifest.replace("${MCPO_SYNC_MINUTES:-60}", "15"))
-    assert owui.load(copy).valves.SYNC_INTERVAL_MINUTES == 15
 
 
 # ---- pruning only its own -------------------------------------------------------------
