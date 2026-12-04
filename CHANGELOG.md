@@ -8,6 +8,7 @@
 - `tool: {sandbox: true}` in plugin.yaml bundles a tool that loads in Open-WebUI's tool sandbox (`ENABLE_TOOL_SANDBOX=true`) ([tools in the tool sandbox](docs/plugin-format.md#tools-in-the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194)).
 - Excalidraw example 3.3.0 works with Open-WebUI's tool sandbox on ([the tool sandbox](examples/plugins/excalidraw/README.md#the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194)).
 - `OWPP_LIVE_IMAGE` runs `owpp live` on another Open-WebUI image, such as one with a feature the pinned release lacks ([live in your own repository](docs/commands/live.md#your-own-services-and-settings)).
+- `owpp live` prints the Open-WebUI image it runs, and pulls the `OWPP_LIVE_IMAGE` image before each run, so a tag such as `dev-slim` never runs an old copy ([live in your own repository](docs/commands/live.md#your-own-services-and-settings)).
 - In the test harness, `plugin.call("request", body)` runs a filter's `request` hook as Open-WebUI does, with the user's valves ([the test harness](docs/testing/harness.md#calling-the-plugin)).
 
 ### Fixes

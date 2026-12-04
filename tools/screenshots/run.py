@@ -33,19 +33,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 # `--sandbox`: Open-WebUI's tool sandbox (ENABLE_TOOL_SANDBOX), which only its dev image has so far.
 # `owpp live` gives Docker this process's environment, so the flag sets the two variables that the
-# compose files read instead of writing a compose file of its own (docs/testing/live.md).
+# compose files read instead of writing a compose file of its own (docs/testing/live.md):
+# OWPP_LIVE_IMAGE in owpp's, OWPP_LIVE_TOOL_SANDBOX in the one beside this file.
 SANDBOX_IMAGE = "ghcr.io/open-webui/open-webui:dev-slim"
+SANDBOX_ENV = {"OWPP_LIVE_IMAGE": SANDBOX_IMAGE, "OWPP_LIVE_TOOL_SANDBOX": "true"}
 
 
-def sandbox_env(sandbox: bool) -> None:
-    """With `sandbox`, run SANDBOX_IMAGE with the tool sandbox on, by setting the variables the
-    compose files read: OWPP_LIVE_IMAGE in owpp's, ENABLE_TOOL_SANDBOX in the one beside this file."""
-    if sandbox:
-        os.environ["OWPP_LIVE_IMAGE"] = SANDBOX_IMAGE
-        os.environ["OWPP_LIVE_TOOL_SANDBOX"] = "true"
-
-
-def owpp_live_args(argv: list[str] | None = None) -> list[str]:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Take the documentation screenshots.")
     parser.add_argument("--keep", action="store_true", help="leave Open-WebUI running")
     parser.add_argument(
@@ -63,9 +57,13 @@ def owpp_live_args(argv: list[str] | None = None) -> list[str]:
     args = parser.parse_args(argv)
     if args.pytest_args[:1] == ["--"]:
         args.pytest_args = args.pytest_args[1:]
+    return args
+
+
+def owpp_live_args(args: argparse.Namespace) -> list[str]:
+    """The `owpp live` command line for these options, with this repository's pieces."""
     tests = HERE.parent / "live" if args.live else HERE
     pick = [] if args.live else ["-o", "python_files=shots_*.py"]
-    sandbox_env(args.sandbox)
     return [
         "live",
         "--dir",
@@ -86,7 +84,10 @@ def owpp_live_args(argv: list[str] | None = None) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     from owpp.cli import console_main
 
-    sys.argv = ["owpp", *owpp_live_args(argv)]
+    args = parse_args(argv)
+    if args.sandbox:
+        os.environ.update(SANDBOX_ENV)
+    sys.argv = ["owpp", *owpp_live_args(args)]
     return console_main()
 
 

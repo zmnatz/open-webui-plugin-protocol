@@ -3,15 +3,27 @@ screenshots and live suite layer on it (tools/screenshots/compose.yaml)."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
 
+from owpp.live.stack import PINNED_IMAGE, Stack
+
 ROOT = Path(__file__).resolve().parent.parent
 OWPP_LIVE = ROOT / "src" / "owpp" / "live" / "compose.yaml"
 STACK = ROOT / "tools" / "screenshots"
+
+
+def load_run_py():
+    spec = importlib.util.spec_from_file_location("screenshots_run", STACK / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def image_default(image: str) -> str:
@@ -51,13 +63,58 @@ def test_a_run_with_the_sandbox_on_names_an_image_that_has_the_feature():
     """run.py's SANDBOX_IMAGE is the only Open-WebUI image here with no version: only the dev
     image has the tool sandbox (docs/testing/live.md#this-repositorys-live-suite). run.py names
     the two variables it sets, and writes no compose file of its own."""
-    run_py = (STACK / "run.py").read_text()
-    assert re.findall('SANDBOX_IMAGE = .([^"]+).', run_py) == [
-        "ghcr.io/open-webui/open-webui:dev-slim"
-    ]
-    for name in ("OWPP_LIVE_IMAGE", "OWPP_LIVE_TOOL_SANDBOX"):
-        assert f'os.environ["{name}"]' in run_py, name
+    run = load_run_py()
+    assert run.SANDBOX_ENV == {
+        "OWPP_LIVE_IMAGE": "ghcr.io/open-webui/open-webui:dev-slim",
+        "OWPP_LIVE_TOOL_SANDBOX": "true",
+    }
     assert not list(STACK.glob("sandbox.compose.y*ml"))
+
+
+def test_building_the_owpp_live_command_line_leaves_the_environment_alone(monkeypatch):
+    """Only main() sets the sandbox's variables: building the arguments changes nothing, so a
+    caller that only wants the command line gets no image change in its own environment."""
+    for name in ("OWPP_LIVE_IMAGE", "OWPP_LIVE_TOOL_SANDBOX"):
+        monkeypatch.delenv(name, raising=False)
+    run = load_run_py()
+    args = run.parse_args(["--live", "--sandbox", "--", "-k", "chat_page"])
+    command = run.owpp_live_args(args)
+    assert command[-3:] == ["--", "-k", "chat_page"]
+    assert command[command.index("--tests") + 1] == str(ROOT / "tools" / "live")
+    assert not {"OWPP_LIVE_IMAGE", "OWPP_LIVE_TOOL_SANDBOX"} & set(os.environ)
+
+
+class Docker:
+    """A stand-in for subprocess.run: records the `docker compose` subcommand of each call."""
+
+    def __init__(self):
+        self.calls: list[list[str]] = []
+
+    def __call__(self, command, check=False, env=None, **_):
+        self.calls.append(command[command.index("-f") + 2 :])
+        return subprocess.CompletedProcess(command, 0)
+
+
+def test_a_named_image_is_pulled_before_the_stack_starts_and_printed(tmp_path, capsys):
+    """A tag such as `dev-slim` moves: without a pull, an old copy in Docker's cache would run,
+    and a test could pass on an Open-WebUI that is not the newest. The run prints the image, so
+    an OWPP_LIVE_IMAGE left in the shell shows."""
+    docker = Docker()
+    image = "ghcr.io/open-webui/open-webui:dev-slim"
+    Stack(tmp_path, run=docker, env={"OWPP_LIVE_IMAGE": image}).up()
+    assert docker.calls == [["pull", "open-webui"], ["up", "-d", "--wait"]]
+    assert f"Open-WebUI image: {image} (OWPP_LIVE_IMAGE)" in capsys.readouterr().out
+
+
+def test_the_pinned_image_is_printed_and_not_pulled_again(tmp_path, capsys):
+    """The pinned tag never moves, so the copy in Docker's cache is the same image: `up` pulls it
+    only when it is missing. The printed image is the default of owpp's compose file."""
+    docker = Docker()
+    Stack(tmp_path, run=docker, env={"OWPP_LIVE_IMAGE": ""}).up()
+    assert docker.calls == [["up", "-d", "--wait"]]
+    image = yaml.safe_load(OWPP_LIVE.read_text())["services"]["open-webui"]["image"]
+    assert image_default(image) == PINNED_IMAGE
+    assert capsys.readouterr().out == f"Open-WebUI image: {PINNED_IMAGE}\n"
 
 
 def test_aimock_is_pinned_and_every_fixture_names_its_model():

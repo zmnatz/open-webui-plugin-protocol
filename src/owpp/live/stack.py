@@ -8,6 +8,7 @@ Docker goes through the `run` callable a `Stack` is given, and Open-WebUI throug
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -22,6 +23,9 @@ COMPOSE = HERE / "compose.yaml"
 DEFAULT_FIXTURES = HERE / "aimock"
 PROJECT = "owpp-live"
 FIXTURES = "owpp.live.fixtures"
+# The Open-WebUI image of owpp's compose file when OWPP_LIVE_IMAGE is unset: named there only.
+PINNED_IMAGE = re.search(r"\$\{OWPP_LIVE_IMAGE:-([^}]+)\}", COMPOSE.read_text())[1]
+DOCKER_HINT = "is Docker running, and can your user reach it?"
 
 # Throwaway accounts on a throwaway instance; never reused anywhere.
 ADMIN = {"name": "Ada Admin", "email": "admin@example.com", "password": "owpp-live-admin"}
@@ -108,18 +112,32 @@ class Stack:
             "OWPP_LIVE_FIXTURES": str(self.fixtures or DEFAULT_FIXTURES),
         }
 
-    def _docker(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    def _docker(
+        self, *args: str, check: bool = True, hint: str = DOCKER_HINT
+    ) -> subprocess.CompletedProcess:
         try:
             return self.run(self.compose_command(*args), check=check, env=self.compose_env())
         except FileNotFoundError as error:
             raise OwppError("owpp live needs Docker, with its compose plugin, on PATH") from error
         except subprocess.CalledProcessError as error:
             raise OwppError(
-                f"`docker compose {' '.join(args)}` failed (exit {error.returncode}): is Docker "
-                "running, and can your user reach it?"
+                f"`docker compose {' '.join(args)}` failed (exit {error.returncode}): {hint}"
             ) from error
 
     def up(self) -> None:
+        """Starts the stack, and first says which Open-WebUI image it runs, so a forgotten
+        OWPP_LIVE_IMAGE shows. That image is pulled every time: its tag (such as `dev-slim`) can
+        move, and an old copy in Docker's cache would run in its place. The pinned tag never
+        moves, so `up` pulls it only when it is missing."""
+        image = self.env.get("OWPP_LIVE_IMAGE")
+        named = f"{image} (OWPP_LIVE_IMAGE)" if image else PINNED_IMAGE
+        print(f"Open-WebUI image: {named}", flush=True)
+        if image:
+            self._docker(
+                "pull",
+                "open-webui",
+                hint=f"can Docker pull {image}? OWPP_LIVE_IMAGE must name an image in a registry",
+            )
         self._docker("up", "-d", "--wait")
 
     def down(self) -> None:
