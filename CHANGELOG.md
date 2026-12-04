@@ -14,6 +14,7 @@
 ### Fixes
 
 - A tool with the plugin runtime no longer fails to save in Open-WebUI's tool sandbox with `No module named 'logging'`.
+- In the test harness, saving valves (and anything else that runs event functions) waits for their handlers to finish. Before, a handler whose request took longer than 50ms to answer, such as a scheduled sync on a busy CI runner, could still be running when the test checked what it wrote.
 - The `chat_data` and `routes` libraries treat Open-WebUI's `temporary:` chat ids as temporary chats. Before, a temporary chat failed with "is not saved yet", and `WritableChat` answered 404 for it.
 
 ## 0.9.2 (2026-12-03)
