@@ -44,3 +44,11 @@ jobs:
           docker compose $files pull
           docker save --output ~/images.tar $(docker compose $files config --images)
       - run: uv run python tools/screenshots/run.py --live
+      # A failed test with a page leaves what it saw here: each page as a PNG and its text,
+      # and the last requests to aimock (docs/testing/live.md#the-fixtures).
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-failures
+          path: tools/live/failures/
+          if-no-files-found: ignore

@@ -17,6 +17,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 - **Example plugins:** adding or changing one in `examples/plugins/` (adapting someone else's function, its tests, screenshots, the live suite, its docs) follows `docs/agents/examples.md`.
 - **`documentation` label:** review the docs the change touches, and the pages around them, for redundancy (a page other than a fact's home page says what it does: apply the home page rule in [Writing docs](#writing-docs)) and stale information (anything that no longer matches the code). Do it without being asked. Write the changed prose in the style below.
 - **owpp's unit tests never read `examples/`.** They write a small plugin, or use `sketch()` in `tests/conftest.py`. Checks over every example go in `tests/integration/` ([what a change includes](docs/contributing.md#what-a-change-includes)).
+- **Live Docker checks:** CI runs the [live suite](docs/testing/live.md#this-repositorys-live-suite) on every pull request. Do not run it, or the screenshots, locally unless the issue, a comment or the user asks for it.
 - **Branches:** start from `develop` and open the pull request into `develop`, not `main`. Releases and hotfixes follow `docs/contributing.md#branches`.
 - **Commit messages** start with a conventional-commit type chosen from the issue's labels. The mapping is in `docs/agents/triage-labels.md`.
 
