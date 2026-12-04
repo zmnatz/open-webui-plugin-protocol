@@ -23,7 +23,7 @@
         "model": "screenshot-model",
         "toolName": "read_excalidraw",
         "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
-        "hasToolResult": false
+        "turnIndex": 0
       },
       "response": {
         "toolCalls": [
@@ -39,7 +39,7 @@
         "model": "screenshot-model",
         "toolName": "read_excalidraw",
         "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
-        "toolResultContains": "\"elements\""
+        "turnIndex": 1
       },
       "response": {
         "toolCalls": [
@@ -69,7 +69,7 @@
         "model": "screenshot-model",
         "toolName": "read_excalidraw",
         "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
-        "toolResultContains": "Updated"
+        "turnIndex": 2
       },
       "response": {
         "toolCalls": [
@@ -110,7 +110,7 @@
         "model": "screenshot-model",
         "toolName": "read_excalidraw",
         "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
-        "toolResultContains": "Replaced"
+        "turnIndex": 3
       },
       "response": {
         "toolCalls": [
@@ -130,7 +130,7 @@
         "model": "screenshot-model",
         "toolName": "read_excalidraw",
         "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
-        "toolResultContains": "Deleted"
+        "turnIndex": 4
       },
       "response": {
         "content": "All four drawing calls worked: I read it, added a box, replaced everything and deleted one."
