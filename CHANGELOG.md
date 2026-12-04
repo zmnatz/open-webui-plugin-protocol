@@ -15,6 +15,7 @@
 
 ### Fixes
 
+- A `sandbox: true` tool's stub answers `{"owpp_call": "recorded", "tool": ..., "note": ...}`, not `pending`. A model read "pending" as "not done yet", sent the call again, and the change was made twice ([tool_calls](docs/libraries.md#tool_calls), [#211](https://github.com/zmnatz/open-webui-plugin-protocol/issues/211)).
 - A tool with the plugin runtime no longer fails to save in Open-WebUI's tool sandbox with `No module named 'logging'`.
 - In the test harness, saving valves (and anything else that runs event functions) waits for their handlers to finish. Before, a handler whose request took longer than 50ms to answer, such as a scheduled sync on a busy CI runner, could still be running when the test checked what it wrote.
 - The `chat_data` and `routes` libraries treat Open-WebUI's `temporary:` chat ids as temporary chats. Before, a temporary chat failed with "is not saved yet", and `WritableChat` answered 404 for it.

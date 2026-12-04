@@ -85,7 +85,7 @@ from .runtime.lib.plugin_templates import (  # templates
 from .runtime.lib.plugin_tool_calls import (  # tool_calls
     PluginToolCalls,
     plugin_tool_calls,
-    plugin_tool_pending,
+    plugin_tool_recorded_answer,
     plugin_tool_results,
 )
 from .runtime.lib.shared_assets import (  # shared_assets
@@ -204,7 +204,7 @@ __all__ = [
     "plugin_template_text",
     "plugin_token",
     "plugin_tool_calls",
-    "plugin_tool_pending",
+    "plugin_tool_recorded_answer",
     "plugin_tool_results",
     "plugin_unclaim",
     "plugin_user",

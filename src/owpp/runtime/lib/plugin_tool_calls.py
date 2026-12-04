@@ -1,6 +1,6 @@
 # Plugin tool calls library (docs/libraries.md), turned on by `sandbox: true` under `tool:`.
 # The tool Open-WebUI installs is a stub that the bundler writes from tool.py: each method only
-# answers that its call is pending, so it loads in Open-WebUI's tool sandbox. The function makes
+# answers that its call is recorded, so it loads in Open-WebUI's tool sandbox. The function makes
 # the calls with the real tool.py, in the server process: plugin_tool_calls() in its `request`
 # hook, before each call to the model, and plugin_tool_results() in its outlet. A record of the
 # calls made, under the chat's metadata, keeps each call from being made twice.
@@ -26,6 +26,13 @@ _TC_KEPT_CHARS = 2000
 _TC_NOT_APPLIED = (
     "Not applied: the reply stopped before this call was made. Ask again if it is still wanted."
 )
+# The note in the stub's answer. A model reads a queue word such as "pending" as "not done yet":
+# it sends the call again, and a repeat makes the change twice. "recorded" says the call is kept.
+_TC_RECORDED_NOTE = (
+    "The function makes this call before you read the result."
+    " Do not make this call again: it is recorded."
+    " A read asked before your changes shows the state before them."
+)
 # The message Open-WebUI adds after tool results that hold images: not the user's. Its start, as
 # Open-WebUI writes it.
 _TC_IMAGES_NOTE = "Here are the images from the tool results above."
@@ -35,9 +42,13 @@ _TC_MAX_CLASHES = 8
 _tc_log = _logging.getLogger(__name__)
 
 
-def plugin_tool_pending() -> dict:
-    """What every method of the stub tool answers: the function makes the call."""
-    return {"owpp_call": "pending", "tool": _TOOL_CALLS["tool"]}
+def plugin_tool_recorded_answer() -> dict:
+    """What every method of the stub tool answers: the call is recorded, and the function makes it."""
+    return {
+        "owpp_call": "recorded",
+        "tool": _TOOL_CALLS["tool"],
+        "note": _TC_RECORDED_NOTE,
+    }
 
 
 def _tc_state() -> _types.ModuleType:
@@ -99,16 +110,24 @@ def _tc_text(value) -> str:
     return ""
 
 
-def _tc_is_pending(content) -> bool:
-    """Whether a tool result is the stub's answer (Open-WebUI may append context after it)."""
+def _tc_is_recorded(content) -> bool:
+    """Whether a tool result is the stub's answer (Open-WebUI may append context after it).
+
+    Matched on the answer's key and its values, not on the whole dict, so a word added to the
+    answer (the note, or one Open-WebUI appends) does not stop every call being made."""
     text = _tc_text(content)
     start = text.find("{")
     if start == -1:
         return False
     try:
-        return _json.JSONDecoder().raw_decode(text, start)[0] == plugin_tool_pending()
+        answer = _json.JSONDecoder().raw_decode(text, start)[0]
     except ValueError:
         return False
+    return (
+        isinstance(answer, dict)
+        and answer.get("owpp_call") == "recorded"
+        and answer.get("tool") == _TOOL_CALLS["tool"]
+    )
 
 
 def _tc_arguments(text) -> dict:
@@ -131,7 +150,7 @@ def _tc_key() -> str:
 
 
 def _tc_calls(messages: list) -> list:
-    """The pending calls in a request's messages, in order: (call id, name, method, arguments,
+    """The recorded calls in a request's messages, in order: (call id, name, method, arguments,
     current). `current`: the call is in the reply being written, after the last user message."""
     last_user = max(
         (
@@ -150,7 +169,7 @@ def _tc_calls(messages: list) -> list:
     names = None
     calls = []
     for i, m in enumerate(messages):
-        if m.get("role") != "tool" or not _tc_is_pending(m.get("content")):
+        if m.get("role") != "tool" or not _tc_is_recorded(m.get("content")):
             continue
         function = asked.get(m.get("tool_call_id")) or {}
         names = names if names is not None else _tc_names()
@@ -256,7 +275,7 @@ async def _tc_save(chat_id, made: dict, current: set, in_chat: bool) -> None:
 
 
 async def _tc_make(chat_id, calls: list, extras: dict) -> dict:
-    """Make the pending calls, in order, and return the result the model reads for each, by call
+    """Make the recorded calls, in order, and return the result the model reads for each, by call
     id. A call already made gets the result recorded then. A call of an earlier reply that was
     never made (the user pressed Stop first) is not made now. The record outlives the reply: the
     browser keeps its copy of a reply with the stub's answers, and sends it again."""
@@ -292,7 +311,7 @@ def _tc_chat_id(body: dict, extras: dict):
 
 
 async def plugin_tool_calls(body: dict, **extras) -> dict:
-    """For the function's `request` hook: make the calls the stub tool answered as pending, and
+    """For the function's `request` hook: make the calls the stub tool answered as recorded, and
     give the model their real results. `extras` are the `__name__` arguments the hook got; the
     tool's methods get those they take."""
     messages = body.get("messages") or []
@@ -321,14 +340,14 @@ def _tc_reply(body: dict):
 
 async def plugin_tool_results(body: dict, **extras) -> dict:
     """For the function's outlet: put the real result of each call in the finished reply in place
-    of the stub's answer, so the chat shows it and later requests send it. A call still pending
-    (the reply ended before the model's next call) is made now."""
+    of the stub's answer, so the chat shows it and later requests send it. A call the reply
+    ended before making is made now."""
     reply = _tc_reply(body)
     output = (reply or {}).get("output") or []
     asked = {i.get("call_id"): i for i in output if i.get("type") == "function_call"}
     waiting, names = [], None
     for item in output:
-        if item.get("type") != "function_call_output" or not _tc_is_pending(item.get("output")):
+        if item.get("type") != "function_call_output" or not _tc_is_recorded(item.get("output")):
             continue
         call = asked.get(item.get("call_id")) or {}
         names = names if names is not None else _tc_names()

@@ -116,7 +116,7 @@ def test_the_reply_is_saved_with_the_real_results_and_the_editor(owui, plugin, a
     shows them and later messages send them. show_excalidraw's result adds the editor.
 
     By hand: ask for a drawing, then open the tool call under the reply: its result has the
-    drawing's version, not a pending call. The editor opens in the Artifacts panel.
+    drawing's version, not the stub's answer. The editor opens in the Artifacts panel.
     """
     talk = talk_in(owui.add_chat(ada), user=ada)
     shown = talk.call("show_excalidraw", elements=[RECT])

@@ -1,5 +1,5 @@
 """The model's drawing calls, on the test harness. The installed tool is a stub that only answers
-that each call is pending (`sandbox: true`), and the function makes the call, so these tests talk
+that each call is recorded (`sandbox: true`), and the function makes the call, so these tests talk
 to the model through owpp's `Talk` (conftest.py).
 
 Run with `owpp test excalidraw`."""
@@ -8,9 +8,11 @@ import json
 
 import pytest
 
+from owpp.stubtool import recorded_answer
+
 RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
 # What the installed tool (the stub of tool.py) answers for every call.
-PENDING = {"owpp_call": "pending", "tool": "excalidraw"}
+RECORDED = recorded_answer("excalidraw")
 
 
 def scene(owui, chat_id):
@@ -188,9 +190,9 @@ def test_the_tool_only_answers_and_the_function_makes_the_call(owui, talk):
     and keeps each from being made twice, is tested in owpp.)
 
     By hand: with ENABLE_TOOL_SANDBOX=true, ask for a drawing. The editor shows it, and the
-    model's reply describes what it drew, not a pending call.
+    model's reply describes what it drew, not the stub's answer.
     """
     tool = owui.tool("excalidraw")
-    assert tool.call("show_excalidraw", elements=[RECT], chat_id=talk.chat_id) == PENDING
+    assert tool.call("show_excalidraw", elements=[RECT], chat_id=talk.chat_id) == RECORDED
     assert "excalidraw" not in owui.chat(talk.chat_id).meta
     assert json.loads(talk.call("show_excalidraw", elements=[RECT]))["version"] == 1

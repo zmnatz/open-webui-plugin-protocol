@@ -24,7 +24,7 @@ Valve (Admin Panel > Functions > Excalidraw): `SESSION_TOKEN_HOURS`.
 
 With `ENABLE_TOOL_SANDBOX=true`, Open-WebUI runs tools in its [tool sandbox](../../../docs/commands/check.md#tool-sandbox). There a tool cannot read or write the chat's metadata, where the drawing lives. So `plugin.yaml` sets `tool: {sandbox: true}` ([tools in the tool sandbox](../../../docs/plugin-format.md#tools-in-the-tool-sandbox)):
 
-1. Open-WebUI installs a stub of `tool.py`. Its methods only answer that each call is pending.
+1. Open-WebUI installs a stub of `tool.py`. Its methods only answer that each call is recorded.
 2. The filter's `request` hook makes those calls with the real `tool.py`, before the model reads the results. Its outlet saves the real results in the reply. owpp's [`tool_calls`](../../../docs/libraries.md#tool_calls) library does both, and records each call so that it is made once.
 
 This works with the sandbox on or off. Each drawing call is one change of the drawing.
@@ -89,7 +89,7 @@ This host is outside Open-WebUI, so it is yours to keep up: its files are public
 - `owpp bundle excalidraw out.py` writes the deployed code to read or diff.
 - `owpp test excalidraw` runs `tests/` against the real Open-WebUI, in process (docs/testing.md).
 - On a live Open-WebUI, with [iframe Sandbox Allow Same Origin](#requirement-iframe-sandbox-allow-same-origin) on: open a chat and ask the model to draw something: the editor opens in the Artifacts panel and edits survive a reload. With `EXCALIDRAW_ASSETS_URL` set, the network tab shows every file coming from your host.
-- With `ENABLE_TOOL_SANDBOX=true`, the same steps give the same drawing. Open the tool call under the reply: its result has the drawing's version, not a pending call.
+- With `ENABLE_TOOL_SANDBOX=true`, the same steps give the same drawing. Open the tool call under the reply: its result has the drawing's version, not the stub's answer.
 
 ## Deploy
 

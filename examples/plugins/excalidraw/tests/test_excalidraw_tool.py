@@ -1,5 +1,5 @@
 """The Excalidraw tool and the plugin runtime that installs it, on the test harness. The installed
-tool is a stub of tool.py that only answers that each call is pending; the function makes the
+tool is a stub of tool.py that only answers that each call is recorded; the function makes the
 calls (test_excalidraw_calls.py).
 
 Run with `owpp test excalidraw`. The `owui` and `plugin` fixtures come with owpp
@@ -8,11 +8,12 @@ Run with `owpp test excalidraw`. The `owui` and `plugin` fixtures come with owpp
 
 import pytest
 
+from owpp.stubtool import recorded_answer
 from owpp.testing import grants
 
 RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
 # What the installed tool (the stub of tool.py) answers for every call.
-PENDING = {"owpp_call": "pending", "tool": "excalidraw"}
+RECORDED = recorded_answer("excalidraw")
 
 
 @pytest.fixture
@@ -104,7 +105,7 @@ def test_the_tool_goes_with_the_function_and_comes_back_with_it(owui, plugin):
     assert "excalidraw" not in owui.tools
 
 
-def test_every_method_only_answers_that_the_call_is_waiting(owui, tool, ada):
+def test_every_method_only_answers_that_the_call_is_recorded(owui, tool, ada):
     """Each method of the installed stub answers the same and changes nothing. The stub loads in
     Open-WebUI's tool sandbox, which cannot reach the chat, so the function makes the call before
     the model reads the result.
@@ -121,7 +122,7 @@ def test_every_method_only_answers_that_the_call_is_waiting(owui, tool, ada):
         "delete_excalidraw_elements": {"ids": ["a"]},
     }
     for method, args in calls.items():
-        assert tool.call(method, chat_id=chat, user=ada, **args) == PENDING, method
+        assert tool.call(method, chat_id=chat, user=ada, **args) == RECORDED, method
     assert "excalidraw" not in owui.chat(chat).meta
 
 

@@ -2,7 +2,7 @@
 
 Open-WebUI's tool sandbox runs a tool in Monty, which cannot reach the server. So the tool it
 installs is a stub written from tool.py: the same methods, parameters, docstrings and valves, and
-each method only answers that its call is pending. The function makes the call with the real
+each method only answers that its call is recorded. The function makes the call with the real
 tool.py (the tool_calls library). The stub keeps from tool.py only what Monty can run: its imports
 of `typing` and `pydantic`, and the Tools class's methods and Valves classes.
 """
@@ -19,9 +19,20 @@ KEPT_IMPORTS = ("__future__", "typing", "pydantic")
 VALVES = ("Valves", "UserValves")
 
 
-def pending_answer(tool_id: str) -> dict:
-    """What each method of the stub answers (the tool_calls library's plugin_tool_pending)."""
-    return {"owpp_call": "pending", "tool": tool_id}
+def recorded_answer(tool_id: str) -> dict:
+    """What each method of the stub answers (the tool_calls library's plugin_tool_recorded_answer).
+
+    The note must match plugin_tool_calls.py's: a model reads a queue word such as "pending" as
+    "not done yet", sends the call again, and a repeat makes the change twice."""
+    return {
+        "owpp_call": "recorded",
+        "tool": tool_id,
+        "note": (
+            "The function makes this call before you read the result."
+            " Do not make this call again: it is recorded."
+            " A read asked before your changes shows the state before them."
+        ),
+    }
 
 
 def _kept_import(node: ast.stmt) -> bool:
@@ -101,7 +112,7 @@ def stub_tool(code: str, tool_id: str, file: str) -> str:
     # Once each: tool.py from `owpp import` holds shared.py's imports too.
     kept = {ast.unparse(n): n for n in tree.body if _kept_import(n)}
     imports = list(kept.values())
-    answer = pending_answer(tool_id)
+    answer = recorded_answer(tool_id)
     valves = [n for n in tools.body if isinstance(n, ast.ClassDef) and n.name in VALVES]
     methods = [
         _method(n, answer)
@@ -140,7 +151,7 @@ def stub_tool(code: str, tool_id: str, file: str) -> str:
     )
     return (
         "# The stub of tool.py that `sandbox: true` installs: each method answers that its call is\n"
-        "# pending, and the function makes the call (owpp's tool_calls library).\n\n"
+        "# recorded, and the function makes the call (owpp's tool_calls library).\n\n"
         + ast.unparse(ast.fix_missing_locations(stub))
         + "\n"
     )
