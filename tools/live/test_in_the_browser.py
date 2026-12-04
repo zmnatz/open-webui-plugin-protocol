@@ -3,11 +3,17 @@ stack as test_live.py: the pages are signed in on the real login page, and aimoc
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from owpp.live import send, url
 
 MODEL = "live-diagram-assistant"
+# aimock answers this message with four drawing calls, one per round (aimock/models.json).
+CHAIN = (
+    "Read the drawing, add one box, replace everything with two boxes, then delete the second box."
+)
 
 
 @pytest.fixture(scope="module")
@@ -48,3 +54,35 @@ def test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result
     results = [str(m.get("content")) for r in asked for m in r["messages"] if m["role"] == "tool"]
     assert any("excalidraw_artifact" in text for text in results), asked[-1:]
     assert not any("excalidraw_call" in text for text in results), asked[-1:]
+
+
+def version_of(result: str) -> int:
+    """The version a drawing result names: `{"version": 2, ...}`, or `... (version 2).`"""
+    return int(re.search(r"\d+", result.rpartition("version")[2]).group())
+
+
+def test_the_chat_page_makes_every_drawing_call_the_model_asks_for(admin, aimock, diagram_model):
+    """One reply reads, then changes, replaces and deletes in the drawing. The function makes each
+    call before the model's next call, so the model reads four real results and never the tool's
+    pending answer. With `run.py --sandbox` the tool runs in Open-WebUI's tool sandbox.
+
+    By hand: ask "Read the drawing, add one box, replace everything with two boxes, then delete
+    the second box." The reply says all four drawing calls worked.
+    """
+    admin.goto(f"{url()}/?models={diagram_model}")
+    send(admin, CHAIN)
+    admin.get_by_text("All four drawing calls worked").first.wait_for(timeout=90_000)
+    # only the tool loop asks for a model with the drawing tools: a suggestions request repeats
+    # the conversation and names no tools.
+    asked = [r for r in aimock.requests() if CHAIN in str(r["messages"]) and r.get("tools")]
+    rounds = [[str(m.get("content")) for m in r["messages"] if m["role"] == "tool"] for r in asked]
+    # each round's request holds the results of the calls before it
+    assert [len(r) for r in rounds] == [0, 1, 2, 3, 4], rounds
+    read, changed, replaced, removed = rounds[-1]
+    assert '"elements"' in read, read
+    assert changed.startswith("Updated."), changed
+    assert replaced.startswith("Replaced ("), replaced
+    assert removed.startswith("Deleted ("), removed
+    versions = [version_of(t) for t in (read, changed, replaced, removed)]
+    assert versions == sorted(set(versions)), versions  # each call made a new version
+    assert not any("excalidraw_call" in t for r in rounds for t in r), rounds
