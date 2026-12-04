@@ -314,12 +314,14 @@ The library works with SQLite (`json_set`) and PostgreSQL (`jsonb_build_object`)
 
 This library makes the calls of a [`sandbox: true` tool](plugin-format.md#tools-in-the-tool-sandbox). `sandbox: true` turns it on. It pulls in `chat_data`.
 
-The installed tool is a stub. Each of its methods answers that the call is pending. The function then makes the call with the real `tool.py`, in the server process:
+The installed tool is a stub. Each of its methods answers that the call is recorded. The function then makes the call with the real `tool.py`, in the server process:
+
+The answer is `{"owpp_call": "recorded", "tool": "<tool id>", "note": ...}`. It does not say "pending": a model reads a queue word as "not done yet", sends the call again, and a repeat makes the change twice. The note says that the function makes the call, and that a read asked before the changes shows the state before them.
 
 - `class PluginToolCalls`: a base for the Filter. It gives the Filter a `request` hook and an outlet that call the two functions below.
 - `await plugin_tool_calls(body, **extras)`: for the `request` hook. It finds the stub's answers in the messages and makes those calls. Then it puts the real results where the model reads them.
-- `await plugin_tool_results(body, **extras)`: for the outlet. It puts the real results into the saved reply. It makes a call that is still pending when the reply ends.
-- `plugin_tool_pending()`: the stub's answer.
+- `await plugin_tool_results(body, **extras)`: for the outlet. It puts the real results into the saved reply. It makes a call that the reply ended before making.
+- `plugin_tool_recorded_answer()`: the stub's answer.
 
 `extras` are the `__name__` arguments that the hook gets. A method gets those that it takes, as from Open-WebUI: `__user__` (with the user's valves for the tool), `__metadata__`, `__request__`, `__model__`, `__event_emitter__`, `__event_call__`, `__chat_id__` and `__id__`. The tool's valves are the valves stored on the installed tool.
 

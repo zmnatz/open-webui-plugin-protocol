@@ -162,7 +162,7 @@ class Filter:
         __metadata__: dict | None = None,
         __chat_id__: str | None = None,
     ) -> dict:
-        """Before each call to the model: make the drawing calls the tool answered as pending,
+        """Before each call to the model: make the drawing calls the tool answered as recorded,
         and give the model their real results (`sandbox: true` in plugin.yaml)."""
         return await plugin_tool_calls(
             body, __user__=__user__, __metadata__=__metadata__, __chat_id__=__chat_id__
@@ -177,7 +177,7 @@ class Filter:
         __metadata__: dict | None = None,
     ) -> dict:
         self._ensure(__request__)
-        # A drawing call still pending when the reply ended is made now, and every call's real
+        # A drawing call that the reply ended before making is made now, and every call's real
         # result goes into the saved reply.
         await plugin_tool_results(body, __user__=__user__, __metadata__=__metadata__)
         message = _reply(body)

@@ -110,7 +110,7 @@ A usual owpp tool bundle does not load in Open-WebUI's [tool sandbox](commands/c
 
 With `sandbox: true`, `tool.py` is the real tool, as in any plugin. It can import `shared` and `owpp.lib`, and use `tool.include`. owpp then bundles two things:
 
-- **The stub tool.** This is the tool that Open-WebUI installs. owpp writes it from `tool.py`. It has the same methods, parameters, docstrings and valves. Each method only returns `{"owpp_call": "pending", "tool": "<tool id>"}`. The stub loads in the sandbox, and also without it.
+- **The stub tool.** This is the tool that Open-WebUI installs. owpp writes it from `tool.py`. It has the same methods, parameters, docstrings and valves. Each method only returns `{"owpp_call": "recorded", "tool": "<tool id>", "note": ...}`. The stub loads in the sandbox, and also without it.
 - **The real tool.** owpp bundles `tool.py` as any tool, without the runtime, and puts it in the function. The [`tool_calls`](libraries.md#tool_calls) library runs its methods in the server process.
 
 The function must be a Filter that makes the calls. Use one of these:

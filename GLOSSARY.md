@@ -41,7 +41,7 @@ What the bundler does to a plugin's files, written as ordinary Python: it inline
 _Avoid_: concatenation, inlining
 
 **Stub tool**:
-The tool Open-WebUI installs for a `sandbox: true` tool: written from `tool.py`, with the same methods, parameters and docstrings, each answering that its call is pending. The function makes the call with the real `tool.py`.
+The tool Open-WebUI installs for a `sandbox: true` tool: written from `tool.py`, with the same methods, parameters and docstrings, each answering that its call is recorded. The function makes the call with the real `tool.py`.
 _Avoid_: proxy tool, fake tool
 
 **Unbundling**:

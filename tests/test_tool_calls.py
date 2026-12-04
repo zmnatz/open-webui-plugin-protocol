@@ -1,5 +1,5 @@
 """The tool_calls library: a `sandbox: true` tool installs a stub that only answers that each call
-is pending, and the function makes the calls with the real tool.py (docs/libraries.md#tool-calls).
+is recorded, and the function makes the calls with the real tool.py (docs/libraries.md#tool-calls).
 On the real Open-WebUI, through owpp.testing's `Talk`, which runs a chat as Open-WebUI's tool
 loop does."""
 
@@ -13,9 +13,10 @@ from pathlib import Path
 import pytest
 from conftest import write_tree
 
+from owpp.stubtool import recorded_answer
 from owpp.testing import Harness, Talk
 
-PENDING = {"owpp_call": "pending", "tool": "tally"}
+RECORDED = recorded_answer("tally")
 NOT_APPLIED = "Not applied: the reply stopped before this call was made."
 DENIED = "Tool call denied by the user."
 
@@ -107,9 +108,9 @@ def record(owui, chat_id: str) -> dict:
 
 
 def test_the_stub_only_answers_and_the_function_makes_the_call(owui, talk):
-    """The installed tool answers that the call is pending and changes nothing. The function's
+    """The installed tool answers that the call is recorded and changes nothing. The function's
     `request` hook makes the call before the model's next call, and the model reads the result."""
-    assert owui.tool("tally").call("add", n=1, chat_id=talk.chat_id) == PENDING
+    assert owui.tool("tally").call("add", n=1, chat_id=talk.chat_id) == RECORDED
     assert tally(owui, talk.chat_id) is None
     assert talk.call("add", n=1) == "Added 1 (1 items)"
     assert tally(owui, talk.chat_id) == [1]
@@ -197,7 +198,7 @@ def test_a_reply_the_browser_kept_with_the_stubs_answers_reads_the_real_results(
     assert tally(owui, talk.chat_id) == [1]
 
 
-def test_a_call_pending_when_the_reply_ends_is_made_by_the_outlet(owui, talk):
+def test_a_call_the_reply_ended_before_is_made_by_the_outlet(owui, talk):
     """When the reply ends before the model's next call, the outlet makes the call and saves its
     result in the reply."""
     talk.ask(("add", {"n": 1}), stop=True)
@@ -223,8 +224,26 @@ def test_without_a_saved_chat_a_call_is_still_made_once(owui, plugin, chat_id):
 # ---- which results are the stub's --------------------------------------------------------------
 
 
+def test_the_library_and_the_stub_agree_on_the_answer(plugin):
+    """The bundler writes the stub and the library reads its answer. Both make it the same way, so
+    the note cannot drift from the answer that the library looks for."""
+    assert plugin.module.plugin_tool_recorded_answer() == recorded_answer("tally")
+
+
+def test_the_answer_is_matched_on_its_key_and_values_not_its_whole_shape(plugin):
+    """The hook finds its calls by the answer's key and values, not by the whole dict. So a word
+    added to the answer (the note, or one Open-WebUI appends) cannot stop every call being made:
+    that would fail silently, with no call made and no error."""
+    is_recorded = plugin.module._tc_is_recorded
+    assert is_recorded(json.dumps(RECORDED))
+    assert is_recorded(json.dumps({**RECORDED, "added_later": 1}))
+    assert not is_recorded(json.dumps({**RECORDED, "tool": "another"}))
+    assert not is_recorded(json.dumps({"owpp_call": "failed", "tool": "tally"}))
+    assert not is_recorded("a model's own text, not an answer")
+
+
 def test_another_tools_result_that_looks_like_the_answer_is_left_alone(owui, talk):
-    text = json.dumps(PENDING, separators=(",", ":"))
+    text = json.dumps(RECORDED, separators=(",", ":"))
     talk.other_tool("fetch", text)
     assert talk.next_round() == [text]
 
@@ -241,7 +260,7 @@ def test_a_method_open_webui_renamed_is_made_and_saved(owui, talk):
     }
     added, other, _ = talk.ask(("add", {"n": 1}), ("long", {"size": 1}), ("whoami", {}))
     assert added == "Added 1 (1 items)"
-    assert json.loads(other) == PENDING
+    assert json.loads(other) == RECORDED
     talk.say()
     talk.ask(("add", {"n": 2}), stop=True)
     (saved,) = [i for i in talk.finish()["messages"][-1]["output"] if i.get("output")]
@@ -256,8 +275,8 @@ def test_the_images_of_a_tool_result_do_not_end_the_reply(owui, talk):
     assert talk.next_round() == ["Added 1 (1 items)", "A photo."]
 
 
-def test_a_request_with_no_pending_call_does_not_read_the_chat(owui, plugin, talk, monkeypatch):
-    """The function is global, so its hook runs before every call to the model. Without a pending
+def test_a_request_with_no_recorded_call_does_not_read_the_chat(owui, plugin, talk, monkeypatch):
+    """The function is global, so its hook runs before every call to the model. Without a recorded
     call it reads and writes nothing."""
     talk.call("add", n=1)
     talk.finish()

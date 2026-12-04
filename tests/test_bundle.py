@@ -492,7 +492,7 @@ class TestToolAndSkills:
     def test_a_sandbox_tool_installs_a_stub_of_tool_py(self, plugin):
         """Open-WebUI's tool sandbox cannot reach the server, so `sandbox: true` installs a stub:
         each method keeps its parameters and docstring, drops the `__name__` ones Open-WebUI fills
-        in, and answers that its call is pending. The stub has no runtime and no libraries."""
+        in, and answers that its call is recorded. The stub has no runtime and no libraries."""
         d = plugin(
             self.SANDBOX,
             {
@@ -515,7 +515,9 @@ class TestToolAndSkills:
         assert hello.__doc__ == "Say hello."
         assert not hasattr(ns["Tools"], "_helper")
         answer = asyncio.run(ns["Tools"]().hello("x"))
-        assert answer == {"owpp_call": "pending", "tool": "t"}
+        assert answer["owpp_call"] == "recorded"
+        assert answer["tool"] == "t"
+        assert "Do not make this call again" in answer["note"]
 
     def test_a_sandbox_tool_keeps_its_valves_in_the_stub(self, plugin):
         """The valves stay on the installed tool, so an admin sets them there as on any tool, and
@@ -596,7 +598,7 @@ class TestToolAndSkills:
         ids=["a filter that does not make them", "not a filter"],
     )
     def test_the_function_must_make_the_calls(self, plugin, function_py, error):
-        """Nothing else makes a sandbox tool's calls: without them every call stays pending."""
+        """Nothing else makes a sandbox tool's calls: without them every call stays unmade."""
         d = plugin(
             self.SANDBOX,
             {"function.py": function_py, "tool.py": "class Tools:\n    async def a(self): ...\n"},
