@@ -7,6 +7,5 @@ dist/
 site/
 build/
 tools/screenshots/failures/
-tools/screenshots/sandbox.compose.yaml
 tools/live/failures/
 .owpp/

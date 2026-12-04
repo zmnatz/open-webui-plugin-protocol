@@ -57,6 +57,8 @@ services:
 
 `owpp live` sets three variables for the compose files: `OWPP_LIVE_PORT`, `OWPP_LIVE_AIMOCK_PORT` and `OWPP_LIVE_FIXTURES` (the fixtures folder that aimock reads).
 
+You can set one more. `OWPP_LIVE_IMAGE` is the Open-WebUI image that owpp's compose file runs. Set it to an image newer than the pinned release, when you test a feature that the release does not have yet. Leave it unset for the pinned image. A compose file of your own may read the same variable, or any other variable of your environment: `owpp live` passes your environment to Docker.
+
 ### The model's answers
 
 An `aimock/` folder beside the tests, or the folder that `--fixtures` names, **replaces** owpp's fixtures. The models that your fixtures name are the models of the stack. For how to write a fixture, see [the model, aimock](../testing/live.md#the-model-aimock).
