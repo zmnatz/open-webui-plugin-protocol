@@ -25,7 +25,6 @@ from shared import (
     _ID,
     EXCALIDRAW_VERSION,
     MARKER,
-    METHODS,
     NO_STORE,
     PREFIX,
     Call,
@@ -37,6 +36,7 @@ from shared import (
     calls_in,
     is_pending,
     log,
+    method_of,
 )
 
 # Editor assets: the browser loads React and Excalidraw from esm.sh (no integrity check), or
@@ -144,20 +144,18 @@ async def _save_results(output: list[dict], chat_id: str | None) -> None:
     PENDING answer, so the chat shows it and later requests send it. A call still waiting (the
     reply ended before the model's next call) is made now."""
     asked = {i.get("call_id"): i for i in output if i.get("type") == "function_call"}
-    waiting = [
-        (item, asked[item.get("call_id")])
-        for item in output
-        if item.get("type") == "function_call_output"
-        and asked.get(item.get("call_id"), {}).get("name") in METHODS
-        and is_pending(item.get("output"))
-    ]
+    waiting = []
+    for item in output:
+        if item.get("type") != "function_call_output":
+            continue
+        call = asked.get(item.get("call_id")) or {}
+        method = method_of(call.get("name"))
+        if method and is_pending(item.get("output")):
+            args = _arguments(call.get("arguments"))
+            waiting.append((item, Call(item["call_id"], method, args, True)))
     if not waiting:
         return
-    calls = [
-        Call(item["call_id"], call["name"], _arguments(call.get("arguments")), True)
-        for item, call in waiting
-    ]
-    results = await Scene.make(chat_id, calls)
+    results = await Scene.make(chat_id, [call for _, call in waiting])
     for item, _ in waiting:
         text = results[item["call_id"]]
         old = item.get("output")

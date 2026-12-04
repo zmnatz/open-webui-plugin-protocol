@@ -31,6 +31,8 @@ class Talk:
         self.output: list[dict] = []  # the reply's items, as Open-WebUI saves them
         self.read: list[str] = []  # what the model read for each tool result, last round
         self.call_ids: list[str] = []  # each call's id, in the order asked
+        # The name the model calls a method by, where Open-WebUI renamed it (a name clash).
+        self.names: dict[str, str] = {}
         self._prefix = uuid.uuid4().hex[:8]  # ids differ between two Talks in one chat
         self._start = len(self.messages)  # where the reply starts in `messages`
         self._before = copy.deepcopy(self.messages)  # the messages before the reply, in Open-WebUI
@@ -54,15 +56,16 @@ class Talk:
 
         asked, answers = [], []
         for i, (method, args) in enumerate(calls):
+            name = self.names.get(method, method)
             call_id = f"call_{self._prefix}_{len(self.call_ids) + 1}"
             self.call_ids.append(call_id)
-            asked.append(_call(call_id, method, args, "rejected" if i in denied else "completed"))
+            asked.append(_call(call_id, name, args, "rejected" if i in denied else "completed"))
             if i in denied:
                 text = DENIED
             else:
                 answer = self.tool.call(method, chat_id=self.chat_id, user=self.user, **args)
                 text, _files, _embeds = self.owui.run(
-                    process_tool_result(None, method, answer, "function")
+                    process_tool_result(None, name, answer, "function")
                 )
             answers.append(_result(call_id, text))
         self._add(*asked, *answers)

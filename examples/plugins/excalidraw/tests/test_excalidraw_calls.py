@@ -4,6 +4,8 @@ cannot reach the chat), so these tests talk to the model through `Talk` (conftes
 
 Run with `owpp test excalidraw`."""
 
+import copy
+import hashlib
 import json
 
 RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
@@ -271,6 +273,37 @@ def test_another_tools_result_that_looks_like_the_answer_is_left_alone(owui, plu
     assert "excalidraw" not in owui.chat(talk.chat_id).meta
 
 
+def test_a_method_open_webui_renamed_is_made_and_saved(owui, talk):
+    """When an earlier tool of the chat has a method of the same name, Open-WebUI gives the model
+    this tool's method with the tool id in front, once per clash. It shortens a name over 64
+    characters with a hash. The call is made under either name, and the outlet saves its result.
+    Another tool's method whose name only ends the same is left alone.
+
+    By hand: add a second tool with a method named show_excalidraw. Turn on both tools, then ask
+    for a drawing. The editor shows it.
+    """
+    long = "excalidraw_" * 4 + "replace_excalidraw_elements"
+    talk.names = {
+        "show_excalidraw": "excalidraw_show_excalidraw",
+        "replace_excalidraw_elements": f"{long[:55]}_{hashlib.sha256(long.encode()).hexdigest()[:8]}",
+        "upsert_excalidraw_elements": "my_upsert_excalidraw_elements",
+    }
+    show, replace, other = talk.ask(
+        ("show_excalidraw", {"elements": [RECT]}),
+        ("replace_excalidraw_elements", {"elements": [RECT, {**RECT, "id": "b"}]}),
+        ("upsert_excalidraw_elements", {"elements": [{**RECT, "id": "c"}]}),
+    )
+    assert json.loads(show)["version"] == 1
+    assert replace == "Replaced (version 2)."
+    assert json.loads(other) == PENDING
+    talk.say()
+    talk.names = {"delete_excalidraw_elements": "excalidraw_delete_excalidraw_elements"}
+    talk.ask(("delete_excalidraw_elements", {"ids": ["b"]}), stop=True)
+    (deleted,) = [i for i in talk.finish()["messages"][-1]["output"] if i.get("output")]
+    assert deleted["output"][0]["text"] == "Deleted (version 3)."
+    assert [e["id"] for e in scene(owui, talk.chat_id)["elements"]] == ["a"]
+
+
 def test_the_images_of_a_tool_result_do_not_end_the_reply(owui, talk):
     """Open-WebUI sends the images of tool results to the model in a message of their own, as the
     user. That message is not the user's: a change asked for before it is still made.
@@ -287,14 +320,24 @@ def test_the_images_of_a_tool_result_do_not_end_the_reply(owui, talk):
     assert scene(owui, talk.chat_id)["elements"] == [RECT]
 
 
-def test_a_request_with_no_drawing_call_does_not_read_the_chat(owui, plugin):
+def test_a_request_with_no_drawing_call_does_not_read_the_chat(owui, plugin, talk, monkeypatch):
     """The filter is global, so its request hook runs before every call to the model. Without a
-    drawing call waiting, it reads nothing: a chat that is not saved is no error.
+    drawing call waiting, it neither reads nor writes the chat, even when the chat has a drawing.
 
     By hand: not visible: chats without the tool answer as before.
     """
-    body = {"messages": [{"role": "user", "content": "hi"}]}
-    assert plugin.call("request", dict(body), chat_id="no-such-chat") == body
+    talk.call("show_excalidraw", elements=[RECT])
+    talk.finish()
+    touched = []
+
+    async def spy(*args, **kwargs):
+        touched.append(args)
+
+    monkeypatch.setattr(plugin.module, "plugin_chat_read", spy)
+    monkeypatch.setattr(plugin.module, "plugin_chat_update", spy)
+    body = {"messages": [*talk.messages, {"role": "user", "content": "hi"}]}
+    assert plugin.call("request", copy.deepcopy(body), chat_id=talk.chat_id) == body
+    assert touched == []
 
 
 # ---- the record of the calls made -----------------------------------------------------

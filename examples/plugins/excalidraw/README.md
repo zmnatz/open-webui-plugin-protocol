@@ -25,11 +25,18 @@ Valve (Admin Panel > Functions > Excalidraw): `SESSION_TOKEN_HOURS`.
 With `ENABLE_TOOL_SANDBOX=true`, the tool runs in Open-WebUI's [tool sandbox](../../../docs/commands/check.md#tool-sandbox). There it cannot read or write the chat's metadata, where the drawing lives. The function is not sandboxed. So the work moves to the function, with the sandbox on or off:
 
 1. The tool's methods keep their names and parameters. Each one returns `{"excalidraw_call": "pending"}` and nothing else. `tool: {sandbox: true}` in `plugin.yaml` bundles `tool.py` alone ([tools in the tool sandbox](../../../docs/plugin-format.md#tools-in-the-tool-sandbox)).
-2. Before each call to the model, the filter's `request` hook finds the tool results that are this answer. It makes those calls in the order the model asked, in one change of the drawing. Then it gives the model the real results.
+2. Before each call to the model, the filter's `request` hook finds the tool results that are this answer. It makes those calls in the order the model asked, in one change of the drawing. Then it gives the model the real results. It also finds a method that Open-WebUI renamed because another tool of the chat has a method with the same name.
 3. The drawing records each call it made, under `excalidraw.calls`, so a call is never made twice. Open-WebUI sends every earlier tool result again in each round.
 4. When the reply ends, the outlet writes the real results into the saved reply.
 
 A call that the tool answered, but that the reply never made, is not made later. This happens when the user presses Stop before the model's next call. The drawing can have changed since then. From the next message, the model reads that the change was not applied.
+
+These do not change:
+
+- The editor saves its elements with the version that it started from. A save from an older version keeps the changes made since then (the rebase).
+- The editor polls for changes and uses its short-lived token, as before.
+- The editor opens in the Artifacts side panel.
+- A temporary chat (id `local:...`) keeps its drawing in memory.
 
 These limits apply:
 
@@ -38,6 +45,7 @@ These limits apply:
 - **The record keeps 100 calls.** The browser keeps its copy of a reply with the tool's answers and can send it again, so the record outlives the reply. Past 100 calls, the oldest goes, but never one of the reply being written. The model can then read "not applied" for an old change that was in fact made.
 - **An old read keeps only its version.** After a read's reply, the next drawing change shortens its record to "Read version N". From then on, the model reads that text for the old read.
 - **A guided regeneration can make a stopped call.** With `regeneration_message_id`, Open-WebUI puts the reply it revises after the last user message. A call in that reply that Stop interrupted is then current, so the hook makes it. Normal regeneration, which starts before that reply, is not affected.
+- **Continue can make a stopped call.** With `assistant_message_id`, Open-WebUI puts the reply that it continues after the last user message. A call in that reply that Stop interrupted is then current, so the hook makes it.
 - **During the reply**, the tool-call display under the message shows the pending answer until the outlet saves the real result. After Stop, it keeps showing it.
 
 ## Requirement: iframe Sandbox Allow Same Origin

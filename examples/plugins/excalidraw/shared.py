@@ -1,6 +1,7 @@
 # The function's drawing code: constants, the Scene, the model's calls and its view of elements.
 # The tool does not use it: it may run in Open-WebUI's tool sandbox (tool.py).
 
+import hashlib
 import json
 import logging
 import re
@@ -27,13 +28,8 @@ _NoChat = ChatNotSaved
 
 # What every tool method answers (tool.py writes it too): the function makes the call.
 PENDING = {"excalidraw_call": "pending"}
-METHODS = (
-    "show_excalidraw",
-    "read_excalidraw",
-    "upsert_excalidraw_elements",
-    "replace_excalidraw_elements",
-    "delete_excalidraw_elements",
-)
+# The tool's id (plugin.yaml). Open-WebUI puts it in front of a method's name on a clash.
+TOOL_ID = "excalidraw"
 # How many made calls a drawing remembers (Scene.make).
 KEEP_CALLS = 100
 # A read's record once its reply is over: the version, not the whole drawing (Scene.make).
@@ -49,8 +45,9 @@ _IMAGES_NOTE = "Here are the images from the tool results above."
 
 @dataclass(frozen=True)
 class Call:
-    """A drawing call the tool answered with PENDING. `current`: it is in the reply being
-    written, not in an earlier one."""
+    """A drawing call the tool answered with PENDING. `method`: the tool's method, not the name
+    the model called it by (method_of). `current`: it is in the reply being written, not in an
+    earlier one."""
 
     id: str
     method: str
@@ -151,47 +148,93 @@ class Scene:
 def _make(scene: dict, call: Call) -> tuple[dict, str]:
     """One model call on the drawing: the scene after it, and the result the model reads.
     Arguments the drawing cannot take are an error for this call only."""
-    args = call.args
+    handler = _HANDLERS[call.method]
     try:
-        if call.method == "read_excalidraw":
-            return scene, json.dumps(Scene.for_model(scene))
-        if call.method == "show_excalidraw":
-            incoming = _as_list(args.get("elements"))
-            if incoming:
-                scene = _next(scene, _merge(scene["elements"], incoming), "tool")
-            elif scene["version"] == 0:  # no drawing yet: show an empty one
-                scene = _next(scene, [], "tool")
-            return scene, json.dumps(
-                {
-                    "status": (
-                        "The editor opens in the Artifacts side panel when your reply "
-                        "finishes. Do not paste a link for it."
-                    ),
-                    "version": scene["version"],
-                    "note": "Use upsert_excalidraw_elements to change it and read_excalidraw "
-                    "to see the user's edits.",
-                    MARKER: True,
-                }
-            )
-        if call.method == "upsert_excalidraw_elements":
-            scene = _next(scene, _merge(scene["elements"], _as_list(args.get("elements"))), "tool")
-            return scene, (
-                f"Updated. The open editor will show it shortly (version {scene['version']})."
-            )
-        if call.method == "replace_excalidraw_elements":
-            scene = _next(scene, _with_ids(_as_list(args.get("elements"))), "tool")
-            return scene, f"Replaced (version {scene['version']})."
-        # delete_excalidraw_elements: calls_in passes only the five METHODS.
-        drop = set(args.get("ids") or [])
-        kept = [
-            e
-            for e in scene["elements"]
-            if e.get("id") not in drop and e.get("containerId") not in drop
-        ]
-        scene = _next(scene, kept, "tool")
-        return scene, f"Deleted (version {scene['version']})."
+        return handler(scene, call.args)
     except (ValueError, TypeError, AttributeError, KeyError) as e:
         return scene, f"Error: {type(e).__name__}: {e}"
+
+
+def _show(scene: dict, args: dict) -> tuple[dict, str]:
+    incoming = _as_list(args.get("elements"))
+    if incoming:
+        scene = _next(scene, _merge(scene["elements"], incoming), "tool")
+    elif scene["version"] == 0:  # no drawing yet: show an empty one
+        scene = _next(scene, [], "tool")
+    return scene, json.dumps(
+        {
+            "status": (
+                "The editor opens in the Artifacts side panel when your reply "
+                "finishes. Do not paste a link for it."
+            ),
+            "version": scene["version"],
+            "note": "Use upsert_excalidraw_elements to change it and read_excalidraw "
+            "to see the user's edits.",
+            MARKER: True,
+        }
+    )
+
+
+def _read(scene: dict, _args: dict) -> tuple[dict, str]:
+    return scene, json.dumps(Scene.for_model(scene))
+
+
+def _upsert(scene: dict, args: dict) -> tuple[dict, str]:
+    scene = _next(scene, _merge(scene["elements"], _as_list(args.get("elements"))), "tool")
+    return scene, f"Updated. The open editor will show it shortly (version {scene['version']})."
+
+
+def _replace(scene: dict, args: dict) -> tuple[dict, str]:
+    scene = _next(scene, _with_ids(_as_list(args.get("elements"))), "tool")
+    return scene, f"Replaced (version {scene['version']})."
+
+
+def _delete(scene: dict, args: dict) -> tuple[dict, str]:
+    drop = set(args.get("ids") or [])
+    kept = [
+        e for e in scene["elements"] if e.get("id") not in drop and e.get("containerId") not in drop
+    ]
+    scene = _next(scene, kept, "tool")
+    return scene, f"Deleted (version {scene['version']})."
+
+
+# The tool's methods (tool.py), each with the handler that makes its call (_make). A new method
+# goes here and in tool.py.
+_HANDLERS: dict[str, Callable[[dict, dict], tuple[dict, str]]] = {
+    "show_excalidraw": _show,
+    "read_excalidraw": _read,
+    "upsert_excalidraw_elements": _upsert,
+    "replace_excalidraw_elements": _replace,
+    "delete_excalidraw_elements": _delete,
+}
+METHODS = tuple(_HANDLERS)
+# More clashes on one name than a chat has tools (_names).
+_MAX_CLASHES = 8
+
+
+def _names() -> dict[str, str]:
+    """Each name Open-WebUI can give the model for one of the tool's methods, with the method.
+
+    When an earlier tool of the chat has the name, Open-WebUI puts the tool id in front, once
+    per clash (utils/tools.py, get_tools): "excalidraw_show_excalidraw". It shortens a name over
+    64 characters to its first 55, "_" and the first 8 hex of its sha256 (utils/middleware.py)."""
+    names = {}
+    for method in METHODS:
+        for clashes in range(_MAX_CLASHES + 1):
+            name = f"{TOOL_ID}_" * clashes + method
+            if len(name) > 64:
+                name = f"{name[:55]}_{hashlib.sha256(name.encode()).hexdigest()[:8]}"
+            names[name] = method
+    return names
+
+
+_NAMES = _names()
+
+
+def method_of(name: Any) -> str | None:
+    """The tool's method that the model called by `name`, renamed or not; None for a name of
+    another tool, such as "my_show_excalidraw"."""
+    return _NAMES.get(name) if isinstance(name, str) else None
 
 
 def _read_done(result: str) -> str:
@@ -230,9 +273,10 @@ def calls_in(messages: list[dict]) -> list[Call]:
     calls = []
     for i, m in enumerate(messages):
         function = asked.get(m.get("tool_call_id")) if m.get("role") == "tool" else None
-        if function and function.get("name") in METHODS and is_pending(m.get("content")):
+        method = method_of(function.get("name")) if function else None
+        if method and is_pending(m.get("content")):
             args = _arguments(function.get("arguments"))
-            calls.append(Call(m["tool_call_id"], function["name"], args, i > last_user))
+            calls.append(Call(m["tool_call_id"], method, args, i > last_user))
     return calls
 
 
