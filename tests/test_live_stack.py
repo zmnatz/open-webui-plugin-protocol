@@ -11,24 +11,53 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 OWPP_LIVE = ROOT / "src" / "owpp" / "live" / "compose.yaml"
+STACK = ROOT / "tools" / "screenshots"
+
+
+def image_default(image: str) -> str:
+    """What a `${NAME:-ghcr.io/...:tag}` line runs with the variable unset: the default after `:-`."""
+    return image.rpartition(":-")[2].removesuffix("}") if image.startswith("${") else image
 
 
 def test_every_open_webui_it_starts_is_the_slim_image_at_a_pinned_version():
     """The slim image leaves out the bundled ML models (about 4.5 GB in the full one), which
-    nothing here uses; a pinned version keeps every run on the one the protocol targets."""
+    nothing here uses; a pinned version keeps every run on the one the protocol targets.
+    `OWPP_LIVE_IMAGE` replaces the image for one run (src/owpp/live/compose.yaml), so the pin is
+    the default of that variable. Name it in one file: the same version in two can go apart."""
     images = [
-        service["image"]
+        image_default(service["image"])
         for compose in [OWPP_LIVE, *ROOT.glob("tools/**/compose*.y*ml")]
         for service in (yaml.safe_load(compose.read_text()).get("services") or {}).values()
         if "open-webui/open-webui" in service.get("image", "")
     ]
-    assert images, "no Open-WebUI service found"
+    assert images, "no Open-WebUI image line"
     for image in images:
         tag = image.rpartition(":")[2]
         assert tag.startswith("v") and tag.endswith("-slim"), image
+    assert len(images) == 1, f"the pinned Open-WebUI image is named {len(images)} times"
 
 
-STACK = ROOT / "tools" / "screenshots"
+def test_the_tool_sandbox_is_off_unless_the_person_running_it_sets_it():
+    """`tools/screenshots/run.py --sandbox` turns Open-WebUI's tool sandbox on by setting
+    `OWPP_LIVE_TOOL_SANDBOX`. A run without it, and a person's own `owpp live`, get it off.
+    Only owpp's compose file names the image, so this one cannot pin a second version."""
+    services = yaml.safe_load((STACK / "compose.yaml").read_text())["services"]
+    assert "image" not in services["open-webui"]
+    sandbox = services["open-webui"]["environment"]["ENABLE_TOOL_SANDBOX"]
+    assert sandbox == "${OWPP_LIVE_TOOL_SANDBOX:-false}"
+
+
+def test_a_run_with_the_sandbox_on_names_an_image_that_has_the_feature():
+    """run.py's SANDBOX_IMAGE is the only Open-WebUI image here with no version: only the dev
+    image has the tool sandbox (docs/testing/live.md#this-repositorys-live-suite). run.py names
+    the two variables it sets, and writes no compose file of its own."""
+    run_py = (STACK / "run.py").read_text()
+    assert re.findall('SANDBOX_IMAGE = .([^"]+).', run_py) == [
+        "ghcr.io/open-webui/open-webui:dev-slim"
+    ]
+    for name in ("OWPP_LIVE_IMAGE", "OWPP_LIVE_TOOL_SANDBOX"):
+        assert f'os.environ["{name}"]' in run_py, name
+    assert not list(STACK.glob("sandbox.compose.y*ml"))
 
 
 def test_aimock_is_pinned_and_every_fixture_names_its_model():

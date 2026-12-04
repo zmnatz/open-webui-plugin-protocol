@@ -5,12 +5,14 @@
 #
 # owpp live sets the variables: OWPP_LIVE_PORT (Open-WebUI on 127.0.0.1), OWPP_LIVE_AIMOCK_PORT,
 # and OWPP_LIVE_FIXTURES (the folder of aimock fixtures: the repository's, else owpp's own).
+# OWPP_LIVE_IMAGE replaces the Open-WebUI image; leave it unset for the pinned version.
 
 services:
   open-webui:
     # The slim image leaves out the bundled ML models (about 4.5 GB in the full one), which a
-    # test has no use for.
-    image: ghcr.io/open-webui/open-webui:v0.13.5-slim
+    # test has no use for. OWPP_LIVE_IMAGE names another image, such as one with a feature that
+    # the pinned release lacks.
+    image: ${OWPP_LIVE_IMAGE:-ghcr.io/open-webui/open-webui:v0.13.5-slim}
     ports: ["127.0.0.1:${OWPP_LIVE_PORT:-3000}:8080"]
     environment:
       WEBUI_SECRET_KEY: owpp-live-only
