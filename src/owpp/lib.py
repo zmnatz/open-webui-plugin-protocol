@@ -18,6 +18,7 @@ from .runtime.lib.plugin_assets import (  # assets
     register,
 )
 from .runtime.lib.plugin_chat_data import (  # chat_data
+    ChatDataConflict,
     ChatNotSaved,
     plugin_chat_is_temp,
     plugin_chat_read,
@@ -157,6 +158,7 @@ __all__ = [
     "RELOAD_IMPL_VERSION",
     "RELOAD_STATE_ATTR",
     "SHARED_ASSET_TYPES",
+    "ChatDataConflict",
     "ChatNotSaved",
     "PluginAdmin",
     "PluginAssets",
