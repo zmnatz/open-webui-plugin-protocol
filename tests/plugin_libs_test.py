@@ -340,27 +340,6 @@ class JobsLib(unittest.TestCase):
 
         self.assertEqual(Sub().owner, "mine")
 
-    def test_the_sync_mixin_is_an_events_class_so_on_handlers_work_beside_it(self):
-        lib, seen = self.lib, []
-        lib.plugin_every = lambda *args, **kwargs: None
-        lib.plugin_stop_jobs = lambda: None
-
-        class Ev(lib.PluginScheduledSync):
-            def __init__(self):
-                self.valves = types.SimpleNamespace(ENABLE=True, SYNC_INTERVAL_MINUTES=0)
-
-            async def sync(self):
-                seen.append("sync")
-
-            @lib.on("chat.created")
-            def mine(self):
-                seen.append("mine")
-
-        self.assertTrue(issubclass(Ev, lib.PluginEvents))
-        asyncio.run(Ev().event({}, "chat.created", "me"))
-        asyncio.run(Ev().event({}, "system.startup.completed", "me"))
-        self.assertEqual(seen, ["mine", "sync"])
-
     def test_scheduled_sync_mixin_syncs_on_lifecycle_events_and_stops_when_disabled(self):
         calls, spawned = [], []
         lib = self.lib

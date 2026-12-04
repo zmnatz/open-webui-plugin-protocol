@@ -27,6 +27,7 @@ from owpp.bundle import (
 from owpp.deploy import MANAGED_BY, Result, plan_deploy, render_report
 from owpp.errors import OwppError
 from owpp.openwebui import FunctionMeta
+from owpp.protocol import VERSION
 
 
 class TestFrontmatterAndIds:
@@ -158,7 +159,7 @@ class TestFunctionFolders:
         )
         assert 'PAGE = """<p>x</p>\n"""' in bundle_function(dir_ / "demo")
 
-    def test_refuses_a_missing_include_a_multiline_value_and_no_code(self, folder, tmp_path):
+    def test_refuses_a_missing_include(self, folder, tmp_path):
         with pytest.raises(OwppError, match=r"nope\.html"):
             bundle_function(folder("title: D\n", {"function.py": "{{file:nope.html}}\n"}) / "demo")
 
@@ -1160,7 +1161,7 @@ class TestIncludeLibraries:
         (solo,) = load_function_files(tmp_path / "solo")
         assert "end plugin core library" not in solo.content
 
-    def test_refuses_unknown_libraries_and_live_reload_without_shared_assets(self, mk):
+    def test_refuses_unknown_libraries(self, mk):
         with pytest.raises(OwppError, match="unknown include nope"):
             load_function_files(mk("function: {title: T}\ninclude: [nope]\n"))
 
@@ -1343,7 +1344,8 @@ class TestProtocol:
         return load_function_files(tmp_path)
 
     def test_the_current_version_is_accepted(self, tmp_path):
-        assert self.load(tmp_path, 'protocol: "0.2"\nfunction: {title: T}\n')[0].type == "event"
+        manifest = f'protocol: "{VERSION}"\nfunction: {{title: T}}\n'
+        assert self.load(tmp_path, manifest)[0].type == "event"
 
     def test_an_older_version_is_accepted(self, tmp_path):
         assert self.load(tmp_path, 'protocol: "0.1"\nfunction: {title: T}\n')[0].type == "event"

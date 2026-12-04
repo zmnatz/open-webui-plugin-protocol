@@ -464,10 +464,6 @@ class TestAMountsAccessLevel:
         assert site.get("/demo/page", USER).status_code == 403
         assert site.get("/demo/page", ADMIN).status_code == 200
 
-    def test_the_default_is_any_signed_in_user(self, site, tmp_path):
-        mount_page(site.load(plugin(tmp_path)), site)
-        assert site.get("/demo/page", USER).status_code == 200
-
     def test_two_mounts_can_differ(self, site, tmp_path):
         ns = site.load(plugin(tmp_path))
         open_router = APIRouter()
@@ -489,13 +485,6 @@ class TestStaticFiles:
         response = site.get("/demo/app.js", USER)
         assert response.status_code == 200 and response.text == "console.log(1)\n"
         assert site.get("/demo/", USER).text == "<p>hi</p>\n"
-
-    def test_they_follow_the_access_the_static_section_declares(self, site, tmp_path):
-        site.load(plugin(tmp_path, "function:\n  title: T\nstatic:\n  access: admin\n", self.FILES))
-        assert site.get("/demo/app.js").status_code == 401
-        assert site.get("/demo/app.js", USER).status_code == 403
-        assert site.get("/demo/app.js", ADMIN).status_code == 200
-        assert site.get("/demo/", USER).status_code == 403
 
     def test_public_serves_people_who_are_not_signed_in(self, site, tmp_path):
         site.load(

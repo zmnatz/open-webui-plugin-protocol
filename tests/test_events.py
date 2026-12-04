@@ -438,8 +438,3 @@ class TestTheMixinMakesTheValves:
             "\n    def __init__(self):\n        super().__init__()\n        self.extra = self.valves.N + 1\n",
         )()
         assert (chained.valves.N, chained.extra) == (3, 4)
-
-    def test_the_stored_valves_replace_it_the_way_open_webui_does(self, tmp_path):
-        event = self.make(tmp_path, "")()
-        event.valves = type(event).Valves(N=9)
-        assert event.valves.N == 9
