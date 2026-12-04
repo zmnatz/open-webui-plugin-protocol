@@ -77,7 +77,7 @@ owpp writes the keys of `function:` into the docstring header, which Open-WebUI 
 
 Open-WebUI reads the header line by line and splits each line at the first colon. The header is not YAML. Open-WebUI stores a block value such as `description: >` as `>`, and the lines below it are lost. owpp refuses such a header. In a header, `author: @someone` is valid. In `plugin.yaml`, which is YAML, put that value in quotes.
 
-owpp reads each header value as you write it, so `version: 1.10` stays `1.10`. This applies to `function:`, except `global`, and to `tool:`. It also applies to `name`, `description` and `version` in a SKILL.md. An older owpp can read such a value as a number, so put quotes around it.
+owpp reads each header value as you write it, so `version: 1.10` stays `1.10`. This applies to `function:`, except `global`, and to `tool:`, except `sandbox`. It also applies to `name`, `description` and `version` in a SKILL.md. An older owpp can read such a value as a number, so put quotes around it.
 
 ### Function type
 
@@ -102,6 +102,20 @@ A function has one type. owpp finds it as Open-WebUI does, from the class at the
 | `valves` | `{name: value}`, set on the tool. See [valves on the parent](runtime.md#valves-on-the-parent). |
 | `include` | Libraries for the tool bundle. The function's `include:` does not apply to the tool. |
 | `templates` | The files of `templates/` that the tool embeds. It needs `include: [templates]`. Each entry is a path, or a folder with a final `/` (`[launcher/]`). Without this key, the tool embeds every template. owpp refuses an entry that matches no file. |
+| `sandbox` | `true` bundles the tool for Open-WebUI's tool sandbox: the header, then `tool.py`, and nothing else. See [tools in the tool sandbox](#tools-in-the-tool-sandbox). |
+
+#### Tools in the tool sandbox
+
+A usual owpp tool bundle does not load in Open-WebUI's [tool sandbox](commands/check.md#tool-sandbox). The sandbox cannot run shared.py, owpp's libraries or the plugin runtime.
+
+With `sandbox: true`, owpp bundles the tool for the sandbox:
+
+- The tool bundle is the header, then `tool.py`. It has no shared.py, no libraries and no runtime.
+- owpp refuses `tool.include`, and an import of `shared`, `function` or `owpp.lib` in `tool.py`.
+- owpp refuses `sandbox: true` together with `from: function`.
+- For what a tool without the runtime does not do, see [when it syncs](runtime.md#when-it-syncs).
+
+The tool must also obey the sandbox's own rules. `owpp check` writes a note for a tool that breaks them. A sandboxed tool cannot read the database, so the function must do that work. The [Excalidraw example](examples/excalidraw.md) shows one way.
 
 ### `skills:`
 

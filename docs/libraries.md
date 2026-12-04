@@ -171,7 +171,7 @@ async def export(chat_id: ReadableChat):  # signed in, and can read this chat
 
 - Without access, the answer is **404**, not 403, so that the route does not reveal that the chat exists.
 - Without a signed-in user, the answer is 401.
-- A temporary chat (`local:...`) has no stored record, so any signed-in user passes. Do not keep private data in one, because the guard cannot check who owns it.
+- A temporary chat (`temporary:...`, or `local:...` in older Open-WebUI) has no stored record, so any signed-in user passes. Do not keep private data in one, because the guard cannot check who owns it.
 - `plugin_chat_guard(permission, param="chat_id")` builds the same dependency for a path parameter with another name.
 - A route that does not have the path parameter fails with a 500 error.
 
@@ -302,7 +302,7 @@ This library saves a JSON value with a chat, in the chat's metadata, under a key
 - `await plugin_chat_read(chat_id, key)`: returns the saved value, or `None`.
 - `await plugin_chat_write(chat_id, value, key)`: saves a JSON value.
 - `await plugin_chat_update(chat_id, change, key, default=None)`: reads, changes and writes the value under a lock. `change(current, is_new)` is sync or async. `current` is the saved value, or `default` when nothing is saved, and `is_new` says which. `change` returns the new value, or `None` to keep the old one. The call returns the value now in effect. The lock covers one process.
-- `plugin_chat_is_temp(chat_id)`: temporary chats have `local:` ids and no database row. Their values stay in memory until a restart.
+- `plugin_chat_is_temp(chat_id)`: Open-WebUI's test for a temporary chat. Its id starts with `temporary:` (`local:` in older versions), and it has no database row. Its values stay in memory until a restart.
 - `ChatNotSaved`: raised for a chat that has no row yet. The model sees its message ("send a message first, then retry").
 
 A write sets only your plugin's key, in place. It does not rewrite the rest of `meta`, and does not change `updated_at`, so the chat list keeps its order. The `key` goes into SQL, so it must be a plain identifier (`[A-Za-z_][A-Za-z0-9_]{0,63}`). Use a different key in each plugin, such as the plugin id.

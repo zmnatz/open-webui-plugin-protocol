@@ -10,16 +10,17 @@ RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 
 
 
 @pytest.fixture
-def ada(owui):
-    return owui.add_user("Ada")
+def chat(owui, plugin, ada, talk_in):
+    """A chat with a drawing in it, made by the model."""
+    chat_id = owui.add_chat(ada)
+    talk_in(chat_id, user=ada).call("show_excalidraw", elements=[RECT])
+    return chat_id
 
 
 @pytest.fixture
-def chat(owui, plugin, ada):
-    """A chat with a drawing in it, made by the tool."""
-    chat_id = owui.add_chat(ada)
-    owui.tool("excalidraw").call("show_excalidraw", elements=[RECT], chat_id=chat_id)
-    return chat_id
+def model(owui, plugin, ada, chat, talk_in):
+    """The model, answering Ada in that chat."""
+    return talk_in(chat, user=ada)
 
 
 def token_for(owui, ada, chat):
@@ -99,6 +100,43 @@ def test_a_reply_without_the_tool_passes_through(plugin):
     """
     body = {"messages": [{"role": "assistant", "content": "hi"}]}
     assert plugin.outlet(json.loads(json.dumps(body))) == body
+
+
+def saved_results(body: dict) -> list[str]:
+    """The tool results of the reply, as the outlet leaves them to be saved."""
+    return [
+        "".join(part["text"] for part in item["output"])
+        for item in body["messages"][-1]["output"]
+        if item["type"] == "function_call_output"
+    ]
+
+
+def test_the_reply_is_saved_with_the_real_results_and_the_editor(owui, plugin, ada, talk_in):
+    """The tool's answers in the finished reply become the results the model read, so the chat
+    shows them and later messages send them. show_excalidraw's result adds the editor.
+
+    By hand: ask for a drawing, then open the tool call under the reply: its result has the
+    drawing's version, not a pending call. The editor opens in the Artifacts panel.
+    """
+    talk = talk_in(owui.add_chat(ada), user=ada)
+    shown = talk.call("show_excalidraw", elements=[RECT])
+    body = talk.finish()
+    assert saved_results(body) == [shown]
+    assert "excalidraw_call" not in json.dumps(body)
+    assert f"/excalidraw/view/{talk.chat_id}" in body["messages"][-1]["content"]
+
+
+def test_a_call_still_waiting_when_the_reply_ends_is_made(owui, plugin, ada, talk_in):
+    """If the reply ends before the model's next call (so the request hook did not run), the
+    outlet makes the call and saves its result.
+
+    By hand: not reliably repeatable: Open-WebUI calls the model again after every tool call.
+    """
+    talk = talk_in(owui.add_chat(ada), user=ada)
+    talk.ask(("show_excalidraw", {"elements": [RECT]}), stop=True)
+    (result,) = saved_results(talk.finish())
+    assert json.loads(result)["version"] == 1
+    assert owui.chat(talk.chat_id).meta["excalidraw"]["elements"] == [RECT]
 
 
 def test_inlet_leaves_the_request_alone(plugin, ada):
@@ -209,7 +247,7 @@ def test_the_api_refuses_a_missing_wrong_or_other_chats_token(owui, ada, chat):
     assert api.get(f"/excalidraw/api/scenes/{chat}", params={"t": other_token}).status_code == 404
 
 
-def test_the_editor_saves_the_users_edits_for_the_model_to_read(owui, ada, chat):
+def test_the_editor_saves_the_users_edits_for_the_model_to_read(owui, ada, chat, model):
     """An edit made in the editor is saved into the chat (the next version, marked with the
     browser's id), and the model's read_excalidraw sees it.
 
@@ -228,7 +266,7 @@ def test_the_editor_saves_the_users_edits_for_the_model_to_read(owui, ada, chat)
     assert saved.json() == {"version": 2}
     stored = owui.chat(chat).meta["excalidraw"]
     assert stored["elements"] == edited and stored["writer"] == "browser-1"
-    read = json.loads(owui.tool("excalidraw").call("read_excalidraw", chat_id=chat))
+    read = json.loads(model.call("read_excalidraw"))
     assert read["elements"][0]["x"] == 300
 
 
@@ -243,7 +281,7 @@ def save(owui, chat, token, elements, base, client="browser-1"):
     return got.json()
 
 
-def test_a_save_from_an_older_version_keeps_what_the_model_changed_since(owui, ada, chat):
+def test_a_save_from_an_older_version_keeps_what_the_model_changed_since(owui, ada, chat, model):
     """The user edits while the model changes the drawing. The user's save, made from the version
     before the model's change, keeps the model's change, and the editor is sent the merged
     drawing to show.
@@ -254,14 +292,14 @@ def test_a_save_from_an_older_version_keeps_what_the_model_changed_since(owui, a
     """
     token = token_for(owui, ada, chat)
     circle = {"type": "ellipse", "id": "c", "x": 300, "y": 0, "width": 80, "height": 80}
-    owui.tool("excalidraw").call("upsert_excalidraw_elements", elements=[circle], chat_id=chat)
+    model.call("upsert_excalidraw_elements", elements=[circle])
     moved = {**RECT, "x": 50}
     reply = save(owui, chat, token, [moved], base=1)  # the editor still shows version 1
     assert reply == {"version": 3, "merged": True, "elements": [moved, circle]}
     assert owui.chat(chat).meta["excalidraw"]["elements"] == [moved, circle]
 
 
-def test_a_shape_the_model_changed_or_removed_since_keeps_the_models_state(owui, ada, chat):
+def test_a_shape_the_model_changed_or_removed_since_keeps_the_models_state(owui, ada, chat, model):
     """When the user's save and the model both touched elements since the editor's version, the
     model's state wins for the elements it changed or removed. The user's other edits and new
     elements are kept.
@@ -270,7 +308,7 @@ def test_a_shape_the_model_changed_or_removed_since_keeps_the_models_state(owui,
     editor. The rectangle stays deleted and your text is kept.
     """
     token = token_for(owui, ada, chat)
-    owui.tool("excalidraw").call("delete_excalidraw_elements", ids=["a"], chat_id=chat)
+    model.call("delete_excalidraw_elements", ids=["a"])
     note = {"type": "text", "id": "n", "x": 0, "y": 200, "text": "note"}
     reply = save(owui, chat, token, [{**RECT, "x": 50}, note], base=1)
     assert reply["elements"] == [note]

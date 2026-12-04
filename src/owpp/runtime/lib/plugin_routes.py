@@ -176,9 +176,9 @@ def plugin_chat_guard(permission: str = "write", param: str = "chat_id"):
     """A route dependency for a chat the signed-in user may access: 401 without a signed-in user,
     404 unless the user has `permission` ("read" or "write") on the chat named by the path
     parameter `param` (404, not 403, so a chat's existence is not revealed). It returns the chat
-    id. A temporary chat ("local:...") has no stored record to check, so any signed-in user passes
-    for one: keep nothing private there. `ReadableChat` and `WritableChat` are its two ready-made
-    forms for marking a route."""
+    id. A temporary chat (`temporary:...`, or `local:...` in older Open-WebUI) has no stored record
+    to check, so any signed-in user passes for one: keep nothing private there. `ReadableChat` and
+    `WritableChat` are its two ready-made forms for marking a route."""
     if permission not in ("read", "write"):
         raise ValueError(f"permission must be 'read' or 'write', not {permission!r}")
 
@@ -189,7 +189,7 @@ def plugin_chat_guard(permission: str = "write", param: str = "chat_id"):
         chat_id = request.path_params.get(param)
         if chat_id is None:
             raise RuntimeError(f"this route has no {{{param}}} path parameter to check access to")
-        if not str(chat_id).startswith("local:"):
+        if not _routes_chat_is_temp(chat_id):
             from open_webui.models.chats import Chats
 
             if not await Chats.has_chat_access(chat_id, user, permission=permission):
@@ -197,6 +197,15 @@ def plugin_chat_guard(permission: str = "write", param: str = "chat_id"):
         return chat_id
 
     return guard
+
+
+def _routes_chat_is_temp(chat_id: str) -> bool:
+    """As Open-WebUI decides; the same rule as chat_data's plugin_chat_is_temp."""
+    try:
+        from open_webui.utils.chat_id import is_temporary_chat_id
+    except ImportError:  # an Open-WebUI from before utils.chat_id
+        return str(chat_id).startswith(("temporary:", "local:"))
+    return is_temporary_chat_id(str(chat_id))
 
 
 # Mark a route by the chat it serves: `async def view(chat_id: WritableChat)` runs only for a

@@ -248,28 +248,71 @@ def _tool_valves(folder: Path, valves: Any) -> dict:
     return valves
 
 
+def _sandbox_tool_code(folder: Path, tool: dict, keys: dict) -> str:
+    """A `sandbox: true` tool: the header, then tool.py as written. Open-WebUI's tool sandbox runs
+    it in Monty, which cannot run shared.py, owpp's libraries or the runtime, so none is added."""
+    if tool.get("include"):
+        raise OwppError(
+            f"{folder.name}/plugin.yaml: a tool with `sandbox: true` has no libraries: "
+            "remove tool.include"
+        )
+    file = folder / "tool.py"
+    if not file.exists():
+        raise OwppError(f"{folder}: no tool.py")
+    code = read_text(file)
+    for node in ast.walk(ast.parse(code, filename=str(file))):
+        if isinstance(node, ast.ImportFrom):
+            modules = [node.module or ""]
+        elif isinstance(node, ast.Import):
+            modules = [a.name for a in node.names]
+        else:
+            continue
+        for module in modules:
+            top = module.split(".")[0]
+            if top in ("shared", "function"):
+                left_out = f"{top}.py"
+            elif top == "owpp":
+                left_out = "owpp.lib"
+            else:
+                continue
+            raise OwppError(
+                f"{file}:{node.lineno}: a tool with `sandbox: true` is bundled without "
+                f"{left_out}, which Open-WebUI's tool sandbox cannot run: put what the tool "
+                "needs in tool.py"
+            )
+    return render_header(folder, keys) + code
+
+
 def _plugin_resources(plugin: ResolvedPlugin) -> dict:
     """The tool and skills a plugin declares, as the data the runtime installs."""
     folder, manifest = plugin.root, plugin.manifest
     parts = upstream_parts(manifest)
     tools: list[dict] = []
+    sandbox = False  # the tool is bundled for the tool sandbox: no runtime
     tool = manifest.get("tool")
     if isinstance(tool, dict):
         is_self = parts.tool_is_function
         tool_id = text_of(coalesce(tool.get("id"), folder.name)).lower()
+        sandbox = tool.get("sandbox", False)
+        if not isinstance(sandbox, bool):
+            raise OwppError(f"{folder.name}/plugin.yaml: tool.sandbox must be true or false")
+        if sandbox and is_self:
+            raise OwppError(
+                f"{folder.name}/plugin.yaml: a tool with `sandbox: true` needs its own tool.py, "
+                "not `from: function`"
+            )
+        keys = omit(
+            tool,
+            ["id", "from", "access", "file", "valves", "include", "sandbox", *_tool_library_keys()],
+        )
         if is_self:
             content = None
         elif parts.tool_file:
             content = plugin.read(parts.tool_file)
+        elif sandbox:
+            content = _sandbox_tool_code(folder, tool, keys)
         else:
-            code, from_lib = _bundle_code(
-                folder,
-                "tool",
-                omit(
-                    tool,
-                    ["id", "from", "access", "file", "valves", "include", *_tool_library_keys()],
-                ),
-            )
+            code, from_lib = _bundle_code(folder, "tool", keys)
             # A tool bundle carries the runtime too (below), with just the ids to remove.
             libs = wanted(tool.get("include"), set(), f"{folder.name}/plugin.yaml")
             _check_lib_imports(folder, from_lib, libs, runtime=True, include="tool.include")
@@ -346,7 +389,7 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
         "skills": [{"id": k["id"]} for k in skills],
     }
     for t in tools:
-        if not t["self"]:
+        if not t["self"] and not sandbox:
             t["content"] = embed_runtime(t["content"], ids)
     return {"tools": tools, "skills": skills}
 
@@ -680,6 +723,8 @@ def library_code(folder: Path | str, name: str = "function") -> str:
     res = _plugin_resources(plugin)
     if name == "tool":
         tool = manifest.get("tool") if isinstance(manifest.get("tool"), dict) else {}
+        if tool.get("sandbox") is True:  # bundled alone (_sandbox_tool_code)
+            return header
         code = link(header, tool.get("include"), folder.name, None, _tool_data(folder, tool))
         ids = {
             "tools": [{"id": t["id"]} for t in res["tools"]],

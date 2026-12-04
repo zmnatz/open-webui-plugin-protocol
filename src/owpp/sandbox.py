@@ -99,17 +99,23 @@ def _check_default(node: ast.expr, where: str) -> None:
         _literal(arg, where)
 
 
-def _plain_default(node: ast.expr) -> ast.expr:
-    """What Monty gets in place of a `Field(...)` default: the default itself."""
-    if not _is_field(node):
-        return node
+def _field_default(node: ast.Call) -> ast.expr | None:
+    """The default of a `Field(...)`: its first argument or `default=`, else a call of its
+    `default_factory`. None when it has none, or `...`: the valve is then required."""
     keywords = {keyword.arg: keyword.value for keyword in node.keywords}
     default = node.args[0] if node.args else keywords.get("default")
     if default is None and "default_factory" in keywords:
         return ast.Call(func=keywords["default_factory"], args=[], keywords=[])
-    if default is None or (isinstance(default, ast.Constant) and default.value is ...):
-        return ast.Constant(None)
+    if isinstance(default, ast.Constant) and default.value is ...:
+        return None
     return default
+
+
+def _plain_default(node: ast.expr) -> ast.expr:
+    """What Monty gets in place of a `Field(...)` default: the default itself."""
+    if not _is_field(node):
+        return node
+    return _field_default(node) or ast.Constant(None)
 
 
 def _defaults(cls: ast.ClassDef | None) -> dict:
@@ -125,13 +131,10 @@ def _defaults(cls: ast.ClassDef | None) -> dict:
         if not _is_field(field.value):
             found[name] = ast.literal_eval(field.value)
             continue
-        keywords = {keyword.arg: keyword.value for keyword in field.value.keywords}
-        default = field.value.args[0] if field.value.args else keywords.get("default")
-        if default is None and "default_factory" in keywords:
-            found[name] = FACTORIES[_name(keywords["default_factory"])]()
-        elif default is not None and not (
-            isinstance(default, ast.Constant) and default.value is ...
-        ):
+        default = _field_default(field.value)
+        if isinstance(default, ast.Call):  # a default_factory: _check_literals allows only these
+            found[name] = FACTORIES[_name(default.func)]()
+        elif default is not None:
             found[name] = ast.literal_eval(default)
     return found
 

@@ -71,3 +71,22 @@ def test_shared_py_is_imported_once_per_bundle_like_open_webui_does(tmp_path):
     assert src.function.greeting is src.shared.greeting
     assert src.tool.greeting is src.tool_shared.greeting
     assert "__GREETING__" in src.function.PAGE
+
+
+def test_a_sandbox_tool_is_imported_without_shared_py_or_libraries(tmp_path):
+    """A `sandbox: true` tool is bundled alone, so it gets no shared.py, and its owpp.lib has no
+    libraries, while the function keeps both."""
+    write_tree(
+        tmp_path / "p",
+        {
+            "plugin.yaml": "function:\n  title: T\ninclude: [chat_data]\n"
+            "tool:\n  id: p\n  sandbox: true\n",
+            "shared.py": "from owpp.lib import ChatNotSaved\n\nNOT_SAVED = ChatNotSaved\n",
+            "function.py": "from shared import NOT_SAVED\n\nclass Filter:\n    pass\n",
+            "tool.py": "class Tools:\n    async def hi(self) -> str:\n        return 'hi'\n",
+        },
+    )
+    src = plugin_source(tmp_path / "p")
+    assert src.tool.Tools and src.tool_shared is None
+    assert src.function.NOT_SAVED is src.shared.NOT_SAVED
+    assert "plugin_chat_read" not in vars(sys.modules[f"{src.tool.__name__}_lib"])

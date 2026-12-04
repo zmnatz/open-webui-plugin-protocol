@@ -36,73 +36,63 @@ def test_a_tool_the_sandbox_loads_has_no_problem():
     assert sandbox_problem(CLEAN) is None
 
 
-@pytest.mark.parametrize(
-    ("code", "problem"),
-    [
-        pytest.param(
-            '"""\ntitle: T\nrequirements: requests\n"""\n\nclass Tools:\n    pass\n',
-            "The tool sandbox cannot install packages; remove `requirements` from the frontmatter.",
-            id="requirements",
-        ),
-        pytest.param(
-            "import uuid\n\nclass Tools:\n    pass\n",
-            "ModuleNotFoundError: No module named 'uuid'",
-            id="a module Monty lacks",
-        ),
-        pytest.param(
-            "from urllib.parse import quote\n\nclass Tools:\n    pass\n",
-            "ModuleNotFoundError: No module named 'urllib'",
-            id="a package of a module Monty lacks",
-        ),
-        pytest.param(
-            "import collections.abc\n\nclass Tools:\n    pass\n",
-            "ModuleNotFoundError: No module named 'collections.abc'; 'collections' is not a package",
-            id="a submodule",
-        ),
-        pytest.param(
-            "class Failure(RuntimeError):\n    pass\n\nclass Tools:\n    pass\n",
-            "NotImplementedError: The monty syntax parser does not yet support class inheritance and metaclasses",
-            id="inheritance",
-        ),
-        pytest.param(
-            tool("    class Config:\n        a = 1\n"),
-            "NotImplementedError: The monty syntax parser does not yet support class bodies "
-            "containing anything other than methods and simple class variables",
-            id="a nested class",
-        ),
-        pytest.param(
-            tool("    @staticmethod\n    async def h():\n        return 1\n"),
-            "NotImplementedError: The monty syntax parser does not yet support method decorators "
-            "(classmethod/staticmethod/property)",
-            id="a method decorator",
-        ),
-        pytest.param(
-            tool("    async def go(self):\n        'x'\n\nTools.go.__doc__ = 'y'\n"),
-            "AttributeError: 'function' object has no attribute '__doc__' and no __dict__ for setting new attributes",
-            id="__doc__",
-        ),
-        pytest.param(
-            "import os\n\nclass Tools:\n    class Valves:\n        N: str = os.getenv('X')\n",
-            "Valves.N needs a literal value in the tool sandbox, not `os.getenv('X')`",
-            id="a valve default that is not a literal",
-        ),
-        pytest.param(
-            tool("    async def go(self, a: str = LIMIT):\n        pass\n"),
-            "go(a) needs a literal value in the tool sandbox, not `LIMIT`",
-            id="a method default that is not a literal",
-        ),
-        pytest.param(
-            tool("    def __init__(self):\n        import uuid\n"),
-            "ModuleNotFoundError: No module named 'uuid'",
-            id="an __init__ that fails",
-        ),
-        pytest.param(
-            "class Helper:\n    pass\n",
-            "No Tools class found in the module",
-            id="no Tools class",
-        ),
-    ],
-)
+# What the sandbox refuses, by case: (the tool's code, the problem). tools/check_sandbox_parity.py
+# runs the same cases against Open-WebUI's own loader.
+REFUSED = {
+    "requirements": (
+        '"""\ntitle: T\nrequirements: requests\n"""\n\nclass Tools:\n    pass\n',
+        "The tool sandbox cannot install packages; remove `requirements` from the frontmatter.",
+    ),
+    "a module Monty lacks": (
+        "import uuid\n\nclass Tools:\n    pass\n",
+        "ModuleNotFoundError: No module named 'uuid'",
+    ),
+    "a package of a module Monty lacks": (
+        "from urllib.parse import quote\n\nclass Tools:\n    pass\n",
+        "ModuleNotFoundError: No module named 'urllib'",
+    ),
+    "a submodule": (
+        "import collections.abc\n\nclass Tools:\n    pass\n",
+        "ModuleNotFoundError: No module named 'collections.abc'; 'collections' is not a package",
+    ),
+    "inheritance": (
+        "class Failure(RuntimeError):\n    pass\n\nclass Tools:\n    pass\n",
+        "NotImplementedError: The monty syntax parser does not yet support class inheritance and metaclasses",
+    ),
+    "a nested class": (
+        tool("    class Config:\n        a = 1\n"),
+        "NotImplementedError: The monty syntax parser does not yet support class bodies "
+        "containing anything other than methods and simple class variables",
+    ),
+    "a method decorator": (
+        tool("    @staticmethod\n    async def h():\n        return 1\n"),
+        "NotImplementedError: The monty syntax parser does not yet support method decorators "
+        "(classmethod/staticmethod/property)",
+    ),
+    "__doc__": (
+        tool("    async def go(self):\n        'x'\n\nTools.go.__doc__ = 'y'\n"),
+        "AttributeError: 'function' object has no attribute '__doc__' and no __dict__ for setting new attributes",
+    ),
+    "a valve default that is not a literal": (
+        "import os\n\nclass Tools:\n    class Valves:\n        N: str = os.getenv('X')\n",
+        "Valves.N needs a literal value in the tool sandbox, not `os.getenv('X')`",
+    ),
+    "a method default that is not a literal": (
+        tool("    async def go(self, a: str = LIMIT):\n        pass\n"),
+        "go(a) needs a literal value in the tool sandbox, not `LIMIT`",
+    ),
+    "an __init__ that fails": (
+        tool("    def __init__(self):\n        import uuid\n"),
+        "ModuleNotFoundError: No module named 'uuid'",
+    ),
+    "no Tools class": (
+        "class Helper:\n    pass\n",
+        "No Tools class found in the module",
+    ),
+}
+
+
+@pytest.mark.parametrize(("code", "problem"), list(REFUSED.values()), ids=list(REFUSED))
 def test_a_tool_the_sandbox_refuses_gives_its_reason(code, problem):
     assert sandbox_problem(code) == problem
 
