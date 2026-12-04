@@ -1,0 +1,33 @@
+name: sandbox-parity
+# Compares owpp's tool sandbox check (src/owpp/sandbox.py) and its pydantic-monty with Open-WebUI's
+# `dev` branch (tools/check_sandbox_parity.py), so drift shows up before a release. It runs on a
+# schedule and by hand, never on a pull request: `dev` moves without this repository, so a red run
+# can have nothing to do with a change here. The run fails when the script finds a difference.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: open-webui/open-webui
+          ref: dev
+          path: open-webui
+          sparse-checkout: backend
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      # What owpp reads from git for the examples' pinned `source:`, keyed on the pins.
+      - uses: actions/cache@v4
+        with:
+          path: examples/.owpp/store
+          key: owpp-store-${{ hashFiles('examples/plugins/**/plugin.yaml') }}
+      - run: uv sync
+      - run: uv run python tools/check_sandbox_parity.py open-webui
