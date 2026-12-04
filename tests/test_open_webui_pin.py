@@ -39,6 +39,18 @@ def test_the_extra_adds_the_image_python_to_every_pin():
     assert block.startswith(sync.BEGIN) and block.endswith(sync.END)
 
 
+def test_owpp_runs_the_monty_of_the_lock_or_keeps_its_own():
+    """Only owpp's own dependency takes the lock's `pydantic-monty`; a lock without it (a release
+    before the tool sandbox) changes nothing."""
+    pyproject = (
+        'dependencies = ["PyYAML>=6.0", "pydantic-monty==1.6.0"]  # Monty\n'
+        "test = [\n  \"pydantic-monty==1.7.0 ; python_version == '3.12'\",\n]\n"
+    )
+    synced = sync.with_monty(pyproject, [("pydantic-monty==1.7.0", "")])
+    assert synced == pyproject.replace("monty==1.6.0", "monty==1.7.0")
+    assert sync.with_monty(pyproject, sync.lock_pins(LOCK)) == pyproject
+
+
 def test_image_python_is_the_dockerfile_python_base():
     dockerfile = (
         "FROM --platform=$BUILDPLATFORM node:22 AS build\nFROM python:3.12-slim-trixie AS base\n"

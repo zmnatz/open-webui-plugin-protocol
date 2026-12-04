@@ -5,14 +5,15 @@
 `owpp.sandbox.sandbox_problem` is a port of `load_sandboxed_tool` (backend/open_webui/utils/
 tool_sandbox.py in Open-WebUI's development branch). This script loads that file unchanged, with
 only the modules it imports stubbed, and runs both on the tools of tests/test_sandbox.py, the
-tools of the example plugins and some edge cases. It prints each tool where the two differ and
-exits 1 when there is one. A `def` method is expected to differ: `owpp check` has its own finding
-for it.
+tools of the example plugins and some edge cases. It also compares the `pydantic-monty` that
+Open-WebUI pins with the one owpp runs. It prints each difference and exits 1 when there is one.
+A `def` method is expected to differ: `owpp check` has its own finding for it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import importlib.metadata
 import importlib.util
 import json
 import logging
@@ -146,11 +147,24 @@ def cases() -> dict[str, str]:
     return found
 
 
+def monty_difference(checkout: Path) -> str | None:
+    """How the `pydantic-monty` of Open-WebUI (backend/requirements.txt) and of owpp differ."""
+    found = re.search(
+        r"^pydantic-monty==(\S+)", (checkout / "backend" / "requirements.txt").read_text(), re.M
+    )
+    theirs = found.group(1) if found else None
+    ours = importlib.metadata.version("pydantic-monty")
+    if theirs == ours:
+        return None
+    return f"DIFFERS: pydantic-monty\n  open-webui: {theirs}\n  owpp:       {ours}"
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
-    loader = stub_open_webui(Path(sys.argv[1]))
+    checkout = Path(sys.argv[1])
+    loader = stub_open_webui(checkout)
 
     def upstream(code: str) -> str | None:
         try:
@@ -159,7 +173,10 @@ def main() -> int:
             return str(getattr(error, "detail", None) or error)
         return None
 
-    differing = 0
+    monty = monty_difference(checkout)
+    if monty:
+        print(monty)
+    differing = int(bool(monty))
     for name, code in cases().items():
         theirs, ours = upstream(code), sandbox_problem(code)
         if theirs == ours:

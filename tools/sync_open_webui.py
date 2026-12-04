@@ -12,7 +12,8 @@ writes:
 - src/owpp/testing/pin.py: the version, the wheel and its hash, the image's Python;
 - pyproject.toml: `requires-python`, the image's Python (owpp runs on the Python Open-WebUI runs
   on), and the `test` extra, every pin of the slim lock, with the lock's markers and the image's
-  Python as markers;
+  Python as markers. When the slim lock pins `pydantic-monty` (the tool sandbox), owpp's own
+  dependency on it takes that version, so `owpp check` loads tools in the same Monty;
 - src/owpp/live/compose.yaml: the `-slim` image tag;
 - .python-version and ruff's `target-version`: the image's Python, for this repository.
 """
@@ -95,6 +96,21 @@ def full_requirements(requires_dist: list[str]) -> dict[str, str]:
     return dict(sorted(out.items()))
 
 
+def with_monty(pyproject: str, pins: list[tuple[str, str]]) -> str:
+    """pyproject.toml with owpp's `pydantic-monty` dependency at the lock's version. A lock
+    without it (a release before the tool sandbox) leaves the dependency as it is."""
+    for requirement, _ in pins:
+        if requirement.startswith("pydantic-monty=="):
+            return re.sub(
+                r'^(dependencies = \[.*"pydantic-monty==)[^"]+(")',
+                rf"\g<1>{requirement.partition('==')[2]}\g<2>",
+                pyproject,
+                count=1,
+                flags=re.M,
+            )
+    return pyproject
+
+
 def pin_module(version: str, wheel: dict, python: str, full: dict[str, str]) -> str:
     pins = "".join(f'    "{name}": "{v}",\n' for name, v in full.items())
     return f'''"""The Open-WebUI that `owpp test` runs. tools/sync_open_webui.py writes this file."""
@@ -116,14 +132,14 @@ def rendered(version: str) -> dict[Path, str]:
     if len(wheels) != 1:
         sys.exit(f"open-webui {version}: expected one py3-none-any wheel on PyPI")
     python = image_python(fetch(DOCKERFILE_URL.format(version=version)).decode())
-    lock = fetch(LOCK_URL.format(version=version)).decode()
+    pins = lock_pins(fetch(LOCK_URL.format(version=version)).decode())
 
     pyproject = PYPROJECT.read_text()
     start, end = pyproject.find(BEGIN), pyproject.find(END)
     if start < 0 or end < start:
         sys.exit(f"{PYPROJECT}: no test extra between the markers")
-    block = extra(lock_pins(lock), f"python_version == '{python}'")
-    pyproject = pyproject[:start] + block + pyproject[end + len(END) :]
+    block = extra(pins, f"python_version == '{python}'")
+    pyproject = with_monty(pyproject[:start] + block + pyproject[end + len(END) :], pins)
     major, minor = python.split(".")
     pyproject = re.sub(
         r'^requires-python = ".*"$',
