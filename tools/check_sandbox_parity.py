@@ -121,9 +121,7 @@ def stub_open_webui(checkout: Path):
 
 def cases() -> dict[str, str]:
     found = {"CLEAN": test_sandbox.CLEAN}
-    for mark in test_sandbox.test_a_tool_the_sandbox_refuses_gives_its_reason.pytestmark:
-        if mark.name == "parametrize":
-            found |= {param.id: param.values[0] for param in mark.args[1]}
+    found |= {name: code for name, (code, _problem) in test_sandbox.REFUSED.items()}
     found |= EDGE_CASES
     with Sources() as sources:
         for fn in load_function_files(ROOT / "examples" / "plugins", sources):
