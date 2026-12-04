@@ -168,6 +168,8 @@ aimock keeps a **journal** of every request, at `GET http://127.0.0.1:4010/__aim
 
 This repository tests its examples with `owpp live`. The workflow `.github/workflows/live.yml` runs on every pull request, every push to `main` and `develop`, and every `v*` tag.
 
+You do not have to run the suite before you commit or push. The pull request runs it. Run it on your computer only to find the cause of a failure.
+
 The suite has these parts:
 
 - The tests are in `tools/live/`.

@@ -81,7 +81,9 @@ Run them with `uvx --from 'owpp[live]' owpp live` (in the owpp repository, `uv r
 
 **Screenshots**, in the owpp repository only (`docs/screenshots.md#adding-one`): each script follows one test's By hand steps in the browser, and its `shot(..., illustrates=[...])` names the tests from step 3 that it shows.
 
-Done when `owpp live` passes with a test for each By hand step that needs the real Open-WebUI, or the user has the command to run where you cannot, and in the owpp repository the screenshots run passes with its new PNGs and `docs/screenshots/screenshots.json` in the change.
+When the repository's CI runs `owpp live` on pull requests (the owpp repository's does, in `.github/workflows/live.yml`), do not run it before a commit: the pull request runs it. Run it here only to find the cause of a failure.
+
+Done when there is a live test for each By hand step that needs the real Open-WebUI, and `owpp live` passes, on the pull request or here; or the user has the command to run where you cannot. In the owpp repository, also when the screenshots run passes with its new PNGs and `docs/screenshots/screenshots.json` in the change.
 
 ## Report
 

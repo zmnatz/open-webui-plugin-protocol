@@ -38,12 +38,13 @@ When the plugin depends on something only the real Open-WebUI does (which model 
 
 ```sh
 uv run --group screenshots python tools/screenshots/run.py -- -k <id>   # its screenshots
-uv run --group screenshots python tools/screenshots/run.py --live       # the live suite
 ```
 
-Both start Open-WebUI in Docker; `run.py --up` starts it and leaves it running, to try something by hand ([trying things out](../testing/live.md#trying-things-out)). When `docker ps` says "permission denied", the user running the agent is not in the `docker` group: hand the user the command to run in their own terminal (`sudo -u "$USER" -g docker env "PATH=$PATH" uv run ...`), and work from the output they paste back. Each failure prints Open-WebUI's response body; its `detail` says what went wrong.
+It starts Open-WebUI in Docker; `run.py --up` starts it and leaves it running, to try something by hand ([trying things out](../testing/live.md#trying-things-out)). When `docker ps` says "permission denied", the user running the agent is not in the `docker` group: hand the user the command to run in their own terminal (`sudo -u "$USER" -g docker env "PATH=$PATH" uv run ...`), and work from the output they paste back. Each failure prints Open-WebUI's response body; its `detail` says what went wrong.
 
-Done when the live suite passes and the new PNGs and `docs/screenshots/screenshots.json` are in the commit.
+Do not run the live suite before you commit: the pull request runs it ([the live suite](../testing/live.md#this-repositorys-live-suite)). Run `run.py --live -- -k <name>` here only to find the cause of a failure it reports.
+
+Done when the new PNGs and `docs/screenshots/screenshots.json` are in the commit, and the pull request's live suite passes.
 
 ## 6. Document it
 
