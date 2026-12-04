@@ -8,16 +8,19 @@
 
 Under pytest the `owui` and `plugin` fixtures do this for you (owpp.testing.pytest_plugin),
 and `owpp test` runs each plugin's tests/ folder. `plugin_source(path)` imports a plugin's files
-as modules instead, for tests of their logic (owpp.testing.source).
+as modules instead, for tests of their logic (owpp.testing.source). `Talk` is a chat in which the
+model calls a tool, for a `sandbox: true` tool whose calls the function makes (owpp.testing.talk).
 """
 
 from .harness import Harness, LoadedPlugin, LoadedTool, User, grants
+from .talk import Talk
 
 __all__ = [
     "Harness",
     "LoadedPlugin",
     "LoadedTool",
     "PluginSource",
+    "Talk",
     "User",
     "grants",
     "plugin_folder",

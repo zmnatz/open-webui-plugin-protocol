@@ -97,6 +97,28 @@ Open-WebUI catches an error in an Event function and logs it. So a test sees the
 | `owui.run(coroutine)` | Runs async code on Open-WebUI's event loop. Then the tasks that the code started run until they finish or wait. |
 | `plugin.module`, `plugin.instance`, `plugin.valves`, `plugin.row` | The loaded module (for its helper functions), the instance that Open-WebUI keeps in its cache, its valves, and its row (`FunctionModel`). |
 
+### A chat that calls a tool
+
+`Talk` from `owpp.testing` is a chat in which the model calls a tool, as Open-WebUI's tool loop runs it. Use it for a [`sandbox: true` tool](../plugin-format.md#tools-in-the-tool-sandbox), whose calls the function makes in its `request` hook:
+
+```python
+from owpp.testing import Talk
+
+talk = Talk(owui, plugin, "my_tool", owui.add_chat(ada), user=ada)
+assert talk.call("search", query="owls") == "3 owls"
+```
+
+| Call | What happens |
+| --- | --- |
+| `talk.call("method", **args)` | The model asks for one call. The tool answers, and the `request` hook runs before the next round. It returns what the model reads. |
+| `talk.ask((method, args), ..., denied=(i,), stop=False)` | The model asks for several calls in one round. The user denies the calls at the indexes in `denied`. With `stop=True`, the user presses Stop before the next round. |
+| `talk.say(text)` | The user sends the next message. It returns what the model reads for each tool result. |
+| `talk.finish(kept=False)` | The reply ends, and the outlet runs. With `kept=True`, the chat keeps the stub's answers, as the browser does. |
+| `talk.other_tool(name, text, image=None)` | Another tool's call and result in the reply. |
+| `talk.names` | `{method: name}`: the name that the model calls a method by, where Open-WebUI renamed it. |
+
+Each round sends the reply's tool results again, as Open-WebUI does. Open-WebUI's own code (`process_tool_result`, `convert_output_to_messages`) makes the messages.
+
 ## State to set up and assert on
 
 | | |

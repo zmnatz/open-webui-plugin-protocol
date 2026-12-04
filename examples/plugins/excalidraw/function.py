@@ -19,6 +19,8 @@ from owpp.lib import (
     plugin_stored_valves,
     plugin_template_text,
     plugin_token,
+    plugin_tool_calls,
+    plugin_tool_results,
 )
 
 from shared import (
@@ -27,16 +29,11 @@ from shared import (
     MARKER,
     NO_STORE,
     PREFIX,
-    Call,
     Scene,
-    _arguments,
     _first_json_object,
     _NoChat,
     _text,
-    calls_in,
-    is_pending,
     log,
-    method_of,
 )
 
 # Editor assets: the browser loads React and Excalidraw from esm.sh (no integrity check), or
@@ -92,8 +89,8 @@ def _editor_page(token: str) -> str:
 
 
 def _for_editor(scene: dict) -> dict:
-    """What the editor's poll gets: the scene without its bookkeeping (per element, per call)."""
-    return {k: v for k, v in scene.items() if k not in ("written", "calls")}
+    """What the editor's poll gets: the scene without its bookkeeping (per element)."""
+    return {k: v for k, v in scene.items() if k != "written"}
 
 
 def _reply(body: dict) -> dict | None:
@@ -139,29 +136,6 @@ def _asks_for_editor(output: list[dict]) -> bool:
     return False
 
 
-async def _save_results(output: list[dict], chat_id: str | None) -> None:
-    """Put the real result of each drawing call in a finished reply in place of the tool's
-    PENDING answer, so the chat shows it and later requests send it. A call still waiting (the
-    reply ended before the model's next call) is made now."""
-    asked = {i.get("call_id"): i for i in output if i.get("type") == "function_call"}
-    waiting = []
-    for item in output:
-        if item.get("type") != "function_call_output":
-            continue
-        call = asked.get(item.get("call_id")) or {}
-        method = method_of(call.get("name"))
-        if method and is_pending(item.get("output")):
-            args = _arguments(call.get("arguments"))
-            waiting.append((item, Call(item["call_id"], method, args, True)))
-    if not waiting:
-        return
-    results = await Scene.make(chat_id, [call for _, call in waiting])
-    for item, _ in waiting:
-        text = results[item["call_id"]]
-        old = item.get("output")
-        item["output"] = [{"type": "input_text", "text": text}] if isinstance(old, list) else text
-
-
 class Filter:
     class Valves(BaseModel):
         SESSION_TOKEN_HOURS: int = Field(
@@ -181,29 +155,36 @@ class Filter:
         return body
 
     # ------------------------------------------------------ the model's calls
-    async def request(self, body: dict, __metadata__: dict | None = None) -> dict:
-        """Before each call to the model: make the drawing calls the tool answered with PENDING,
-        and give the model their real results. The tool cannot make them: it may run in
-        Open-WebUI's tool sandbox (tool.py)."""
-        messages = body.get("messages") or []
-        calls = calls_in(messages)
-        if not calls:
-            return body
-        results = await Scene.make((__metadata__ or {}).get("chat_id"), calls)
-        for m in messages:
-            if m.get("role") == "tool" and m.get("tool_call_id") in results:
-                m["content"] = results[m["tool_call_id"]]
-        return body
+    async def request(
+        self,
+        body: dict,
+        __user__: dict | None = None,
+        __metadata__: dict | None = None,
+        __chat_id__: str | None = None,
+    ) -> dict:
+        """Before each call to the model: make the drawing calls the tool answered as recorded,
+        and give the model their real results (`sandbox: true` in plugin.yaml)."""
+        return await plugin_tool_calls(
+            body, __user__=__user__, __metadata__=__metadata__, __chat_id__=__chat_id__
+        )
 
     # ----------------------------------------------------------- artifact
-    async def outlet(self, body: dict, __request__=None, __metadata__: dict | None = None) -> dict:
+    async def outlet(
+        self,
+        body: dict,
+        __request__=None,
+        __user__: dict | None = None,
+        __metadata__: dict | None = None,
+    ) -> dict:
         self._ensure(__request__)
+        # A drawing call that the reply ended before making is made now, and every call's real
+        # result goes into the saved reply.
+        await plugin_tool_results(body, __user__=__user__, __metadata__=__metadata__)
         message = _reply(body)
         if message is None:
             return body
         output = message.get("output") or []
         chat_id = body.get("chat_id") or (__metadata__ or {}).get("chat_id")
-        await _save_results(output, chat_id)
         if not _asks_for_editor(output):
             return body
         if not chat_id or not _ID.fullmatch(chat_id):

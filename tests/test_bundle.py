@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import re
 
@@ -25,9 +27,12 @@ from owpp.bundle import (
     parse_skill,
 )
 from owpp.deploy import MANAGED_BY, Result, plan_deploy, render_report
+from owpp.embedding import runtime_start
 from owpp.errors import OwppError
 from owpp.openwebui import FunctionMeta
 from owpp.protocol import VERSION
+from owpp.sandbox import sandbox_problem
+from owpp.unbundle import unbundle
 
 
 class TestFrontmatterAndIds:
@@ -479,53 +484,145 @@ class TestToolAndSkills:
         assert tool.endswith("_plugin_start()\n")
         assert embedded(tool) == {"tools": [{"id": "t"}], "skills": [{"id": "s"}]}
 
-    def test_a_sandbox_tool_is_its_header_and_tool_py_only(self, plugin):
-        """Open-WebUI's tool sandbox cannot run shared.py, owpp's libraries or the runtime, so
-        `sandbox: true` leaves them out: the tool bundle is the header, then tool.py."""
-        tool_py = "class Tools:\n    async def hello(self) -> str:\n        return 'hi'\n"
+    SANDBOX = "function:\n  title: T\ntool:\n  id: t\n  title: T\n  sandbox: true\n"
+    MAKES_CALLS = (
+        "from owpp.lib import PluginToolCalls\n\nclass Filter(PluginToolCalls):\n    pass\n"
+    )
+
+    def test_a_sandbox_tool_installs_a_stub_of_tool_py(self, plugin):
+        """Open-WebUI's tool sandbox cannot reach the server, so `sandbox: true` installs a stub:
+        each method keeps its parameters and docstring, drops the `__name__` ones Open-WebUI fills
+        in, and answers that its call is recorded. The stub has no runtime and no libraries."""
         d = plugin(
-            "function:\n  title: T\ntool:\n  id: t\n  title: T\n  sandbox: true\n",
+            self.SANDBOX,
             {
-                "shared.py": "SHARED = 1\n",
-                "function.py": "from shared import SHARED\n\nclass Filter:\n    pass\n",
-                "tool.py": tool_py,
+                "function.py": self.MAKES_CALLS,
+                "tool.py": "from typing import Any\n\nclass Tools:\n"
+                "    async def hello(self, name: str, n: int = 1, __user__: dict | None = None,\n"
+                "                    tags: list[Any] | None = None) -> str:\n"
+                '        """Say hello."""\n'
+                "        return name * n\n"
+                "    def _helper(self):\n        return 1\n",
             },
         )
-        (fn,) = load_function_files(d)
-        tool = embedded(fn.content)["tools"][0]
-        assert tool["content"] == '"""\ntitle: T\n"""\n' + tool_py
-        assert "SHARED = 1" in above_runtime(fn.content)  # the function still has shared.py
+        stub = embedded(load_function_files(d)[0].content)["tools"][0]["content"]
+        assert stub.startswith('"""\ntitle: T\n"""\n')
+        assert runtime_start(stub) < 0 and "end plugin identity library" not in stub
+        ns: dict = {}
+        exec(stub, ns)
+        hello = ns["Tools"].hello
+        assert list(inspect.signature(hello).parameters) == ["self", "name", "n", "tags"]
+        assert hello.__doc__ == "Say hello."
+        assert not hasattr(ns["Tools"], "_helper")
+        answer = asyncio.run(ns["Tools"]().hello("x"))
+        assert answer["owpp_call"] == "recorded"
+        assert answer["tool"] == "t"
+        assert "Do not make this call again" in answer["note"]
+
+    def test_a_sandbox_tool_keeps_its_valves_in_the_stub(self, plugin):
+        """The valves stay on the installed tool, so an admin sets them there as on any tool, and
+        the stub still loads in the tool sandbox."""
+        d = plugin(
+            self.SANDBOX,
+            {
+                "function.py": self.MAKES_CALLS,
+                "tool.py": "from pydantic import BaseModel, Field\n\nclass Tools:\n"
+                "    class Valves(BaseModel):\n"
+                '        KEY: str = Field(default="", description="The key.")\n'
+                "    def __init__(self):\n        self.valves = self.Valves()\n"
+                "    async def hello(self) -> str:\n        return self.valves.KEY\n",
+            },
+        )
+        stub = embedded(load_function_files(d)[0].content)["tools"][0]["content"]
+        ns: dict = {}
+        exec(stub, ns)
+        assert ns["Tools"]().valves.KEY == ""
+        assert sandbox_problem(stub) is None  # it loads in Open-WebUI's tool sandbox
+
+    def test_the_function_carries_the_real_tool_with_shared_py_and_its_libraries(self, plugin):
+        """The function makes the calls with the real tool.py, bundled as any tool is: shared.py
+        and `tool.include` included, but no runtime. It gets the tool_calls library for it."""
+        d = plugin(
+            "function:\n  title: T\ntool:\n  id: t\n  title: T\n  sandbox: true\n"
+            "  include: [chat_data]\n",
+            {
+                "shared.py": "SHARED = 1\n",
+                "function.py": self.MAKES_CALLS,
+                "tool.py": "from shared import SHARED\nfrom owpp.lib import plugin_chat_read\n\n"
+                "class Tools:\n    async def hello(self) -> int:\n        return SHARED\n",
+            },
+        )
+        code = above_runtime(load_function_files(d)[0].content)
+        assert "# end plugin tool calls library" in code
+        real = json.loads(
+            json.loads(re.search(r"^_TOOL_CALLS = _json\.loads\((.*)\)$", code, re.M)[1])
+        )
+        assert real["tool"] == "t"
+        assert "SHARED = 1" in real["code"] and "async def plugin_chat_read(" in real["code"]
+        assert runtime_start(real["code"]) < 0
+
+    def test_the_real_tools_libraries_leave_the_functions_alone(self, plugin):
+        """The real tool's code is data in the function: its libraries' end lines do not hide
+        the function's own libraries from `owpp import`."""
+        d = plugin(
+            self.SANDBOX + "include: [routes]\n",
+            {
+                "function.py": self.MAKES_CALLS,
+                "tool.py": "class Tools:\n    async def a(self): ...\n",
+            },
+        )
+        own = unbundle(load_function_files(d)[0].content)
+        assert {"routes", "tool_calls", "identity"} <= set(own.found)
+
+    def test_a_name_the_stub_does_not_have_is_refused(self, plugin):
+        """The stub keeps only what tool.py imports from typing and pydantic, so an annotation
+        that names anything else would be undefined in it."""
+        d = plugin(
+            self.SANDBOX,
+            {
+                "shared.py": "class Box:\n    pass\n",
+                "function.py": self.MAKES_CALLS,
+                "tool.py": "from shared import Box\n\nclass Tools:\n"
+                "    async def hello(self, box: Box) -> str:\n        return ''\n",
+            },
+        )
+        with pytest.raises(OwppError, match=r"tool\.py:4: `Box` is not in the stub tool"):
+            load_function_files(d)
 
     @pytest.mark.parametrize(
-        ("tool_py", "error"),
+        ("function_py", "error"),
         [
-            ("from shared import X\n\nclass Tools:\n    pass\n", r"tool\.py:1: .*sandbox.*shared"),
-            (
-                "from owpp.lib import plugin_chat_read\n\nclass Tools:\n    pass\n",
-                r"tool\.py:1: .*sandbox.*owpp\.lib",
-            ),
+            ("class Filter:\n    pass\n", r"Filter to make its calls"),
+            ("class Pipe:\n    pass\n", r"needs the function to be a Filter"),
         ],
+        ids=["a filter that does not make them", "not a filter"],
     )
-    def test_a_sandbox_tool_cannot_use_shared_py_or_owpps_libraries(self, plugin, tool_py, error):
-        """They would not be in its bundle, so the names would be undefined in the sandbox."""
+    def test_the_function_must_make_the_calls(self, plugin, function_py, error):
+        """Nothing else makes a sandbox tool's calls: without them every call stays unmade."""
         d = plugin(
-            "function:\n  title: T\ntool:\n  id: t\n  sandbox: true\n",
-            {
-                "shared.py": "X = 1\n",
-                "function.py": "class Filter:\n    pass\n",
-                "tool.py": tool_py,
-            },
+            self.SANDBOX,
+            {"function.py": function_py, "tool.py": "class Tools:\n    async def a(self): ...\n"},
         )
         with pytest.raises(OwppError, match=error):
             load_function_files(d)
 
-    def test_a_sandbox_tool_includes_no_libraries(self, plugin):
+    def test_a_filter_with_its_own_hooks_makes_the_calls_with_the_two_functions(self, plugin):
         d = plugin(
-            "function:\n  title: T\ntool:\n  id: t\n  sandbox: true\n  include: [chat_data]\n",
-            {"function.py": "class Filter:\n    pass\n", "tool.py": "class Tools:\n    pass\n"},
+            self.SANDBOX,
+            {
+                "function.py": "from owpp.lib import plugin_tool_calls, plugin_tool_results\n\n"
+                "class Filter:\n"
+                "    async def request(self, body):\n        return await plugin_tool_calls(body)\n"
+                "    async def outlet(self, body):\n        return await plugin_tool_results(body)\n",
+                "tool.py": "class Tools:\n    async def a(self): ...\n",
+            },
         )
-        with pytest.raises(OwppError, match=r"viz/plugin\.yaml: .*sandbox.*include"):
-            load_function_files(d)
+        assert load_function_files(d)[0].type == "filter"
+
+    def test_without_function_py_the_generated_parent_makes_the_calls(self, plugin):
+        d = plugin(self.SANDBOX, {"tool.py": "class Tools:\n    async def a(self): ...\n"})
+        (fn,) = load_function_files(d)
+        assert "class Filter(PluginToolCalls):" in fn.content
 
     def test_tool_sandbox_must_be_true_or_false(self, plugin):
         d = plugin(

@@ -102,20 +102,39 @@ A function has one type. owpp finds it as Open-WebUI does, from the class at the
 | `valves` | `{name: value}`, set on the tool. See [valves on the parent](runtime.md#valves-on-the-parent). |
 | `include` | Libraries for the tool bundle. The function's `include:` does not apply to the tool. |
 | `templates` | The files of `templates/` that the tool embeds. It needs `include: [templates]`. Each entry is a path, or a folder with a final `/` (`[launcher/]`). Without this key, the tool embeds every template. owpp refuses an entry that matches no file. |
-| `sandbox` | `true` bundles the tool for Open-WebUI's tool sandbox: the header, then `tool.py`, and nothing else. See [tools in the tool sandbox](#tools-in-the-tool-sandbox). |
+| `sandbox` | `true` installs a stub of `tool.py` that loads in Open-WebUI's tool sandbox, and the function makes the tool's calls. See [tools in the tool sandbox](#tools-in-the-tool-sandbox). |
 
 #### Tools in the tool sandbox
 
-A usual owpp tool bundle does not load in Open-WebUI's [tool sandbox](commands/check.md#tool-sandbox). The sandbox cannot run shared.py, owpp's libraries or the plugin runtime.
+A usual owpp tool bundle does not load in Open-WebUI's [tool sandbox](commands/check.md#tool-sandbox). The sandbox cannot run shared.py, owpp's libraries or the plugin runtime. A tool in the sandbox also cannot reach the server, such as the database.
 
-With `sandbox: true`, owpp bundles the tool for the sandbox:
+With `sandbox: true`, `tool.py` is the real tool, as in any plugin. It can import `shared` and `owpp.lib`, and use `tool.include`. owpp then bundles two things:
 
-- The tool bundle is the header, then `tool.py`. It has no shared.py, no libraries and no runtime.
-- owpp refuses `tool.include`, and an import of `shared`, `function` or `owpp.lib` in `tool.py`.
-- owpp refuses `sandbox: true` together with `from: function`.
-- For what a tool without the runtime does not do, see [when it syncs](runtime.md#when-it-syncs).
+- **The stub tool.** This is the tool that Open-WebUI installs. owpp writes it from `tool.py`. It has the same methods, parameters, docstrings and valves. Each method only returns `{"owpp_call": "recorded", "tool": "<tool id>", "note": ...}`. The stub loads in the sandbox, and also without it.
+- **The real tool.** owpp bundles `tool.py` as any tool, without the runtime, and puts it in the function. The [`tool_calls`](libraries.md#tool_calls) library runs its methods in the server process.
 
-The tool must also obey the sandbox's own rules. `owpp check` writes a note for a tool that breaks them. A sandboxed tool cannot read the database, so the function must do that work. The [Excalidraw example](examples/excalidraw.md) shows one way.
+The function must be a Filter that makes the calls. Use one of these:
+
+- `class Filter(PluginToolCalls)`, which gives the Filter a `request` hook and an outlet.
+- `plugin_tool_calls()` in your own `request` hook, and `plugin_tool_results()` in your own outlet.
+
+Without `function.py`, the generated function makes the calls. Make the function global, or turn it on for each model that uses the tool.
+
+The stub keeps from `tool.py` only:
+
+- the imports of `typing` and `pydantic`;
+- the methods of `Tools` whose names do not start with `_`, as `async def`;
+- the `Valves` and `UserValves` classes, and an `__init__` that sets `self.valves`.
+
+A method's arguments that start with `__`, such as `__user__`, are not in the stub. Open-WebUI fills them in.
+
+owpp refuses these:
+
+- an annotation, default or valve that uses a name the stub does not have (a name from `shared.py`, for example);
+- a `function.py` that is not a Filter, or that does not make the calls;
+- `sandbox: true` together with `from: function`.
+
+For what a tool without the runtime does not do, see [when it syncs](runtime.md#when-it-syncs). The stub must also obey the sandbox's own rules. `owpp check` writes a note for a stub that breaks them. The [Excalidraw example](examples/excalidraw.md) uses `sandbox: true`.
 
 ### `skills:`
 

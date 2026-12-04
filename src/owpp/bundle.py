@@ -64,6 +64,7 @@ from .manifest import (
 from .meta import FunctionMeta, function_meta
 from .openwebui import MANAGED_BY
 from .sources import ResolvedPlugin, Sources, upstream_parts
+from .stubtool import stub_tool
 
 NOTE = "Git-controlled: edits made here are overwritten on the next deploy."
 
@@ -248,39 +249,25 @@ def _tool_valves(folder: Path, valves: Any) -> dict:
     return valves
 
 
-def _sandbox_tool_code(folder: Path, tool: dict, keys: dict) -> str:
-    """A `sandbox: true` tool: the header, then tool.py as written. Open-WebUI's tool sandbox runs
-    it in Monty, which cannot run shared.py, owpp's libraries or the runtime, so none is added."""
-    if tool.get("include"):
-        raise OwppError(
-            f"{folder.name}/plugin.yaml: a tool with `sandbox: true` has no libraries: "
-            "remove tool.include"
-        )
-    file = folder / "tool.py"
-    if not file.exists():
-        raise OwppError(f"{folder}: no tool.py")
-    code = read_text(file)
-    for node in ast.walk(ast.parse(code, filename=str(file))):
-        if isinstance(node, ast.ImportFrom):
-            modules = [node.module or ""]
-        elif isinstance(node, ast.Import):
-            modules = [a.name for a in node.names]
-        else:
-            continue
-        for module in modules:
-            top = module.split(".")[0]
-            if top in ("shared", "function"):
-                left_out = f"{top}.py"
-            elif top == "owpp":
-                left_out = "owpp.lib"
-            else:
-                continue
-            raise OwppError(
-                f"{file}:{node.lineno}: a tool with `sandbox: true` is bundled without "
-                f"{left_out}, which Open-WebUI's tool sandbox cannot run: put what the tool "
-                "needs in tool.py"
-            )
-    return render_header(folder, keys) + code
+def _sandbox_tool(plugin: ResolvedPlugin, tool: dict, keys: dict, tool_id: str) -> tuple[str, str]:
+    """A `sandbox: true` tool: the stub Open-WebUI installs (stubtool.py), and the real tool the
+    function runs (the tool_calls library), bundled as any tool is but without the runtime."""
+    folder, parts = plugin.root, upstream_parts(plugin.manifest)
+    if parts.tool_file:
+        real = plugin.read(parts.tool_file)
+        m = DOCSTRING.match(real)
+        header = real[: m.end()] + "\n" if m else render_header(folder, keys)
+        source, file = real[m.end() :] if m else real, parts.tool_file
+    else:
+        file = folder / "tool.py"
+        if not file.exists():
+            raise OwppError(f"{folder}: no tool.py")
+        real, from_lib = _bundle_code(folder, "tool", keys)
+        libs = wanted(tool.get("include"), set(), f"{folder.name}/plugin.yaml")
+        _check_lib_imports(folder, from_lib, libs, runtime=False, include="tool.include")
+        real = link(real, tool.get("include"), folder.name, None, _tool_data(folder, tool))
+        header, source = render_header(folder, keys), read_text(file)
+    return header + stub_tool(source, tool_id, str(file)), real
 
 
 def _plugin_resources(plugin: ResolvedPlugin) -> dict:
@@ -288,7 +275,7 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
     folder, manifest = plugin.root, plugin.manifest
     parts = upstream_parts(manifest)
     tools: list[dict] = []
-    sandbox = False  # the tool is bundled for the tool sandbox: no runtime
+    sandbox = False  # the tool is a stub (stubtool.py): no runtime
     tool = manifest.get("tool")
     if isinstance(tool, dict):
         is_self = parts.tool_is_function
@@ -305,12 +292,13 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
             tool,
             ["id", "from", "access", "file", "valves", "include", "sandbox", *_tool_library_keys()],
         )
+        run = None  # a sandbox tool's real code, which the function runs
         if is_self:
             content = None
+        elif sandbox:
+            content, run = _sandbox_tool(plugin, tool, keys, tool_id)
         elif parts.tool_file:
             content = plugin.read(parts.tool_file)
-        elif sandbox:
-            content = _sandbox_tool_code(folder, tool, keys)
         else:
             code, from_lib = _bundle_code(folder, "tool", keys)
             # A tool bundle carries the runtime too (below), with just the ids to remove.
@@ -329,6 +317,7 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
                 "self": is_self,
                 "valves": _tool_valves(folder, tool.get("valves")),
                 "content": content,
+                **({"run": run} if run is not None else {}),
             }
         )
 
@@ -569,9 +558,10 @@ class Event(PluginAssets):
 '''
 
 
-def _stub_parent(res: dict) -> str:
+def _stub_parent(res: dict, makes_calls: bool = False) -> str:
     """A parent that does nothing itself, for a plugin that is only a tool and skills.
-    Global, so Open-WebUI loads it at startup and the runtime installs the rest."""
+    Global, so Open-WebUI loads it at startup and the runtime installs the rest. With
+    `makes_calls`, it makes the calls of a `sandbox: true` tool (the tool_calls library)."""
     valves = []
     if res["tools"]:
         valves.append(
@@ -598,8 +588,8 @@ def _stub_parent(res: dict) -> str:
 from pydantic import BaseModel, Field
 
 
-class Filter:
-    """Does nothing itself: this function installs and removes the plugin's tool and skills."""
+class Filter{"(PluginToolCalls)" if makes_calls else ""}:
+    """{"Makes the calls of the plugin's tool, and installs" if makes_calls else "Does nothing itself: this function installs"} and removes the plugin's tool and skills."""
 
     class Valves(BaseModel):
 {joined}
@@ -611,6 +601,36 @@ class Filter:
         await plugin_ensure()
         return body
 '''
+
+
+def _tool_calls_data(res: dict) -> dict | None:
+    """The tool_calls library's data for a `sandbox: true` tool: its id and the real code the
+    function runs (taken out of `res`, so the runtime does not carry it too). None without one."""
+    for tool in res["tools"]:
+        run = tool.pop("run", None)
+        if run is not None:
+            return {"tool": tool["id"], "code": run}
+    return None
+
+
+# What a function.py must use to make a `sandbox: true` tool's calls: the mixin, or both hooks.
+_MAKES_CALLS = ({"PluginToolCalls"}, {"plugin_tool_calls", "plugin_tool_results"})
+
+
+def _check_makes_calls(folder: Path, code: str, from_lib: dict[str, str]) -> None:
+    """With a `sandbox: true` tool, the function makes the tool's calls: its Filter must."""
+    if not re.search(r"^class Filter\b", code, re.MULTILINE):
+        raise OwppError(
+            f"{folder}: a tool with `sandbox: true` needs the function to be a Filter: its "
+            "`request` hook and outlet make the tool's calls (or delete function.py to have it "
+            "generated)"
+        )
+    if not any(names <= from_lib.keys() for names in _MAKES_CALLS):
+        raise OwppError(
+            f"{folder}/function.py: a tool with `sandbox: true` needs the Filter to make its "
+            "calls: `class Filter(PluginToolCalls)`, or plugin_tool_calls() in its `request` "
+            "hook and plugin_tool_results() in its outlet (from owpp.lib)"
+        )
 
 
 # ---- the function bundle --------------------------------------------------------
@@ -636,6 +656,7 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
     fn = manifest.get("function")
     from_lib: dict[str, str] = {}
     res = _plugin_resources(plugin)
+    calls = _tool_calls_data(res)
     has_resources = bool(res["tools"] or res["skills"])
     if not isinstance(fn, dict):
         if has_resources:
@@ -646,6 +667,8 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
         return None
     keys = omit(fn, ["valves"])
     held, data = _library_data(folder, manifest)
+    if calls is not None:
+        held, data = held | {"tool.sandbox"}, {**data, "tool_calls": calls}
     assets = data.get("assets")
     parts = upstream_parts(manifest)
     if parts.function:
@@ -667,11 +690,13 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
             )
         code = render_header(folder, keys) + _ASSETS_ONLY_EVENT
     elif not _has_code(folder, "function") and has_resources:
-        code = render_header(folder, keys) + _stub_parent(res)
+        code = render_header(folder, keys) + _stub_parent(res, calls is not None)
     else:
         code, from_lib = _bundle_code(folder, "function", keys)
         _refuse_direct_mounts(folder, code)
         _check_events(folder, code)
+        if calls is not None:
+            _check_makes_calls(folder, code, from_lib)
     if assets is not None and not re.search(
         r"^class Event\([^)]*\bPluginAssets\b", code, re.MULTILINE
     ):
@@ -721,17 +746,20 @@ def library_code(folder: Path | str, name: str = "function") -> str:
     manifest = plugin.manifest
     header = '"""\n"""\n'
     res = _plugin_resources(plugin)
+    calls = _tool_calls_data(res)
     if name == "tool":
         tool = manifest.get("tool") if isinstance(manifest.get("tool"), dict) else {}
-        if tool.get("sandbox") is True:  # bundled alone (_sandbox_tool_code)
-            return header
         code = link(header, tool.get("include"), folder.name, None, _tool_data(folder, tool))
+        if calls is not None:  # the function runs it, without the runtime (_sandbox_tool)
+            return code
         ids = {
             "tools": [{"id": t["id"]} for t in res["tools"]],
             "skills": [{"id": k["id"]} for k in res["skills"]],
         }
         return embed_runtime(code, ids)
     held, data = _library_data(folder, manifest)
+    if calls is not None:
+        held, data = held | {"tool.sandbox"}, {**data, "tool_calls": calls}
     code = link(header, manifest.get("include"), folder.name, held, data)
     if res["tools"] or res["skills"]:
         code = embed_runtime(code, res)

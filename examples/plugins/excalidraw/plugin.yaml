@@ -13,6 +13,7 @@ tool:
   description: Show, read and change the shared Excalidraw drawing of the chat.
   access: public
   sandbox: true
+  include: [chat_data]
 include: [routes, chat_data]
 requires:
   iframe_sandbox_allow_same_origin: true

@@ -412,21 +412,28 @@ class TestWhatOwppPutIn:
         assert skill == "---\nname: draw\ndescription: Draws.\naccess: public\n---\n\nDraw.\n"
 
     def test_a_sandbox_tool_comes_back_with_sandbox_true(self, tmp_path):
-        """A tool bundled with no runtime and no libraries was a `sandbox: true` tool: the key
-        comes back, and bundling the import gives the same function again."""
-        tool_py = "class Tools:\n    async def hello(self) -> str:\n        return 'hi'\n"
+        """A `sandbox: true` tool installs a stub; the real tool.py is in the function, for the
+        tool_calls library. The import takes that one back, with the key and its libraries, and
+        bundling the import gives the same function again."""
+        tool_py = (
+            "from owpp.lib import plugin_chat_read\n\n\n"
+            "class Tools:\n    async def hello(self, __chat_id__: str) -> str:\n"
+            "        return await plugin_chat_read(__chat_id__, 'box')\n"
+        )
         write_tree(
             tmp_path / "src",
             {
                 "box/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Box}\n'
-                "tool: {id: box, title: Box, sandbox: true}\n",
-                "box/function.py": "class Filter:\n    pass\n",
+                "tool: {id: box, title: Box, sandbox: true, include: [chat_data]}\n",
+                "box/function.py": "from owpp.lib import PluginToolCalls\n\n\n"
+                "class Filter(PluginToolCalls):\n    pass\n",
                 "box/tool.py": tool_py,
             },
         )
         deployed = _bundle(tmp_path / "src" / "box")
         folder = import_code(tmp_path / "plugins", deployed, "box", "x").folder
-        assert read_manifest(folder)["tool"]["sandbox"] is True
+        tool = read_manifest(folder)["tool"]
+        assert tool["sandbox"] is True and tool["include"] == ["chat_data"]
         assert (folder / "tool.py").read_text() == tool_py
         assert _bundle(folder) == deployed
 

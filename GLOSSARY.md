@@ -37,8 +37,12 @@ Built-in code owpp links into a plugin's bundle, asked for with `include:` or tu
 _Avoid_: lib, mixin, include
 
 **Flattening**:
-What the bundler does to a plugin's files, written as ordinary Python: it inlines `shared.py` and the libraries above `function.py` (or `tool.py`) and removes the imports of them, so they become the one module Open-WebUI stores. A tool with `sandbox: true` is not flattened: its bundle is `tool.py` alone.
+What the bundler does to a plugin's files, written as ordinary Python: it inlines `shared.py` and the libraries above `function.py` (or `tool.py`) and removes the imports of them, so they become the one module Open-WebUI stores.
 _Avoid_: concatenation, inlining
+
+**Stub tool**:
+The tool Open-WebUI installs for a `sandbox: true` tool: written from `tool.py`, with the same methods, parameters and docstrings, each answering that its call is recorded. The function makes the call with the real `tool.py`.
+_Avoid_: proxy tool, fake tool
 
 **Unbundling**:
 What `owpp import` does to a function's code: owpp's libraries, the data they carry and the runtime come back out as `include:`, files and the tool and skills, and the Shared Assets Protocol's byte-identical blocks as `include:`, leaving the plugin's own code. Bundling the result gives the same function again.

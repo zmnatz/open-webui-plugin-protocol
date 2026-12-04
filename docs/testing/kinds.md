@@ -86,7 +86,7 @@ def test_the_launcher_opens_the_designer_in_the_chat(owui, td, launcher):
 
 Example: [`theme_designer_pro`](../examples/theme_designer_pro.md) (`tests/test_tdp_launcher.py`).
 
-A tool can leave its work to its function. Test that work through the function's hooks. Example: [`excalidraw`](../examples/excalidraw.md) (`tests/test_excalidraw_calls.py`), whose tool only answers that each call waits.
+The function makes the calls of a `sandbox: true` tool. Test them in a chat with [`Talk`](harness.md#a-chat-that-calls-a-tool). Example: [`excalidraw`](../examples/excalidraw.md) (`tests/test_excalidraw_calls.py`).
 
 ## Events and scheduled jobs
 
