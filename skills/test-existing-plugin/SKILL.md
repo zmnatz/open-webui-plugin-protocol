@@ -83,7 +83,7 @@ Run them with `uvx --from 'owpp[live]' owpp live` (in the owpp repository, `uv r
 
 When the repository's CI runs `owpp live` on pull requests (the owpp repository's does, in `.github/workflows/live.yml`), you do not have to run it before a commit: the pull request runs it. Run it here when the change needs it, for example to find the cause of a failure.
 
-Done when there is a live test for each By hand step that needs the real Open-WebUI, and `owpp live` passes, on the pull request or here; or the user has the command to run where you cannot. In the owpp repository, also when each screenshot script is in the change. A dev build or a release takes the screenshots (`docs/screenshots.md#taking-them`); take them on the branch only when the change needs them for its review.
+Done when there is a live test for each By hand step that needs the real Open-WebUI, and `owpp live` passes, on the pull request or here; or the user has the command to run where you cannot. In the owpp repository, also when each screenshot script is in the change. CI takes the screenshots on each push to `develop`, and a release commits them (`docs/screenshots.md#taking-them`); take them on the branch only when the change needs them for its review.
 
 ## Report
 

@@ -6,7 +6,7 @@ The screenshots are in `docs/screenshots/`. The file `screenshots.json` there sa
 
 ## Taking them
 
-A dev build or a release takes the screenshots. A change does not have to take them: it can add or edit a `shots_*.py` script without them. If a change needs new screenshots for its review, you can take them on its branch.
+CI takes the screenshots on each push to `develop`, and a release commits them ([releasing](contributing.md#releasing)). A change does not have to take them: it can add or edit a `shots_*.py` script without them. If a change needs new screenshots for its review, you can take them on its branch.
 
 You need Docker, and internet access, because the Excalidraw editor loads from esm.sh.
 
@@ -27,7 +27,7 @@ You need Docker, and internet access, because the Excalidraw editor loads from e
 
 A full run takes about two minutes after Docker has pulled the images. To check the examples without screenshots, run [the live suite](testing/live.md#this-repositorys-live-suite).
 
-To take the screenshots on GitHub, run **Actions > screenshots > Run workflow** (`.github/workflows/screenshots.yml`). The workflow uploads the result as an artifact.
+On GitHub, `.github/workflows/screenshots.yml` takes them on each push to `develop`. To take them on another branch, run **Actions > screenshots > Run workflow** on it. The workflow uploads the result as an artifact.
 
 ## What happens
 

@@ -100,7 +100,7 @@ To make a release:
 
 1. Update your checkout of Open-WebUI's `dev` branch. Run the parity script on it ([step 9](#step-by-step)). Correct each difference before you continue.
 2. Run **Actions > release > Run workflow** with the version: `patch`, `minor`, `major`, or a number such as `0.5.0`.
-3. Take the [screenshots](screenshots.md#taking-them) on the `release/<version>` branch, and push them to it.
+3. Take the [screenshots](screenshots.md#taking-them) on the `release/<version>` branch. Push the changed PNGs and `screenshots.json` to it.
 4. Push only fixes for this release to the `release/<version>` branch.
 5. Wait until CI is green.
 6. Merge the pull request into `main` with a merge commit.
