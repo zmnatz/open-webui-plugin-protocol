@@ -59,6 +59,8 @@ Write the prose in `docs/` in Simplified Technical English. Follow ASD-STE100's 
 10. Open a pull request into `develop`. Say what changed, why, and which live checks you did.
 11. Fix each failure that the pull request's [live suite](testing/live.md#this-repositorys-live-suite) reports.
 
+`.github/workflows/sandbox-parity.yml` runs the parity script every week on Open-WebUI's `dev` branch. The run fails when the script finds a difference.
+
 ## Commit messages
 
 Start each commit message with a conventional-commit type. The issue's labels choose the type:
