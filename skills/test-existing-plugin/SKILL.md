@@ -40,7 +40,7 @@ Tests go in `plugins/<id>/tests/test_<id>.py`, using the `owui` and `plugin` fix
 
 | It is | Call it with |
 | --- | --- |
-| a filter | `plugin.inlet(body, user=, chat_id=, model=)`, `plugin.outlet(...)`, `plugin.call("stream", chunk)` |
+| a filter | `plugin.inlet(body, user=, chat_id=, model=)`, `plugin.call("request", body, chat_id=)`, `plugin.outlet(...)`, `plugin.call("stream", chunk)` |
 | an action | `owui.add_model("mock-model", actions=["<id>"])` first (an action shows only on a model that offers it), then `plugin.call("action", body, user=)`; several buttons: `__id__="<button>"`; a returned page is an `embeds` event in `owui.emitted` |
 | a pipe | `plugin.call("pipes")`, `plugin.call("pipe", body, user=)` (returns the completion; `owui.stream_text()` for a stream), or the whole pipeline with `owui.send(user, text, model="<id>")` |
 | an event | `owui.startup()`, `owui.enable(id)`, `owui.emit("<event>", ...)` |
@@ -81,7 +81,9 @@ Run them with `uvx --from 'owpp[live]' owpp live` (in the owpp repository, `uv r
 
 **Screenshots**, in the owpp repository only (`docs/screenshots.md#adding-one`): each script follows one test's By hand steps in the browser, and its `shot(..., illustrates=[...])` names the tests from step 3 that it shows.
 
-Done when `owpp live` passes with a test for each By hand step that needs the real Open-WebUI, or the user has the command to run where you cannot, and in the owpp repository the screenshots run passes with its new PNGs and `docs/screenshots/screenshots.json` in the change.
+When the repository's CI runs `owpp live` on pull requests (the owpp repository's does, in `.github/workflows/live.yml`), you do not have to run it before a commit: the pull request runs it. Run it here when the change needs it, for example to find the cause of a failure.
+
+Done when there is a live test for each By hand step that needs the real Open-WebUI, and `owpp live` passes, on the pull request or here; or the user has the command to run where you cannot. In the owpp repository, also when each screenshot script is in the change. CI takes the screenshots on each push to `develop`, and a release commits them (`docs/screenshots.md#taking-them`); take them on the branch only when the change needs them for its review.
 
 ## Report
 

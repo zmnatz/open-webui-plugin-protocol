@@ -90,12 +90,34 @@ Open-WebUI catches an error in an Event function and logs it. So a test sees the
 | `plugin.inlet(body, user=, chat_id=, model=)`, `plugin.outlet(...)` | One filter, run with Open-WebUI's own code (`process_filter_function`): the stored valves, the user's valves in `__user__["valves"]`, and the arguments that the handler takes. `model` is the id of the chat's model. Default: `"mock-model"`. |
 | `plugin.call("action", body, user=, __id__=)` | An action button, pressed under a reply: Open-WebUI's `chat_action`. Open-WebUI checks that the user may use the model and that the model offers the action (see `owui.add_model`). A page that the action returns reaches the chat as an `embeds` event in `owui.emitted`. `__id__` is the id of one of several buttons. |
 | `plugin.call("pipe", body, user=)` | A chat with the pipe's model: Open-WebUI's `generate_function_chat_completion`, with the arguments that Open-WebUI gives a pipe. It returns what the chat gets: a completion, or a streamed response for `"stream": True` (read it with `owui.stream_text`). |
-| `plugin.call("stream", chunk)` | A streamed chunk through the filter, with Open-WebUI's `process_filter_function`. |
+| `plugin.call("request", body)`, `plugin.call("stream", chunk)` | The filter's `request` hook (the request just before each call to the model, tool results included) or a streamed chunk, through Open-WebUI's `process_filter_function`. |
 | `plugin.call("method", *args, user=, chat_id=, **kwargs)` | Any other method, called directly with the stored valves applied. Open-WebUI does not call such a method itself, so the harness gives it the arguments that Open-WebUI's chat middleware gives a filter, if the method takes them. A test checks that list against Open-WebUI. |
 | `owui.tool(id)` | The installed tool, loaded by Open-WebUI's loader. `.call("method", ..., user=, chat_id=)` calls a method as the model's call reaches it, through Open-WebUI's `get_tools`: it checks that the user may use the tool, applies the tool's valves and the user's valves, and gives the arguments. `user` defaults to the admin. `.specs` is what Open-WebUI tells the model about the tool. |
 | `owui.client(user=None, **kw)` | An `httpx.Client` for the app, signed in as `user`, or signed out. It follows redirects. To see a redirect, pass `follow_redirects=False`. |
 | `owui.run(coroutine)` | Runs async code on Open-WebUI's event loop. Then the tasks that the code started run until they finish or wait. |
 | `plugin.module`, `plugin.instance`, `plugin.valves`, `plugin.row` | The loaded module (for its helper functions), the instance that Open-WebUI keeps in its cache, its valves, and its row (`FunctionModel`). |
+
+### A chat that calls a tool
+
+`Talk` from `owpp.testing` is a chat in which the model calls a tool, as Open-WebUI's tool loop runs it. Use it for a [`sandbox: true` tool](../plugin-format.md#tools-in-the-tool-sandbox), whose calls the function makes in its `request` hook:
+
+```python
+from owpp.testing import Talk
+
+talk = Talk(owui, plugin, "my_tool", owui.add_chat(ada), user=ada)
+assert talk.call("search", query="owls") == "3 owls"
+```
+
+| Call | What happens |
+| --- | --- |
+| `talk.call("method", **args)` | The model asks for one call. The tool answers, and the `request` hook runs before the next round. It returns what the model reads. |
+| `talk.ask((method, args), ..., denied=(i,), stop=False)` | The model asks for several calls in one round. The user denies the calls at the indexes in `denied`. With `stop=True`, the user presses Stop before the next round. |
+| `talk.say(text)` | The user sends the next message. It returns what the model reads for each tool result. |
+| `talk.finish(kept=False)` | The reply ends, and the outlet runs. With `kept=True`, the chat keeps the stub's answers, as the browser does. |
+| `talk.other_tool(name, text, image=None)` | Another tool's call and result in the reply. |
+| `talk.names` | `{method: name}`: the name that the model calls a method by, where Open-WebUI renamed it. |
+
+Each round sends the reply's tool results again, as Open-WebUI does. Open-WebUI's own code (`process_tool_result`, `convert_output_to_messages`) makes the messages.
 
 ## State to set up and assert on
 

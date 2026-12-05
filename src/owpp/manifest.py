@@ -88,11 +88,11 @@ def parse_with_text(text: str, is_text: Callable[[KeyPath], bool], depth: int) -
 
 
 def _is_manifest_text(path: KeyPath) -> bool:
-    """A plugin.yaml's text: the header values of `function:` and `tool:` (all but `global:`),
-    and the git ref names of `source:`."""
+    """A plugin.yaml's text: the header values of `function:` and `tool:` (all but `global:` and
+    `sandbox:`), and the git ref names of `source:`."""
     match path:
         case ("function" | "tool", key):
-            return key != "global"
+            return key not in ("global", "sandbox")
         case ("source", "branch" | "tag" | "track"):
             return True
     return False

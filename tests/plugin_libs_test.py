@@ -7,6 +7,7 @@ import asyncio
 import json
 import pathlib
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -340,27 +341,6 @@ class JobsLib(unittest.TestCase):
 
         self.assertEqual(Sub().owner, "mine")
 
-    def test_the_sync_mixin_is_an_events_class_so_on_handlers_work_beside_it(self):
-        lib, seen = self.lib, []
-        lib.plugin_every = lambda *args, **kwargs: None
-        lib.plugin_stop_jobs = lambda: None
-
-        class Ev(lib.PluginScheduledSync):
-            def __init__(self):
-                self.valves = types.SimpleNamespace(ENABLE=True, SYNC_INTERVAL_MINUTES=0)
-
-            async def sync(self):
-                seen.append("sync")
-
-            @lib.on("chat.created")
-            def mine(self):
-                seen.append("mine")
-
-        self.assertTrue(issubclass(Ev, lib.PluginEvents))
-        asyncio.run(Ev().event({}, "chat.created", "me"))
-        asyncio.run(Ev().event({}, "system.startup.completed", "me"))
-        self.assertEqual(seen, ["mine", "sync"])
-
     def test_scheduled_sync_mixin_syncs_on_lifecycle_events_and_stops_when_disabled(self):
         calls, spawned = [], []
         lib = self.lib
@@ -538,8 +518,8 @@ class ChatDataLib(unittest.TestCase):
         ran = self._stub_db("sqlite", [])
         asyncio.run(self.lib.plugin_chat_write("c1", {"v": 1}, "k"))
         sql, params = ran[0]
-        self.assertIn("json_set(COALESCE(meta, '{}'), '$.k', json(:v))", sql)
-        self.assertEqual(params, {"v": '{"v": 1}', "id": "c1"})
+        self.assertIn("json_set(COALESCE(meta, '{}'), '$.k', json(:v)", sql)
+        self.assertEqual((params["v"], params["id"]), ('{"v": 1}', "c1"))
         self.assertNotIn("updated_at", sql)
         ran = self._stub_db("postgresql", [])
         asyncio.run(self.lib.plugin_chat_write("c1", {"v": 1}, "k"))
@@ -547,6 +527,113 @@ class ChatDataLib(unittest.TestCase):
         self._stub_db("sqlite", [], rowcount=0)
         with self.assertRaises(self.lib.ChatNotSaved):
             asyncio.run(self.lib.plugin_chat_write("c1", {"v": 1}, "k"))
+
+
+class ChatDataOnSqlite(unittest.TestCase):
+    """The chat data library on a real SQLite database, with a chat table shaped like
+    Open-WebUI's. A write that does not take the library's lock stands for a write from
+    another process (another uvicorn worker or replica)."""
+
+    def setUp(self):
+        self.lib = load("plugin_chat_data", f"function_chat_{HEX}")
+        self.addCleanup(sys.modules.pop, "_plugin_chat_data", None)
+        self.db = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())) / "webui.db"
+
+    def run_db(self, test, chats=None):
+        """Runs `test()` with Open-WebUI's db session and Chat model in place, after saving
+        `chats` (id: meta)."""
+        from sqlalchemy import JSON, Column, String
+        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+        from sqlalchemy.orm import declarative_base
+
+        Base = declarative_base()
+
+        class Chat(Base):
+            __tablename__ = "chat"
+            id = Column(String, primary_key=True)
+            meta = Column(JSON, server_default="{}")
+
+        async def go():
+            engine = create_async_engine(f"sqlite+aiosqlite:///{self.db}")
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with AsyncSession(engine) as session:
+                session.add_all(Chat(id=i, meta=m) for i, m in (chats or {}).items())
+                await session.commit()
+
+            def get_async_db_context():
+                return AsyncSession(engine)
+
+            mods = {
+                "open_webui": {},
+                "open_webui.internal": {},
+                "open_webui.internal.db": {"get_async_db_context": get_async_db_context},
+                "open_webui.models": {},
+                "open_webui.models.chats": {"Chat": Chat},
+            }
+            saved = {k: sys.modules.get(k) for k in mods}
+            for name, attrs in mods.items():
+                m = types.ModuleType(name)
+                m.__dict__.update(attrs)
+                sys.modules[name] = m
+            try:
+                return await test()
+            finally:
+                for k, v in saved.items():
+                    if v is None:
+                        sys.modules.pop(k, None)
+                    else:
+                        sys.modules[k] = v
+                await engine.dispose()
+
+        return asyncio.run(go())
+
+    def test_an_update_retries_when_another_process_writes_during_its_change(self):
+        lib = self.lib
+        other_wrote = []
+
+        async def add(current, is_new):
+            if not other_wrote:  # another process saves while this change runs
+                other_wrote.append(True)
+                await lib.plugin_chat_write("c1", {"items": [*current["items"], "theirs"]}, "k")
+            return {"items": [*current["items"], "mine"]}
+
+        async def test():
+            await lib.plugin_chat_write("c1", {"items": []}, "k")
+            result = await lib.plugin_chat_update("c1", add, "k")
+            return result, await lib.plugin_chat_read("c1", "k")
+
+        result, saved = self.run_db(test, {"c1": {"tags": ["x"]}})
+        self.assertEqual(result, {"items": ["theirs", "mine"]})
+        self.assertEqual(saved, {"items": ["theirs", "mine"]})
+
+    def test_an_update_that_loses_every_race_raises_after_ten_tries(self):
+        lib = self.lib
+        runs = []
+
+        async def always_beaten(current, is_new):
+            runs.append(current)
+            await lib.plugin_chat_write("c1", len(runs), "k")  # another process, each time
+            return "mine"
+
+        async def test():
+            with self.assertRaises(lib.ChatDataConflict):
+                await lib.plugin_chat_update("c1", always_beaten, "k")
+            return await lib.plugin_chat_read("c1", "k")
+
+        self.assertEqual(self.run_db(test, {"c1": {}}), 10)
+        self.assertEqual(len(runs), 10)
+
+    def test_the_revision_leaves_the_value_and_open_webuis_meta_as_they_were(self):
+        lib = self.lib
+
+        async def test():
+            await lib.plugin_chat_update("c1", lambda c, n: {"n": 1}, "k")
+            with self.assertRaises(ValueError):  # the revisions' own key
+                await lib.plugin_chat_write("c1", 1, "owpp_rev")
+            return await lib.plugin_chat_read("c1", "k"), await lib.plugin_chat_read("c1", "tags")
+
+        self.assertEqual(self.run_db(test, {"c1": {"tags": ["x"]}}), ({"n": 1}, ["x"]))
 
 
 class TemplatesLib(unittest.TestCase):

@@ -274,7 +274,9 @@ class _Runtime:
         """Let the tasks that were started (an event dispatch, a runtime sync, a request to a
         server the test runs) run until they finish or wait. A task that sleeps (a repeating
         job) counts as waiting, and so does one whose await has not moved for `idle` seconds
-        (a page's stream waiting for news). Open-WebUI's own background tasks are left alone."""
+        (a page's stream waiting for news), except an event function's handler, which runs to
+        its end (a sync whose request is slow to answer). Open-WebUI's own background tasks
+        are left alone."""
         me = asyncio.current_task()
         loop = asyncio.get_running_loop()
         start = changed = loop.time()
@@ -293,12 +295,18 @@ class _Runtime:
                 return
             if busy != last:
                 last, changed = busy, now
-            elif now - changed > idle:
+            elif now - changed > idle and not any(map(_handling_event, busy)):
                 return
             await asyncio.sleep(0.001)
 
 
 _SLEEPING = object()
+
+
+def _handling_event(task: asyncio.Task) -> bool:
+    """Open-WebUI is running the event functions' handlers for an event in this task."""
+    code = getattr(task.get_coro(), "cr_code", None)
+    return code is not None and code.co_name == "dispatch_event_functions"
 
 
 def _awaiting(task: asyncio.Task):
@@ -433,13 +441,13 @@ class LoadedPlugin:
         model: str = "mock-model",
         **kwargs,
     ):
-        """Call a method of the function as Open-WebUI does: `inlet`, `outlet` and `stream`
-        through its `process_filter_function`, `action` through its `chat_action` (a button's
-        id as `__id__=`), `pipe` through its `generate_function_chat_completion` (what the chat
-        gets back). Any other method is called directly, with the stored valves applied and the
-        `__name__` arguments it takes, from the list Open-WebUI's chat middleware gives. For
-        the whole chat pipeline, use `owui.send()`."""
-        if method in ("inlet", "outlet", "stream"):
+        """Call a method of the function as Open-WebUI does: `inlet`, `request`, `outlet` and
+        `stream` through its `process_filter_function`, `action` through its `chat_action` (a
+        button's id as `__id__=`), `pipe` through its `generate_function_chat_completion` (what
+        the chat gets back). Any other method is called directly, with the stored valves applied
+        and the `__name__` arguments it takes, from the list Open-WebUI's chat middleware gives.
+        For the whole chat pipeline, use `owui.send()`."""
+        if method in ("inlet", "request", "outlet", "stream"):
             (body,) = args
             return self._filter(method, body, user, chat_id, model)
         if method == "action":

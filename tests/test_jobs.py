@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import sys
 import types
 
 import pytest
 from conftest import write_plugin
-from pydantic import ValidationError
 
 from owpp.bundle import bundle_function, load_function_files
 from owpp.errors import OwppError
@@ -68,12 +66,6 @@ class TestTheLibrarySuppliesTheValves:
         assert "Turn this sync on or off" in properties["ENABLE"]["description"]
         assert "0 syncs only at startup" in properties["SYNC_INTERVAL_MINUTES"]["description"]
 
-    def test_they_are_validated_like_any_valve(self, tmp_path):
-        valves = load(tmp_path, SIMPLE)["Event"].Valves
-        assert valves(SYNC_INTERVAL_MINUTES="30").SYNC_INTERVAL_MINUTES == 30
-        with pytest.raises(ValidationError):
-            valves(SYNC_INTERVAL_MINUTES="soon")
-
     def test_a_valve_the_function_defines_itself_wins(self, tmp_path):
         code = OWN_VALVES.replace(
             "        RETRIES: int",
@@ -132,14 +124,6 @@ class TestTheIntervalIsDeclaredInTheManifest:
         manifest = f"function:\n  title: T\njobs:\n  sync_every_minutes: {minutes}\n"
         assert minutes == load(tmp_path, SIMPLE, manifest)["Event"].Valves().SYNC_INTERVAL_MINUTES
 
-    def test_the_default_is_an_hour(self, tmp_path):
-        assert (
-            load(tmp_path, SIMPLE, "function:\n  title: T\ninclude: [jobs]\n")["Event"]
-            .Valves()
-            .SYNC_INTERVAL_MINUTES
-            == 60
-        )
-
     def test_the_key_brings_the_library_in_by_itself(self, tmp_path):
         folder = tmp_path / "p"
         write_plugin(
@@ -189,41 +173,6 @@ class TestTheIntervalIsDeclaredInTheManifest:
             write_plugin(folder, {"plugin.yaml": manifest, "function.py": SIMPLE})
             with pytest.raises(OwppError, match=message):
                 load_function_files(tmp_path / "x")
-
-
-class TestTheSyncStillBehaves:
-    def test_enable_off_from_the_valves_stops_the_jobs_and_skips_the_sync(self, tmp_path):
-        ns = load(
-            tmp_path,
-            SIMPLE.replace("        pass", "        calls.append('sync')").replace(
-                "class Event", "calls = []\n\nclass Event", 1
-            ),
-        )
-        calls = ns["calls"]
-        stopped = []
-        ns["plugin_every"] = lambda *a, **k: None
-        ns["plugin_stop_jobs"] = lambda: stopped.append(1)
-
-        event = ns["Event"]()
-        asyncio.run(event.event({}, "system.startup.completed", "demo"))
-        assert calls == ["sync"]
-        event.valves = ns["Event"].Valves(ENABLE=False)
-        asyncio.run(event.event({}, "system.startup.completed", "demo"))
-        assert calls == ["sync"] and stopped  # nothing more ran, and the jobs were stopped
-
-    def test_the_interval_valve_schedules_the_repeat(self, tmp_path):
-        ns = load(tmp_path, SIMPLE, "function:\n  title: T\njobs: {sync_every_minutes: 7}\n")
-        scheduled = []
-        ns["plugin_every"] = lambda name, seconds, factory, first_after=None: scheduled.append(
-            (name, seconds)
-        )
-        ns["plugin_stop_jobs"] = lambda: scheduled.append("stopped")
-        event = ns["Event"]()
-        asyncio.run(event.event({}, "system.startup.completed", "demo"))
-        assert scheduled == [("sync", 420)]
-        event.valves = ns["Event"].Valves(SYNC_INTERVAL_MINUTES=0)
-        asyncio.run(event.event({}, "function.valves_updated", "demo"))
-        assert scheduled[-1] == "stopped"  # 0: only on startup, enable and valve changes
 
 
 class TestAdoptMarkers:

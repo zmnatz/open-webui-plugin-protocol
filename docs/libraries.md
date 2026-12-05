@@ -25,6 +25,7 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
 | [`jobs`](#jobs) | background and repeating jobs, one worker per period |
 | [`chat_data`](#chat_data) | JSON values saved with a chat |
+| [`tool_calls`](#tool_calls) | the calls of a `sandbox: true` tool, made by the function |
 | [`events`](#events) | `@on("event.name")` handlers instead of an `event()` full of `if` checks |
 | [`static`](#static) | files from `static/`, served as they are |
 | [`templates`](#templates) | files from `templates/`, embedded and rendered by the function, never served |
@@ -171,7 +172,7 @@ async def export(chat_id: ReadableChat):  # signed in, and can read this chat
 
 - Without access, the answer is **404**, not 403, so that the route does not reveal that the chat exists.
 - Without a signed-in user, the answer is 401.
-- A temporary chat (`local:...`) has no stored record, so any signed-in user passes. Do not keep private data in one, because the guard cannot check who owns it.
+- A temporary chat (`temporary:...`, or `local:...` in older Open-WebUI) has no stored record, so any signed-in user passes. Do not keep private data in one, because the guard cannot check who owns it.
 - `plugin_chat_guard(permission, param="chat_id")` builds the same dependency for a path parameter with another name.
 - A route that does not have the path parameter fails with a 500 error.
 
@@ -301,13 +302,65 @@ This library saves a JSON value with a chat, in the chat's metadata, under a key
 
 - `await plugin_chat_read(chat_id, key)`: returns the saved value, or `None`.
 - `await plugin_chat_write(chat_id, value, key)`: saves a JSON value.
-- `await plugin_chat_update(chat_id, change, key, default=None)`: reads, changes and writes the value under a lock. `change(current, is_new)` is sync or async. `current` is the saved value, or `default` when nothing is saved, and `is_new` says which. `change` returns the new value, or `None` to keep the old one. The call returns the value now in effect. The lock covers one process.
-- `plugin_chat_is_temp(chat_id)`: temporary chats have `local:` ids and no database row. Their values stay in memory until a restart.
+- `await plugin_chat_update(chat_id, change, key, default=None)`: reads, changes and writes the value. It keeps a write from another process ([concurrent changes](#concurrent-changes)). `change(current, is_new)` is sync or async. `current` is the saved value, or `default` when nothing is saved, and `is_new` says which. `change` returns the new value, or `None` to keep the old one. The call returns the value now in effect.
+- `plugin_chat_is_temp(chat_id)`: Open-WebUI's test for a temporary chat. Its id starts with `temporary:` (`local:` in older versions), and it has no database row. Its values stay in memory until a restart.
 - `ChatNotSaved`: raised for a chat that has no row yet. The model sees its message ("send a message first, then retry").
+- `ChatDataConflict`: `plugin_chat_update` raises it when other writes keep changing the value. The model sees its message ("retry").
 
-A write sets only your plugin's key, in place. It does not rewrite the rest of `meta`, and does not change `updated_at`, so the chat list keeps its order. The `key` goes into SQL, so it must be a plain identifier (`[A-Za-z_][A-Za-z0-9_]{0,63}`). Use a different key in each plugin, such as the plugin id.
+A write sets only your plugin's key, in place. It does not rewrite the rest of `meta`, and does not change `updated_at`, so the chat list keeps its order. The `key` goes into SQL, so it must be a plain identifier (`[A-Za-z_][A-Za-z0-9_]{0,63}`). Use a different key in each plugin, such as the plugin id. The library keeps its own data under `owpp_rev`. A plugin cannot use that key.
 
 The library works with SQLite (`json_set`) and PostgreSQL (`jsonb_build_object`). A function bundle and its tool bundle share the store for temporary chats through `sys.modules`.
+
+### Concurrent changes
+
+Each write also saves a new revision of the value, in `meta.owpp_rev`. `plugin_chat_update` writes only if the revision is still the one it read. This check works across processes, such as several `UVICORN_WORKERS` or replicas.
+
+When the check fails, `plugin_chat_update` reads the new value and calls `change` again. It waits a short random time before each new try. After 10 tries, it raises `ChatDataConflict`.
+
+> [!WARNING]
+> `change` can run more than once for one call. Do not send messages, call services or change other state in `change`.
+
+A lock in each process stops changes in that process from racing each other. `plugin_chat_write` does not check the revision: the last write wins.
+
+The check does not protect a value from Open-WebUI itself. Open-WebUI writes all of `meta` again when the folder status or folder priority of a chat changes. If a plugin writes between Open-WebUI's read and write, Open-WebUI puts back the old value and its old revision.
+
+A temporary chat keeps its values in the memory of one process. With more than one worker, a request on another worker does not see them. Nothing removes them before Open-WebUI restarts.
+
+## tool_calls
+
+This library makes the calls of a [`sandbox: true` tool](plugin-format.md#tools-in-the-tool-sandbox). `sandbox: true` turns it on. It pulls in `chat_data`.
+
+The installed tool is a stub. Each of its methods answers that the call is recorded. The function then makes the call with the real `tool.py`, in the server process:
+
+The answer is `{"owpp_call": "recorded", "tool": "<tool id>", "note": ...}`. It does not say "pending": a model reads a queue word as "not done yet", sends the call again, and a repeat makes the change twice. The note says that the function makes the call, and that a read asked before the changes shows the state before them.
+
+- `class PluginToolCalls`: a base for the Filter. It gives the Filter a `request` hook and an outlet that call the two functions below.
+- `await plugin_tool_calls(body, **extras)`: for the `request` hook. It finds the stub's answers in the messages and makes those calls. Then it puts the real results where the model reads them.
+- `await plugin_tool_results(body, **extras)`: for the outlet. It puts the real results into the saved reply. It makes a call that the reply ended before making.
+- `plugin_tool_recorded_answer()`: the stub's answer.
+
+`extras` are the `__name__` arguments that the hook gets. A method gets those that it takes, as from Open-WebUI: `__user__` (with the user's valves for the tool), `__metadata__`, `__request__`, `__model__`, `__event_emitter__`, `__event_call__`, `__chat_id__` and `__id__`. The tool's valves are the valves stored on the installed tool.
+
+The model reads a method's result as Open-WebUI makes it for a tool (`process_tool_result`). An exception becomes the result `Error: <type>: <message>`.
+
+### The record of calls
+
+Open-WebUI sends every tool result of a reply again in each round. The browser also keeps its copy of a reply with the stub's answers, and can send it again. So the library records each call that it made, with its result. A recorded call is not made again, and the model reads the recorded result.
+
+- The record is in the chat's metadata, under `owpp_calls_<tool id>`. A chat without a row keeps its record in memory, in one process.
+- A call of an earlier reply that was never made is not made later. This occurs when the user presses Stop before the model's next call. The model reads "Not applied".
+- The record keeps the last 100 calls. It always keeps the calls of the reply that is being written.
+- After its reply, a result longer than 2000 characters gives way to a short note.
+- The library finds a method that Open-WebUI renamed because another tool of the chat has the same name.
+
+These limits apply:
+
+- **Native function calling only.** In Open-WebUI's legacy (prompt-based) function calling, tool results do not go through the `request` hook.
+- **No HTML results.** Open-WebUI makes an embed from a tool's `HTMLResponse` before the `request` hook runs. The stub's answer gives no embed, and the library keeps only the text.
+- **A guided regeneration or Continue can make a stopped call.** Open-WebUI puts the earlier reply after the last user message. A call in it that Stop interrupted is then current, so the hook makes it.
+- **During the reply**, the tool-call display shows the stub's answer until the outlet saves the real result. After Stop, it keeps showing it.
+
+Test a plugin with a `sandbox: true` tool with [`Talk`](testing/harness.md#a-chat-that-calls-a-tool).
 
 ## static
 

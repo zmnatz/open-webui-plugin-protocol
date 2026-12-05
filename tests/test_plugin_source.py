@@ -71,3 +71,23 @@ def test_shared_py_is_imported_once_per_bundle_like_open_webui_does(tmp_path):
     assert src.function.greeting is src.shared.greeting
     assert src.tool.greeting is src.tool_shared.greeting
     assert "__GREETING__" in src.function.PAGE
+
+
+def test_a_sandbox_tool_is_imported_with_shared_py_and_its_libraries(tmp_path):
+    """tool.py of a `sandbox: true` tool is the real tool, which the function runs: it gets
+    shared.py and the libraries of `tool.include`, as any tool does."""
+    write_tree(
+        tmp_path / "p",
+        {
+            "plugin.yaml": "function:\n  title: T\n"
+            "tool:\n  id: p\n  sandbox: true\n  include: [chat_data]\n",
+            "shared.py": "GREETING = 'hi'\n",
+            "function.py": "from owpp.lib import PluginToolCalls\n\n"
+            "class Filter(PluginToolCalls):\n    pass\n",
+            "tool.py": "from shared import GREETING\nfrom owpp.lib import plugin_chat_read\n\n"
+            "class Tools:\n    async def hi(self) -> str:\n        return GREETING\n",
+        },
+    )
+    src = plugin_source(tmp_path / "p")
+    assert src.tool_shared.GREETING == "hi"
+    assert "plugin_chat_read" in vars(sys.modules[f"{src.tool.__name__}_lib"])

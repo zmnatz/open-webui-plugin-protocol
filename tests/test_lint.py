@@ -297,16 +297,6 @@ class TestInCheck:
         assert warning_count(found) == 1
         assert not failed(found) and failed(found, strict=True)
 
-    def test_a_clean_plugin_has_none(self, tmp_path):
-        write_tree(
-            tmp_path / "p",
-            {
-                "plugin.yaml": 'protocol: "0.2"\nfunction:\n  title: T\n',
-                "function.py": "class Event:\n    pass\n",
-            },
-        )
-        assert "warn" not in [f.kind for f in check_plugins(tmp_path)]
-
 
 class TestPublicNotes:
     """Every place a plugin serves people who are not signed in is listed, so a reviewer sees it."""

@@ -19,6 +19,7 @@ from owpp.check import (
 )
 from owpp.cli import scaffold
 from owpp.errors import OwppError
+from owpp.protocol import VERSION
 
 CLEAN = {
     "plugin.yaml": 'protocol: "0.7"\nfunction:\n  title: T\n',
@@ -235,4 +236,51 @@ class TestCheckProtocol:
         assert "owpp migrate" in found.message
 
     def test_the_current_protocol_is_quiet(self, tmp_path):
-        assert self.check(tmp_path, 'protocol: "0.7"\n') == []
+        assert self.check(tmp_path, f'protocol: "{VERSION}"\n') == []
+
+
+class TestToolSandbox:
+    """A tool that does not load in Open-WebUI's tool sandbox (`ENABLE_TOOL_SANDBOX=true`) is
+    noted. The check loads the bundled tool in Monty, as Open-WebUI does.
+
+    By hand: put `import uuid` in the `tool.py` of a plugin and run `owpp check --strict`. It
+    prints `note  tool <tool id>: does not load in the tool sandbox: ModuleNotFoundError: No module
+    named 'uuid'` and exits 0."""
+
+    def plugin(self, tmp_path, tool="", function="", include=""):
+        write_tree(
+            tmp_path / "p",
+            {
+                "plugin.yaml": 'protocol: "0.7"\nfunction: {title: T}\n'
+                f"tool: {{id: ptool, title: T{include}}}\n",
+                "function.py": f"{function}class Filter:\n    async def inlet(self, body):\n        return body\n",
+                "tool.py": f'{tool}class Tools:\n    async def go(self) -> str:\n        """Go."""\n        return "x"\n',
+                "CHANGELOG.md": "# Changelog\n",
+            },
+        )
+        return list(check_plugins(tmp_path))
+
+    def notes(self, found):
+        return [f.message for f in found if f.kind == "note"]
+
+    def test_a_tool_that_does_not_load_is_noted_and_never_fails(self, tmp_path):
+        found = self.plugin(tmp_path, tool="import uuid\n\n")
+        assert self.notes(found) == [
+            "tool ptool: does not load in the tool sandbox: "
+            "ModuleNotFoundError: No module named 'uuid'"
+        ]
+        assert not failed(found, strict=True)
+
+    def test_the_function_code_is_not_judged(self, tmp_path):
+        found = self.plugin(tmp_path, function="import uuid\n\n")
+        assert self.notes(found) == []
+
+    def test_a_library_the_tool_includes_is_part_of_the_tool(self, tmp_path):
+        found = self.plugin(tmp_path, include=", include: [chat_data]")
+        assert self.notes(found) == [
+            "tool ptool: does not load in the tool sandbox: NotImplementedError: "
+            "The monty syntax parser does not yet support class inheritance and metaclasses"
+        ]
+
+    def test_the_runtime_in_a_tool_loads_in_the_sandbox(self, tmp_path):
+        assert self.notes(self.plugin(tmp_path)) == []

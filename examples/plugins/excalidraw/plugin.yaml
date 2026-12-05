@@ -2,7 +2,7 @@ protocol: "0.7"
 function:
   title: Excalidraw
   author: zmnatz
-  version: 3.2.1
+  version: 3.3.0
   global: true
   required_open_webui_version: 0.10.0
   license: MIT
@@ -11,8 +11,9 @@ tool:
   id: excalidraw
   title: Excalidraw
   description: Show, read and change the shared Excalidraw drawing of the chat.
-  include: [chat_data]
   access: public
+  sandbox: true
+  include: [chat_data]
 include: [routes, chat_data]
 requires:
   iframe_sandbox_allow_same_origin: true

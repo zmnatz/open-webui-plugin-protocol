@@ -25,14 +25,21 @@ loads Excalidraw from esm.sh, so it needs internet access.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+# `--sandbox`: Open-WebUI's tool sandbox (ENABLE_TOOL_SANDBOX), which only its dev image has so far.
+# `owpp live` gives Docker this process's environment, so the flag sets the two variables that the
+# compose files read instead of writing a compose file of its own (docs/testing/live.md):
+# OWPP_LIVE_IMAGE in owpp's, OWPP_LIVE_TOOL_SANDBOX in the one beside this file.
+SANDBOX_IMAGE = "ghcr.io/open-webui/open-webui:dev-slim"
+SANDBOX_ENV = {"OWPP_LIVE_IMAGE": SANDBOX_IMAGE, "OWPP_LIVE_TOOL_SANDBOX": "true"}
 
 
-def owpp_live_args(argv: list[str] | None = None) -> list[str]:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Take the documentation screenshots.")
     parser.add_argument("--keep", action="store_true", help="leave Open-WebUI running")
     parser.add_argument(
@@ -41,10 +48,20 @@ def owpp_live_args(argv: list[str] | None = None) -> list[str]:
     parser.add_argument(
         "--up", action="store_true", help="start it and deploy the examples, run nothing"
     )
+    parser.add_argument(
+        "--sandbox",
+        action="store_true",
+        help=f"run {SANDBOX_IMAGE} with Open-WebUI's tool sandbox on (ENABLE_TOOL_SANDBOX)",
+    )
     parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="passed on to pytest")
     args = parser.parse_args(argv)
     if args.pytest_args[:1] == ["--"]:
         args.pytest_args = args.pytest_args[1:]
+    return args
+
+
+def owpp_live_args(args: argparse.Namespace) -> list[str]:
+    """The `owpp live` command line for these options, with this repository's pieces."""
     tests = HERE.parent / "live" if args.live else HERE
     pick = [] if args.live else ["-o", "python_files=shots_*.py"]
     return [
@@ -67,7 +84,10 @@ def owpp_live_args(argv: list[str] | None = None) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     from owpp.cli import console_main
 
-    sys.argv = ["owpp", *owpp_live_args(argv)]
+    args = parse_args(argv)
+    if args.sandbox:
+        os.environ.update(SANDBOX_ENV)
+    sys.argv = ["owpp", *owpp_live_args(args)]
     return console_main()
 
 

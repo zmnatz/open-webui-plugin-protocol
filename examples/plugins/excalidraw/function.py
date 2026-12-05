@@ -2,7 +2,6 @@
 
 import json
 import re
-from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
@@ -20,6 +19,8 @@ from owpp.lib import (
     plugin_stored_valves,
     plugin_template_text,
     plugin_token,
+    plugin_tool_calls,
+    plugin_tool_results,
 )
 
 from shared import (
@@ -29,7 +30,9 @@ from shared import (
     NO_STORE,
     PREFIX,
     Scene,
+    _first_json_object,
     _NoChat,
+    _text,
     log,
 )
 
@@ -86,7 +89,7 @@ def _editor_page(token: str) -> str:
 
 
 def _for_editor(scene: dict) -> dict:
-    """What the editor's poll gets: the scene without its per-element bookkeeping."""
+    """What the editor's poll gets: the scene without its bookkeeping (per element)."""
     return {k: v for k, v in scene.items() if k != "written"}
 
 
@@ -133,26 +136,6 @@ def _asks_for_editor(output: list[dict]) -> bool:
     return False
 
 
-def _first_json_object(text: str) -> Any:
-    """The tool result, even if Open-WebUI appended context after it."""
-    start = text.find("{")
-    if start == -1:
-        return None
-    try:
-        return json.JSONDecoder().raw_decode(text, start)[0]
-    except ValueError:
-        return None
-
-
-def _text(value: Any) -> str:
-    """Output fields are either a string or a list of {"text": ...} parts."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list):
-        return "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in value)
-    return ""
-
-
 class Filter:
     class Valves(BaseModel):
         SESSION_TOKEN_HOURS: int = Field(
@@ -171,16 +154,39 @@ class Filter:
         await plugin_ensure()
         return body
 
+    # ------------------------------------------------------ the model's calls
+    async def request(
+        self,
+        body: dict,
+        __user__: dict | None = None,
+        __metadata__: dict | None = None,
+        __chat_id__: str | None = None,
+    ) -> dict:
+        """Before each call to the model: make the drawing calls the tool answered as recorded,
+        and give the model their real results (`sandbox: true` in plugin.yaml)."""
+        return await plugin_tool_calls(
+            body, __user__=__user__, __metadata__=__metadata__, __chat_id__=__chat_id__
+        )
+
     # ----------------------------------------------------------- artifact
-    async def outlet(self, body: dict, __request__=None, __metadata__: dict | None = None) -> dict:
+    async def outlet(
+        self,
+        body: dict,
+        __request__=None,
+        __user__: dict | None = None,
+        __metadata__: dict | None = None,
+    ) -> dict:
         self._ensure(__request__)
+        # A drawing call that the reply ended before making is made now, and every call's real
+        # result goes into the saved reply.
+        await plugin_tool_results(body, __user__=__user__, __metadata__=__metadata__)
         message = _reply(body)
         if message is None:
             return body
         output = message.get("output") or []
+        chat_id = body.get("chat_id") or (__metadata__ or {}).get("chat_id")
         if not _asks_for_editor(output):
             return body
-        chat_id = body.get("chat_id") or (__metadata__ or {}).get("chat_id")
         if not chat_id or not _ID.fullmatch(chat_id):
             return body
         html = _editor_artifact(chat_id)

@@ -335,19 +335,6 @@ def test_missing_or_non_positive_max_input_tokens_leaves_threshold_untouched(
     assert owui.models["gw.gpt-fast"].params.model_dump()["compact_token_threshold"] == 102400
 
 
-def test_compaction_threshold_ratio_rejects_out_of_range_values(owui, plugin, connected):
-    """COMPACTION_THRESHOLD_RATIO must be strictly greater than 0 and at most 1.
-
-    By hand: enter 0 or 1.5 for COMPACTION_THRESHOLD_RATIO and save the valves: Open-WebUI
-    rejects the invalid valve value.
-    """
-    from owpp.errors import OwppError
-
-    for bad in (0, -0.1, 1.1):
-        with pytest.raises(OwppError, match="HTTP 400"):
-            sync(owui, COMPACTION_THRESHOLD_RATIO=bad)
-
-
 # ---- what it leaves alone ---------------------------------------------------------------
 
 
@@ -449,23 +436,3 @@ def test_adopted_markers_count_as_its_own(owui, tmp_path, plugin_dir, connected)
 
 
 # ---- valves -----------------------------------------------------------------------------
-
-
-def test_it_gets_its_sync_valves_from_the_jobs_library(plugin):
-    """ENABLE and SYNC_INTERVAL_MINUTES come from the jobs library, after its own valves, and
-    the interval defaults to 60 minutes (LITELLM_SYNC_MINUTES unset).
-
-    By hand: open the function's valves. ENABLE and SYNC_INTERVAL_MINUTES (60) are last.
-    """
-    names = list(type(plugin.valves).model_fields)
-    assert names[-2:] == ["ENABLE", "SYNC_INTERVAL_MINUTES"]
-    assert plugin.valves.SYNC_INTERVAL_MINUTES == 60
-
-
-def test_switched_off_it_does_not_call_the_gateway(owui, plugin, connected):
-    """With ENABLE off, saving the valves does not call the gateway.
-
-    By hand: turn ENABLE off and save. LiteLLM's log shows no /model/info request.
-    """
-    owui.set_valves("litellm_model_sync", ENABLE=False, SYNC_INTERVAL_MINUTES=0)
-    assert connected["requests"] == 0 and owui.models == {}

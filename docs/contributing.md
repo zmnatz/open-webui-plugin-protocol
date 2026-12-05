@@ -55,10 +55,11 @@ Write the prose in `docs/` in Simplified Technical English. Follow ASD-STE100's 
 6. Do its **By hand** steps on that instance.
 7. Update the guide and the changelog.
 8. Check this site: `uv run --group docs python tools/build_docs.py`. A broken link fails the build.
-9. To run the [live suite](testing/live.md#this-repositorys-live-suite) before you push, run `uv run python tools/screenshots/run.py --live`.
+9. If you changed `src/owpp/sandbox.py`, run `uv run python tools/check_sandbox_parity.py <open-webui dev checkout>`. The script compares the tool sandbox check with Open-WebUI's own loader. It must print `0 difference(s)`.
 10. Open a pull request into `develop`. Say what changed, why, and which live checks you did.
+11. Fix each failure that the pull request's [live suite](testing/live.md#this-repositorys-live-suite) reports.
 
-The live suite also runs on the pull request.
+`.github/workflows/sandbox-parity.yml` runs the parity script every week on Open-WebUI's `dev` branch. The run fails when the script finds a difference.
 
 ## Commit messages
 
@@ -99,12 +100,14 @@ Those three workflows need a `RELEASE_TOKEN` Actions secret, and fail at once wi
 
 To make a release:
 
-1. Run **Actions > release > Run workflow** with the version: `patch`, `minor`, `major`, or a number such as `0.5.0`.
-2. Push only fixes for this release to the `release/<version>` branch.
-3. Wait until CI is green.
-4. Merge the pull request into `main` with a merge commit.
+1. Update your checkout of Open-WebUI's `dev` branch. Run the parity script on it ([step 9](#step-by-step)). Correct each difference before you continue.
+2. Run **Actions > release > Run workflow** with the version: `patch`, `minor`, `major`, or a number such as `0.5.0`.
+3. Take the [screenshots](screenshots.md#taking-them) on the `release/<version>` branch. Push the changed PNGs and `screenshots.json` to it.
+4. Push only fixes for this release to the `release/<version>` branch.
+5. Wait until CI is green.
+6. Merge the pull request into `main` with a merge commit.
 
-In step 1, `.github/workflows/release.yml` creates `release/<version>` from `develop`, prepares it with `tools/release.py`, and opens its pull request into `main`. The script sets `__version__` in `src/owpp/__init__.py`. It turns `## Unreleased` in `CHANGELOG.md` into `## <version> (<date>)`. It also moves the version pins in the README, the docs and the skills. To prepare a branch by hand instead, run `python tools/release.py prepare <version>` on it.
+In step 2, `.github/workflows/release.yml` creates `release/<version>` from `develop`, prepares it with `tools/release.py`, and opens its pull request into `main`. The script sets `__version__` in `src/owpp/__init__.py`. It turns `## Unreleased` in `CHANGELOG.md` into `## <version> (<date>)`. It also moves the version pins in the README, the docs and the skills. To prepare a branch by hand instead, run `python tools/release.py prepare <version>` on it.
 
 CI's `release` job checks a `release/` or `hotfix/` pull request into `main` as publishing will. `v<__version__>` must not be a tag yet, and the changelog must have a dated section for it, with entries.
 

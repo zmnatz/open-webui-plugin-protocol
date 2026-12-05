@@ -55,8 +55,6 @@ The unit tests run on the test harness, which fakes some parts of Open-WebUI ([w
 5. Do the steps in the `## Test` list of the plugin's README.
 6. Disable the function.
 7. Make sure that its tools and skills are gone, and that its routes and static files answer 404.
-8. If the change alters what users see, take the [screenshots](screenshots.md) again.
-9. Compare the new screenshots with the committed ones. The diff of `docs/screenshots/` is part of the review.
 
 ## 5. Check what you are trusting
 

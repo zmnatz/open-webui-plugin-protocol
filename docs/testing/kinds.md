@@ -72,23 +72,21 @@ assert owui.stream_text(streamed) == "Hello from Hello"
 A function installs its tool, so get the tool with `owui.tool(id)`. Open-WebUI's loader loads the tool from its stored code, with its stored valves:
 
 ```python
-def test_show_creates_the_drawing_and_asks_the_filter_for_the_editor(owui, plugin):
-    """By hand: in a new chat with the tool on, ask "draw a rectangle". The editor opens with one
-    rectangle in it."""
-    ada = owui.add_user("Ada")
-    chat = owui.add_chat(ada)
-    result = owui.tool("excalidraw").call(
-        "show_excalidraw", elements=[RECT], chat_id=chat, user=ada
-    )
-    assert result["excalidraw_artifact"] is True
-    assert owui.chat(chat).meta["excalidraw"]["elements"] == [RECT]
+def test_the_launcher_opens_the_designer_in_the_chat(owui, td, launcher):
+    """By hand: ask "open theme designer" in a chat with the Launcher on: the designer opens
+    under the reply."""
+    frame, said = owui.tool("theme_designer_pro_launcher").call("open_theme_designer", user=td.ada)
+    assert frame.headers["content-disposition"] == "inline"
+    assert "personal theme" in said
 ```
 
 - `.call(method, ..., user=, chat_id=)` calls a method as the model's call reaches it, through Open-WebUI's `get_tools`: the user must be allowed to use the tool. `user` defaults to the admin.
 - `.specs` is the information that the model gets: the name, description and parameters of each method. If the model follows the docstrings as instructions, test `.specs`.
 - Open-WebUI and the model decide if the model calls the tool. This repository's [live suite](live.md#this-repositorys-live-suite) tests this, with aimock as the model.
 
-Example: [`excalidraw`](../examples/excalidraw.md) (`tests/test_excalidraw_tool.py`).
+Example: [`theme_designer_pro`](../examples/theme_designer_pro.md) (`tests/test_tdp_launcher.py`).
+
+The function makes the calls of a `sandbox: true` tool. Test them in a chat with [`Talk`](harness.md#a-chat-that-calls-a-tool). Example: [`excalidraw`](../examples/excalidraw.md) (`tests/test_excalidraw_calls.py`).
 
 ## Events and scheduled jobs
 

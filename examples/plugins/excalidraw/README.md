@@ -6,9 +6,9 @@ A shared Excalidraw drawing per chat, opened in the Artifacts side panel.
 
 | File | What it is |
 |---|---|
-| `function.py` | The Filter: serves the editor at `/excalidraw/view/<chat_id>` (mounted with the `routes` library) and appends it to a reply in which `show_excalidraw` ran, so the panel opens. |
-| `tool.py` | The Tool: lets the model show, read and change the drawing. |
-| `shared.py` | In front of both, imported with `from shared import ...`: constants and the Scene: every change to a drawing, on top of the `chat_data` library (a drawing lives in its chat's metadata under `excalidraw`). An editor save made from an older version keeps what the model changed since. |
+| `function.py` | The Filter: serves the editor at `/excalidraw/view/<chat_id>` (mounted with the `routes` library) and appends it to a reply in which `show_excalidraw` ran, so the panel opens. Its `request` hook and outlet make the model's drawing calls (see [the tool sandbox](#the-tool-sandbox)). |
+| `tool.py` | The Tool: the methods the model sees to show, read and change the drawing. The function runs them; Open-WebUI installs a stub of them. |
+| `shared.py` | Constants and the Scene: every change to a drawing, on top of the `chat_data` library (a drawing lives in its chat's metadata under `excalidraw`). An editor save made from an older version keeps what the model changed since. |
 | `templates/viewer.html` | The editor page, embedded in the bundle and never served raw: `function.py` reads it with `plugin_template_text()` and renders it at `/excalidraw/view/<chat_id>` for a signed-in user who can write to the chat, filling in a short-lived token and the import map. |
 | `static/` | Served by Open-WebUI at `/excalidraw/`: `elements.js` repairs model-written elements before the editor draws them. |
 | `config.yaml` | `assets_url: ${EXCALIDRAW_ASSETS_URL:-}`: where the editor's files are, read from the Open-WebUI container's environment. Empty means esm.sh. |
@@ -19,6 +19,27 @@ The function is global and is the parent of the tool: enabling it installs the `
 Every route requires a signed-in user (the `routes` library). The editor page opens only for a user who can write to the chat (`chat_id: WritableChat`). Its API checks a short-lived token instead: it is tied to the chat and handed out only on that signed-in page load; there is no permanent link. The page itself needs the session, which inside the panel means the setting [below](#requirement-iframe-sandbox-allow-same-origin) ([libraries](../../../docs/libraries.md#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin) explains why for any plugin).
 
 Valve (Admin Panel > Functions > Excalidraw): `SESSION_TOKEN_HOURS`.
+
+## The tool sandbox
+
+With `ENABLE_TOOL_SANDBOX=true`, Open-WebUI runs tools in its [tool sandbox](../../../docs/commands/check.md#tool-sandbox). There a tool cannot read or write the chat's metadata, where the drawing lives. So `plugin.yaml` sets `tool: {sandbox: true}` ([tools in the tool sandbox](../../../docs/plugin-format.md#tools-in-the-tool-sandbox)):
+
+1. Open-WebUI installs a stub of `tool.py`. Its methods only answer that each call is recorded.
+2. The filter's `request` hook makes those calls with the real `tool.py`, before the model reads the results. Its outlet saves the real results in the reply. owpp's [`tool_calls`](../../../docs/libraries.md#tool_calls) library does both, and records each call so that it is made once.
+
+This works with the sandbox on or off. Each drawing call is one change of the drawing.
+
+These do not change:
+
+- The editor saves its elements with the version that it started from. A save from an older version keeps the changes made since then (the rebase).
+- The editor polls for changes and uses its short-lived token, as before.
+- The editor opens in the Artifacts side panel.
+- A temporary chat keeps its drawing in memory.
+
+These limits apply, besides [those of `tool_calls`](../../../docs/libraries.md#the-record-of-calls):
+
+- **Open-WebUI's own writes.** Each change of the drawing goes through `plugin_chat_update`, which keeps a change from another worker or replica ([concurrent changes](../../../docs/libraries.md#concurrent-changes)). It does not protect the drawing from Open-WebUI itself. A change to a chat's folder status or priority rewrites the whole metadata, and can drop a change made at the same moment.
+- **A large read is not kept.** After its reply, a read of a large drawing gives way to a short note in the record. From then on, the model reads that note for the old read.
 
 ## Requirement: iframe Sandbox Allow Same Origin
 
@@ -68,6 +89,7 @@ This host is outside Open-WebUI, so it is yours to keep up: its files are public
 - `owpp bundle excalidraw out.py` writes the deployed code to read or diff.
 - `owpp test excalidraw` runs `tests/` against the real Open-WebUI, in process (docs/testing.md).
 - On a live Open-WebUI, with [iframe Sandbox Allow Same Origin](#requirement-iframe-sandbox-allow-same-origin) on: open a chat and ask the model to draw something: the editor opens in the Artifacts panel and edits survive a reload. With `EXCALIDRAW_ASSETS_URL` set, the network tab shows every file coming from your host.
+- With `ENABLE_TOOL_SANDBOX=true`, the same steps give the same drawing. Open the tool call under the reply: its result has the drawing's version, not the stub's answer.
 
 ## Deploy
 

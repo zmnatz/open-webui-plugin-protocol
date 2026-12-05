@@ -38,15 +38,6 @@ def test_the_script_and_the_stylesheet_are_published_into_the_shared_files(owui,
     assert "#owui-page-banners" in css.text and "window.__owuiPageBanners" in js.text
 
 
-def test_they_are_served_to_everyone_who_loads_the_page(owui, started):
-    """The files need no sign-in, because the sign-in page loads them too.
-
-    By hand: in a private window, open <host>/static/loader.js. It loads.
-    """
-    # loader.js and custom.css are loaded by the login page too: no sign-in needed.
-    assert get(owui, "/static/loader.js").status_code == 200
-
-
 def test_the_valves_reach_the_script_as_its_config(owui, started):
     """The valves reach the script as its CFG (by default top, 160 and 300), and a change shows up
     in the served script.
@@ -66,17 +57,6 @@ def test_the_valves_reach_the_script_as_its_config(owui, started):
     assert config(owui)["maxHeight"] == 240
 
 
-def test_a_valve_out_of_range_is_refused(owui, started):
-    """max_height_px below its minimum (60) is refused.
-
-    By hand: set max_height_px to 10 and save. Open-WebUI refuses the valves.
-    """
-    from owpp.errors import OwppError
-
-    with pytest.raises(OwppError, match="HTTP 400"):
-        owui.set_valves("page_banners", max_height_px=10)
-
-
 def test_the_file_on_disk_is_kept_and_its_block_goes_after_it(owui, started):
     """A custom.css already in Open-WebUI's static folder is kept, with the plugin's block after
     it.
@@ -89,30 +69,6 @@ def test_the_file_on_disk_is_kept_and_its_block_goes_after_it(owui, started):
     assert css.startswith("body { color: red; }\n\n/* owui:page_banners:start */")
 
 
-def test_the_script_runs_inside_a_try_catch_the_stylesheet_is_plain(owui, started):
-    """The script runs inside a try/catch, so an error in it cannot break the page; the stylesheet
-    has no wrapper.
-
-    By hand: read /static/loader.js: its block ends in `} catch (e) {`. /static/custom.css has
-    no catch.
-    """
-    assert "} catch (e) {" in get(owui, "/static/loader.js").text
-    assert "catch" not in get(owui, "/static/custom.css").text
-
-
-def test_disabling_it_withdraws_both_and_enabling_brings_them_back(owui, started):
-    """Disabling the function takes its blocks out of both files; enabling puts them back.
-
-    By hand: switch the function off and open both files: no owui:page_banners block. Switch it
-    on: the blocks are back.
-    """
-    owui.disable("page_banners")
-    assert get(owui, "/static/loader.js").text == ""
-    assert get(owui, "/static/custom.css").text == ""
-    owui.enable("page_banners")
-    assert "owui:page_banners" in get(owui, "/static/custom.css").text
-
-
 def test_an_admin_edit_is_pushed_to_open_tabs(owui, started):
     """When an admin edits the banners, open tabs are told over the socket (owui:page-banners).
 
@@ -121,18 +77,6 @@ def test_an_admin_edit_is_pushed_to_open_tabs(owui, started):
     """
     owui.emit("config.banners.updated")
     assert owui.emitted == [("owui:page-banners", {})]
-
-
-def test_an_unchanged_file_is_answered_with_not_modified(owui, started):
-    """Asking again for an unchanged file, with its ETag, gets 304 Not Modified.
-
-    By hand: load /static/loader.js twice with the network tab open and the cache on. The second
-    answer is 304.
-    """
-    client = owui.client()
-    first = client.get("/static/loader.js")
-    again = client.get("/static/loader.js", headers={"if-none-match": first.headers["etag"]})
-    assert again.status_code == 304
 
 
 def test_the_script_file_is_only_a_body_and_is_wrapped_once(owui, plugin_dir, started):

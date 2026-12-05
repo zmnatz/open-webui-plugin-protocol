@@ -416,6 +416,30 @@ def test_a_function_is_stored_as_the_deploy_adapters_fake_stores_it(tmp_path, op
     assert "from open_webui.utils.misc import" in deployed["content"]
 
 
+def test_a_filters_request_hook_runs_as_open_webui_runs_it(tmp_path):
+    """`plugin.call("request", body)` goes through Open-WebUI's process_filter_function, as
+    each call to the model does: the user's valves are in `__user__["valves"]`, and the hook
+    gets the chat id in `__metadata__`."""
+    code = textwrap.dedent(
+        """
+        from pydantic import BaseModel
+
+
+        class Filter:
+            class UserValves(BaseModel):
+                TONE: str = "plain"
+
+            async def request(self, body: dict, __user__: dict, __metadata__: dict) -> dict:
+                tone = __user__["valves"].TONE
+                return {**body, "seen": [tone, __metadata__["chat_id"]]}
+        """
+    )
+    with Harness() as owui:
+        plugin = owui.load(plugin_folder(tmp_path, code))
+        body = plugin.call("request", {"messages": []}, chat_id="c1")
+    assert body["seen"] == ["plain", "c1"]
+
+
 def test_owpps_replace_imports_is_open_webuis():
     """The deploy adapter's fake rewrites imports with owpp's copy of Open-WebUI's
     `replace_imports`: it gives what the real one gives."""

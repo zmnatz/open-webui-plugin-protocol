@@ -90,7 +90,7 @@ def _taken_out(
     if own.include:
         entries.append(Key("include", own.include))
     for lib in LIBRARIES:
-        if (value := own.data.get(lib.name)) is not None:
+        if lib.write and (value := own.data.get(lib.name)) is not None:
             got, keys = lib.write(plugin_id, value)
             files |= got
             entries += [Key(key, flow(v)) for key, v in keys.items()]
@@ -134,10 +134,15 @@ def _taken_out(
             keys_of_tool.append(Key("from", "function"))
             notes.append(f"the tool {tool['id']} is the function itself (tool: from: function)")
             continue
-        code = unbundle(tool.get("content") or "")
+        # A `sandbox: true` tool installs a stub: the real tool is the tool_calls library's.
+        calls = own.data.get("tool_calls")
+        real = calls["code"] if calls and calls.get("tool") == tool["id"] else None
+        code = unbundle(real if real is not None else tool.get("content") or "")
         m = DOCSTRING.match(code.code)
         keys = _header_keys(parse_frontmatter(code.code)) if m else {}
         keys_of_tool += [Key(k, _header_value(v)) for k, v in keys.items()]
+        if real is not None:
+            keys_of_tool.append(Key("sandbox", "true"))
         # A tool's libraries are never turned on by the plugin's files: it names them all.
         tool_include = [
             lib.name

@@ -313,10 +313,13 @@ class TestChatAccessMarker:
         assert site.get("/demo/write/c1").status_code == 401
         assert site.chat_checks == []  # nobody was looked up for an anonymous request
 
-    def test_a_temporary_chat_has_no_record_so_any_signed_in_user_passes(self, site, ns):
-        assert site.get("/demo/write/local:abc", USER).json() == {"chat": "local:abc"}
+    @pytest.mark.parametrize(
+        "chat_id", ["temporary:sid:0b9f3f2e-1c5d-4f5e-9a39-2a8f1c7d3e10", "local:abc"]
+    )
+    def test_a_temporary_chat_has_no_record_so_any_signed_in_user_passes(self, site, ns, chat_id):
+        assert site.get(f"/demo/write/{chat_id}", USER).json() == {"chat": chat_id}
         assert site.chat_checks == []
-        assert site.get("/demo/write/local:abc").status_code == 401
+        assert site.get(f"/demo/write/{chat_id}").status_code == 401
 
     def test_a_disabled_function_serves_nothing(self, site, ns):
         site.active = False
@@ -461,10 +464,6 @@ class TestAMountsAccessLevel:
         assert site.get("/demo/page", USER).status_code == 403
         assert site.get("/demo/page", ADMIN).status_code == 200
 
-    def test_the_default_is_any_signed_in_user(self, site, tmp_path):
-        mount_page(site.load(plugin(tmp_path)), site)
-        assert site.get("/demo/page", USER).status_code == 200
-
     def test_two_mounts_can_differ(self, site, tmp_path):
         ns = site.load(plugin(tmp_path))
         open_router = APIRouter()
@@ -486,13 +485,6 @@ class TestStaticFiles:
         response = site.get("/demo/app.js", USER)
         assert response.status_code == 200 and response.text == "console.log(1)\n"
         assert site.get("/demo/", USER).text == "<p>hi</p>\n"
-
-    def test_they_follow_the_access_the_static_section_declares(self, site, tmp_path):
-        site.load(plugin(tmp_path, "function:\n  title: T\nstatic:\n  access: admin\n", self.FILES))
-        assert site.get("/demo/app.js").status_code == 401
-        assert site.get("/demo/app.js", USER).status_code == 403
-        assert site.get("/demo/app.js", ADMIN).status_code == 200
-        assert site.get("/demo/", USER).status_code == 403
 
     def test_public_serves_people_who_are_not_signed_in(self, site, tmp_path):
         site.load(

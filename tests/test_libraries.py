@@ -208,7 +208,9 @@ def _bytes(files):
 
 def test_every_library_that_carries_data_converts_it_both_ways():
     """An entry with a data placeholder reads and writes that data, and has a round trip below."""
-    carrying = [lib for lib in LIBRARIES if lib.placeholder]
+    # tool_calls carries the tool's real code: the bundler and `owpp import` handle it with the
+    # tool (test_bundle.py, test_import.py), not as files of its own.
+    carrying = [lib for lib in LIBRARIES if lib.placeholder and lib.name != "tool_calls"]
     assert sorted(ROUND_TRIPS) == sorted(lib.name for lib in carrying)
     for lib in carrying:
         assert lib.read and lib.write, lib.name

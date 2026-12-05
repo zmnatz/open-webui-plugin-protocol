@@ -23,9 +23,9 @@ jobs:
         with:
           path: .owpp/store
           key: owpp-store-${{ hashFiles('plugins/**/plugin.yaml') }}
-      - run: uvx owpp@0.9.2 check --strict
-      - run: uvx --python 3.12 --from 'owpp[test]==0.9.2' owpp test
-      - run: uvx owpp@0.9.2 check --since origin/${{ github.base_ref }}
+      - run: uvx owpp@0.9.3 check --strict
+      - run: uvx --python 3.12 --from 'owpp[test]==0.9.3' owpp test
+      - run: uvx owpp@0.9.3 check --since origin/${{ github.base_ref }}
 ```
 
 | Step | Fails when |
@@ -34,7 +34,7 @@ jobs:
 | [`owpp test`](../commands/test.md) | The tests of a plugin fail on the [test harness](harness.md). A test that asks a model runs [aimock](harness.md#the-model-aimock) with Node or Docker, which GitHub's runners have. For a plugin with code from git, see [code from git](kinds.md#code-from-git) and [caching the git sources](#caching-the-git-sources). |
 | [`owpp check --since`](../commands/check.md#a-change-needs-a-new-version) | A plugin changed, but its version did not. The message names the `owpp version` command to run. |
 
-Pin the same owpp version here as in the deploy (`uses: zmnatz/open-webui-plugin-protocol@v0.9.2`). Then the tests use the same bundle as the deploy. The [GitHub Action](../tooling.md#github-action) runs `owpp check` before it deploys, but it does not run the tests.
+Pin the same owpp version here as in the deploy (`uses: zmnatz/open-webui-plugin-protocol@v0.9.3`). Then the tests use the same bundle as the deploy. The [GitHub Action](../tooling.md#github-action) runs `owpp check` before it deploys, but it does not run the tests.
 
 ## Caching the git sources
 
@@ -60,8 +60,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
-      - run: uvx --from 'owpp[live]==0.9.2' playwright install --with-deps chromium # for tests in the browser
-      - run: uvx --from 'owpp[live]==0.9.2' owpp live
+      - run: uvx --from 'owpp[live]==0.9.3' playwright install --with-deps chromium # for tests in the browser
+      - run: uvx --from 'owpp[live]==0.9.3' owpp live
 ```
 
 Pin the same owpp version as in the other workflows.

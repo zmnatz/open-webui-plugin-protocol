@@ -18,6 +18,7 @@ from .runtime.lib.plugin_assets import (  # assets
     register,
 )
 from .runtime.lib.plugin_chat_data import (  # chat_data
+    ChatDataConflict,
     ChatNotSaved,
     plugin_chat_is_temp,
     plugin_chat_read,
@@ -81,6 +82,12 @@ from .runtime.lib.plugin_templates import (  # templates
     plugin_template_bytes,
     plugin_template_files,
     plugin_template_text,
+)
+from .runtime.lib.plugin_tool_calls import (  # tool_calls
+    PluginToolCalls,
+    plugin_tool_calls,
+    plugin_tool_recorded_answer,
+    plugin_tool_results,
 )
 from .runtime.lib.shared_assets import (  # shared_assets
     ASSET_IMPL_ATTR,
@@ -151,11 +158,13 @@ __all__ = [
     "RELOAD_IMPL_VERSION",
     "RELOAD_STATE_ATTR",
     "SHARED_ASSET_TYPES",
+    "ChatDataConflict",
     "ChatNotSaved",
     "PluginAdmin",
     "PluginAssets",
     "PluginEvents",
     "PluginScheduledSync",
+    "PluginToolCalls",
     "PluginUser",
     "ReadableChat",
     "WritableChat",
@@ -196,6 +205,9 @@ __all__ = [
     "plugin_template_files",
     "plugin_template_text",
     "plugin_token",
+    "plugin_tool_calls",
+    "plugin_tool_recorded_answer",
+    "plugin_tool_results",
     "plugin_unclaim",
     "plugin_user",
     "register",
