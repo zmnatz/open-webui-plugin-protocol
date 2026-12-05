@@ -27,7 +27,7 @@ The [example plugins](examples/index.md) are working plugins. The versions are t
 | [page_banners](../examples/plugins/page_banners)<br>Adapted from [Better Banners](https://github.com/Classic298/open-webui-plugins/tree/main/better-banners) by Classic298 | 0.1.0 | Admin banners, with a script and a stylesheet in `assets/` |
 | [stale_data](../examples/plugins/stale_data) | 1.3.0 | Admin dashboard |
 | [theme_designer_pro](../examples/plugins/theme_designer_pro)<br>Adapted from [Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets) by G30 | 1.23.0 | Event function with templates, public and admin routes, a tool and a skill |
-| &nbsp;&nbsp;&nbsp;&nbsp;tool theme_designer_pro_launcher<br>Adapted from [Theme Designer Pro Launcher](https://github.com/silentoplayz/theme-designer-pro-presets) by G30 | 2.1.2 | |
+| &nbsp;&nbsp;&nbsp;&nbsp;tool theme_designer_pro_launcher | 2.1.2 | |
 | &nbsp;&nbsp;&nbsp;&nbsp;skill theme-designer-pro | (no version) | |
 | [vision_router](../examples/plugins/vision_router)<br>Adapted from [Dynamic Vision Router](https://github.com/open-webui/functions/tree/main/functions/filters/dynamic_vision_router) by open-webui and atgehrhardt | 0.1.7 | Inlet filter |
 
