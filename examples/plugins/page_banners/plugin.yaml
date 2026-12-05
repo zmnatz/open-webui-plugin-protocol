@@ -1,4 +1,8 @@
 protocol: "0.7"
+x-adapted-from:
+  name: Better Banners
+  author: Classic298
+  url: https://github.com/Classic298/open-webui-plugins/tree/main/better-banners
 function:
   title: Page Banners
   author: zmnatz

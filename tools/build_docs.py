@@ -15,6 +15,7 @@ is checked in, so none of it can drift from the repository:
   `_with_built`);
 - the test catalogue, built from the test docstrings (docs/testing/writing.md, "Describe every test");
 - the libraries table in docs/libraries.md, built from the library catalogue;
+- the examples table in docs/README.md, the same one tools/examples_table.py writes into README.md;
 - llms.txt and llms-full.txt, for language models: the site's pages with their addresses, and
   the text of the guide in one file (https://llmstxt.org/).
 
@@ -39,6 +40,8 @@ import sys
 from pathlib import Path
 
 import yaml
+from examples_table import SITE_MARKER
+from examples_table import table as examples_table
 
 from owpp.bundle import FunctionFile, load_function_files
 from owpp.sources import Sources
@@ -92,6 +95,8 @@ def assemble(out: Path = OUT) -> list[str]:
             text = path.read_text()
             if uri == "libraries.md":
                 text = text.replace(LIBRARY_MARKER, _library_table(), 1)
+            if uri == "README.md":
+                text = text.replace(SITE_MARKER, examples_table(), 1)
             pages[uri] = (f"docs/{uri}", text)
         else:
             (out / uri).parent.mkdir(parents=True, exist_ok=True)

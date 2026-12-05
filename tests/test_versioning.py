@@ -132,6 +132,56 @@ class TestVersionsAsWritten:
         ]
 
 
+class TestVersionsTable:
+    @pytest.fixture
+    def mixed(self, tmp_path):
+        return write_tree(
+            tmp_path,
+            {
+                "mine/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Mine, version: 1.0.0, '
+                "description: Does a | thing.}\ntool: {id: mine_tool, version: 2.0.0, "
+                "description: Its tool.}\n",
+                "mine/skills/draw/SKILL.md": "---\nname: draw\ndescription: Draws.\n---\nbody\n",
+                "taken/plugin.yaml": 'protocol: "0.7"\nx-adapted-from:\n  name: Router\n'
+                "  author: Ada and Bo\n  url: https://example.com/ada/router\n"
+                "function: {title: Taken, version: 0.1.7, description: Routes a message. "
+                "Adapted from Router v0.1.7 by Ada and Bo.}\n",
+                "pinned/plugin.yaml": 'protocol: "0.7"\nsource:\n'
+                "  git: https://github.com/acme/tools.git\n  ref: abc123\n  path: pinned-dir\n"
+                "function: {title: Pinned, version: 1.0.0, description: Installs it.}\n",
+            },
+        )
+
+    def test_a_plugin_made_elsewhere_links_to_its_origin_and_names_who_made_it(self, mixed, capsys):
+        assert main(["version", "--markdown", "--dir", str(mixed)], env={}) == 0
+        rows = {r.split(" | ")[0].lstrip("| "): r for r in capsys.readouterr().out.splitlines()}
+        assert rows["[taken](https://example.com/ada/router)"].count("Adapted from") == 1
+        assert (
+            "**Adapted from Router by Ada and Bo.** Routes a message. |"
+            in rows["[taken](https://example.com/ada/router)"]
+        )
+        pinned = next(r for r in rows.values() if r.startswith("| [pinned]"))
+        assert "](https://github.com/acme/tools/tree/abc123/pinned-dir)" in pinned
+        assert "**From acme/tools.**" in pinned
+
+    def test_a_plugin_of_this_repository_has_no_link_and_its_tool_and_skill_are_rows(
+        self, mixed, capsys
+    ):
+        assert main(["version", "--markdown", "mine", "--dir", str(mixed)], env={}) == 0
+        assert capsys.readouterr().out.splitlines() == [
+            "| Plugin | Version | Description |",
+            "| --- | --- | --- |",
+            "| mine | 1.0.0 | Does a \\| thing. |",
+            "| &nbsp;&nbsp;&nbsp;&nbsp;tool mine_tool | 2.0.0 | Its tool. |",
+            "| &nbsp;&nbsp;&nbsp;&nbsp;skill draw | (no version) | Draws. |",
+        ]
+
+    def test_it_shows_versions_only(self, mixed, capsys):
+        assert main(["version", "mine", "patch", "--markdown", "--dir", str(mixed)], env={}) == 1
+        assert "does not go with a new version" in capsys.readouterr().out
+        assert "version: 1.0.0" in (mixed / "mine" / "plugin.yaml").read_text()
+
+
 class TestBump:
     def test_it_bumps_the_function_and_adds_a_changelog_entry(self, plugin):
         (b,) = bump(plugin, "viz", "minor", message="Lookups are faster.", today=TODAY)

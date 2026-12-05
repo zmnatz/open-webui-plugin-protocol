@@ -10,6 +10,12 @@ Open-WebUI stores a function or a tool as **one block of code**, and that code c
 4. **Libraries** are built-in code that owpp links into the bundle. A manifest asks for one with `include:`, or a file in the plugin turns it on ([libraries](libraries.md)).
 5. The **CLI** and its **GitHub Action** check, bundle and deploy one plugin or all of them, from a laptop or from CI ([tooling](tooling.md)).
 
+## Examples
+
+The [example plugins](examples/index.md) are working plugins. A plugin adapted from someone else's code, or taken from their repository, links to the original and says who made it.
+
+<!-- examples table -->
+
 ## Why this
 
 The quickest way to run a function is to paste it into Open-WebUI's admin UI. owpp is worth the extra step when one of these is important to you:

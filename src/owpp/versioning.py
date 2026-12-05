@@ -217,6 +217,64 @@ def versions_of(directory: Path, plugin_id: str) -> list[tuple[str, str]]:
     return out
 
 
+def origin_of(manifest: dict) -> tuple[str, str] | None:
+    """(url, credit) for a plugin that was made elsewhere, else None. A `source:` is credited to
+    its repository; `x-adapted-from:` (name, author, url) credits code adapted and kept here."""
+    source = manifest.get("source")
+    if isinstance(source, dict) and source.get("git"):
+        repo = str(source["git"]).removesuffix(".git")
+        ref, path = source.get("ref"), source.get("path")
+        url = f"{repo}/tree/{ref}/{path}" if ref and path else repo
+        return url, "From " + "/".join(repo.split("/")[-2:])
+    adapted = manifest.get("x-adapted-from")
+    if isinstance(adapted, dict) and adapted.get("url"):
+        credit = f"Adapted from {adapted.get('name') or 'the original'}"
+        return str(adapted["url"]), credit + (
+            f" by {adapted['author']}" if adapted.get("author") else ""
+        )
+    return None
+
+
+_CREDIT = re.compile(r"\s*(?:Adapted from|A variant of)\b(?:(?!Adapted from|A variant of).)*\.\s*$")
+
+
+def _without_credit(description: str) -> str:
+    """The description without its closing "Adapted from <title> by <author>." sentence, which
+    the table says itself, from `x-adapted-from:`. (The deployed header keeps the sentence.)"""
+    return _CREDIT.sub("", description)
+
+
+def versions_table(directory: Path, plugin_ids: list[str]) -> list[str]:
+    """`owpp version` as a Markdown table: version and description per row, a plugin's tool and
+    skills under it. A plugin made elsewhere links to where, with who made it in its row."""
+
+    def cell(text: object) -> str:
+        return " ".join(str(text or "").split()).replace("|", "\\|")
+
+    rows = ["| Plugin | Version | Description |", "| --- | --- | --- |"]
+    for plugin_id in plugin_ids:
+        folder = directory / plugin_id
+        manifest = read_manifest(folder) if (folder / "plugin.yaml").is_file() else {}
+        origin = origin_of(manifest)
+        for i, (what, version) in enumerate(versions_of(directory, plugin_id)):
+            kind, _, name = what.partition(" ")
+            if i == 0:
+                label = f"[{plugin_id}]({origin[0]})" if origin else plugin_id
+                text = str((manifest.get("function") or {}).get("description") or "")
+                if origin:
+                    text = f"**{origin[1]}.** {_without_credit(text)}".rstrip()
+            else:
+                label = f"&nbsp;&nbsp;&nbsp;&nbsp;{what}"
+                if kind == "tool":
+                    text = str((manifest.get("tool") or {}).get("description") or "")
+                else:
+                    path = folder / "skills" / name / "SKILL.md"
+                    fm = parse_skill(str(path), read_text(path))[0] if path.is_file() else {}
+                    text = str(fm.get("description") or "")
+            rows.append(f"| {label} | {cell(version or '(no version)')} | {cell(text)} |")
+    return rows
+
+
 # ---- owpp version: changing one ---------------------------------------------------------------------------
 
 

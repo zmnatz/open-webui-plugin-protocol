@@ -25,6 +25,8 @@ jobs:
         run: python3 tools/sync_open_webui.py --check
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+      - name: README.md's table of the examples is current
+        run: uv run python tools/examples_table.py --check
       - run: uv run pytest -n auto
       - name: Run the example plugins' tests the way a plugin repository would
         run: uv run owpp test --dir examples/plugins -- -n auto

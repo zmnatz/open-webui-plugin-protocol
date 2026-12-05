@@ -1,4 +1,8 @@
 protocol: "0.7"
+x-adapted-from:
+  name: Clear thinking tags
+  author: Haervwe
+  url: https://github.com/Haervwe/open-webui-tools/blob/main/filters/clean_thinking_tags_filter.py
 function:
   title: Clear thinking tags
   author: Haervwe

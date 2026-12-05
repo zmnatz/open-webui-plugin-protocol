@@ -1,4 +1,8 @@
 protocol: "0.7"
+x-adapted-from:
+  name: Theme Designer Pro
+  author: G30
+  url: https://github.com/silentoplayz/theme-designer-pro-presets
 function:
   title: Theme Designer Pro
   author: "@G30"

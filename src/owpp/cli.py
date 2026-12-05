@@ -41,7 +41,7 @@ from .manifest import (
     require_plugins_folder,
 )
 from .sources import Sources
-from .versioning import bump, versions_of
+from .versioning import bump, versions_of, versions_table
 
 # ---- init ---------------------------------------------------------------------
 
@@ -104,11 +104,17 @@ def _cmd_version(args: argparse.Namespace, directory: Path, env: Mapping[str, st
             else [f.name for f in plugin_folders(directory)]
             + sorted(p.stem for p in directory.glob("*.py"))
         )
+        if args.markdown:
+            print("\n".join(versions_table(directory, ids)))
+            return 0
         for plugin_id in ids:
             for i, (what, version) in enumerate(versions_of(directory, plugin_id)):
                 name = plugin_id if i == 0 else f"  {what}"
                 print(f"{name:<28}{version or '(no version)'}")
         return 0
+    if args.markdown:
+        print("--markdown shows the versions: it does not go with a new version")
+        return 1
     if not args.id:
         print("say which plugin: owpp version <id> patch|minor|major|X.Y.Z")
         return 1
@@ -497,6 +503,11 @@ def build_parser() -> argparse.ArgumentParser:
     version.add_argument("--skill", metavar="name", help="that skill's version")
     version.add_argument(
         "-m", "--message", help="the CHANGELOG.md entry (for the plugin's own version)"
+    )
+    version.add_argument(
+        "--markdown",
+        action="store_true",
+        help="show the versions as a Markdown table, with each plugin made elsewhere credited",
     )
     create = add("create", _cmd_create, "create a plugin, answering a few questions (a wizard)")
     create.add_argument("id", nargs="?", help="the plugin id (asked if left out)")

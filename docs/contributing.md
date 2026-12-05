@@ -54,10 +54,11 @@ Write the prose in `docs/` in Simplified Technical English. Follow ASD-STE100's 
 5. If you changed a plugin, deploy it to a test instance ([reviewing, step 4](reviewing.md#4-see-it-work-on-a-live-open-webui)).
 6. Do its **By hand** steps on that instance.
 7. Update the guide and the changelog.
-8. Check this site: `uv run --group docs python tools/build_docs.py`. A broken link fails the build.
-9. If you changed `src/owpp/sandbox.py`, run `uv run python tools/check_sandbox_parity.py <open-webui dev checkout>`. The script compares the tool sandbox check with Open-WebUI's own loader. It must print `0 difference(s)`.
-10. Open a pull request into `develop`. Say what changed, why, and which live checks you did.
-11. Fix each failure that the pull request's [live suite](testing/live.md#this-repositorys-live-suite) reports.
+8. If you changed the `plugin.yaml` of an example, run `uv run python tools/examples_table.py`, and commit the new table in `README.md`. CI fails when the table is out of date.
+9. Check this site: `uv run --group docs python tools/build_docs.py`. A broken link fails the build.
+10. If you changed `src/owpp/sandbox.py`, run `uv run python tools/check_sandbox_parity.py <open-webui dev checkout>`. The script compares the tool sandbox check with Open-WebUI's own loader. It must print `0 difference(s)`.
+11. Open a pull request into `develop`. Say what changed, why, and which live checks you did.
+12. Fix each failure that the pull request's [live suite](testing/live.md#this-repositorys-live-suite) reports.
 
 `.github/workflows/sandbox-parity.yml` runs the parity script every week on Open-WebUI's `dev` branch. The run fails when the script finds a difference.
 

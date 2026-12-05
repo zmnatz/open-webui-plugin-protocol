@@ -56,6 +56,27 @@ owpp 0.7 also moved it, to match the release. 0.7 changes no key, so a 0.5 manif
 | 0.3 -> 0.5 | Adds the imports that each file now needs. |
 | 0.5 -> 0.7 | Changes only the version. |
 
+### `x-adapted-from:`
+
+```yaml
+x-adapted-from:
+  name: Better Banners
+  author: Classic298
+  url: https://github.com/Classic298/open-webui-plugins/tree/main/better-banners
+```
+
+Use this key when the plugin is code that someone else wrote, and you adapted it and keep it in your repository. It records who made the original.
+
+| Key | Meaning |
+| --- | --- |
+| `name` | The title of the original. |
+| `author` | Who made the original. |
+| `url` | Where the original is. Pin it to a commit when you can. |
+
+owpp does not read this key to build or deploy the plugin. It starts with `x-`, so owpp accepts it and does not copy it into the header. [`owpp version --markdown`](commands/version.md#as-a-table) shows it.
+
+A plugin that you take from git with [`source:`](#source) does not need this key. Its `source:` already says where it comes from.
+
 ### `function:`
 
 owpp writes the keys of `function:` into the docstring header, which Open-WebUI reads as the function's manifest. It writes one `key: value` line for each key, in the order that you give. It does not write `valves` into the header.

@@ -6,17 +6,18 @@ They split into two groups: the ones written here, and the ones sourced from ups
 
 ## 1. Take the code, and credit it
 
-An example may be adapted from someone else's function. Adapt it to the plugin format and keep what it does: the header moves to `plugin.yaml`, the code follows the [rules](../../skills/owpp/SKILL.md#the-rules-owpp-and-open-webui-hold-the-code-to), and its behaviour stays the same. Then **attribute** it in all five places:
+An example may be adapted from someone else's function. Adapt it to the plugin format and keep what it does: the header moves to `plugin.yaml`, the code follows the [rules](../../skills/owpp/SKILL.md#the-rules-owpp-and-open-webui-hold-the-code-to), and its behaviour stays the same. Then **attribute** it in all six places:
 
 - a comment at the top of `function.py`: the original's title, its authors, the copyright line, the source URL **pinned to a commit**, and the list of what changed;
 - `plugin.yaml`: the original's `author`, `author_url`, `version` and `license`, and "Adapted from <title> by <author>." at the end of `description`;
+- `plugin.yaml`, again: [`x-adapted-from:`](../plugin-format.md#x-adapted-from) with the original's `name`, `author` and `url`. `owpp version --markdown` reads it, to link the plugin to the original;
 - the README's first line, in bold: "Adapted from [<title>](<url>) by <author>", the licence, and what changed;
 - `NOTICE.md`: what was adapted, from where, and the licence. MIT and BSD need their full text there with the copyright line. A repository with no licence file of its own falls under its parent project's (open-webui/functions: the Open WebUI License);
 - the main `README.md`'s Licence line, and its Examples list.
 
-Read the licence before taking code. With none at all, take only the idea and write the code here, and say so in the same five places.
+Read the licence before taking code. With none at all, take only the idea and write the code here, and say so in the same six places.
 
-Done when all five places name the author and the licence.
+Done when all six places name the author and the licence.
 
 ## 2. Test it
 
@@ -46,6 +47,7 @@ Done when the pull request's live suite passes.
 
 - The example's README: what it does, its valves, `## Test` from the By hand steps, `## Deploy`.
 - `CHANGELOG.md` under Unreleased.
+- `uv run python tools/examples_table.py` writes the example into the table in `README.md`, from its `plugin.yaml` (CI checks it). The docs home page builds the same table by itself; nothing to write.
 - Add the example to the Examples menu in `zensical.toml` (`{ "Title" = "examples/<id>.md" }`): its page is built either way, but only the menu leads to it.
 - `uv run --group docs python tools/build_docs.py` builds the docs site with the new page and its screenshots; a broken link, or an example the menu leaves out, fails it. The button to the example's built function is added by the same build; nothing to write.
 

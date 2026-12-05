@@ -1,4 +1,8 @@
 protocol: "0.7"
+x-adapted-from:
+  name: Dynamic Vision Router
+  author: open-webui and atgehrhardt
+  url: https://github.com/open-webui/functions/tree/main/functions/filters/dynamic_vision_router
 function:
   title: Dynamic Vision Router
   author: open-webui, atgehrhardt
