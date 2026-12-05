@@ -59,6 +59,6 @@ Both tables have one row for each example, and a row under it for its tool and f
 2. Make sure that each plugin, tool and skill in the output has a row, in the same order.
 3. Make sure that each Version cell is the exact text that the command prints, such as `(no version)` or `(the upstream's)`.
 4. Make sure that the two tables are the same, apart from the `../` in the links of `docs/README.md`.
-5. For an example that someone else made, make sure that its first cell links to the original under the name, and that the link matches `NOTICE.md` and the plugin's README. A `source:` plugin links to its pinned `ref` and `path`.
+5. For an example that someone else made, make sure that its first cell says "Adapted from [<title>](<url>) by <author>" under the name, and that the link matches `NOTICE.md` and the plugin's README. A `source:` plugin links to its pinned `ref` and `path`.
 
 Done when the docs build passes, and `uv run pytest -n auto` and `uv run owpp test --dir examples/plugins -- -n auto` pass.
