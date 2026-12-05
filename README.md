@@ -42,6 +42,27 @@ uvx owpp pull                                    # move plugins taken from git t
 uvx owpp deploy --dry-run --latest               # what that would change on the live instance, by version
 ```
 
+## Examples
+
+[`examples/plugins/`](examples/plugins) holds working plugins. The versions are the ones `owpp version` prints. [NOTICE.md](NOTICE.md) has the licences of the plugins that someone else made.
+
+| Plugin | Version | What it is | Origin |
+| --- | --- | --- | --- |
+| [clear_thinking_tags](examples/plugins/clear_thinking_tags) | 0.2.2 | Outlet filter | Adapted from [Clear thinking tags](https://github.com/Haervwe/open-webui-tools/blob/main/filters/clean_thinking_tags_filter.py) by Haervwe |
+| [excalidraw](examples/plugins/excalidraw) | 3.3.0 | Filter, tool and page | Written here |
+| &nbsp;&nbsp;&nbsp;&nbsp;tool excalidraw | (no version) |  | Written here |
+| [inline_visualizer](examples/plugins/inline_visualizer) | 1.0.0 | Third-party tool and skill | [Classic298/open-webui-plugins](https://github.com/Classic298/open-webui-plugins/tree/917c88f3029c0c6500139ba7b7b061f358d8aaea/inline-visualizer-v2), pinned at commit 917c88f |
+| &nbsp;&nbsp;&nbsp;&nbsp;tool inline_visualizer | (the upstream's) |  | The same repository |
+| &nbsp;&nbsp;&nbsp;&nbsp;skill visualize | (the upstream's) |  | The same repository |
+| [litellm_model_sync](examples/plugins/litellm_model_sync) | 0.3.0 | Scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway | Written here |
+| [mcpo_sync](examples/plugins/mcpo_sync) | 0.3.0 | Scheduled event | Written here |
+| [page_banners](examples/plugins/page_banners) | 0.1.0 | Admin banners, with a script and a stylesheet in `assets/` | A variant of [Better Banners](https://github.com/Classic298/open-webui-plugins/tree/main/better-banners) by Classic298 |
+| [stale_data](examples/plugins/stale_data) | 1.3.0 | Admin dashboard | Written here |
+| [theme_designer_pro](examples/plugins/theme_designer_pro) | 1.23.0 | Event function with templates, public and admin routes, a tool and a skill | Adapted from [Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets) by G30 |
+| &nbsp;&nbsp;&nbsp;&nbsp;tool theme_designer_pro_launcher | 2.1.2 |  | Adapted from Theme Designer Pro Launcher by G30, in the same repository |
+| &nbsp;&nbsp;&nbsp;&nbsp;skill theme-designer-pro | (no version) |  | Adapted from the same repository |
+| [vision_router](examples/plugins/vision_router) | 0.1.7 | Inlet filter | Adapted from [Dynamic Vision Router](https://github.com/open-webui/functions/tree/main/functions/filters/dynamic_vision_router) by open-webui and atgehrhardt |
+
 ## Why
 
 Open-WebUI stores each function and tool as **one code blob**, edited in the admin UI. That makes it hard to review changes, share code between plugins, keep a tool in step with the function it belongs to, or pin third-party code. This project:
@@ -98,23 +119,6 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 | [Adopting](docs/adopting.md) | new repositories, migrating existing functions |
 | [Upgrading](docs/upgrading.md) | moving to a new owpp, `owpp migrate`, what changed in 0.2 |
 | [Security](SECURITY.md) | the trust model, what `owpp` limits, known limits, how to report |
-
-## Examples
-
-[`examples/plugins/`](examples/plugins). The ones written here:
-
-- `excalidraw` (filter + tool + page)
-- `mcpo_sync` (scheduled event)
-- `stale_data` (admin dashboard)
-- `litellm_model_sync` (scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway)
-
-The ones sourced from upstream (adapted or taken whole from another repository, and credited in each plugin's README and in [NOTICE.md](NOTICE.md)):
-
-- `clear_thinking_tags` (outlet filter, adapted from Haervwe's)
-- `vision_router` (inlet filter, adapted from open-webui's Dynamic Vision Router)
-- `inline_visualizer` (third-party tool and skill from a pinned commit)
-- `page_banners` (a variant of Better Banners: its script and stylesheet are files in `assets/`)
-- `theme_designer_pro` (adapted from G30's Theme Designer Pro: a 1.3 MB event function broken into templates, public and admin routes, `@on` handlers, a tool and a skill)
 
 ## Status
 

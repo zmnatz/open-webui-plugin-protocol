@@ -15,6 +15,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 ## Working an issue
 
 - **Example plugins:** adding or changing one in `examples/plugins/` (adapting someone else's function, its tests, screenshots, the live suite, its docs) follows `docs/agents/examples.md`.
+- **The Examples tables** in `README.md` and `docs/README.md` list each example's version and origin. After you add or change an example, or its version or origin, check both against `uv run owpp version --dir examples/plugins` ([the tables](docs/agents/examples.md#the-examples-tables)).
 - **`documentation` label:** review the docs the change touches, and the pages around them, for redundancy (a page other than a fact's home page says what it does: apply the home page rule in [Writing docs](#writing-docs)) and stale information (anything that no longer matches the code). Do it without being asked. Write the changed prose in the style below.
 - **owpp's unit tests never read `examples/`.** They write a small plugin, or use `sketch()` in `tests/conftest.py`. Checks over every example go in `tests/integration/` ([what a change includes](docs/contributing.md#what-a-change-includes)).
 - **Branches:** start from `develop` and open the pull request into `develop`, not `main`. Releases and hotfixes follow `docs/contributing.md#branches`.
