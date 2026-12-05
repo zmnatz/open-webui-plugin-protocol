@@ -46,22 +46,22 @@ uvx owpp deploy --dry-run --latest               # what that would change on the
 
 [`examples/plugins/`](examples/plugins) holds working plugins. The versions are the ones `owpp version` prints. [NOTICE.md](NOTICE.md) has the licences of the plugins that someone else made.
 
-| Plugin | Version | What it is | Origin |
-| --- | --- | --- | --- |
-| [clear_thinking_tags](examples/plugins/clear_thinking_tags) | 0.2.2 | Outlet filter | Adapted from [Clear thinking tags](https://github.com/Haervwe/open-webui-tools/blob/main/filters/clean_thinking_tags_filter.py) by Haervwe |
-| [excalidraw](examples/plugins/excalidraw) | 3.3.0 | Filter, tool and page | Written here |
-| &nbsp;&nbsp;&nbsp;&nbsp;tool excalidraw | (no version) |  | Written here |
-| [inline_visualizer](examples/plugins/inline_visualizer) | 1.0.0 | Third-party tool and skill | [Classic298/open-webui-plugins](https://github.com/Classic298/open-webui-plugins/tree/917c88f3029c0c6500139ba7b7b061f358d8aaea/inline-visualizer-v2), pinned at commit 917c88f |
-| &nbsp;&nbsp;&nbsp;&nbsp;tool inline_visualizer | (the upstream's) |  | The same repository |
-| &nbsp;&nbsp;&nbsp;&nbsp;skill visualize | (the upstream's) |  | The same repository |
-| [litellm_model_sync](examples/plugins/litellm_model_sync) | 0.3.0 | Scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway | Written here |
-| [mcpo_sync](examples/plugins/mcpo_sync) | 0.3.0 | Scheduled event | Written here |
-| [page_banners](examples/plugins/page_banners) | 0.1.0 | Admin banners, with a script and a stylesheet in `assets/` | A variant of [Better Banners](https://github.com/Classic298/open-webui-plugins/tree/main/better-banners) by Classic298 |
-| [stale_data](examples/plugins/stale_data) | 1.3.0 | Admin dashboard | Written here |
-| [theme_designer_pro](examples/plugins/theme_designer_pro) | 1.23.0 | Event function with templates, public and admin routes, a tool and a skill | Adapted from [Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets) by G30 |
-| &nbsp;&nbsp;&nbsp;&nbsp;tool theme_designer_pro_launcher | 2.1.2 |  | Adapted from Theme Designer Pro Launcher by G30, in the same repository |
-| &nbsp;&nbsp;&nbsp;&nbsp;skill theme-designer-pro | (no version) |  | Adapted from the same repository |
-| [vision_router](examples/plugins/vision_router) | 0.1.7 | Inlet filter | Adapted from [Dynamic Vision Router](https://github.com/open-webui/functions/tree/main/functions/filters/dynamic_vision_router) by open-webui and atgehrhardt |
+| Plugin | Version | What it is |
+| --- | --- | --- |
+| [clear_thinking_tags](examples/plugins/clear_thinking_tags)<br>Adapted from [Clear thinking tags](https://github.com/Haervwe/open-webui-tools/blob/main/filters/clean_thinking_tags_filter.py) by Haervwe | 0.2.2 | Outlet filter |
+| [excalidraw](examples/plugins/excalidraw) | 3.3.0 | Filter, tool and page |
+| &nbsp;&nbsp;&nbsp;&nbsp;tool excalidraw | (no version) | |
+| [inline_visualizer](examples/plugins/inline_visualizer)<br>From [Classic298/open-webui-plugins](https://github.com/Classic298/open-webui-plugins/tree/917c88f3029c0c6500139ba7b7b061f358d8aaea/inline-visualizer-v2), pinned at commit 917c88f | 1.0.0 | Third-party tool and skill |
+| &nbsp;&nbsp;&nbsp;&nbsp;tool inline_visualizer | (the upstream's) | |
+| &nbsp;&nbsp;&nbsp;&nbsp;skill visualize | (the upstream's) | |
+| [litellm_model_sync](examples/plugins/litellm_model_sync) | 0.3.0 | Scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway |
+| [mcpo_sync](examples/plugins/mcpo_sync) | 0.3.0 | Scheduled event |
+| [page_banners](examples/plugins/page_banners)<br>A variant of [Better Banners](https://github.com/Classic298/open-webui-plugins/tree/main/better-banners) by Classic298 | 0.1.0 | Admin banners, with a script and a stylesheet in `assets/` |
+| [stale_data](examples/plugins/stale_data) | 1.3.0 | Admin dashboard |
+| [theme_designer_pro](examples/plugins/theme_designer_pro)<br>Adapted from [Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets) by G30 | 1.23.0 | Event function with templates, public and admin routes, a tool and a skill |
+| &nbsp;&nbsp;&nbsp;&nbsp;tool theme_designer_pro_launcher<br>Adapted from Theme Designer Pro Launcher by G30 | 2.1.2 | |
+| &nbsp;&nbsp;&nbsp;&nbsp;skill theme-designer-pro | (no version) | |
+| [vision_router](examples/plugins/vision_router)<br>Adapted from [Dynamic Vision Router](https://github.com/open-webui/functions/tree/main/functions/filters/dynamic_vision_router) by open-webui and atgehrhardt | 0.1.7 | Inlet filter |
 
 ## Why
 

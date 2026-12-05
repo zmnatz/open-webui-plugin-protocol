@@ -13,7 +13,7 @@ An example may be adapted from someone else's function. Adapt it to the plugin f
 - the README's first line, in bold: "Adapted from [<title>](<url>) by <author>", the licence, and what changed;
 - `NOTICE.md`: what was adapted, from where, and the licence. MIT and BSD need their full text there with the copyright line. A repository with no licence file of its own falls under its parent project's (open-webui/functions: the Open WebUI License);
 - the main `README.md`'s Licence line;
-- the Examples tables in `README.md` and `docs/README.md`: a row with the plugin's version, and an Origin cell that links to the original and names its author ([the tables](#the-examples-tables)).
+- the Examples tables in `README.md` and `docs/README.md`: a row with the plugin's version, and, under its name in the first cell, a link to the original with its author ([the tables](#the-examples-tables)).
 
 Read the licence before taking code. With none at all, take only the idea and write the code here, and say so in the same six places.
 
@@ -59,6 +59,6 @@ Both tables have one row for each example, and a row under it for its tool and f
 2. Make sure that each plugin, tool and skill in the output has a row, in the same order.
 3. Make sure that each Version cell is the exact text that the command prints, such as `(no version)` or `(the upstream's)`.
 4. Make sure that the two tables are the same, apart from the `../` in the links of `docs/README.md`.
-5. For an example that someone else made, make sure that the Origin cell links to the original, and that the link matches `NOTICE.md` and the plugin's README. A `source:` plugin links to its pinned `ref` and `path`.
+5. For an example that someone else made, make sure that its first cell links to the original under the name, and that the link matches `NOTICE.md` and the plugin's README. A `source:` plugin links to its pinned `ref` and `path`.
 
 Done when the docs build passes, and `uv run pytest -n auto` and `uv run owpp test --dir examples/plugins -- -n auto` pass.
