@@ -38,7 +38,7 @@ These do not change:
 
 These limits apply, besides [those of `tool_calls`](../../../docs/libraries.md#the-record-of-calls):
 
-- **One process.** The drawing's lock (`plugin_chat_update`) covers one Open-WebUI process. With more than one worker or replica, an editor save and a model change at the same time can overwrite each other. Open-WebUI's own changes to a chat's folder status or priority rewrite the whole metadata, and can drop a change made at the same moment.
+- **Open-WebUI's own writes.** Each change of the drawing goes through `plugin_chat_update`, which keeps a change from another worker or replica ([concurrent changes](../../../docs/libraries.md#concurrent-changes)). It does not protect the drawing from Open-WebUI itself. A change to a chat's folder status or priority rewrites the whole metadata, and can drop a change made at the same moment.
 - **A large read is not kept.** After its reply, a read of a large drawing gives way to a short note in the record. From then on, the model reads that note for the old read.
 
 ## Requirement: iframe Sandbox Allow Same Origin
