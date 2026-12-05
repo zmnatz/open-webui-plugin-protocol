@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Excalidraw in Open-WebUI's tool sandbox.** Excalidraw 3.3.0 works with `ENABLE_TOOL_SANDBOX=true`. The sandbox cannot run owpp's libraries or reach the database, where the drawing lives. So Open-WebUI installs a stub of the tool, and the plugin's filter runs the real tool in the server process. Each call runs once, and the drawing works the same with the sandbox on or off. Any owpp tool can do the same with `tool: {sandbox: true}` ([tools in the tool sandbox](docs/plugin-format.md#tools-in-the-tool-sandbox)). Drawings also keep each change when Open-WebUI runs several workers or replicas.
+
+The tool sandbox is in Open-WebUI's `dev` branch, not in a tagged release yet. owpp tests it on the `dev-slim` image.
+
 ### New Features
 
 - `owpp check` writes a note for each tool that does not load in Open-WebUI's tool sandbox, and never fails the check for it ([tool sandbox](docs/commands/check.md#tool-sandbox), [#196](https://github.com/zmnatz/open-webui-plugin-protocol/issues/196)).
