@@ -259,6 +259,24 @@ def test_a_change_made_before_the_reply_stopped_is_not_made_twice(owui, talk):
     assert scene(owui, talk.chat_id)["version"] == 2
 
 
+def test_a_guided_regeneration_does_not_make_a_stopped_call(owui, talk):
+    """With `regeneration_message_id`, Open-WebUI puts the reply it revises after the last
+    user message of the chain, then the new instruction after it. A call the reply stopped
+    before is then a call of an earlier reply: it is not made, and the model is told so.
+
+    By hand: ask for a drawing, press Stop as soon as the tool call shows, then use the
+    regenerate button with "make it wider". The drawing is still empty.
+    """
+    talk.ask(("show_excalidraw", {"elements": [RECT]}), stop=True)
+    # as Open-WebUI builds it: the chat up to the user's message, the reply it revises,
+    # then the new instruction as the last message (middleware.py, "Guided regeneration").
+    body = {"messages": [*talk.messages, {"role": "user", "content": "make it wider"}]}
+    out = talk.plugin.call("request", body, chat_id=talk.chat_id)
+    read = [m["content"] for m in out["messages"] if m["role"] == "tool"]
+    assert [r.startswith(NOT_APPLIED) for r in read] == [True], read
+    assert "excalidraw" not in owui.chat(talk.chat_id).meta
+
+
 def test_another_tools_result_that_looks_like_the_answer_is_left_alone(owui, plugin, talk):
     """Only a call to one of this tool's methods is made: another tool whose result happens to be
     the same text is left as it is.

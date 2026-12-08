@@ -36,7 +36,7 @@ These limits apply:
 - **Native function calling only.** In Open-WebUI's legacy (prompt-based) function calling, the tool results do not go through the `request` hook.
 - **One process.** The drawing's lock (`plugin_chat_update`) covers one Open-WebUI process. With more than one worker or replica, an editor save and a model change at the same time can overwrite each other. Open-WebUI's own changes to a chat's folder status or priority rewrite the whole metadata, and can drop a change made at the same moment.
 - **The record keeps 100 calls.** Past that, the oldest goes, but never one of the reply being written. The model can then read "not applied" for a change of a stopped reply that was in fact made.
-- **A regeneration can make a stopped call.** With `regeneration_message_id`, Open-WebUI puts the reply it revises after the last user message. A call in that reply that Stop interrupted can then count as current, so the hook makes it.
+- **A regeneration does not make a stopped call.** With `regeneration_message_id`, Open-WebUI puts the reply it revises after the last user message, then your new instruction after it. A call in that reply is then a call of an earlier reply, so the model reads that it was not applied.
 - **During the reply**, the tool-call display under the message shows the pending answer until the outlet saves the real result. After Stop, it keeps showing it.
 
 ## Requirement: iframe Sandbox Allow Same Origin
