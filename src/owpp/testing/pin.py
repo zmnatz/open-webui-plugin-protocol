@@ -1,8 +1,8 @@
 """The Open-WebUI that `owpp test` runs. tools/sync_open_webui.py writes this file."""
 
-VERSION = "0.13.5"
-WHEEL_URL = "https://files.pythonhosted.org/packages/f0/32/4e3cee07c1380036657e9ce529e44aa7b2110f9d3802a943ac9976155b9f/open_webui-0.13.5-py3-none-any.whl"
-WHEEL_SHA256 = "1ec6a9ea4cc89a8512db5baab877dae1c51d6535077a12d10d06a3136a9368b6"
+VERSION = "0.14.0"
+WHEEL_URL = "https://files.pythonhosted.org/packages/1c/21/6cbb5c494c6248b6f3b34c5cd293495e1a72252f109742acb5ef65e6137f/open_webui-0.14.0-py3-none-any.whl"
+WHEEL_SHA256 = "0d00b4a6b5225f84743d2a45f98876fbb882aacdb1e1d51034373e250b53beab"
 PYTHON = "3.12"  # the Python of the slim image, which the lock is compiled for
 
 # The full package's own pins, which the harness names when a plugin needs one slim leaves out.
@@ -36,7 +36,7 @@ FULL_REQUIREMENTS = {
     "docx2txt": "0.9",
     "einops": "0.8.2",
     "fake-useragent": "2.2.0",
-    "fastapi": "0.136.3",
+    "fastapi": "0.163.2",
     "faster-whisper": "1.2.1",
     "ftfy": "6.3.1",
     "google-cloud-storage": "3.9.0",
@@ -45,6 +45,7 @@ FULL_REQUIREMENTS = {
     "hiredis": "3.4.2",
     "httpx": "0.28.1",
     "httpx2": "2.16.0",
+    "icalendar": "7.3.0",
     "itsdangerous": "2.2.0",
     "joserfc": "1.7.4",
     "langchain-classic": "1.0.7",
@@ -56,6 +57,7 @@ FULL_REQUIREMENTS = {
     "markdown": "3.10.2",
     "mcp": "2.3.0",
     "msoffcrypto-tool": "6.0.0",
+    "olefile": "0.47",
     "onnxruntime": "1.26.0",
     "openai": "2.29.0",
     "opencv-python-headless": "4.13.0.92",
@@ -69,11 +71,11 @@ FULL_REQUIREMENTS = {
     "pyarrow": "20.0.0",
     "pycrdt": "0.14.8",
     "pydantic": "2.13.4",
+    "pydantic-monty": "1.6.0",
     "pydub": "0.25.1",
     "pyjwt": "2.13.0",
     "pymysql": "1.2.0",
     "pyotp": "2.9.0",
-    "pypandoc": "1.17",
     "pypdf": "6.21.2",
     "python-docx": "1.2.0",
     "python-mimeparse": "2.0.0",
