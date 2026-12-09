@@ -186,7 +186,7 @@ Test these [on a real Open-WebUI](live.md). Keep the live checks in each plugin'
 
 ## A package that the slim image does not have
 
-The `test` extra installs the packages of Open-WebUI's slim image. A plugin can import a package that only the full image has. Then the load stops with a `ModuleNotFoundError` that names the package and the version that Open-WebUI pins. An example is `add sentence-transformers==5.5.1 (Open-WebUI v0.14.0's pin) to your test dependencies`.
+The `test` extra installs the packages of Open-WebUI's slim image. A plugin can import a package that only the full image has. Then the load stops with a `ModuleNotFoundError` that names the package and the version that Open-WebUI pins. An example is `add sentence-transformers==5.5.1 (Open-WebUI v<version>'s pin) to your test dependencies`.
 
 To use such a package in the tests:
 

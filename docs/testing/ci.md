@@ -18,7 +18,7 @@ jobs:
       - uses: actions/cache@v4 # the Open-WebUI code that the tests run
         with:
           path: ~/.cache/owpp
-          key: owpp-open-webui-v0.14.0
+          key: owpp-open-webui-${{ hashFiles('uv.lock') }}
       - uses: actions/cache@v4 # the pinned files from git
         with:
           path: .owpp/store
