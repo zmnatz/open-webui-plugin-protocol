@@ -350,9 +350,7 @@ async def events(chat_id: str):
     async def stream():
         async with plugin_subscribe(f"excalidraw:{chat_id}", timeout=15) as notices:
             async for notice in notices:
-                yield (
-                    ": heartbeat\n\n" if notice is None else f"data: {json.dumps(notice)}\n\n"
-                )
+                yield (": heartbeat\n\n" if notice is None else f"data: {json.dumps(notice)}\n\n")
 
     return StreamingResponse(stream(), media_type="text/event-stream")
 ```
