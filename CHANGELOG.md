@@ -2,18 +2,32 @@
 
 ## Unreleased
 
-### Changes
+**Open-WebUI v0.14.0, and an Excalidraw that listens.** owpp now pins and tests Open-WebUI v0.14.0, which renamed 15 lifecycle events. A function that listens for an old name never hears the event. So the protocol moves to 0.10, and `owpp migrate` renames the events in your code ([upgrading](docs/upgrading.md#09-010)). Excalidraw 3.4.0 no longer polls: its editor listens to server-sent events, which a new `pubsub` library carries across workers and replicas. Theme Designer Pro is now a legacy example.
 
-- Open-WebUI v0.14.0 moved the Admin Panel's Functions, Users, Groups, Evaluations and Documents pages under `/settings/admin/`. Each Admin Settings tab has its own address too, such as `/settings/admin/integrations`. The screenshot scripts open these pages at their new addresses.
-- The vision router screenshot attaches the picture again when a redraw of the chat input drops it, and the screenshots workflow keeps the failure screenshots as an artifact.
-- The Theme Designer Pro example is now a **legacy** example. G30 still maintains the original. The example only shows how to adapt a large plugin to owpp, and owpp does not keep it current with the original or with each Open-WebUI version. Its tests, live tests and screenshot script stay as examples, and a run skips them. The examples overview and the docs menu list it apart.
-- **Breaking:** Open-WebUI v0.14.0 renamed events, such as `function.enable_started` to `function.enabling` and `chat.finished` to `chat.response_completed` ([the full list](docs/upgrading.md#09-010)). A handler with an old name never fires, and bundling now refuses it with the new name as a hint. `owpp migrate` renames them in your code (protocol 0.10), and `owpp deploy` stops for a function with a new name when the instance is older than 0.14.0 ([upgrading](docs/upgrading.md#09-010)).
-- **Open-WebUI v0.14.0:** the test harness, `owpp live` and the live suite run on it (`ghcr.io/open-webui/open-webui:v0.14.0-slim`). The screenshots were not retaken and stay on v0.13.5. A guided regeneration no longer makes a stopped call, because v0.14.0 puts the new instruction after the revised reply.
+### Breaking
+
+- Open-WebUI v0.14.0 renamed events, such as `function.enable_started` to `function.enabling` and `chat.finished` to `chat.response_completed` ([the full list](docs/upgrading.md#09-010)). A handler with an old name never fires. Bundling now refuses an old name, with the new name as a hint.
+- The protocol moves to 0.10. `owpp migrate` sets it, and renames the old event names in `function.py`, `tool.py` and `shared.py`. Move all your owpp pins before you migrate: an older owpp refuses a 0.10 manifest ([upgrading](docs/upgrading.md#09-010)).
+- A function whose bundle listens for a renamed event needs Open-WebUI 0.14.0 or newer. The `assets`, `jobs` and `live_reload` libraries do. `owpp deploy` reads the instance's version and stops for such a function when the instance is older ([what a deploy does](docs/commands/deploy.md#what-a-deploy-does)). To deploy to an older Open-WebUI, stay on owpp 0.9.
+- Five examples now set `required_open_webui_version: 0.14.0`, for the same reason: `litellm_model_sync`, `mcpo_sync`, `page_banners`, `stale_data` and `theme_designer_pro`. The first four go to a new patch version.
 
 ### New Features
 
-- Excalidraw example: the editor listens to a stream of server-sent events instead of polling every 1.5 s, so a change shows at once. It works with one worker, with several, and with Redis ([changes reach the editor at once](examples/plugins/excalidraw/README.md#changes-reach-the-editor-at-once), [#163](https://github.com/zmnatz/open-webui-plugin-protocol/issues/163)).
+- Excalidraw 3.4.0: the editor listens to a stream of server-sent events instead of polling every 1.5 s, so a change shows at once. It works with one worker, with several, and with Redis ([changes reach the editor at once](examples/plugins/excalidraw/README.md#changes-reach-the-editor-at-once), [#163](https://github.com/zmnatz/open-webui-plugin-protocol/issues/163)).
 - The `pubsub` library tells open pages and SSE streams that something changed, so that a plugin does not poll. A message reaches the subscribers in the process at once, and the other workers and replicas when Open-WebUI has Redis ([pubsub](docs/libraries.md#pubsub), [#221](https://github.com/zmnatz/open-webui-plugin-protocol/issues/221)).
+- `owpp check` and bundling know every event that Open-WebUI renamed (15 names). Real events whose names look like a typo of a new name, such as `chat.deleted`, stay accepted.
+
+### Changes
+
+- **Open-WebUI v0.14.0:** the test harness, `owpp live` and the live suite run on it (`ghcr.io/open-webui/open-webui:v0.14.0-slim`). A guided regeneration no longer makes a stopped call, because v0.14.0 puts the new instruction after the revised reply ([the tool_calls library](docs/libraries.md#the-record-of-calls)).
+- Open-WebUI v0.14.0 moved the Admin Panel's Functions, Users, Groups, Evaluations and Documents pages under `/settings/admin/`, and gave each Admin Settings tab an address, such as `/settings/admin/integrations`. The screenshot scripts open these pages at their new addresses.
+- The Theme Designer Pro example is now a **legacy** example. G30 still maintains the original. The example only shows how to adapt a large plugin to owpp, and owpp does not keep it current with the original or with each Open-WebUI version. Its tests, live tests and screenshot script stay as examples, and a run skips them. The examples overview and the docs menu list it apart.
+- The screenshots workflow also runs on a pull request that changes the pinned Open-WebUI version ([screenshots](docs/screenshots.md)). It keeps the failure screenshots as an artifact.
+
+### Fixes
+
+- Excalidraw 3.4.0: a save from an older version no longer brings back the label of a shape that the model removed since.
+- The vision router screenshot waits until the picture is uploaded before it sends the message. Before, a slow runner could send it with no picture.
 
 ## 0.9.3 (2026-12-05)
 

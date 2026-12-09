@@ -44,7 +44,7 @@ The Launcher's, in Workspace > Tools > Theme Designer Pro Launcher > Valves: `de
 
 ## Requirements
 
-- Open-WebUI 0.13.4 or newer (the original's `required_open_webui_version`). Checked on v0.13.5, with the change [below](#what-changed-for-open-webui-v0135).
+- Open-WebUI 0.14.0 or newer: owpp's event libraries listen for the event names of 0.14.0. (The original's `required_open_webui_version` is 0.13.4.) Checked on v0.13.5, with the change [below](#what-changed-for-open-webui-v0135).
 - **iframe Sandbox Allow Same Origin**, for the Launcher's Apply and for the designer inside a chat: without it, the chat's frame has no origin and the browser sends the designer no sign-in. `plugin.yaml` says so (`requires:`), and `owpp deploy` warns when it is off. Turn it on per user under Settings > Interface, or for everyone under Admin Settings > General > Default Interface Settings. It applies to every artifact, not only this plugin's: HTML a model writes then runs with Open-WebUI's origin and can act as the user, so turn it on only where what models put into artifacts is trusted ([the cost, in full](../../../docs/libraries.md#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin)).
 - Live updates stream from the function: behind nginx, `proxy_buffering off;` for `/api/v1/theme-designer/events`.
 

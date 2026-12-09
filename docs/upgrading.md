@@ -27,7 +27,9 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 ## 0.9 -> 0.10
 
 - **Protocol 0.10.** `owpp migrate` sets `protocol: "0.10"` and renames the events below in your code. It lists each file that it writes.
-- **A function with a new event name needs Open-WebUI 0.14.0 or newer.** The libraries listen for the new names. On an older Open-WebUI, the bundle never gets those events, so `owpp deploy` stops for it ([what a deploy does](commands/deploy.md#what-a-deploy-does)). To deploy to an older Open-WebUI, stay on owpp 0.9.
+- **A function with a new event name needs Open-WebUI 0.14.0 or newer.** The `assets`, `jobs` and `live_reload` libraries listen for the new names. On an older Open-WebUI, their bundle never gets those events. So `owpp deploy` stops for it ([what a deploy does](commands/deploy.md#what-a-deploy-does)). To deploy to an older Open-WebUI, stay on owpp 0.9.
+- **Bundles with those libraries change.** The next deploy updates them. A plugin without them is unchanged.
+- **Five examples need Open-WebUI 0.14.0.** `litellm_model_sync`, `mcpo_sync`, `page_banners`, `stale_data` and `theme_designer_pro` set `required_open_webui_version: 0.14.0`. Open-WebUI refuses to load them on an older version.
 - **Open-WebUI renamed events.** A handler with an old name never fires. The new names are:
 
     | Old name | New name |
@@ -51,6 +53,8 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 - **`migrate` replaces each old name** in `function.py`, `tool.py` and `shared.py`. It changes a whole string only: in `@on(...)`, in a constant, or in a call that sends the event. It leaves comments and longer texts as they are. It does not change code taken from git (`source:`).
 - **Bundling refuses an old name** and suggests the new one. `owpp check` and `owpp deploy` stop until you migrate or rename it ([events](libraries.md#events)).
 - **Change your tests.** A test that sends an old name with `owui.emit()` must send the new name. `migrate` does not change the `tests/` folder.
+- **A new library, `pubsub`, is opt-in.** Add it to `include:` to tell open pages and streams that something changed ([pubsub](libraries.md#pubsub)). Excalidraw 3.4.0 uses it, and needs no change from you.
+- **Theme Designer Pro is a legacy example.** G30 still maintains the original. owpp does not keep this copy current ([examples](examples/index.md)).
 
 ## 0.9.1 -> 0.9.2
 

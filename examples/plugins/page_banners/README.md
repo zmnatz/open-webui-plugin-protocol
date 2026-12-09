@@ -15,7 +15,7 @@ Shows the banners from Admin Panel > Settings > General > Banners in every chat,
 
 Valves: `position` (`top` or `bottom`), `max_height_px`, `resync_interval_seconds`.
 
-`include: [live_reload]` makes a code or valve change, or disabling the function, reach every container within a second. It needs Redis and Open-WebUI 0.11 or newer, and does nothing extra without Redis. Remove the line for a single container.
+`include: [live_reload]` makes a code or valve change, or disabling the function, reach every container within a second. It needs Redis, and does nothing extra without Redis. Remove the line for a single container.
 
 ## Test
 
