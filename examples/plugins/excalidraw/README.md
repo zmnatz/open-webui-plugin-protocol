@@ -8,7 +8,7 @@ A shared Excalidraw drawing per chat, opened in the Artifacts side panel.
 |---|---|
 | `function.py` | The Filter: serves the editor at `/excalidraw/view/<chat_id>` (mounted with the `routes` library) and appends it to a reply in which `show_excalidraw` ran, so the panel opens. Its `request` hook and outlet make the model's drawing calls (see [the tool sandbox](#the-tool-sandbox)). |
 | `tool.py` | The Tool: the methods the model sees to show, read and change the drawing. The function runs them; Open-WebUI installs a stub of them. |
-| `shared.py` | Constants and the Scene: every change to a drawing, on top of the `chat_data` library (a drawing lives in its chat's metadata under `excalidraw`). An editor save made from an older version keeps what the model changed since. |
+| `shared.py` | Constants and the Scene: every change to a drawing, on top of the `chat_data` library (a drawing lives in its chat's metadata under `excalidraw`), and the notice of each change. An editor save made from an older version keeps what the model changed since. |
 | `templates/viewer.html` | The editor page, embedded in the bundle and never served raw: `function.py` reads it with `plugin_template_text()` and renders it at `/excalidraw/view/<chat_id>` for a signed-in user who can write to the chat, filling in a short-lived token and the import map. |
 | `static/` | Served by Open-WebUI at `/excalidraw/`: `elements.js` repairs model-written elements before the editor draws them. |
 | `config.yaml` | `assets_url: ${EXCALIDRAW_ASSETS_URL:-}`: where the editor's files are, read from the Open-WebUI container's environment. Empty means esm.sh. |
@@ -32,7 +32,7 @@ This works with the sandbox on or off. Each drawing call is one change of the dr
 These do not change:
 
 - The editor saves its elements with the version that it started from. A save from an older version keeps the changes made since then (the rebase).
-- The editor polls for changes and uses its short-lived token, as before.
+- The editor uses its short-lived token, as before.
 - The editor opens in the Artifacts side panel.
 - A temporary chat keeps its drawing in memory.
 
@@ -40,6 +40,17 @@ These limits apply, besides [those of `tool_calls`](../../../docs/libraries.md#t
 
 - **Open-WebUI's own writes.** Each change of the drawing goes through `plugin_chat_update`, which keeps a change from another worker or replica ([concurrent changes](../../../docs/libraries.md#concurrent-changes)). It does not protect the drawing from Open-WebUI itself. A change to a chat's folder status or priority rewrites the whole metadata, and can drop a change made at the same moment.
 - **A large read is not kept.** After its reply, a read of a large drawing gives way to a short note in the record. From then on, the model reads that note for the old read.
+
+## Changes reach the editor at once
+
+The editor does not poll. Each change of the drawing sends a notice, and the editor reads the drawing once for each notice.
+
+1. A change from the model, or a save from an editor, calls `plugin_publish` with the new version. This uses the [`pubsub`](../../../docs/libraries.md#pubsub) library.
+2. The editor listens to `GET /excalidraw/api/scenes/<chat_id>/events` (server-sent events). It sends the same short-lived token as the other API calls.
+3. The stream sends the drawing's version when it opens, and each new version after that. A `: keep-alive` line every 15 seconds stops a proxy from closing it.
+4. For a new version, the editor reads the drawing. It waits while the user draws or a save is under way.
+
+A notice reaches other workers and replicas only when Open-WebUI has Redis. Without Redis, each stream looks at the drawing once a second, so a change made on another worker still arrives. With Redis, it looks every 15 seconds, in case a notice was lost. The drawing stays in the chat. A notice holds only the version.
 
 ## Requirement: iframe Sandbox Allow Same Origin
 

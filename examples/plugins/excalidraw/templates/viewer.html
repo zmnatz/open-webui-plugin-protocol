@@ -102,15 +102,39 @@ function recover() {
   fit(api.getSceneElements());
 }
 
-async function poll() {
+// The server announces each new version of the drawing (server-sent events). The editor then reads
+// it once. It does not read while the user is drawing or a save is under way; it tries again soon.
+let behind = false, retry = null;
+function later(ms) {
+  clearTimeout(retry);
+  retry = setTimeout(catchUp, ms);
+}
+async function catchUp() {
+  retry = null;
+  if (!behind) return;
+  if (!api || pointerDown || timer !== null || saving) return later(500);
   try {
-    if (api && !pointerDown && timer === null && !saving) {
-      const d = await (await fetch(url(`&since=${version}`))).json();
-      if (d.changed && !saving && timer === null) adopt(d.elements, d.version);
-    }
-  } catch (e) { /* server restarting; retry next tick */ }
-  recover();
-  setTimeout(poll, 1500);
+    const d = await (await fetch(url(`&since=${version}`))).json();
+    if (!d.changed) { behind = false; return; }
+    if (saving || timer !== null) return later(500);
+    behind = false;
+    adopt(d.elements, d.version);
+  } catch (e) { later(2000); /* server restarting */ }
+}
+
+// The stream sends the current version when it opens, so a change between the first read and the
+// stream is not missed. The browser reconnects by itself; after an error answer it closes the
+// stream, and this opens it again.
+function listen() {
+  const source = new EventSource(
+    `${base}/api/scenes/${encodeURIComponent(id)}/events?t=${encodeURIComponent(token)}`,
+  );
+  source.onmessage = (m) => {
+    if (JSON.parse(m.data).version !== version) { behind = true; catchUp(); }
+  };
+  source.onerror = () => {
+    if (source.readyState === EventSource.CLOSED) setTimeout(listen, 3000);
+  };
 }
 
 const first = await (await fetch(url())).json();
@@ -144,7 +168,8 @@ createRoot(document.getElementById("root")).render(
   }, menu),
 );
 if (elements.needsConversion(first.elements)) save(initial);
-poll();
+setInterval(recover, 1500);
+listen();
 </script>
 </body>
 </html>

@@ -9,6 +9,7 @@
 
 ### New Features
 
+- Excalidraw example: the editor listens to a stream of server-sent events instead of polling every 1.5 s, so a change shows at once. It works with one worker, with several, and with Redis ([changes reach the editor at once](examples/plugins/excalidraw/README.md#changes-reach-the-editor-at-once), [#163](https://github.com/zmnatz/open-webui-plugin-protocol/issues/163)).
 - The `pubsub` library tells open pages and SSE streams that something changed, so that a plugin does not poll. A message reaches the subscribers in the process at once, and the other workers and replicas when Open-WebUI has Redis ([pubsub](docs/libraries.md#pubsub), [#221](https://github.com/zmnatz/open-webui-plugin-protocol/issues/221)).
 
 ## 0.9.3 (2026-12-05)
