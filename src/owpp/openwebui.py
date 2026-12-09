@@ -109,12 +109,20 @@ def upgrade_source(content: Any) -> str:
     lines = content.split("\n")
     methods = []
     for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name in ("Tools", "Pipe", "Filter", "Action", "Event"):
+        if isinstance(node, ast.ClassDef) and node.name in (
+            "Tools",
+            "Pipe",
+            "Filter",
+            "Action",
+            "Event",
+        ):
             # A method the plugin calls as self.name() would hand it a coroutine, so it stays.
             called = {
                 n.attr
                 for n in ast.walk(node)
-                if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "self"
+                if isinstance(n, ast.Attribute)
+                and isinstance(n.value, ast.Name)
+                and n.value.id == "self"
             }
             methods += [
                 n
@@ -122,12 +130,14 @@ def upgrade_source(content: Any) -> str:
                 if isinstance(n, ast.FunctionDef)
                 and not n.decorator_list
                 and n.name not in called
-                and (n.name in FUNCTION_HOOKS if node.name != "Tools" else not n.name.startswith("_"))
-                and lines[n.lineno - 1][n.col_offset:].startswith("def ")
+                and (
+                    n.name in FUNCTION_HOOKS if node.name != "Tools" else not n.name.startswith("_")
+                )
+                and lines[n.lineno - 1][n.col_offset :].startswith("def ")
             ]
     for node in methods:
         line = lines[node.lineno - 1]
-        lines[node.lineno - 1] = f"{line[: node.col_offset]}async {line[node.col_offset:]}"
+        lines[node.lineno - 1] = f"{line[: node.col_offset]}async {line[node.col_offset :]}"
     # A generator with `yield from` or a returned value cannot be async, so it keeps plain def.
     try:
         compile("\n".join(lines), "<plugin>", "exec")

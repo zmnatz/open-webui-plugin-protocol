@@ -80,10 +80,15 @@ EDGE_CASES = {
 def _utils_dir(checkout: Path):
     """The utils dir, in either layout: a dev checkout (backend/open_webui/utils) or the wheel
     (open_webui/utils)."""
-    for candidate in (checkout / "backend" / "open_webui" / "utils", checkout / "open_webui" / "utils"):
+    for candidate in (
+        checkout / "backend" / "open_webui" / "utils",
+        checkout / "open_webui" / "utils",
+    ):
         if (candidate / "tool_sandbox.py").is_file():
             return candidate
-    raise SystemExit(f"no utils/ with tool_sandbox.py in {checkout} (a dev checkout or a release wheel)")
+    raise SystemExit(
+        f"no utils/ with tool_sandbox.py in {checkout} (a dev checkout or a release wheel)"
+    )
 
 
 def stub_open_webui(checkout: Path):
