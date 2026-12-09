@@ -9,7 +9,7 @@ from conftest import URL
 def test_the_deployed_functions(admin, shot):
     """By hand: after `owpp deploy`, open Admin Panel > Functions. Every plugin is there, on,
     with the note that edits are overwritten by the next deploy."""
-    admin.goto(f"{URL}/admin/functions")
+    admin.goto(f"{URL}/settings/admin/functions")
     admin.get_by_text("Stale Data Dashboard").wait_for()
     shot(
         admin,
