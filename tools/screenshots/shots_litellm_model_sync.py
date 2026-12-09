@@ -30,8 +30,7 @@ def test_users_see_the_gateways_names(user, shot):
 def test_the_admin_model_list(admin, shot):
     """By hand: open Admin Settings > Models. Each synced model has the gateway's name and is
     marked Public, and the embedding model is greyed out: hidden, but still switched on."""
-    admin.goto(f"{URL}/admin/settings")
-    admin.locator("button", has_text="Models").last.click()
+    admin.goto(f"{URL}/settings/admin/models")
     admin.get_by_text("Screenshot Embeddings").wait_for()
     admin.wait_for_timeout(800)
     shot(

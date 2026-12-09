@@ -4,7 +4,7 @@
 
 ### Changes
 
-- Open-WebUI v0.14.0 moved the Admin Panel's Functions, Users, Groups, Evaluations and Documents pages under `/settings/admin/`. The screenshot script opens Functions at the new address.
+- Open-WebUI v0.14.0 moved the Admin Panel's Functions, Users, Groups, Evaluations and Documents pages under `/settings/admin/`. Each Admin Settings tab has its own address too, such as `/settings/admin/integrations`. The screenshot scripts open these pages at their new addresses.
 - The Theme Designer Pro example is now a **legacy** example. G30 still maintains the original. The example only shows how to adapt a large plugin to owpp, and owpp does not keep it current with the original or with each Open-WebUI version. Its tests, live tests and screenshot script stay as examples, and a run skips them. The examples overview and the docs menu list it apart.
 - **Breaking:** Open-WebUI v0.14.0 renamed events, such as `function.enable_started` to `function.enabling` and `chat.finished` to `chat.response_completed` ([the full list](docs/upgrading.md#09-010)). A handler with an old name never fires, and bundling now refuses it with the new name as a hint. `owpp migrate` renames them in your code (protocol 0.10), and `owpp deploy` stops for a function with a new name when the instance is older than 0.14.0 ([upgrading](docs/upgrading.md#09-010)).
 - **Open-WebUI v0.14.0:** the test harness, `owpp live` and the live suite run on it (`ghcr.io/open-webui/open-webui:v0.14.0-slim`). The screenshots were not retaken and stay on v0.13.5. A guided regeneration no longer makes a stopped call, because v0.14.0 puts the new instruction after the revised reply.

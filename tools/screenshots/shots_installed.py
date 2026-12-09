@@ -73,8 +73,7 @@ def test_disabling_the_function_removes_them(admin, api, shot):
 def test_the_tool_servers_mcpo_sync_wrote(admin, shot):
     """By hand: open Admin Settings > Integrations. Under External Tool Servers, one entry per
     mcpo server, named as config.yaml says (time is "Clock")."""
-    admin.goto(f"{URL}/admin/settings")
-    admin.get_by_text("Integrations", exact=True).click()
+    admin.goto(f"{URL}/settings/admin/integrations")
     admin.get_by_text("Clock").wait_for()
     shot(
         admin,
