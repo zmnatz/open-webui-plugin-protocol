@@ -958,7 +958,7 @@ class Harness:
         """Publish an Open-WebUI event through its event sinks, as Open-WebUI does: every Event
         function that is switched on gets it. `subject` is a function's id, or the subject
         itself for an event about something else (`{"type": "user", "id": ...}`). A function's
-        own `function.enable_started` comes from switching it on: `owui.enable(id)`."""
+        own `function.enabling` comes from switching it on: `owui.enable(id)`."""
         from open_webui.events import publish_event
 
         if isinstance(subject, dict):

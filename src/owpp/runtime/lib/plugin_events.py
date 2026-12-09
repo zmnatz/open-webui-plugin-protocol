@@ -6,7 +6,7 @@
 #         @on("system.startup.completed")
 #         async def started(self): ...
 #
-#         @on("function.valves_updated", "function.enable_started", own=True)
+#         @on("function.valves_updated", "function.enabling", own=True)
 #         async def reload(self, app): ...
 #
 # `owpp check` validates the event names (a typo would otherwise never fire) and that a

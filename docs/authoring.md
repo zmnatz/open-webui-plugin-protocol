@@ -17,7 +17,7 @@ The type sets how the function runs, and if `global` applies to it. [Plugin form
 - Does it react to Open-WebUI itself (startup, enable, valve change)? Does it run on a schedule, or serve its own routes with no chat? **Event.** Events do not use `global`.
 - Is it a model? **Pipe.**
 
-A **filter** that serves HTTP routes (Excalidraw) mounts them when the filter loads. For a global filter, that is at startup. An **event** that serves routes mounts them on `system.startup.completed`, `function.enable_started`, `function.updated` and `function.valves_updated`.
+A **filter** that serves HTTP routes (Excalidraw) mounts them when the filter loads. For a global filter, that is at startup. An **event** that serves routes mounts them on `system.startup.completed`, `function.enabling`, `function.updated` and `function.valves_updated`.
 
 ## Conventions every plugin follows
 

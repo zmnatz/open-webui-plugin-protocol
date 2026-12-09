@@ -87,7 +87,7 @@ A function has one type. owpp finds it as Open-WebUI does, from the class at the
 | --- | --- | --- | --- |
 | **filter** | On every chat completion (`inlet`/`outlet`/`stream`), for its attached models, or for all models when global. It can be a user toggle (`self.toggle = True`). | yes | Change the request or reply, add artifacts, attach files |
 | **action** | A button under a message | yes | User-triggered operations |
-| **event** | On Open-WebUI lifecycle events (`system.startup.completed`, `function.enable_started`, `function.valves_updated`, ...), not tied to a chat | **no** | Sync jobs, schedulers, routes, dashboards |
+| **event** | On Open-WebUI lifecycle events (`system.startup.completed`, `function.enabling`, `function.valves_updated`, ...), not tied to a chat | **no** | Sync jobs, schedulers, routes, dashboards |
 | **pipe** | Appears as a model | no | Custom model backends |
 
 ### `tool:`

@@ -8,10 +8,17 @@ from __future__ import annotations
 import difflib
 import re
 
+# Open-WebUI renamed the enable/disable lifecycle events in 0.14.0; the old names never
+# fire, so a plugin written before it is refused with a suggestion of the new name.
+LEGACY_EVENTS = {
+    "function.enable_started": "function.enabling",
+    "function.disable_started": "function.disabling",
+}
+
 KNOWN_EVENTS = (
     "system.startup.completed",
-    "function.enable_started",
-    "function.disable_started",
+    "function.enabling",
+    "function.disabling",
     "function.enabled",
     "function.disabled",
     "function.updated",
@@ -33,6 +40,8 @@ def problem_with(name: str) -> str | None:
         )
     if name in KNOWN_EVENTS:
         return None
+    if name in LEGACY_EVENTS:
+        return f"{name!r} never fires: it was renamed in Open-WebUI 0.14.0 — did you mean {LEGACY_EVENTS[name]!r}?"
     close = difflib.get_close_matches(name, KNOWN_EVENTS, n=1, cutoff=0.85)
     if close:
         return f"{name!r} never fires: did you mean {close[0]!r}?"

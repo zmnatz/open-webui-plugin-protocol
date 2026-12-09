@@ -188,12 +188,12 @@ async def reload_on_event(
         await reload_publish(app, False, f"function_{subject_id}")
 
     is_own = subject_id == RELOAD_FUNCTION_ID
-    if is_own and event_name == "function.disable_started":
+    if is_own and event_name == "function.disabling":
         state["active"] = False
         state["disabled"] = True
         await reload_publish(app, False)
         return
-    if is_own and event_name == "function.enable_started":
+    if is_own and event_name == "function.enabling":
         state["disabled"] = False
     elif state.get("disabled"):
         # Events read the function list before is_active commits and still arrive.

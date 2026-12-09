@@ -67,7 +67,7 @@ _OWN_PREFIXES = ("function.",)
 # Startup, enable, update and saved valves: when an Event function (re)mounts its routes.
 MOUNT_EVENTS = (
     "system.startup.completed",
-    "function.enable_started",
+    "function.enabling",
     "function.updated",
     "function.valves_updated",
 )

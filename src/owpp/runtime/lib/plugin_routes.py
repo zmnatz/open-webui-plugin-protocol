@@ -306,7 +306,22 @@ def plugin_mount(
     if dropped:
         routes[:] = [r for r in routes if id(r) not in dropped]
     before = len(routes)
-    app.include_router(router, dependencies=dependencies)
+    for route in router.routes:
+        endpoint = getattr(route, "endpoint", None)
+        if endpoint is None:
+            continue
+        app.add_api_route(
+            route.path,
+            endpoint=endpoint,
+            response_model=getattr(route, "response_model", None),
+            status_code=getattr(route, "status_code", None),
+            tags=getattr(route, "tags", None),
+            dependencies=[*getattr(route, "dependencies", []), *dependencies],
+            response_class=getattr(route, "response_class", None) or None,
+            methods=list(getattr(route, "methods", None) or ["GET"]),
+            name=getattr(route, "name", None),
+            include_in_schema=getattr(route, "include_in_schema", True),
+        )
     added = routes[before:]
     for route in added:
         route.plugin_mount_name = name

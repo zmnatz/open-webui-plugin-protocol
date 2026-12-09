@@ -448,7 +448,7 @@ class Event(PluginEvents):
     # Startup, or this function enabled, updated or its valves saved: (re)mount the route.
     @on(
         "system.startup.completed",
-        "function.enable_started",
+        "function.enabling",
         "function.updated",
         "function.valves_updated",
         own=True,

@@ -254,7 +254,7 @@ Open-WebUI reloads functions. A new load replaces the old load's loops and does 
 
 ### Scheduled sync
 
-Define `async def sync(self)` in your `class Event(PluginScheduledSync)`. The class runs `sync()` at these events: `system.startup.completed`, `function.enable_started` and `function.valves_updated` (the last two for this function only). It then repeats `sync()` every `SYNC_INTERVAL_MINUTES` minutes. With `0`, `sync()` runs only at those events.
+Define `async def sync(self)` in your `class Event(PluginScheduledSync)`. The class runs `sync()` at these events: `system.startup.completed`, `function.enabling` and `function.valves_updated` (the last two for this function only). It then repeats `sync()` every `SYNC_INTERVAL_MINUTES` minutes. With `0`, `sync()` runs only at those events.
 
 The class adds the `ENABLE` (bool) and `SYNC_INTERVAL_MINUTES` (int) valves to your `Valves`. [`jobs:`](plugin-format.md#jobs) in `plugin.yaml` sets the default interval. To change a valve's description or default, define the valve yourself.
 
@@ -273,7 +273,7 @@ class Event(PluginEvents):
     @on("system.startup.completed")
     async def started(self): ...
 
-    @on("function.enable_started", "function.updated", "function.valves_updated", own=True)
+    @on("function.enabling", "function.updated", "function.valves_updated", own=True)
     async def reload(self, app):  # takes the arguments it names
         ...
 ```
@@ -293,7 +293,7 @@ class Event(PluginEvents):
 - It accepts a new name that looks correct (`function.created`), because Open-WebUI adds events.
 - It refuses a class that has `@on` handlers but does not inherit `PluginEvents`, because nothing calls them. It cannot tell this for a class with a base class from another file, so it accepts that one.
 
-Known events: `system.startup.completed`, `function.enable_started`, `function.disable_started`, `function.enabled`, `function.disabled`, `function.updated`, `function.valves_updated`, `function.deleted`, `tool.deleted`, `chat.created`, `config.banners.updated`.
+Known events: `system.startup.completed`, `function.enabling`, `function.disabling`, `function.enabled`, `function.disabled`, `function.updated`, `function.valves_updated`, `function.deleted`, `tool.deleted`, `chat.created`, `config.banners.updated`.
 
 ## chat_data
 

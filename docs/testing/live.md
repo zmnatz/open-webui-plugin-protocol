@@ -180,7 +180,7 @@ The [screenshots](../screenshots.md) use the same stack. The screenshots show wh
 uv run python tools/screenshots/run.py --live
 ```
 
-`run.py` is `owpp live` with these parts. Its `--up` and `--keep` flags work as in `owpp live`. It needs Docker and Chromium (`uv run playwright install chromium`). To run it without the `docker` group, see [taking screenshots](../screenshots.md#taking-them). `uv run pytest` does not collect these tests. The suite runs on v0.13.5 only.
+`run.py` is `owpp live` with these parts. Its `--up` and `--keep` flags work as in `owpp live`. It needs Docker and Chromium (`uv run playwright install chromium`). To run it without the `docker` group, see [taking screenshots](../screenshots.md#taking-them). `uv run pytest` does not collect these tests. The suite runs on v0.14.0 only.
 
 `--sandbox` runs Open-WebUI's `dev-slim` image with the tool sandbox on (`ENABLE_TOOL_SANDBOX=true`), because only the dev image has the sandbox. It sets two variables, and writes no compose file of its own. `OWPP_LIVE_IMAGE` changes the image owpp runs ([your own services and settings](../commands/live.md#your-own-services-and-settings)). `OWPP_LIVE_TOOL_SANDBOX` turns the sandbox on in `tools/screenshots/compose.yaml`. Unset, both leave a normal run alone. Select the tests in the browser, which run the tool the model calls:
 

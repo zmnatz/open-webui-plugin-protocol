@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from owpp.bundle import function_type, parse_frontmatter
 from owpp.deploy import Choices, Instance
-from owpp.openwebui import HttpResponse, replace_imports
+from owpp.openwebui import HttpResponse, upgrade_source
 from owpp.sources import Sources
 
 INSTANCE_FIELDS = set(Instance.__dataclass_fields__)
@@ -175,7 +175,7 @@ def _saved(form: dict) -> dict:
     """The code and meta as Open-WebUI saves them: imports rewritten, the header it reads from
     the code added to the meta as `manifest`, and `toggle`: whether a filter has the switch
     (Open-WebUI reads `toggle` off the loaded module; here, a `self.toggle = True` in the code)."""
-    content = replace_imports(form["content"])
+    content = upgrade_source(form["content"])
     toggle = function_type(content)[:1] == ["filter"] and bool(
         re.search(r"self\.toggle\s*=\s*True", content)
     )

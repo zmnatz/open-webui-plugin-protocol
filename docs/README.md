@@ -85,11 +85,11 @@ owpp deploy --only my_plugin --dry-run
 
 ## Status and limits
 
-owpp is written against Open-WebUI **v0.13.5**, the one version that it pins and tests ([owpp mirrors Open-WebUI](testing/harness.md#owpp-mirrors-open-webui)). An older or newer Open-WebUI can work, but owpp does not test it. The API shapes (skills as `files` lists, tool valves, `Functions.get_function_valves_by_id`) come from that source. The libraries and the examples are tested on the real Open-WebUI v0.13.5, in the test process ([the test harness](testing/harness.md)). On each change, the [live suite](testing/live.md#this-repositorys-live-suite) deploys the examples to a real v0.13.5 and runs them end to end. It also takes their [screenshots](screenshots.md) there.
+owpp is written against Open-WebUI **v0.14.0**, the one version that it pins and tests ([owpp mirrors Open-WebUI](testing/harness.md#owpp-mirrors-open-webui)). An older or newer Open-WebUI can work, but owpp does not test it. The API shapes (skills as `files` lists, tool valves, `Functions.get_function_valves_by_id`) come from that source. The libraries and the examples are tested on the real Open-WebUI v0.14.0, in the test process ([the test harness](testing/harness.md)). On each change, the [live suite](testing/live.md#this-repositorys-live-suite) deploys the examples to a real v0.14.0 and runs them end to end. It also takes their [screenshots](screenshots.md) there.
 
 Known limits:
 
-- **The live suite runs on v0.13.5 only.** In place of a real model and the services that the examples call, it uses aimock and fixed files ([the live suite](testing/live.md#this-repositorys-live-suite)). You check a newer Open-WebUI, or the behaviour of a real model, by hand.
+- **The live suite runs on v0.14.0 only.** In place of a real model and the services that the examples call, it uses aimock and fixed files ([the live suite](testing/live.md#this-repositorys-live-suite)). You check a newer Open-WebUI, or the behaviour of a real model, by hand.
 - **The sign-in fallbacks are checked against the source, not against a live instance.** For a page opened with no session, the guard of the [routes](libraries.md#routes) library relies on two things in Open-WebUI:
     - `/api/v1/auths/signin` accepts empty credentials when trusted-header sign-in is configured. This route also needs `ENABLE_PASSWORD_AUTH` (on by default) and the trusted header.
     - Its login page obeys `?redirect=`.
