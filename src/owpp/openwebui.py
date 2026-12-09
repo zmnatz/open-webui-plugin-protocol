@@ -209,6 +209,14 @@ class OpenWebUI:
             raise OwppError(f"{method} {path} -> HTTP {res.status}: {res.text[:300]}")
         return _parsed(res.text)
 
+    # ---- version
+
+    def version(self) -> str | None:
+        """The instance's version (`/api/version`), or None when it does not say."""
+        status, body = self.request("GET", "/api/version")
+        version = field_of(body, "version") if 200 <= status < 300 else None
+        return version if isinstance(version, str) else None
+
     # ---- health
 
     def healthy(self) -> bool:

@@ -27,7 +27,7 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 ## 0.9 -> 0.10
 
 - **Protocol 0.10.** `owpp migrate` sets `protocol: "0.10"` and renames the events below in your code. It lists each file that it writes.
-- **owpp needs Open-WebUI 0.14.0 or newer.** The libraries listen for the new event names. On an older Open-WebUI, a deployed bundle never gets those events.
+- **A function with a new event name needs Open-WebUI 0.14.0 or newer.** The libraries listen for the new names. On an older Open-WebUI, the bundle never gets those events, so `owpp deploy` stops for it ([what a deploy does](commands/deploy.md#what-a-deploy-does)). To deploy to an older Open-WebUI, stay on owpp 0.9.
 - **Open-WebUI renamed events.** A handler with an old name never fires. The new names are:
 
     | Old name | New name |

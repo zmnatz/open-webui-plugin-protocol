@@ -50,7 +50,9 @@ class FakeOpenWebUI:
         accounts=None,  # {email: password}: /auths/signin, with `role`
         role="admin",  # of whoever signs in to an account given above
         starting=0,  # how many /health checks fail (connection refused) before it is up
+        version="0.14.0",  # what /api/version says; None: it is not there (404)
     ):
+        self.version = version
         self.calls: list[str] = []
         self.state: dict[str, dict] = {f["id"]: dict(f) for f in live}
         self.accounts: dict[str, dict] = {
@@ -93,6 +95,8 @@ class FakeOpenWebUI:
             return self._auths(method, path, form or {}, token)
         if self.tokens.get(token) != "admin":
             return _json({"detail": "nope"}, 401)
+        if path == "/api/version":
+            return _json({"version": self.version}) if self.version else _json({}, 404)
         self.calls.append(f"{method} {path}")
         return self._functions(method, path, form)
 

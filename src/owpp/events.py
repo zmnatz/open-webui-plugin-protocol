@@ -46,6 +46,7 @@ _LISTED = (
     "file.deleted",
     "feedback.deleted",
 )
+RENAMED_IN = (0, 14, 0)  # the Open-WebUI version that sends the new names
 KNOWN_EVENTS = tuple(dict.fromkeys((*_LISTED, *LEGACY_EVENTS.values())))
 
 _SHAPE = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")

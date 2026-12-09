@@ -26,6 +26,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import re
 import ssl
 import sys
 import tempfile
@@ -38,6 +39,7 @@ from .build import Build, read_build
 from .bundle import VALID_ID, FunctionFile, load_function_files
 from .compare import Comparison, Part, compare
 from .errors import OwppError
+from .events import LEGACY_EVENTS, RENAMED_IN
 from .manifest import plugin_folders, read_manifest, text_of
 from .meta import FunctionMeta
 from .openwebui import (
@@ -734,6 +736,31 @@ def iframe_sandbox_warning(instance: Instance, plugins: Build) -> str | None:
     )
 
 
+def events_version_problem(instance: Instance, plugins: Build) -> None:
+    """Refuse a function that listens for an event Open-WebUI renamed (`LEGACY_EVENTS`), when the
+    instance is older than the release that sends the new name: the handler would never fire.
+    Reads the instance's version only when some function names such an event, and does nothing
+    when the instance does not say its version."""
+    listening = {
+        f.id: names
+        for f in plugins.files
+        if (names := sorted(n for n in LEGACY_EVENTS.values() if f'"{n}"' in f.content))
+    }
+    if not listening:
+        return
+    version = instance.open_webui.version() or ""
+    found = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
+    if not found or tuple(map(int, found.groups())) >= RENAMED_IN:
+        return
+    needs = ".".join(map(str, RENAMED_IN))
+    detail = "; ".join(f"`{i}` ({', '.join(names)})" for i, names in listening.items())
+    raise OwppError(
+        f"Open-WebUI {version} never sends the events that these functions listen for, which "
+        f"Open-WebUI renamed in {needs}: {detail}. Update Open-WebUI to {needs} or newer, or "
+        "deploy these plugins with owpp 0.9 (upgrading owpp: docs/upgrading.md)"
+    )
+
+
 def _older_note(older: list[Result], dry_run: bool) -> str:
     """The closing words of the downgrade warning: what the run does about the older parts."""
     if any(r.kept for r in older):
@@ -793,6 +820,7 @@ def run_deploy(instance: Instance, choices: Choices, env: Mapping[str, str] | No
         instance.open_webui.wait_for_health()
         how = sign_in(instance)
         plugins = plugins_for(choices)
+        events_version_problem(instance, plugins)  # before writing: a refusal
         warning = iframe_sandbox_warning(instance, plugins)  # before writing, never a refusal
         latest = choices.latest or bool(plugins.latest)
         results = deploy(instance, choices, plugins)
