@@ -2,6 +2,7 @@
 
 ## 3.3.0 (unreleased)
 
+- The editor no longer polls every 1.5 seconds. It listens to a stream of server-sent events and reads the drawing when a new version is announced ([changes reach the editor at once](README.md#changes-reach-the-editor-at-once)). Without Redis, the stream looks at the drawing once a second, so a change from another worker still arrives. This uses the new `pubsub` library.
 - Works with Open-WebUI's tool sandbox (`ENABLE_TOOL_SANDBOX=true`), through `tool: {sandbox: true}`. Open-WebUI installs a stub of `tool.py` whose methods only answer that each call is recorded. The filter makes the calls with the real `tool.py`, in its new `request` hook and in its outlet (owpp's `tool_calls` library). The sandbox can be on or off.
 - The stub's answer no longer reads as a failure: it says the call is recorded, not pending, and tells the model not to send it again.
 - `tool.py` holds the real methods again, on the drawing code in shared.py.
