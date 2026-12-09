@@ -114,7 +114,7 @@ The ones sourced from upstream (adapted or taken whole from another repository, 
 - `vision_router` (inlet filter, adapted from open-webui's Dynamic Vision Router)
 - `inline_visualizer` (third-party tool and skill from a pinned commit)
 - `page_banners` (a variant of Better Banners: its script and stylesheet are files in `assets/`)
-- `theme_designer_pro` (adapted from G30's Theme Designer Pro: a 1.3 MB event function broken into templates, public and admin routes, `@on` handlers, a tool and a skill)
+- `theme_designer_pro` (a legacy example of adapting G30's Theme Designer Pro, which G30 still maintains: a 1.3 MB event function broken into templates, public and admin routes, `@on` handlers, a tool and a skill)
 
 ## Status
 

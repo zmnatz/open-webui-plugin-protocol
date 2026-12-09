@@ -11,6 +11,9 @@ import time
 import pytest
 from conftest import URL, send, sign_in
 
+# A legacy example: the script stays as an example, and a run skips it. Delete this line to run it.
+pytestmark = pytest.mark.skip(reason="legacy example: its screenshots are not taken")
+
 ID = "theme_designer_pro"
 BASE = "/api/v1/theme-designer"
 MODEL = "theme-assistant"

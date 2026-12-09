@@ -75,6 +75,8 @@ nav = [
       { "Dynamic Vision Router" = "examples/vision_router.md" },
       { "Inline Visualizer" = "examples/inline_visualizer.md" },
       { "Page Banners" = "examples/page_banners.md" },
+    ] },
+    { "Legacy" = [
       { "Theme Designer Pro" = "examples/theme_designer_pro.md" },
     ] },
   ] },
