@@ -158,15 +158,15 @@ class TestSwitchingOffAndOn:
         ns = load(tmp_path, "theme", {"assets/custom.css": "a{}\n"})
         started(ns, app)
         assert "a{}" in get(app, CSS).text
-        send(ns, app, "function.disable_started", subject="theme")
+        send(ns, app, "function.disabling", subject="theme")
         assert get(app, CSS).text == ""  # the protocol's way to switch a fragment off
-        send(ns, app, "function.enable_started", subject="theme")
+        send(ns, app, "function.enabling", subject="theme")
         assert "a{}" in get(app, CSS).text
 
     def test_another_plugins_disable_event_changes_nothing(self, tmp_path, app):
         ns = load(tmp_path, "theme", {"assets/custom.css": "a{}\n"})
         started(ns, app)
-        send(ns, app, "function.disable_started", subject="someone_else")
+        send(ns, app, "function.disabling", subject="someone_else")
         assert "a{}" in get(app, CSS).text
 
 
@@ -261,9 +261,9 @@ class TestWithLiveReload:
         assert "reload_active" in ns and "reload_bootstrap" in ns
         started(ns, app)
         assert "a{}" in get(app, CSS).text
-        send(ns, app, "function.disable_started", subject="theme")
+        send(ns, app, "function.disabling", subject="theme")
         assert get(app, CSS).text == ""
-        send(ns, app, "function.enable_started", subject="theme")
+        send(ns, app, "function.enabling", subject="theme")
         assert "a{}" in get(app, CSS).text
 
     def test_register_is_the_function_the_add_on_calls(self, tmp_path, app):

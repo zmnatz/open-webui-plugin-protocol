@@ -275,7 +275,8 @@ class TestWhatOwppCheckRefuses:
         [
             ("function.valve_updated", "function.valves_updated"),
             ("system.startup.complete", "system.startup.completed"),
-            ("function.enabled_started", "function.enable_started"),
+            ("function.enable_started", "function.enabling"),
+            ("function.disable_started", "function.disabling"),
             ("config.banner.updated", "config.banners.updated"),
         ],
     )

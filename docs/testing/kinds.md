@@ -103,7 +103,7 @@ def test_saving_the_valves_syncs_every_mcpo_server_as_a_tool_server(owui, plugin
 | Event | Sent by |
 | --- | --- |
 | `system.startup.completed` | `owui.startup()` |
-| `function.enable_started`, `function.enabled` | `owui.load(folder)` for a new function, as a deploy switches it on |
+| `function.enabling`, `function.enabled` | `owui.load(folder)` for a new function, as a deploy switches it on |
 | `function.valves_updated` | `owui.set_valves(id, ...)`, as when the admin saves the valves |
 | `function.enabled`, `function.disabled` and their `*_started` events | `owui.enable(id)`, `owui.disable(id)` |
 | `function.updated`, `function.deleted` | `owui.update(id)`, `owui.delete(id)` |

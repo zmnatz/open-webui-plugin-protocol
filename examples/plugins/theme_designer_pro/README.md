@@ -157,11 +157,11 @@ Your aliases (the read-only routes kept at every Designer Url this app served, f
 | Handler | Events | Was |
 | --- | --- | --- |
 | `_shutting_down` | `system.shutdown.started`, `.completed` | the first `if` |
-| `_disabling` | `function.disable_started` (its own) | `if is_own and ... disable_started` |
-| `_enabling` | `function.enable_started` (its own) | `if is_own and ... enable_started` |
+| `_disabling` | `function.disabling` (its own) | `if is_own and ... disabling` |
+| `_enabling` | `function.enabling` (its own) | `if is_own and ... enabling` |
 | `_account_deleted` | `user.deleted` | `if __event_name__ == "user.deleted"` |
 | `_background_changed` | `user.settings_updated`, `model.*` | `_broadcast_background_event` |
-| `_sync` | `system.startup.started`, `.completed`, and its own `function.enable_started`, `.updated`, `.valves_updated` | the rest of `event()` |
+| `_sync` | `system.startup.started`, `.completed`, and its own `function.enabling`, `.updated`, `.valves_updated` | the rest of `event()` |
 
 `event()` itself is kept, short: it shares the stream set and calls `reload_on_event` (skipping shutdown, as you did), then hands over to the handlers. `owpp check` checks the event names, so a typo cannot silently never fire.
 
