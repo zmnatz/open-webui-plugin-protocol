@@ -11,6 +11,10 @@
 - `OWPP_LIVE_IMAGE` runs `owpp live` on another Open-WebUI image, such as one with a feature the pinned release lacks ([live in your own repository](docs/commands/live.md#your-own-services-and-settings)).
 - In the test harness, `plugin.call("request", body)` runs a filter's `request` hook as Open-WebUI does, with the user's valves ([the test harness](docs/testing/harness.md#calling-the-plugin)).
 
+### Changes
+
+- **Open-WebUI v0.14.0:** the test harness, `owpp live` and the live suite run on it (`ghcr.io/open-webui/open-webui:v0.14.0-slim`). owpp's dependencies follow its lock file. The screenshots were not retaken and stay on v0.13.5.
+
 ### Fixes
 
 - The plugin runtime in a tool loads in Open-WebUI's tool sandbox. Before, every tool with the runtime failed to save with `No module named 'logging'`, because the runtime imported `logging` and `types`.

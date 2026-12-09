@@ -7,11 +7,17 @@ Run with `owpp test excalidraw`. The `owui` and `plugin` fixtures come with owpp
 
 import pytest
 
-from owpp.testing import grants
+from owpp.testing import grants, plugin_source
 
 RECT = {"type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 160, "height": 80}
 # What the tool answers for every call: the function makes the call (tool.py).
 PENDING = {"excalidraw_call": "pending"}
+
+
+def test_the_tool_and_the_function_write_the_same_pending_answer():
+    """tool.py cannot import shared.py (the tool sandbox), so each file writes the answer."""
+    source = plugin_source(__file__)
+    assert source.tool.PENDING == source.shared.PENDING == PENDING
 
 
 @pytest.fixture

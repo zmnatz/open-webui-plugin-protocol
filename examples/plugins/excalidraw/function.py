@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from owpp.lib import (
+    ChatNotSaved,
     WritableChat,
     plugin_app,
     plugin_check_token,
@@ -22,7 +23,7 @@ from owpp.lib import (
 )
 
 from shared import (
-    _ID,
+    CHAT_ID,
     EXCALIDRAW_VERSION,
     MARKER,
     METHODS,
@@ -30,11 +31,10 @@ from shared import (
     PREFIX,
     Call,
     Scene,
-    _arguments,
-    _first_json_object,
-    _NoChat,
-    _text,
+    call_arguments,
     calls_in,
+    content_text,
+    first_json_object,
     is_pending,
     log,
 )
@@ -111,8 +111,8 @@ def _reply(body: dict) -> dict | None:
 
 def _shown(message: dict) -> str:
     """The text of a reply, from content and its structured output."""
-    return _text(message.get("content")) + "".join(
-        _text(item.get("content"))
+    return content_text(message.get("content")) + "".join(
+        content_text(item.get("content"))
         for item in message.get("output") or []
         if item.get("type") == "message"
     )
@@ -133,7 +133,7 @@ def _asks_for_editor(output: list[dict]) -> bool:
     for item in output:
         if item.get("type") != "function_call_output":
             continue
-        result = _first_json_object(_text(item.get("output")))
+        result = first_json_object(content_text(item.get("output")))
         if isinstance(result, dict) and result.get(MARKER) is True:
             return True
     return False
@@ -154,7 +154,7 @@ async def _save_results(output: list[dict], chat_id: str | None) -> None:
     if not waiting:
         return
     calls = [
-        Call(item["call_id"], call["name"], _arguments(call.get("arguments")), True)
+        Call(item["call_id"], call["name"], call_arguments(call.get("arguments")), current=True)
         for item, call in waiting
     ]
     results = await Scene.make(chat_id, calls, saved=True)
@@ -208,7 +208,7 @@ class Filter:
         await _save_results(output, chat_id)
         if not _asks_for_editor(output):
             return body
-        if not chat_id or not _ID.fullmatch(chat_id):
+        if not chat_id or not CHAT_ID.fullmatch(chat_id):
             return body
         html = _editor_artifact(chat_id)
         # The panel keeps blocks from every reply, so add the editor only once per chat.
@@ -250,7 +250,7 @@ class Filter:
         async def authorised(chat_id: str, t: str = "") -> str:
             # The API takes the chat-bound token the page was rendered with: only a user who can
             # write to the chat is given one, and it expires.
-            if not _ID.fullmatch(chat_id) or not plugin_check_token(t, chat_id):
+            if not CHAT_ID.fullmatch(chat_id) or not plugin_check_token(t, chat_id):
                 raise HTTPException(404, "Not found")
             return chat_id
 
@@ -260,7 +260,7 @@ class Filter:
         # WritableChat: signed in and allowed to write to this chat.
         @page.get("/view/{chat_id}", response_class=HTMLResponse)
         async def view(chat_id: WritableChat):
-            if not _ID.fullmatch(chat_id):
+            if not CHAT_ID.fullmatch(chat_id):
                 raise HTTPException(404, "Not found")
             valves = await self._stored_valves()
             token = plugin_token(chat_id, valves.SESSION_TOKEN_HOURS)
@@ -270,7 +270,7 @@ class Filter:
         async def get_scene(chat_id: str, since: int = -1):
             try:
                 scene = await Scene.read(chat_id)
-            except _NoChat:
+            except ChatNotSaved:
                 raise HTTPException(404, "Not found") from None
             if scene["version"] == since:
                 return JSONResponse({"changed": False, "version": since}, headers=NO_STORE)
@@ -290,7 +290,7 @@ class Filter:
                 raise HTTPException(400, "expected {client, elements, base}") from None
             try:
                 scene, merged = await Scene.save_from_editor(chat_id, client, elements, base)
-            except _NoChat:
+            except ChatNotSaved:
                 raise HTTPException(404, "Not found") from None
             # Merged with changes made since base: the editor shows the result.
             reply = (

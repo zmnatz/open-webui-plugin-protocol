@@ -72,13 +72,12 @@ def plugin_source(path: Path | str) -> PluginSource:
     """Import the plugin `path` is in (its folder, or any file inside it): shared.py, then
     function.py and tool.py, each with the plugin's own shared and libraries."""
     from ..bundle import library_code
-    from ..manifest import read_manifest
+    from ..manifest import read_manifest, tool_is_sandboxed
 
     folder = plugin_folder(path)
     base = f"{PREFIX}{folder.name}_"
     has_shared = (folder / "shared.py").exists()
-    tool = read_manifest(folder).get("tool")
-    sandboxed = isinstance(tool, dict) and tool.get("sandbox") is True
+    sandboxed = tool_is_sandboxed(read_manifest(folder))
 
     def load(name: str) -> tuple[types.ModuleType | None, types.ModuleType | None]:
         """function.py or tool.py, and the copy of shared.py its bundle has."""

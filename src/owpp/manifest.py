@@ -219,6 +219,12 @@ def get(obj: Any, key: str) -> Any:
     return obj.get(key) if isinstance(obj, dict) else None
 
 
+def tool_is_sandboxed(manifest: Any) -> bool:
+    """Whether the manifest's `tool:` has `sandbox: true`: the tool is bundled alone, for
+    Open-WebUI's tool sandbox."""
+    return get(get(manifest, "tool"), "sandbox") is True
+
+
 def coalesce(value: Any, default: Any) -> Any:
     return default if value is None else value
 

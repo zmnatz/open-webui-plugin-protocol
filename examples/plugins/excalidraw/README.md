@@ -22,21 +22,21 @@ Valve (Admin Panel > Functions > Excalidraw): `SESSION_TOKEN_HOURS`.
 
 ## The tool sandbox
 
-With `ENABLE_TOOL_SANDBOX=true`, the tool runs in Open-WebUI's [tool sandbox](../../../docs/plugin-format.md#tools-in-the-tool-sandbox). There it cannot read or write the chat's metadata, where the drawing lives. The function is not sandboxed. So the work moves to the function, with the sandbox on or off:
+With `ENABLE_TOOL_SANDBOX=true`, the tool runs in Open-WebUI's [tool sandbox](../../../docs/plugin-format.md#tools-in-the-tool-sandbox). There it cannot read or write the chat's metadata, where the drawing lives. The function is not sandboxed. So the function does the work, with the sandbox on or off:
 
-1. The tool's methods keep their names and parameters. Each one returns `{"excalidraw_call": "pending"}` and nothing else. `tool: {sandbox: true}` in `plugin.yaml` bundles `tool.py` alone ([tools in the tool sandbox](../../../docs/plugin-format.md#tools-in-the-tool-sandbox)).
+1. The tool's methods keep their names and parameters. Each one returns `{"excalidraw_call": "pending"}` and nothing else. `plugin.yaml` sets `tool: {sandbox: true}`.
 2. Before each call to the model, the filter's `request` hook finds the tool results that are this answer. It makes those calls in the order the model asked, in one change of the drawing. Then it gives the model the real results.
 3. The drawing records each call it made, under `excalidraw.calls`, so a call is never made twice. Open-WebUI sends every earlier tool result again in each round.
 4. When the reply ends, the outlet writes the real results into the saved reply.
 
-A call that the tool answered, but that the reply never made, is not made later. This happens when the user presses Stop before the model's next call. The drawing can have changed since then. From the next message, the model reads that the change was not applied.
+A call that the tool answered, but that the reply never made, is not made later. This happens when the user presses Stop before the model's next call. The drawing can change after that. From the next message, the model reads that the change was not applied.
 
 These limits apply:
 
 - **Native function calling only.** In Open-WebUI's legacy (prompt-based) function calling, the tool results do not go through the `request` hook.
-- **One process.** The drawing's lock (`plugin_chat_update`) covers one Open-WebUI process. With more than one worker or replica, an editor save and a model change at the same time can overwrite each other. Open-WebUI's own changes to a chat's folder status or priority rewrite the whole metadata, and can drop a change made at the same moment.
-- **The record keeps 100 calls.** Past that, the oldest goes, but never one of the reply being written. The model can then read "not applied" for a change of a stopped reply that was in fact made.
-- **A regeneration does not make a stopped call.** With `regeneration_message_id`, Open-WebUI puts the reply it revises after the last user message, then your new instruction after it. A call in that reply is then a call of an earlier reply, so the model reads that it was not applied.
+- **One process.** The drawing's lock (`plugin_chat_update`) covers one Open-WebUI process. With more than one worker or replica, an editor save and a model change at the same time can overwrite each other. Open-WebUI's own changes to a chat's folder, status or priority rewrite all the metadata. They can drop a change made at the same moment.
+- **The record keeps 100 calls.** Past that, the oldest call goes, but never a call of the reply being written. The model can then read "not applied" for a change that was made in a stopped reply.
+- **A regeneration does not make a stopped call.** With `regeneration_message_id`, Open-WebUI puts the reply it revises after the last user message. It puts your new instruction after that reply. A call in that reply is then a call of an earlier reply. The model reads that the call was not applied.
 - **During the reply**, the tool-call display under the message shows the pending answer until the outlet saves the real result. After Stop, it keeps showing it.
 
 ## Requirement: iframe Sandbox Allow Same Origin

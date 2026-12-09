@@ -21,9 +21,7 @@ MARKER = "excalidraw_artifact"
 META_KEY = "excalidraw"
 EXCALIDRAW_VERSION = "0.18.0"
 NO_STORE = {"Cache-Control": "no-store"}
-_ID = re.compile(r"[A-Za-z0-9_:-]{1,128}")  # chat UUIDs, plus "local:..." temporary chats
-
-_NoChat = ChatNotSaved
+CHAT_ID = re.compile(r"[A-Za-z0-9_:-]{1,128}")  # chat UUIDs, plus temporary chat ids (with ":")
 
 # What every tool method answers (tool.py writes it too): the function makes the call.
 PENDING = {"excalidraw_call": "pending"}
@@ -71,11 +69,13 @@ class Scene:
 
     @staticmethod
     async def read(chat_id: str) -> dict:
-        """The drawing; raises _NoChat for a chat not saved yet."""
+        """The drawing; raises ChatNotSaved for a chat not saved yet."""
         return _valid(await plugin_chat_read(chat_id, META_KEY)) or Scene.empty()
 
     @staticmethod
-    async def make(chat_id: str | None, calls: list[Call], saved: bool = False) -> dict[str, str]:
+    async def make(
+        chat_id: str | None, calls: list[Call], *, saved: bool = False
+    ) -> dict[str, str]:
         """Make the model's calls, in order, as one change of the drawing, and return the result
         the model reads for each, by call id.
 
@@ -84,7 +84,7 @@ class Scene:
         since. With `saved`, the chat is about to hold the real results of `calls` (the outlet
         writes them into the reply), so their records go. A request cannot tell this: Open-WebUI
         sends the request that the hook changed again in the next round."""
-        if not chat_id or not _ID.fullmatch(chat_id):
+        if not chat_id or not CHAT_ID.fullmatch(chat_id):
             return dict.fromkeys((c.id for c in calls), NO_CHAT)
         results: dict[str, str] = {}
 
@@ -110,7 +110,7 @@ class Scene:
 
         try:
             await plugin_chat_update(chat_id, apply, META_KEY)
-        except _NoChat as e:
+        except ChatNotSaved as e:
             return dict.fromkeys((c.id for c in calls), str(e))
         return results
 
@@ -189,7 +189,7 @@ def _make(scene: dict, call: Call) -> tuple[dict, str]:
 
 def is_pending(content: Any) -> bool:
     """Whether a tool result is the tool's PENDING answer (Open-WebUI may append context)."""
-    return _first_json_object(_text(content)) == PENDING
+    return first_json_object(content_text(content)) == PENDING
 
 
 def calls_in(messages: list[dict]) -> list[Call]:
@@ -198,7 +198,8 @@ def calls_in(messages: list[dict]) -> list[Call]:
         (
             i
             for i, m in enumerate(messages)
-            if m.get("role") == "user" and not _text(m.get("content")).startswith(_IMAGES_NOTE)
+            if m.get("role") == "user"
+            and not content_text(m.get("content")).startswith(_IMAGES_NOTE)
         ),
         default=-1,
     )
@@ -212,12 +213,12 @@ def calls_in(messages: list[dict]) -> list[Call]:
     for i, m in enumerate(messages):
         function = asked.get(m.get("tool_call_id")) if m.get("role") == "tool" else None
         if function and function.get("name") in METHODS and is_pending(m.get("content")):
-            args = _arguments(function.get("arguments"))
-            calls.append(Call(m["tool_call_id"], function["name"], args, i > last_user))
+            args = call_arguments(function.get("arguments"))
+            calls.append(Call(m["tool_call_id"], function["name"], args, current=i > last_user))
     return calls
 
 
-def _arguments(text: Any) -> dict:
+def call_arguments(text: Any) -> dict:
     """A tool call's arguments: JSON text in a request, sometimes already a dict."""
     if isinstance(text, dict):
         return text
@@ -228,7 +229,7 @@ def _arguments(text: Any) -> dict:
     return args if isinstance(args, dict) else {}
 
 
-def _first_json_object(text: str) -> Any:
+def first_json_object(text: str) -> Any:
     """The tool result, even if Open-WebUI appended context after it."""
     start = text.find("{")
     if start == -1:
@@ -239,7 +240,7 @@ def _first_json_object(text: str) -> Any:
         return None
 
 
-def _text(value: Any) -> str:
+def content_text(value: Any) -> str:
     """Content and output fields are either a string or a list of {"text": ...} parts."""
     if isinstance(value, str):
         return value
@@ -271,7 +272,7 @@ def _next(scene: dict, elements: list[dict], writer: str) -> dict:
 
 async def _change(chat_id: str, change: Callable, writer: str) -> dict:
     """Apply change(scene), which returns the new elements, under the chat's lock and save them
-    as the next version. Raises _NoChat for a chat not saved yet."""
+    as the next version. Raises ChatNotSaved for a chat not saved yet."""
 
     def apply(saved: Any, _is_new: bool) -> dict:
         scene = _valid(saved) or Scene.empty()

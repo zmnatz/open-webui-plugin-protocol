@@ -30,7 +30,7 @@ To take the screenshots on GitHub, run **Actions > screenshots > Run workflow** 
 
 `tools/screenshots/run.py` is [`owpp live`](commands/live.md) with this repository's files. It does these things:
 
-1. It starts the stack of `owpp live` (Open-WebUI v0.13.5, the `-slim` image, and aimock as its models) with `tools/screenshots/compose.yaml` layered on it. That file adds [fixed files](testing/live.md#everything-else-fixed-files) in place of a LiteLLM gateway and mcpo. It also turns **iframe Sandbox Allow Same Origin** on by default (`DEFAULT_INTERFACE_SETTINGS`). The examples with pages in the Artifacts panel need it. Nothing is kept between runs.
+1. It starts the stack of `owpp live` (Open-WebUI v0.14.0, the `-slim` image, and aimock as its models) with `tools/screenshots/compose.yaml` layered on it. That file adds [fixed files](testing/live.md#everything-else-fixed-files) in place of a LiteLLM gateway and mcpo. It also turns **iframe Sandbox Allow Same Origin** on by default (`DEFAULT_INTERFACE_SETTINGS`). The examples with pages in the Artifacts panel need it. Nothing is kept between runs.
 2. It signs up a throwaway admin (the first account is always an admin) and adds a throwaway user.
 3. It deploys `examples/plugins` with `owpp deploy`, as a plugin repository would.
 4. It runs the scripts in `tools/screenshots/shots_*.py` with pytest and Playwright. The accounts sign in on Open-WebUI's own login page. Each script does what a person would do, and saves a screenshot at each step that is worth a look.

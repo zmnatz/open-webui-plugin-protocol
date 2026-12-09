@@ -89,7 +89,7 @@ owpp is written against Open-WebUI **v0.14.0**, the one version that it pins and
 
 Known limits:
 
-- **The live suite runs on v0.14.0 only.** In place of a real model and the services that the examples call, it uses aimock and fixed files ([the live suite](testing/live.md#this-repositorys-live-suite)). You check a newer Open-WebUI, or the behaviour of a real model, by hand.
+- **The live suite runs on v0.14.0 only.** It uses aimock in place of a real model, and fixed files in place of the services that the examples call ([the live suite](testing/live.md#this-repositorys-live-suite)). You check a newer Open-WebUI, or the behaviour of a real model, by hand.
 - **The sign-in fallbacks are checked against the source, not against a live instance.** For a page opened with no session, the guard of the [routes](libraries.md#routes) library relies on two things in Open-WebUI:
     - `/api/v1/auths/signin` accepts empty credentials when trusted-header sign-in is configured. This route also needs `ENABLE_PASSWORD_AUTH` (on by default) and the trusted header.
     - Its login page obeys `?redirect=`.

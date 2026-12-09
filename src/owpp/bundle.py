@@ -60,6 +60,7 @@ from .manifest import (
     read_manifest,
     read_text,
     text_of,
+    tool_is_sandboxed,
 )
 from .meta import FunctionMeta, function_meta
 from .openwebui import MANAGED_BY
@@ -723,7 +724,7 @@ def library_code(folder: Path | str, name: str = "function") -> str:
     res = _plugin_resources(plugin)
     if name == "tool":
         tool = manifest.get("tool") if isinstance(manifest.get("tool"), dict) else {}
-        if tool.get("sandbox") is True:  # bundled alone (_sandbox_tool_code)
+        if tool_is_sandboxed(manifest):  # bundled alone (_sandbox_tool_code)
             return header
         code = link(header, tool.get("include"), folder.name, None, _tool_data(folder, tool))
         ids = {
