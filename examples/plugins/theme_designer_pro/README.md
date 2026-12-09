@@ -2,6 +2,8 @@
 
 # Theme Designer Pro
 
+> **Legacy example.** [G30 still maintains Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets). This copy only shows how to adapt a large plugin to owpp. It is too large to keep current with the original or with each Open-WebUI version, so its tests are skipped. For the current plugin, use the original.
+
 Themes the whole of Open-WebUI for every user: a palette in Open-WebUI's own grey steps, accents, gradients, animated Canvas FX backgrounds, frosted glass surfaces, pictures behind pages and on the sign-in page, and custom CSS, designed in a page of its own at `/api/v1/theme-designer`. Saves reach every open page live, and the theme is there from the first paint, the sign-in page included. With **Allow Personal Themes** on, each user designs a theme of their own that only they see.
 
 Enabling the function installs two things, and disabling it removes them:
@@ -251,7 +253,7 @@ Adapting it changed owpp, and found two things to fix there:
 
 - `owpp check theme_designer_pro` bundles it exactly as the deploy does, compiles it, lists the public mounts and the three environment variables, and checks the event names.
 - `owpp bundle theme_designer_pro out.py` writes the deployed code to read or diff.
-- `owpp test theme_designer_pro` runs `tests/` against the real Open-WebUI, in process: the designer page (`test_tdp_designer.py`), saving and serving the theme and the first-paint fragments (`test_tdp_theme.py`), personal themes and pictures (`test_tdp_personal.py`), live updates and the lifecycle (`test_tdp_live.py`), the AI Consultant (`test_tdp_consultant.py`), the Launcher (`test_tdp_launcher.py`), the shared link format (`test_tdp_shared.py`) and what it installs (`test_tdp_install.py`).
+- `owpp test theme_designer_pro` skips `tests/`, because this is a legacy example. They run against the real Open-WebUI, in process, once you delete the skip hook in `tests/conftest.py`: the designer page (`test_tdp_designer.py`), saving and serving the theme and the first-paint fragments (`test_tdp_theme.py`), personal themes and pictures (`test_tdp_personal.py`), live updates and the lifecycle (`test_tdp_live.py`), the AI Consultant (`test_tdp_consultant.py`), the Launcher (`test_tdp_launcher.py`), the shared link format (`test_tdp_shared.py`) and what it installs (`test_tdp_install.py`).
 - On a live Open-WebUI:
   - Enable the function: Workspace > Tools lists Theme Designer Pro Launcher and Workspace > Skills lists theme-designer-pro, for a user too.
   - As an admin, open `/api/v1/theme-designer`; as a user it answers 403; signed out it sends you to sign in.
