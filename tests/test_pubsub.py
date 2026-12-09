@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import gc
 import json
 import sys
 import types
@@ -235,3 +236,36 @@ async def test_the_redis_listener_stops_with_the_last_subscriber(redis):
     await settle()
     assert listener.cancelled() or listener.done()
     assert sys.modules["_plugin_pubsub"].listeners == {}
+
+
+@arun
+async def test_a_subscription_listens_from_the_call_not_from_the_first_read():
+    sub = plugin_subscribe("demo")
+    await plugin_publish("demo", "early")
+    assert await first(sub) == "early"
+    await sub.aclose()
+
+
+@arun
+async def test_async_with_ends_the_subscription():
+    async with plugin_subscribe("demo") as notices:
+        assert "demo" in sys.modules["_plugin_pubsub"].queues
+        await plugin_publish("demo", 1)
+        assert await first(notices) == 1
+    assert "demo" not in sys.modules["_plugin_pubsub"].queues
+
+
+@arun
+async def test_a_closed_subscription_stops_iterating_and_closing_twice_is_fine():
+    sub = plugin_subscribe("demo")
+    await sub.aclose()
+    await sub.aclose()
+    with pytest.raises(StopAsyncIteration):
+        await anext(sub)
+
+
+@arun
+async def test_a_subscription_that_is_dropped_leaves_the_channel():
+    plugin_subscribe("demo")  # never read, never closed
+    gc.collect()
+    assert "demo" not in sys.modules["_plugin_pubsub"].queues

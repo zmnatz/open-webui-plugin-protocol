@@ -96,33 +96,66 @@ async def _pubsub_listen(redis, channel: str) -> None:
         delay = min(delay * 2, 30)
 
 
-async def plugin_subscribe(channel: str, timeout: float = None):
-    """An async iterator of the JSON values published to the channel from now on. Leave it with
-    `break`, or by closing the iterator (a streaming response does when the client leaves), and
-    the subscription ends. With `timeout` (seconds), it yields None each time that long passes
-    with no message: use it to send a heartbeat. A message published while no one listens is
-    lost, so read the current state after you subscribe."""
-    channel = _pubsub_channel(channel)
-    state = _pubsub_state()
-    queue = _asyncio.Queue(_QUEUE_SIZE)
-    state.queues.setdefault(channel, set()).add(queue)
-    redis = _pubsub_redis()
-    if redis is not None and channel not in state.listeners:
-        state.listeners[channel] = _asyncio.create_task(_pubsub_listen(redis, channel))
-    try:
-        while True:
-            try:
-                yield await _asyncio.wait_for(queue.get(), timeout)
-            except TimeoutError:
-                yield None
-    finally:
-        queues = state.queues.get(channel, set())
-        queues.discard(queue)
+class _PubsubSubscription:
+    """What plugin_subscribe returns. It listens from its creation, so a message published after
+    that is not lost, whether or not the caller has started to read."""
+
+    def __init__(self, channel: str, timeout):
+        state = _pubsub_state()
+        self._channel, self._timeout = channel, timeout
+        self._queue = _asyncio.Queue(_QUEUE_SIZE)
+        self._open = True
+        state.queues.setdefault(channel, set()).add(self._queue)
+        redis = _pubsub_redis()
+        if redis is not None and channel not in state.listeners:
+            state.listeners[channel] = _asyncio.create_task(_pubsub_listen(redis, channel))
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self._open:
+            raise StopAsyncIteration
+        try:
+            return await _asyncio.wait_for(self._queue.get(), self._timeout)
+        except TimeoutError:
+            return None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        self._close()
+
+    async def aclose(self) -> None:
+        self._close()
+
+    def __del__(self):
+        self._close()
+
+    def _close(self) -> None:
+        """Stop listening, and stop the channel's Redis listener when no one else listens."""
+        if not self._open:
+            return
+        self._open = False
+        state = _pubsub_state()
+        queues = state.queues.get(self._channel, set())
+        queues.discard(self._queue)
         if not queues:
-            state.queues.pop(channel, None)
-            listener = state.listeners.pop(channel, None)
+            state.queues.pop(self._channel, None)
+            listener = state.listeners.pop(self._channel, None)
             if listener is not None:
                 listener.cancel()
+
+
+def plugin_subscribe(channel: str, timeout: float = None):
+    """The values published to the channel from now on, as an async iterator. Call it in async
+    code. It listens from the call. Leave it with `async with plugin_subscribe(...) as notices:`
+    or `await notices.aclose()`; a streaming response that ends does the first for you. With
+    `timeout` (seconds), the iterator yields None each time that long passes with no message: use
+    it to send a heartbeat or to look at the state on your own. A message published before the
+    call is lost, so read the current state after you subscribe."""
+    return _PubsubSubscription(_pubsub_channel(channel), timeout)
 
 
 # end plugin pubsub library
