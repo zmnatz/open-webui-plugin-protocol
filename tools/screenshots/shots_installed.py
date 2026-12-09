@@ -9,7 +9,7 @@ from conftest import URL
 def test_the_deployed_functions(admin, shot):
     """By hand: after `owpp deploy`, open Admin Panel > Functions. Every plugin is there, on,
     with the note that edits are overwritten by the next deploy."""
-    admin.goto(f"{URL}/admin/functions")
+    admin.goto(f"{URL}/settings/admin/functions")
     admin.get_by_text("Stale Data Dashboard").wait_for()
     shot(
         admin,
@@ -73,8 +73,7 @@ def test_disabling_the_function_removes_them(admin, api, shot):
 def test_the_tool_servers_mcpo_sync_wrote(admin, shot):
     """By hand: open Admin Settings > Integrations. Under External Tool Servers, one entry per
     mcpo server, named as config.yaml says (time is "Clock")."""
-    admin.goto(f"{URL}/admin/settings")
-    admin.get_by_text("Integrations", exact=True).click()
+    admin.goto(f"{URL}/settings/admin/integrations")
     admin.get_by_text("Clock").wait_for()
     shot(
         admin,
