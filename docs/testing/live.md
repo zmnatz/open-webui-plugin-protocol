@@ -206,6 +206,8 @@ uv run python tools/screenshots/run.py --live --sandbox -- -k "chat_page"
 | `test_the_chat_page_makes_every_drawing_call_the_model_asks_for` | In the browser, one reply reads, changes, replaces and deletes in the drawing. The model reads the real result of each call before it asks for the next. |
 | `test_the_open_editor_shows_the_drawing_after_the_models_changes` | In the browser, the editor opens in the Artifacts panel. After the model's changes in a later reply, the editor's poll shows the new drawing. |
 
+The four `theme_designer_pro` tests are skipped, because that plugin is a [legacy example](../examples/index.md).
+
 To add a test:
 
 1. Use [the fixtures](#the-fixtures).

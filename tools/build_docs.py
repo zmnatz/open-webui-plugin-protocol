@@ -320,6 +320,10 @@ def main(argv: list[str] | None = None) -> int:
 # ---- examples overview -----------------------------------------------------------------
 
 
+# Examples that work and are tested, but that owpp does not adapt to each new Open-WebUI version.
+LEGACY = frozenset({"theme_designer_pro"})
+
+
 def _upstream_sourced(plugin: Path) -> bool:
     manifest = yaml.safe_load((plugin / "plugin.yaml").read_text()) or {}
     if manifest.get("source"):
@@ -343,8 +347,10 @@ def _example_rows(plugins: list[Path]) -> list[str]:
 
 
 def _examples_index() -> str:
-    mine = [p for p in _plugins() if not _upstream_sourced(p)]
-    upstream = [p for p in _plugins() if _upstream_sourced(p)]
+    current = [p for p in _plugins() if p.name not in LEGACY]
+    mine = [p for p in current if not _upstream_sourced(p)]
+    upstream = [p for p in current if _upstream_sourced(p)]
+    legacy = [p for p in _plugins() if p.name in LEGACY]
     header = [
         "# Example plugins",
         "",
@@ -355,7 +361,8 @@ def _examples_index() -> str:
         "",
         "They split into two groups: the ones written here, and the ones sourced from upstream "
         "(adapted or taken whole from another repository, and credited in each plugin's README "
-        "and in [NOTICE.md](NOTICE.md)).",
+        "and in [NOTICE.md](NOTICE.md)). A third group, legacy, holds the examples that owpp "
+        "no longer keeps current.",
         "",
     ]
     out = list(header)
@@ -373,6 +380,22 @@ def _examples_index() -> str:
         *_example_rows(upstream),
         "",
     ]
+    if legacy:
+        out += [
+            "## Legacy",
+            "",
+            "A legacy example shows how to adapt an upstream plugin to owpp. The upstream "
+            "plugin is still maintained by its author. For the current plugin, use the upstream "
+            "one. owpp does not keep the example current with the upstream plugin or with each "
+            "Open-WebUI version. It changes the example only when it stops working. Its tests, "
+            "live tests and screenshot script stay in the repository as examples, and a run "
+            "skips them.",
+            "",
+            "| Plugin | What it does | Tests |",
+            "| --- | --- | --- |",
+            *_example_rows(legacy),
+            "",
+        ]
     return "\n".join(out)
 
 

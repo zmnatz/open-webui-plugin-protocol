@@ -3,10 +3,13 @@ name: screenshots
 # its stack with tools/screenshots/compose.yaml layered on it, deploys examples/plugins, follows the plugins' By hand steps in
 # Chromium. It uploads docs/screenshots/ as an artifact to review and commit. Runs on each push to
 # develop (CI's dev build) and by hand (Actions > screenshots > Run workflow, e.g. on a release
-# branch). Heavy (Docker images, a browser), so never on pull requests.
+# branch). Heavy (Docker images, a browser), so on a pull request only when it changes the pinned
+# Open-WebUI version (src/owpp/testing/pin.py, which tools/sync_open_webui.py writes).
 on:
   push:
     branches: [develop]
+  pull_request:
+    paths: [src/owpp/testing/pin.py]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,3 +28,9 @@ jobs:
         with:
           name: screenshots
           path: docs/screenshots/
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failures
+          path: tools/screenshots/failures/
+          if-no-files-found: ignore
