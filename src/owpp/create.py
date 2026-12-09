@@ -814,7 +814,7 @@ def render_manifest(spec: PluginSpec) -> str:
         else:
             out.append(
                 Comment(
-                    "include: [routes]   # libraries: core, routes, jobs, events, chat_data, shared_assets, live_reload"
+                    "include: [routes]   # libraries: core, routes, jobs, events, chat_data, pubsub, shared_assets, live_reload"
                 )
             )
     if spec.sync:

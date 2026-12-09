@@ -305,6 +305,36 @@ def test_a_shape_the_model_changed_or_removed_since_keeps_the_models_state(owui,
     assert reply["elements"] == [note]
 
 
+def test_a_label_of_a_shape_the_model_removed_since_is_removed_with_it(owui, ada, chat, model):
+    """The editor turns a shape's label into a text element of its own, with an id that the model
+    never saw, and saves it. When the model removes the shape meanwhile, the save does not bring
+    the label back as a text with no shape.
+
+    By hand: ask the model to draw a box with a label, and then, at once, to delete the box. When
+    the editor has saved the converted drawing in between, the label goes with the box: the
+    drawing is empty, not a lone text.
+    """
+    token = token_for(owui, ada, chat)
+    model.call("delete_excalidraw_elements", ids=["a"])
+    label = {"type": "text", "id": "t", "containerId": "a", "x": 0, "y": 0, "text": "Label"}
+    reply = save(owui, chat, token, [RECT, label], base=1)  # still made from version 1
+    assert reply["elements"] == [] and owui.chat(chat).meta["excalidraw"]["elements"] == []
+
+
+def test_a_label_of_a_shape_that_is_kept_stays(owui, ada, chat, model):
+    """A label whose shape is in the drawing is kept by a save from an older version.
+
+    By hand: draw a box with a label in the editor while the model adds a circle: the box, its
+    label and the circle are all there after a reload.
+    """
+    token = token_for(owui, ada, chat)
+    circle = {"type": "ellipse", "id": "c", "x": 0, "y": 0}
+    model.call("upsert_excalidraw_elements", elements=[circle])
+    label = {"type": "text", "id": "t", "containerId": "a", "x": 0, "y": 0, "text": "Label"}
+    reply = save(owui, chat, token, [RECT, label], base=1)
+    assert reply["elements"] == [RECT, label, circle]
+
+
 def test_a_save_from_the_current_version_replaces_the_drawing(owui, ada, chat):
     """A save made from the version the server has replaces the drawing, including elements the
     user removed. A save that names no version, from an editor opened before this plugin

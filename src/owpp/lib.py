@@ -60,6 +60,10 @@ from .runtime.lib.plugin_managed import (  # managed
     ManagedPlan,
     managed_plan,
 )
+from .runtime.lib.plugin_pubsub import (  # pubsub
+    plugin_publish,
+    plugin_subscribe,
+)
 from .runtime.lib.plugin_routes import (  # routes
     PluginAdmin,
     PluginUser,
@@ -193,6 +197,7 @@ __all__ = [
     "plugin_guard",
     "plugin_is_active",
     "plugin_mount",
+    "plugin_publish",
     "plugin_require_active",
     "plugin_spawn",
     "plugin_static_ensure",
@@ -200,6 +205,7 @@ __all__ = [
     "plugin_static_serve",
     "plugin_stop_jobs",
     "plugin_stored_valves",
+    "plugin_subscribe",
     "plugin_sync_markers",
     "plugin_template_bytes",
     "plugin_template_files",

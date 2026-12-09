@@ -343,6 +343,8 @@ LIBRARIES: tuple[Library, ...] = (
         write=_write_jobs,
     ),
     Library("chat_data", "plugin_chat_data", "end plugin chat data library"),
+    # Tell the open pages of a plugin that something changed, across workers with Redis.
+    Library("pubsub", "plugin_pubsub", "end plugin pubsub library", ("core",)),
     # A `sandbox: true` tool's calls, which the function makes with the real tool.py.
     Library(
         "tool_calls",
