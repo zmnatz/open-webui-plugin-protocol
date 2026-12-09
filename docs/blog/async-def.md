@@ -27,7 +27,7 @@ Caution: a method that blocks (a network call, `time.sleep`) blocks Open-WebUI's
 
 **owpp 0.9.2: a new check.** `owpp check` gives a warning for each entry point that is `def`. `--strict` makes the warning a failure. For a plugin with a `source:`, the check gives a note, and the note never makes the check fail. Upstream code is not yours to correct, but you must know that Open-WebUI can refuse it ([async def](../commands/check.md#async-def)).
 
-`owpp test` cannot find this problem. Its harness runs Open-WebUI v0.14.0, which still accepts `def` entry points. Thus `owpp check` is the place for this check.
+`owpp test` cannot find this problem. Its harness runs the pinned Open-WebUI, which still accepts `def` entry points. Thus `owpp check` is the place for this check.
 
 **owpp 0.9.2: `owpp create`.** A new pipe's `pipes` method is `async def`.
 

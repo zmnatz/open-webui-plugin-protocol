@@ -66,6 +66,6 @@ jobs:
 
 Pin the same owpp version as in the other workflows.
 
-The Open-WebUI image is the `-slim` one (`ghcr.io/open-webui/open-webui:v0.14.0-slim`). It does not include the ML models of the full image, which a test does not need. The images are about 290 MB in total.
+The Open-WebUI image is the `-slim` one (`ghcr.io/open-webui/open-webui:<version>-slim`). It does not include the ML models of the full image, which a test does not need. The images are about 290 MB in total.
 
 This repository's [live suite](live.md#this-repositorys-live-suite) runs in the same way. It takes about as long as the unit tests, because `actions/cache` keeps the images between runs. The cache key comes from the compose files (`.github/workflows/live.yml`).

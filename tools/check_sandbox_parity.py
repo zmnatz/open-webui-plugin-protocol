@@ -3,7 +3,7 @@
     uv run python tools/check_sandbox_parity.py /path/to/open-webui
 
 `owpp.sandbox.sandbox_problem` is a port of `load_sandboxed_tool` (backend/open_webui/utils/
-tool_sandbox.py in Open-WebUI's development branch; open_webui/utils/ in the 0.14.0 release). This script loads that file unchanged, with
+tool_sandbox.py in Open-WebUI's development branch; open_webui/utils/ in a release wheel). This script loads that file unchanged, with
 only the modules it imports stubbed, and runs both on the tools of tests/test_sandbox.py, the
 tools of the example plugins and some edge cases. It also compares the `pydantic-monty` that
 Open-WebUI pins with the one owpp runs. It prints each difference and exits 1 when there is one.
