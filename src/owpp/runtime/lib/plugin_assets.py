@@ -131,12 +131,12 @@ class PluginAssets(PluginEvents):
 
     # Without live_reload (which tracks this itself), the fragments follow this function's
     # own enable and disable events.
-    @on("function.disable_started", own=True)
+    @on("function.disabling", own=True)
     def _assets_switch_off(self):
         if "reload_active" not in globals():
             _asset_state["active"] = False
 
-    @on("function.enable_started", own=True)
+    @on("function.enabling", own=True)
     def _assets_switch_on(self):
         if "reload_active" not in globals():
             _asset_state["active"] = True

@@ -1,5 +1,5 @@
 # What this repository's examples need on top of the Open-WebUI `owpp live` starts (src/owpp/live/
-# compose.yaml: Open-WebUI v0.13.5-slim and aimock). `tools/screenshots/run.py` layers this file on
+# compose.yaml: the pinned Open-WebUI `-slim` image and aimock). `tools/screenshots/run.py` layers this file on
 # it for the screenshots and the live suite. See docs/screenshots.md and docs/testing/live.md.
 #
 # This file names no Open-WebUI image: owpp's compose file pins it. Two variables of the person

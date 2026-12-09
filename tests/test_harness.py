@@ -1,6 +1,6 @@
 """The test harness itself (owpp.testing.Harness): the parts plugins written elsewhere rely on,
 beyond what the example plugins' own tests already exercise, and where owpp's copies of Open-WebUI
-behaviour (the deploy adapter's fake, replace_imports) are checked against the real one."""
+behaviour (the deploy adapter's fake, upgrade_source) are checked against the real one."""
 
 from __future__ import annotations
 
@@ -212,7 +212,7 @@ def test_the_owui_fixture_gives_every_harness_the_sessions_sources(open_webui_st
 def test_an_event_can_be_about_something_other_than_a_function(tmp_path):
     """Open-WebUI sends events about users and models too (`user.deleted`, `model.updated`), with
     that thing as the subject. `emit` takes the subject itself for those; a plain id is still a
-    function. A function switched off gets no events, but for its own `enable_started`."""
+    function. A function switched off gets no events, but for its own `enabling`."""
     folder = plugin_folder(
         tmp_path,
         """
@@ -230,8 +230,8 @@ def test_an_event_can_be_about_something_other_than_a_function(tmp_path):
         seen.clear()
         owui.emit("user.deleted", {"type": "user", "id": "u1"})  # switched off: not sent
         assert seen == []
-        owui.enable("demo")  # Open-WebUI sends it function.enable_started first
-        assert seen[0] == ("function.enable_started", {"type": "function", "id": "demo"})
+        owui.enable("demo")  # Open-WebUI sends it function.enabling first
+        assert seen[0] == ("function.enabling", {"type": "function", "id": "demo"})
         owui.emit("user.deleted", {"type": "user", "id": "u1"})
         assert seen[-1] == ("user.deleted", {"type": "user", "id": "u1"})
 
@@ -440,14 +440,16 @@ def test_a_filters_request_hook_runs_as_open_webui_runs_it(tmp_path):
     assert body["seen"] == ["plain", "c1"]
 
 
-def test_owpps_replace_imports_is_open_webuis():
+def test_owpps_upgrade_source_is_open_webuis():
     """The deploy adapter's fake rewrites imports with owpp's copy of Open-WebUI's
-    `replace_imports`: it gives what the real one gives."""
-    from owpp.openwebui import replace_imports
+    `upgrade_source`: it gives what the real one gives."""
+    from owpp.openwebui import upgrade_source
 
     with Harness():
-        from open_webui.utils.plugin import replace_imports as real  # noqa: PLC0415
+        from open_webui.utils.plugin import upgrade_source as real  # noqa: PLC0415
 
         code = "from utils.a import b\nfrom apps.c import d\nfrom main import e\nfrom config import f\n"
-        assert replace_imports(code) == real(code)
-        assert replace_imports(real(code)) == real(code)
+        assert upgrade_source(code) == real(code)
+        assert upgrade_source(real(code)) == real(code)
+        code2 = "class Filter:\n    def inlet(self, body):\n        return body\n"
+        assert upgrade_source(code2) == real(code2)

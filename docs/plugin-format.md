@@ -22,32 +22,32 @@ The **function id** is the name of the folder, or the name of the file without `
 
 ## `plugin.yaml`
 
-A tool or skills need a `function:` section, because the function is their parent. All other sections are optional. The current protocol version is `0.7`.
+A tool or skills need a `function:` section, because the function is their parent. All other sections are optional. The current protocol version is `0.10`.
 
 At the top level of `plugin.yaml`, owpp accepts only the keys that this page describes. Any other key is an error, so a typing mistake cannot hide a setting. If the key is close to a known one, the error suggests it. owpp ignores keys that start with `x-`.
 
 ### `protocol:`
 
 ```yaml
-protocol: "0.7"   # the version of the plugin format this manifest was written for
+protocol: "0.10"   # the version of the plugin format this manifest was written for
 ```
 
 The value is a quoted major.minor string that follows owpp's major.minor version. A release moves the protocol version when it does one of these:
 
 - changes what a manifest key means;
 - removes a key;
-- changes how you must write the plugin's code (0.5: every file imports what it uses).
+- changes how you must write the plugin's code (0.5: every file imports what it uses; 0.10: some events have new names).
 
-owpp 0.7 also moved it, to match the release. 0.7 changes no key, so a 0.5 manifest means the same in 0.7. There is no 0.4 or 0.6: those releases did not change the version.
+owpp 0.7 also moved it, to match the release. 0.7 changes no key, so a 0.5 manifest means the same in 0.7. There is no 0.4 or 0.6: those releases did not change the version. 0.8 and 0.9 did not change it either.
 
-`owpp init`, `owpp create` and the examples in this repository use `protocol: "0.7"`. It is only a manifest key: unlike the keys of `function:`, owpp does not copy it into the deployed header.
+`owpp init`, `owpp create` and the examples in this repository use `protocol: "0.10"`. It is only a manifest key: unlike the keys of `function:`, owpp does not copy it into the deployed header.
 
 - **Write the quotes.** owpp refuses an unquoted `0.5`, which is a YAML number. It also refuses a patch version such as `"0.5.0"`.
 - owpp refuses a version that is **newer** than its own, because the keys can mean something else. Upgrade owpp first.
 - owpp accepts an **older** version. `owpp check` prints a note that points to the migration.
 - A manifest with **no key** is a 0.1 plugin, from before the key existed. `owpp check` warns about it, and `owpp check --strict` fails.
 
-[`owpp migrate`](commands/migrate.md) brings old plugins up to 0.7, one version step at a time ([upgrading owpp](upgrading.md)):
+[`owpp migrate`](commands/migrate.md) brings old plugins up to 0.10, one version step at a time ([upgrading owpp](upgrading.md)):
 
 | Step | What it does |
 | --- | --- |
@@ -55,6 +55,7 @@ owpp 0.7 also moved it, to match the release. 0.7 changes no key, so a 0.5 manif
 | 0.2 -> 0.3 | Changes `source: track:` into `branch:` or `tag:`. |
 | 0.3 -> 0.5 | Adds the imports that each file now needs. |
 | 0.5 -> 0.7 | Changes only the version. |
+| 0.7 -> 0.10 | Renames the events that Open-WebUI renamed ([upgrading](upgrading.md#09-010)). |
 
 ### `function:`
 
@@ -87,7 +88,7 @@ A function has one type. owpp finds it as Open-WebUI does, from the class at the
 | --- | --- | --- | --- |
 | **filter** | On every chat completion (`inlet`/`outlet`/`stream`), for its attached models, or for all models when global. It can be a user toggle (`self.toggle = True`). | yes | Change the request or reply, add artifacts, attach files |
 | **action** | A button under a message | yes | User-triggered operations |
-| **event** | On Open-WebUI lifecycle events (`system.startup.completed`, `function.enable_started`, `function.valves_updated`, ...), not tied to a chat | **no** | Sync jobs, schedulers, routes, dashboards |
+| **event** | On Open-WebUI lifecycle events (`system.startup.completed`, `function.enabling`, `function.valves_updated`, ...), not tied to a chat | **no** | Sync jobs, schedulers, routes, dashboards |
 | **pipe** | Appears as a model | no | Custom model backends |
 
 ### `tool:`
@@ -199,7 +200,7 @@ These keys never change what a normal deploy writes: only `ref` does. [`owpp dep
 If the folder at `path` is an owpp plugin (it has a `plugin.yaml`, like the [examples](../examples/plugins)), you can take all of it. Set `plugin: true`:
 
 ```yaml
-protocol: "0.7"
+protocol: "0.10"
 source:
   git: https://github.com/zmnatz/open-webui-plugin-protocol.git
   path: examples/plugins/excalidraw
@@ -321,7 +322,7 @@ The key is optional, and it needs an `assets/` folder. The folder turns on the [
 ## Example: a function with a tool and a page
 
 ```yaml
-protocol: "0.7"
+protocol: "0.10"
 function:
   title: Excalidraw
   author: you

@@ -758,6 +758,61 @@ class TestIframeRequirementWarning:
         assert "POST /api/v1/functions/create" in m.calls
 
 
+class TestTheEventsNeedANewEnoughOpenWebUI:
+    """A function that listens for an event Open-WebUI 0.14.0 renamed never hears it on an older
+    Open-WebUI, so the deploy refuses it (against the fake, which says its own version)."""
+
+    LISTENS = (
+        "from owpp.lib import PluginEvents, on\n\n\nclass Event(PluginEvents):\n"
+        '    @on("function.enabling")\n    async def h(self):\n        pass\n'
+    )
+
+    def make(self, functions_dir, code=None):
+        return functions_dir(
+            {
+                "demo/plugin.yaml": "function:\n  title: Demo\ninclude: [events]\n",
+                "demo/function.py": code or self.LISTENS,
+            }
+        )
+
+    def test_an_older_open_webui_is_refused_and_nothing_is_written(
+        self, open_webui, functions_dir, capsys
+    ):
+        m = open_webui(version="0.13.5")
+        assert run_deploy(*m.options(self.make(functions_dir)), env={}) == 1
+        err = capsys.readouterr().err
+        assert "Open-WebUI 0.13.5 never sends the events" in err
+        assert "`demo` (function.enabling)" in err and "owpp 0.9" in err
+        assert CREATE not in m.calls
+
+    def test_a_dry_run_refuses_too(self, open_webui, functions_dir, capsys):
+        m = open_webui(version="0.13.5")
+        assert run_deploy(*m.options(self.make(functions_dir), dry_run=True), env={}) == 1
+        assert "never sends the events" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("version", ["0.14.0", "0.14.1", "0.15.0", "1.0.0"])
+    def test_the_release_that_sends_the_new_names_and_newer_ones_deploy(
+        self, open_webui, functions_dir, version
+    ):
+        m = open_webui(version=version)
+        assert run_deploy(*m.options(self.make(functions_dir)), env={}) == 0
+        assert CREATE in m.calls
+
+    def test_a_function_that_listens_for_no_renamed_event_deploys_to_an_older_one(
+        self, open_webui, functions_dir
+    ):
+        m = open_webui(version="0.13.5")
+        assert run_deploy(*m.options(functions_dir({"demo.py": FILTER})), env={}) == 0
+        assert CREATE in m.calls and "GET /api/version" not in m.calls
+
+    def test_an_instance_that_does_not_say_its_version_is_not_refused(
+        self, open_webui, functions_dir
+    ):
+        m = open_webui(version=None)
+        assert run_deploy(*m.options(self.make(functions_dir)), env={}) == 0
+        assert CREATE in m.calls
+
+
 class TestWhoOwnsSources:
     """Whoever makes a Sources closes it: a deploy is given one and leaves it open."""
 

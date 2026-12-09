@@ -32,7 +32,7 @@ The command starts these two services, called the **stack**:
 
 | Service | Is |
 | --- | --- |
-| `open-webui` | Open-WebUI v0.13.5 (the version that the protocol targets) as the `-slim` image, on `127.0.0.1:3000`. Its only models are aimock's. Every user can use every model (`BYPASS_MODEL_ACCESS_CONTROL`), so the user account can chat without a grant. It downloads nothing at startup (`OFFLINE_MODE`). |
+| `open-webui` | Open-WebUI (the version that the protocol targets) as the `-slim` image, on `127.0.0.1:3000`. Its only models are aimock's. Every user can use every model (`BYPASS_MODEL_ACCESS_CONTROL`), so the user account can chat without a grant. It downloads nothing at startup (`OFFLINE_MODE`). |
 | `aimock` | [aimock](https://github.com/CopilotKit/aimock) 1.48.1 on `127.0.0.1:4010`. It answers from the fixtures of the repository. Without them, it uses owpp's, which give one model, `owpp-live-model`, with a fixed chat reply. |
 
 The compose project is `owpp-live`, so a machine runs only one stack at a time. The stack has no volumes. When it stops, its data and accounts are gone.

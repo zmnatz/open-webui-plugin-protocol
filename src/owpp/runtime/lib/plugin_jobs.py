@@ -233,7 +233,7 @@ class PluginScheduledSync(PluginEvents):
             **kwargs,
         )
 
-    @on("system.startup.completed", "function.enable_started", "function.valves_updated", own=True)
+    @on("system.startup.completed", "function.enabling", "function.valves_updated", own=True)
     async def _sync_on_lifecycle(self):
         """Open-WebUI started, or this function was enabled or had its valves saved."""
         await self.sync()

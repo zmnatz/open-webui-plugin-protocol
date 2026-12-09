@@ -1,4 +1,4 @@
-protocol: "0.7"
+protocol: "0.10"
 function:
   title: Dynamic Vision Router
   author: open-webui, atgehrhardt

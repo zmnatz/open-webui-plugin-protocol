@@ -71,7 +71,7 @@ Newer Open-WebUI changes most `def` methods to `async def` when it loads the plu
 
 A `def` method that blocks (a network call, `time.sleep`) blocks Open-WebUI's event loop when it becomes `async def`. Move the blocking call into `await asyncio.to_thread(...)`.
 
-`owpp test` cannot find this problem. Its harness runs Open-WebUI v0.13.5, which still accepts `def` methods.
+`owpp test` cannot find a problem like this: it loads with a sandbox off and runs the upgrade automatically, so a `def` entry point is rewritten to `async def` before it loads. It is refused only when it cannot be rewritten (decorated, or called as `self.name()`). `owpp check` is the place for this check.
 
 ## Tool sandbox
 

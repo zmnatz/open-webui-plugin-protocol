@@ -1,4 +1,4 @@
-protocol: "0.7"
+protocol: "0.10"
 include: [json_fetch]
 function:
   title: mcpo Sync

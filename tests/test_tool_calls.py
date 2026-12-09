@@ -65,7 +65,7 @@ def tally_plugin(root: Path) -> Path:
     write_tree(
         root,
         {
-            "tally/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Tally, global: true}\n'
+            "tally/plugin.yaml": 'protocol: "0.10"\nfunction: {title: Tally, global: true}\n'
             "tool: {id: tally, title: Tally, access: public, sandbox: true, include: [chat_data]}\n",
             "tally/function.py": "from owpp.lib import PluginToolCalls\n\n\n"
             "class Filter(PluginToolCalls):\n    pass\n",

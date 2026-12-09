@@ -1,4 +1,4 @@
-protocol: "0.7"
+protocol: "0.10"
 function:
   title: Page Banners
   author: zmnatz

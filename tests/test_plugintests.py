@@ -22,7 +22,7 @@ def repository() -> FakeRepo:
     return FakeRepo(
         GIT,
         {
-            "viz/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Viz}\n',
+            "viz/plugin.yaml": 'protocol: "0.10"\nfunction: {title: Viz}\n',
             "viz/function.py": "class Event:\n    pass\n",
             "viz/tests/test_viz.py": "",
         },
@@ -36,10 +36,10 @@ def plugins(tmp_path):
     return write_tree(
         tmp_path,
         {
-            "here/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Here}\n',
+            "here/plugin.yaml": 'protocol: "0.10"\nfunction: {title: Here}\n',
             "here/tests/test_here.py": "",
-            "bare/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Bare}\n',
-            "viz/plugin.yaml": f'protocol: "0.7"\nsource: {{git: "{GIT}", ref: {SHA}, path: viz, plugin: true}}\n',
+            "bare/plugin.yaml": 'protocol: "0.10"\nfunction: {title: Bare}\n',
+            "viz/plugin.yaml": f'protocol: "0.10"\nsource: {{git: "{GIT}", ref: {SHA}, path: viz, plugin: true}}\n',
         },
     )
 

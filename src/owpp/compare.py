@@ -15,7 +15,7 @@ from typing import Literal
 
 from .bundle import parse_skill
 from .embedding import runtime_data, without_runtime_data
-from .openwebui import replace_imports
+from .openwebui import upgrade_source
 from .versioning import is_older, version_of
 
 Kind = Literal["function", "tool", "skill"]
@@ -50,8 +50,8 @@ class Comparison:
 
 def compare(old: str | None, new: str) -> Comparison:
     """`old` is None when there is no copy yet: every part of `new` is then new."""
-    a = None if old is None else _norm(replace_imports(old))
-    b = _norm(replace_imports(new))
+    a = None if old is None else _norm(upgrade_source(old))
+    b = _norm(upgrade_source(new))
     function_status = (
         "new" if a is None else "unchanged" if _own_code(a) == _own_code(b) else "changed"
     )
