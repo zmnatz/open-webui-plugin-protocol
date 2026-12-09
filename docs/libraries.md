@@ -357,7 +357,7 @@ These limits apply:
 
 - **Native function calling only.** In Open-WebUI's legacy (prompt-based) function calling, tool results do not go through the `request` hook.
 - **No HTML results.** Open-WebUI makes an embed from a tool's `HTMLResponse` before the `request` hook runs. The stub's answer gives no embed, and the library keeps only the text.
-- **A guided regeneration or Continue can make a stopped call.** Open-WebUI puts the earlier reply after the last user message. A call in it that Stop interrupted is then current, so the hook makes it.
+- **A guided regeneration does not make a stopped call.** Open-WebUI puts the earlier reply after the last user message, then the new instruction after it. A call in that reply is a call of an earlier reply, so the model reads that it was not applied.
 - **During the reply**, the tool-call display shows the stub's answer until the outlet saves the real result. After Stop, it keeps showing it.
 
 Test a plugin with a `sandbox: true` tool with [`Talk`](testing/harness.md#a-chat-that-calls-a-tool).

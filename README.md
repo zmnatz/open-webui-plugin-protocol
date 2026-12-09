@@ -118,7 +118,7 @@ The ones sourced from upstream (adapted or taken whole from another repository, 
 
 ## Status
 
-0.9.3, written against Open-WebUI v0.13.5, the one version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI v0.13.5, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI v0.13.5 ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
+0.9.3, written against Open-WebUI v0.14.0, the one version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI v0.14.0, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples are checked on a real Open-WebUI v0.14.0 on every change, by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). The screenshots were taken on v0.13.5 ([screenshots](docs/screenshots.md)). See [status and limits](docs/README.md#status-and-limits).
 
 ## Development
 
