@@ -1,7 +1,7 @@
 {
-  "open_webui": "0.13.5",
-  "taken": "2026-12-05",
-  "commit": "118c3f6",
+  "open_webui": "0.14.0",
+  "taken": "2026-12-09",
+  "commit": "9394ccf",
   "shots": [
     {
       "file": "clear_thinking_tags/with.png",

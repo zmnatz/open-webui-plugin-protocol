@@ -2,7 +2,7 @@
 
 # Theme Designer Pro
 
-> **Legacy example.** [G30 still maintains Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets). This copy only shows how to adapt a large plugin to owpp. It is too large to keep current with the original or with each Open-WebUI version, so its tests are skipped. For the current plugin, use the original.
+> **Legacy example.** [G30 still maintains Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets). This copy only shows how to adapt a large plugin to owpp. It is too large to keep current with the original or with each Open-WebUI version, so its tests are skipped. Its screenshots were taken on Open-WebUI v0.13.5. For the current plugin, use the original.
 
 Themes the whole of Open-WebUI for every user: a palette in Open-WebUI's own grey steps, accents, gradients, animated Canvas FX backgrounds, frosted glass surfaces, pictures behind pages and on the sign-in page, and custom CSS, designed in a page of its own at `/api/v1/theme-designer`. Saves reach every open page live, and the theme is there from the first paint, the sign-in page included. With **Allow Personal Themes** on, each user designs a theme of their own that only they see.
 
