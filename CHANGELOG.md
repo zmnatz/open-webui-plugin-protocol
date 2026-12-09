@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2026-12-09)
 
 **Open-WebUI v0.14.0, and an Excalidraw that listens.** owpp now pins and tests Open-WebUI v0.14.0, which renamed 15 lifecycle events. A function that listens for an old name never hears the event. So the protocol moves to 0.10, and `owpp migrate` renames the events in your code ([upgrading](docs/upgrading.md#09-010)). Excalidraw 3.4.0 no longer polls: its editor listens to server-sent events, which a new `pubsub` library carries across workers and replicas. Theme Designer Pro is now a legacy example.
 

@@ -35,9 +35,9 @@ For when to run the command, and for the other steps of an upgrade, see [upgradi
 ## Examples
 
 ```sh
-uvx owpp@0.9.3 migrate --dry-run
-uvx owpp@0.9.3 migrate
-uvx owpp@0.9.3 migrate hello
+uvx owpp@0.10.0 migrate --dry-run
+uvx owpp@0.10.0 migrate
+uvx owpp@0.10.0 migrate hello
 ```
 
 ## Related
