@@ -360,6 +360,25 @@ class TestTheEventsAreRenamedIn0_10:
         assert 'OLD = "function.enabling"' in text
         assert text.count("function.enabling") == 3  # the handler, OLD and the call
 
+    def test_every_event_that_open_webui_renamed_is_renamed(self, tmp_path):
+        from owpp.events import LEGACY_EVENTS
+
+        names = ", ".join(repr(old) for old in LEGACY_EVENTS)
+        code = (
+            f"class Event(PluginEvents):\n    @on({names})\n    async def h(self):\n        pass\n"
+        )
+        write_tree(
+            tmp_path,
+            {
+                "p/plugin.yaml": V07,
+                "p/function.py": "from owpp.lib import PluginEvents, on\n" + code,
+            },
+        )
+        run(tmp_path)
+        text = (tmp_path / "p" / "function.py").read_text()
+        assert all(new in text for new in LEGACY_EVENTS.values())
+        assert not any(f"'{old}'" in text for old in LEGACY_EVENTS)
+
     def test_a_comment_and_a_longer_text_are_left_alone(self, tmp_path):
         _, _, text = self.migrated(tmp_path)
         assert "# function.enable_started was the old name" in text

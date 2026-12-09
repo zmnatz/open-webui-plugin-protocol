@@ -9,14 +9,27 @@ import ast
 import difflib
 import re
 
-# Open-WebUI renamed the enable/disable lifecycle events in 0.14.0; the old names never
-# fire, so a plugin written before it is refused with a suggestion of the new name.
+# Events Open-WebUI renamed (its own table, LEGACY_EVENT_NAMES in open_webui/events.py, as of
+# 0.14.0). The old names never fire, so a plugin that names one is refused with the new name.
 LEGACY_EVENTS = {
+    "config.terminal_servers.updated": "config.machines.updated",
+    "auth.signup": "auth.signed_up",
+    "auth.login": "auth.logged_in",
+    "auth.logout": "auth.logged_out",
+    "chat.finished": "chat.response_completed",
+    "chat.failed": "chat.response_failed",
+    "chat.deleted_all": "chat.all_deleted",
+    "channel.message": "channel.message_posted",
+    "file.deleted_all": "file.all_deleted",
     "function.enable_started": "function.enabling",
     "function.disable_started": "function.disabling",
+    "calendar.alert": "calendar.alert_triggered",
+    "feedback.deleted_all": "feedback.all_deleted",
+    "notification.test": "notification.test_sent",
+    "notification.manual": "notification.sent",
 }
 
-KNOWN_EVENTS = (
+_LISTED = (
     "system.startup.completed",
     "function.enabling",
     "function.disabling",
@@ -28,7 +41,12 @@ KNOWN_EVENTS = (
     "tool.deleted",
     "chat.created",
     "config.banners.updated",
+    # Real events whose names are close to a renamed one: not to be taken for its typo.
+    "chat.deleted",
+    "file.deleted",
+    "feedback.deleted",
 )
+KNOWN_EVENTS = tuple(dict.fromkeys((*_LISTED, *LEGACY_EVENTS.values())))
 
 _SHAPE = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 
@@ -42,7 +60,9 @@ def problem_with(name: str) -> str | None:
     if name in KNOWN_EVENTS:
         return None
     if name in LEGACY_EVENTS:
-        return f"{name!r} never fires: it was renamed in Open-WebUI 0.14.0 — did you mean {LEGACY_EVENTS[name]!r}?"
+        return (
+            f"{name!r} never fires: Open-WebUI renamed it — did you mean {LEGACY_EVENTS[name]!r}?"
+        )
     close = difflib.get_close_matches(name, KNOWN_EVENTS, n=1, cutoff=0.85)
     if close:
         return f"{name!r} never fires: did you mean {close[0]!r}?"

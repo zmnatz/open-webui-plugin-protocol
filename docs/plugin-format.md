@@ -36,7 +36,7 @@ The value is a quoted major.minor string that follows owpp's major.minor version
 
 - changes what a manifest key means;
 - removes a key;
-- changes how you must write the plugin's code (0.5: every file imports what it uses; 0.10: two lifecycle events have new names).
+- changes how you must write the plugin's code (0.5: every file imports what it uses; 0.10: some events have new names).
 
 owpp 0.7 also moved it, to match the release. 0.7 changes no key, so a 0.5 manifest means the same in 0.7. There is no 0.4 or 0.6: those releases did not change the version. 0.8 and 0.9 did not change it either.
 
@@ -55,7 +55,7 @@ owpp 0.7 also moved it, to match the release. 0.7 changes no key, so a 0.5 manif
 | 0.2 -> 0.3 | Changes `source: track:` into `branch:` or `tag:`. |
 | 0.3 -> 0.5 | Adds the imports that each file now needs. |
 | 0.5 -> 0.7 | Changes only the version. |
-| 0.7 -> 0.10 | Renames the two lifecycle events that Open-WebUI 0.14.0 renamed. |
+| 0.7 -> 0.10 | Renames the events that Open-WebUI renamed ([upgrading](upgrading.md#09-010)). |
 
 ### `function:`
 

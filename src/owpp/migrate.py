@@ -85,7 +85,7 @@ def _code_to_0_5(folder: Path, manifest: dict, done: dict[str, str]) -> Upgrade:
 
 
 def _code_to_0_10(folder: Path, manifest: dict, done: dict[str, str]) -> Upgrade:
-    """Open-WebUI 0.14.0 renamed two lifecycle events: each old name, as a whole string in the
+    """Open-WebUI renamed events (0.14.0 renamed most of them): each old name, as a whole string in the
     plugin's code, becomes the new one. A file from git is the upstream's, so it is left alone;
     a file an earlier step rewrote is read from `done`."""
     parts = upstream_parts(manifest)

@@ -28,7 +28,26 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 - **Protocol 0.10.** `owpp migrate` sets `protocol: "0.10"` and renames the events below in your code. It lists each file that it writes.
 - **owpp needs Open-WebUI 0.14.0 or newer.** The libraries listen for the new event names. On an older Open-WebUI, a deployed bundle never gets those events.
-- **Open-WebUI renamed two events.** `function.enable_started` is now `function.enabling`. `function.disable_started` is now `function.disabling`. A handler with an old name never fires.
+- **Open-WebUI renamed events.** A handler with an old name never fires. The new names are:
+
+    | Old name | New name |
+    | --- | --- |
+    | `function.enable_started` | `function.enabling` |
+    | `function.disable_started` | `function.disabling` |
+    | `chat.finished` | `chat.response_completed` |
+    | `chat.failed` | `chat.response_failed` |
+    | `chat.deleted_all` | `chat.all_deleted` |
+    | `channel.message` | `channel.message_posted` |
+    | `file.deleted_all` | `file.all_deleted` |
+    | `feedback.deleted_all` | `feedback.all_deleted` |
+    | `auth.signup` | `auth.signed_up` |
+    | `auth.login` | `auth.logged_in` |
+    | `auth.logout` | `auth.logged_out` |
+    | `calendar.alert` | `calendar.alert_triggered` |
+    | `notification.test` | `notification.test_sent` |
+    | `notification.manual` | `notification.sent` |
+    | `config.terminal_servers.updated` | `config.machines.updated` |
+
 - **`migrate` replaces each old name** in `function.py`, `tool.py` and `shared.py`. It changes a whole string only: in `@on(...)`, in a constant, or in a call that sends the event. It leaves comments and longer texts as they are. It does not change code taken from git (`source:`).
 - **Bundling refuses an old name** and suggests the new one. `owpp check` and `owpp deploy` stop until you migrate or rename it ([events](libraries.md#events)).
 - **Change your tests.** A test that sends an old name with `owui.emit()` must send the new name. `migrate` does not change the `tests/` folder.

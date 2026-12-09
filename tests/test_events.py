@@ -12,6 +12,7 @@ from conftest import write_plugin
 
 from owpp.bundle import bundle_function, load_function_files
 from owpp.errors import OwppError
+from owpp.events import LEGACY_EVENTS
 
 HEX = "0" * 32
 
@@ -275,8 +276,7 @@ class TestWhatOwppCheckRefuses:
         [
             ("function.valve_updated", "function.valves_updated"),
             ("system.startup.complete", "system.startup.completed"),
-            ("function.enable_started", "function.enabling"),
-            ("function.disable_started", "function.disabling"),
+            *LEGACY_EVENTS.items(),
             ("config.banner.updated", "config.banners.updated"),
         ],
     )
@@ -295,9 +295,14 @@ class TestWhatOwppCheckRefuses:
             self.bundle(tmp_path, code)
 
     @pytest.mark.parametrize(
-        "name", ["function.created", "chat.deleted", "model.created", "config.models.updated"]
+        "name", ["function.created", "model.created", "config.models.updated", "file.created"]
     )
     def test_a_plausible_event_we_do_not_list_is_accepted(self, tmp_path, name):
+        code = f"class Event(PluginEvents):\n    @on({name!r})\n    def h(self):\n        pass\n"
+        assert self.bundle(tmp_path, code)[0].type == "event"
+
+    @pytest.mark.parametrize("name", ["chat.deleted", "file.deleted", "feedback.deleted"])
+    def test_an_event_close_to_a_renamed_one_is_not_taken_for_its_typo(self, tmp_path, name):
         code = f"class Event(PluginEvents):\n    @on({name!r})\n    def h(self):\n        pass\n"
         assert self.bundle(tmp_path, code)[0].type == "event"
 
