@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from owpp.lib import ChatNotSaved, plugin_chat_read, plugin_chat_update
+from owpp.lib import ChatNotSaved, plugin_chat_read, plugin_chat_update, plugin_publish
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +41,17 @@ class Scene:
         return {"version": 0, "writer": "tool", "elements": [], "written": {}}
 
     @staticmethod
+    def channel(chat_id: str) -> str:
+        """Where a change of this chat's drawing is announced (the pubsub library)."""
+        return f"excalidraw:{chat_id}"
+
+    @staticmethod
+    async def announce(chat_id: str, scene: dict) -> None:
+        """Tell the open editors of the chat that the drawing has this version. The scene itself
+        stays in the chat: a notice that is lost costs the editor one check of the version."""
+        await plugin_publish(Scene.channel(chat_id), {"version": scene["version"]})
+
+    @staticmethod
     async def read(chat_id: str) -> dict:
         """The drawing; raises _NoChat for a chat not saved yet."""
         return _valid(await plugin_chat_read(chat_id, META_KEY)) or Scene.empty()
@@ -51,18 +62,21 @@ class Scene:
         and return the result the model reads. A call that changes nothing writes nothing."""
         if not chat_id or not _ID.fullmatch(chat_id):
             return NO_CHAT
-        result = ""
+        result, changed = "", False
 
         def apply(stored: Any, _is_new: bool) -> dict | None:
-            nonlocal result
+            nonlocal result, changed
             scene = _valid(stored) or Scene.empty()
             new, result = _make(scene, handler, args)
-            return None if new is scene else new
+            changed = new is not scene
+            return new if changed else None
 
         try:
-            await plugin_chat_update(chat_id, apply, META_KEY)
+            scene = await plugin_chat_update(chat_id, apply, META_KEY)
         except _NoChat as e:
             return str(e)
+        if changed:
+            await Scene.announce(chat_id, _valid(scene) or Scene.empty())
         return result
 
     @staticmethod
@@ -197,7 +211,9 @@ async def _change(chat_id: str, change: Callable, writer: str) -> dict:
         scene = _valid(saved) or Scene.empty()
         return _next(scene, change(scene), writer)
 
-    return _valid(await plugin_chat_update(chat_id, apply, META_KEY)) or Scene.empty()
+    scene = _valid(await plugin_chat_update(chat_id, apply, META_KEY)) or Scene.empty()
+    await Scene.announce(chat_id, scene)
+    return scene
 
 
 def _written(written: dict, old: list[dict], new: list[dict], version: int) -> dict:
@@ -223,7 +239,11 @@ def _rebase(editor: list[dict], stored: list[dict], written: dict, base: int) ->
         elif i in stored_by_id:  # changed since base: the stored copy wins
             out.append(stored_by_id[i])
         # else removed since base: stays removed
-    return out + [e for e in stored if e.get("id") in since and e.get("id") not in seen]
+    out += [e for e in stored if e.get("id") in since and e.get("id") not in seen]
+    # The editor makes a shape's label a text element of its own, with an id that the model never
+    # saw. When the model removes the shape, the label would stay on its own: remove it too.
+    shapes = {e.get("id") for e in out}
+    return [e for e in out if e.get("containerId") is None or e.get("containerId") in shapes]
 
 
 # Fields worth showing the model; Excalidraw elements carry ~30 more.

@@ -314,10 +314,10 @@ class JobsLib(unittest.TestCase):
 
         for name, event, runs in (
             ("system.startup.completed", {}, True),
-            ("function.enable_started", {"subject": {"id": "me"}}, True),
+            ("function.enabling", {"subject": {"id": "me"}}, True),
             ("function.valves_updated", {}, True),  # no subject: all functions
             ("function.valves_updated", {"subject": {"id": "other"}}, False),
-            ("function.enable_started", {"subject": {"id": "other"}}, False),
+            ("function.enabling", {"subject": {"id": "other"}}, False),
             ("chat.created", {}, False),
         ):
             before = len(calls)
@@ -359,7 +359,7 @@ class JobsLib(unittest.TestCase):
         async def run():
             await Ev().event({}, "system.startup.completed", "me")
             await Ev().event({}, "chat.created", "me")  # not a sync event
-            await Ev(minutes=0).event({}, "function.enable_started", "me")
+            await Ev(minutes=0).event({}, "function.enabling", "me")
             await Ev(enable=False).event({}, "system.startup.completed", "me")
 
         asyncio.run(run())

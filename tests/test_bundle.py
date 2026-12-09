@@ -65,7 +65,7 @@ class TestFrontmatterAndIds:
         plugins = write_tree(
             tmp_path,
             {
-                "demo/plugin.yaml": 'protocol: "0.7"\n'
+                "demo/plugin.yaml": 'protocol: "0.10"\n'
                 "function:\n  title: 007\n  version: 1.10\n  flag: True\n  global: False\n"
                 "tool: {id: demo_tool, title: 1e3, version: 2.00}\n",
                 "demo/function.py": "class Filter:\n    pass\n",
@@ -1459,7 +1459,7 @@ class TestProtocol:
         with pytest.raises(OwppError, match=r"`protocol:` must be a quoted major.minor string"):
             self.load(tmp_path, f"protocol: {value}\nfunction: {{title: T}}\n")
 
-    @pytest.mark.parametrize("value", ["0.8", "1.0"])
+    @pytest.mark.parametrize("value", ["0.11", "1.0"])
     def test_a_newer_version_is_refused(self, tmp_path, value):
         with pytest.raises(OwppError, match=rf"protocol {value} is newer than owpp supports"):
             self.load(tmp_path, f'protocol: "{value}"\nfunction: {{title: T}}\n')

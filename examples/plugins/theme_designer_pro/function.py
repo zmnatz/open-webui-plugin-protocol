@@ -24,6 +24,8 @@
 # - The Launcher's signed-link format is shared.py, used here and by tool.py.
 # - The AI Consultant's rate limit is plugin_claim (the jobs library), so it holds across workers.
 # - The per-worker limits on live-update streams can be set in config.yaml.
+# - `required_open_webui_version` is 0.14.0: owpp's event libraries listen for the event names that
+#   Open-WebUI 0.14.0 introduced (the original's is 0.13.4).
 # - For Open-WebUI v0.13.5 (adapt/open-webui-0.13.5.patch, in the page-side scripts): OLED is
 #   kept under a key of its own, since v0.13.5 turns a stored 'oled-dark' theme into 'dark'.
 
@@ -2499,7 +2501,7 @@ class Event(PluginEvents):
     _state_delivery_cache = None
     _safe_css_cache = None  # (cache_key, css) for the first-paint-safe subset
     _loader_fragment_cache = None  # (cache_key, fragment) for the composed loader.js block
-    _reenabling = False  # Set by function.enable_started; triggers SSE broadcast on next inject
+    _reenabling = False  # Set by function.enabling; triggers SSE broadcast on next inject
     _routes_registered_url = None  # Route base the routes were registered under
     _last_designer_url = None  # Track URL changes to re-register routes
     _last_enable_canvas_fx = None  # Track Canvas FX valve to broadcast changes
@@ -3486,9 +3488,9 @@ class Event(PluginEvents):
             )
             await Event._shutdown_cleanup(app)
 
-    @on("function.disable_started", own=True)
+    @on("function.disabling", own=True)
     def _disabling(self):
-        """Open WebUI dispatches function.disable_started BEFORE it commits
+        """Open WebUI dispatches function.disabling BEFORE it commits
         is_active=False, and live_reload has already switched the function
         off on every worker: the next request composes a custom.css without
         our block and a loader.js with __THEME_ACTIVE__=false. theme-disable
@@ -3500,9 +3502,9 @@ class Event(PluginEvents):
             "[Theme Pro] Cleanup complete — CSS withdrawn, bootloader set inactive, clients notified"
         )
 
-    @on("function.enable_started", own=True)
+    @on("function.enabling", own=True)
     def _enabling(self):
-        """function.enable_started also comes before the commit (the
+        """function.enabling also comes before the commit (the
         not-yet-active function rides in extra_function_ids). _sync, which
         runs next, then republishes the fragments and rebroadcasts to open tabs."""
         log.info("[Theme Pro] Function is being re-enabled — triggering re-injection")
@@ -3536,7 +3538,7 @@ class Event(PluginEvents):
     @on(
         "system.startup.started",
         "system.startup.completed",
-        "function.enable_started",
+        "function.enabling",
         "function.updated",
         "function.valves_updated",
         own=True,

@@ -25,6 +25,7 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
 | [`jobs`](#jobs) | background and repeating jobs, one worker per period |
 | [`chat_data`](#chat_data) | JSON values saved with a chat |
+| [`pubsub`](#pubsub) | tell open pages and streams that something changed, across workers with Redis |
 | [`tool_calls`](#tool_calls) | the calls of a `sandbox: true` tool, made by the function |
 | [`events`](#events) | `@on("event.name")` handlers instead of an `event()` full of `if` checks |
 | [`static`](#static) | files from `static/`, served as they are |
@@ -255,7 +256,7 @@ Open-WebUI reloads functions. A new load replaces the old load's loops and does 
 
 ### Scheduled sync
 
-Define `async def sync(self)` in your `class Event(PluginScheduledSync)`. The class runs `sync()` at these events: `system.startup.completed`, `function.enable_started` and `function.valves_updated` (the last two for this function only). It then repeats `sync()` every `SYNC_INTERVAL_MINUTES` minutes. With `0`, `sync()` runs only at those events.
+Define `async def sync(self)` in your `class Event(PluginScheduledSync)`. The class runs `sync()` at these events: `system.startup.completed`, `function.enabling` and `function.valves_updated` (the last two for this function only). It then repeats `sync()` every `SYNC_INTERVAL_MINUTES` minutes. With `0`, `sync()` runs only at those events.
 
 The class adds the `ENABLE` (bool) and `SYNC_INTERVAL_MINUTES` (int) valves to your `Valves`. [`jobs:`](plugin-format.md#jobs) in `plugin.yaml` sets the default interval. To change a valve's description or default, define the valve yourself.
 
@@ -274,7 +275,7 @@ class Event(PluginEvents):
     @on("system.startup.completed")
     async def started(self): ...
 
-    @on("function.enable_started", "function.updated", "function.valves_updated", own=True)
+    @on("function.enabling", "function.updated", "function.valves_updated", own=True)
     async def reload(self, app):  # takes the arguments it names
         ...
 ```
@@ -294,7 +295,7 @@ class Event(PluginEvents):
 - It accepts a new name that looks correct (`function.created`), because Open-WebUI adds events.
 - It refuses a class that has `@on` handlers but does not inherit `PluginEvents`, because nothing calls them. It cannot tell this for a class with a base class from another file, so it accepts that one.
 
-Known events: `system.startup.completed`, `function.enable_started`, `function.disable_started`, `function.enabled`, `function.disabled`, `function.updated`, `function.valves_updated`, `function.deleted`, `tool.deleted`, `chat.created`, `config.banners.updated`.
+Known events: `system.startup.completed`, `function.enabling`, `function.disabling`, `function.enabled`, `function.disabled`, `function.updated`, `function.valves_updated`, `function.deleted`, `tool.deleted`, `chat.created`, `config.banners.updated`.
 
 ## chat_data
 
@@ -325,6 +326,34 @@ A lock in each process stops changes in that process from racing each other. `pl
 The check does not protect a value from Open-WebUI itself. Open-WebUI writes all of `meta` again when the folder status or folder priority of a chat changes. If a plugin writes between Open-WebUI's read and write, Open-WebUI puts back the old value and its old revision.
 
 A temporary chat keeps its values in the memory of one process. With more than one worker, a request on another worker does not see them. Nothing removes them before Open-WebUI restarts.
+
+## pubsub
+
+This library sends a small message to everything that listens to a channel. Use it to tell an open page or an SSE stream that something changed, so that the page does not poll.
+
+- `await plugin_publish(channel, payload)`: sends a JSON value to the subscribers of the channel.
+- `plugin_subscribe(channel, timeout=None)`: an async iterator of the values that are published from now on. Call it in async code. It listens from the call, before you read the first value. With `timeout` (seconds), it yields `None` each time that long passes with no message. Use that to send a heartbeat.
+
+A message reaches the subscribers in the same process at once. When Open-WebUI has Redis, it also reaches the other workers and replicas. Without Redis, a message stays in its process. A plugin that must reach other processes without Redis checks the database on its own schedule.
+
+- The `channel` is a string of 1 to 200 characters. Use a different channel in each plugin, such as one that starts with the plugin id. Redis sees it as `plugin:<channel>`. A function bundle and its tool bundle in one process share their channels.
+- A message is a notice, not a store. Keep the data in a database, and send its version. A subscriber then reads the data after the notice.
+- A message that is published before the call to `plugin_subscribe` is lost. Subscribe first, then read the current state.
+- A subscriber must leave. Use `async with plugin_subscribe(...) as notices:`, or call `await notices.aclose()`. A streaming response that ends leaves the `async with` block.
+- A subscriber holds at most 100 messages. When it reads more slowly than they arrive, it loses the oldest. A publisher never waits for a subscriber.
+- A Redis failure is logged. It never raises in `plugin_publish`, and the subscribers in this process still get the message. The Redis listener of a channel tries again until Redis is back.
+- The payload must be JSON. `plugin_publish` raises `TypeError` for any other value.
+
+```python
+@api.get("/api/scenes/{chat_id}/events")
+async def events(chat_id: str):
+    async def stream():
+        async with plugin_subscribe(f"excalidraw:{chat_id}", timeout=15) as notices:
+            async for notice in notices:
+                yield (": heartbeat\n\n" if notice is None else f"data: {json.dumps(notice)}\n\n")
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+```
 
 ## tool_calls
 
@@ -357,7 +386,7 @@ These limits apply:
 
 - **Native function calling only.** In Open-WebUI's legacy (prompt-based) function calling, tool results do not go through the `request` hook.
 - **No HTML results.** Open-WebUI makes an embed from a tool's `HTMLResponse` before the `request` hook runs. The stub's answer gives no embed, and the library keeps only the text.
-- **A guided regeneration or Continue can make a stopped call.** Open-WebUI puts the earlier reply after the last user message. A call in it that Stop interrupted is then current, so the hook makes it.
+- **A guided regeneration does not make a stopped call.** Open-WebUI puts the earlier reply after the last user message, then the new instruction after it. A call in that reply is a call of an earlier reply, so the model reads that it was not applied.
 - **During the reply**, the tool-call display shows the stub's answer until the outlet saves the real result. After Stop, it keeps showing it.
 
 Test a plugin with a `sandbox: true` tool with [`Talk`](testing/harness.md#a-chat-that-calls-a-tool).

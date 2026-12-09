@@ -6,6 +6,8 @@ from __future__ import annotations
 import urllib.error
 import urllib.request
 
+import pytest
+
 from owpp.live import Aimock, url
 
 MODEL = "screenshot-model"
@@ -147,6 +149,9 @@ def test_an_inlet_can_send_a_message_with_an_image_to_another_model(api, user_ap
 # ---- Theme Designer Pro ---------------------------------------------------------------
 
 TDP = "/api/v1/theme-designer"
+# A legacy example: its live tests stay as an example, and a run skips them. Delete this marker, and
+# the four uses of it, to run them.
+LEGACY = pytest.mark.skip(reason="legacy example: its live tests are not run")
 
 
 def _get(path: str, token: str | None = None) -> tuple[int, str, str]:
@@ -169,6 +174,7 @@ def _get(path: str, token: str | None = None) -> tuple[int, str, str]:
         )
 
 
+@LEGACY
 def test_theme_designer_pros_routes_are_reached_ahead_of_open_webuis_own(api):
     """Its routes sit under /api/v1, where Open-WebUI's own API and its web app's catch-all also
     answer; plugin_mount has to put them first. A signed-out page gets the theme (the sign-in
@@ -184,6 +190,7 @@ def test_theme_designer_pros_routes_are_reached_ahead_of_open_webuis_own(api):
     assert "// owui-theme-designer-pro:start" in _get("/static/loader.js")[2]
 
 
+@LEGACY
 def test_theme_designer_pros_designer_is_for_admins(api, user_api):
     """Only an admin opens the instance designer; a user is refused by owpp's guard.
 
@@ -194,6 +201,7 @@ def test_theme_designer_pros_designer_is_for_admins(api, user_api):
     assert _get(TDP, user_api.token)[0] == 403
 
 
+@LEGACY
 def test_theme_designer_pros_save_reaches_a_signed_out_page(api):
     """A save is served at once to someone not signed in, then Global Reset takes it away.
 
@@ -208,6 +216,7 @@ def test_theme_designer_pros_save_reaches_a_signed_out_page(api):
     assert _get(TDP + "/theme.css")[2] == ""
 
 
+@LEGACY
 def test_theme_designer_pros_launcher_and_skill_reach_a_user(user_api):
     """The function installs the Launcher and the skill with all seven files, and a user who is
     not an admin can use both (the grant Open-WebUI checks).

@@ -6,16 +6,16 @@ owpp copies the runtime and the libraries into each bundle, so a new owpp change
 
 Caution: move all the pins before you migrate (CI, the action, your own computer). An older owpp refuses a manifest with a newer protocol.
 
-1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.9.3`, `uv tool install owpp==0.9.3`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.9.3`.
-2. **See what the migration changes:** run `uvx owpp@0.9.3 migrate --dry-run`.
-3. **Migrate the manifests:** run `uvx owpp@0.9.3 migrate`. To migrate only some plugins, give their ids.
+1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.10.0`, `uv tool install owpp==0.10.0`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.10.0`.
+2. **See what the migration changes:** run `uvx owpp@0.10.0 migrate --dry-run`.
+3. **Migrate the manifests:** run `uvx owpp@0.10.0 migrate`. To migrate only some plugins, give their ids.
 
     ```sh
-    uvx owpp@0.9.3 migrate --dry-run
-    uvx owpp@0.9.3 migrate
+    uvx owpp@0.10.0 migrate --dry-run
+    uvx owpp@0.10.0 migrate
     ```
 
-4. **Check:** run `uvx owpp@0.9.3 check --strict`. It bundles each plugin as the deploy does.
+4. **Check:** run `uvx owpp@0.10.0 check --strict`. It bundles each plugin as the deploy does.
 5. **Do a dry run:** run `owpp deploy --dry-run` against your instance. It shows the functions, tools and skills that the new bundles will update.
 6. **Commit** the pin and the manifest changes together.
 7. **Deploy.**
@@ -23,6 +23,38 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 `migrate` changes only what each version step changes, and it keeps comments and layout. It lists each file that it writes, and it does not change a manifest that is already at the current version.
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
+
+## 0.9 -> 0.10
+
+- **Protocol 0.10.** `owpp migrate` sets `protocol: "0.10"` and renames the events below in your code. It lists each file that it writes.
+- **A function with a new event name needs Open-WebUI 0.14.0 or newer.** The `assets`, `jobs` and `live_reload` libraries listen for the new names. On an older Open-WebUI, their bundle never gets those events. So `owpp deploy` stops for it ([what a deploy does](commands/deploy.md#what-a-deploy-does)). To deploy to an older Open-WebUI, stay on owpp 0.9.
+- **Bundles with those libraries change.** The next deploy updates them. A plugin without them is unchanged.
+- **Five examples need Open-WebUI 0.14.0.** `litellm_model_sync`, `mcpo_sync`, `page_banners`, `stale_data` and `theme_designer_pro` set `required_open_webui_version: 0.14.0`. Open-WebUI refuses to load them on an older version.
+- **Open-WebUI renamed events.** A handler with an old name never fires. The new names are:
+
+    | Old name | New name |
+    | --- | --- |
+    | `function.enable_started` | `function.enabling` |
+    | `function.disable_started` | `function.disabling` |
+    | `chat.finished` | `chat.response_completed` |
+    | `chat.failed` | `chat.response_failed` |
+    | `chat.deleted_all` | `chat.all_deleted` |
+    | `channel.message` | `channel.message_posted` |
+    | `file.deleted_all` | `file.all_deleted` |
+    | `feedback.deleted_all` | `feedback.all_deleted` |
+    | `auth.signup` | `auth.signed_up` |
+    | `auth.login` | `auth.logged_in` |
+    | `auth.logout` | `auth.logged_out` |
+    | `calendar.alert` | `calendar.alert_triggered` |
+    | `notification.test` | `notification.test_sent` |
+    | `notification.manual` | `notification.sent` |
+    | `config.terminal_servers.updated` | `config.machines.updated` |
+
+- **`migrate` replaces each old name** in `function.py`, `tool.py` and `shared.py`. It changes a whole string only: in `@on(...)`, in a constant, or in a call that sends the event. It leaves comments and longer texts as they are. It does not change code taken from git (`source:`).
+- **Bundling refuses an old name** and suggests the new one. `owpp check` and `owpp deploy` stop until you migrate or rename it ([events](libraries.md#events)).
+- **Change your tests.** A test that sends an old name with `owui.emit()` must send the new name. `migrate` does not change the `tests/` folder.
+- **A new library, `pubsub`, is opt-in.** Add it to `include:` to tell open pages and streams that something changed ([pubsub](libraries.md#pubsub)). Excalidraw 3.4.0 uses it, and needs no change from you.
+- **Theme Designer Pro is a legacy example.** G30 still maintains the original. owpp does not keep this copy current ([examples](examples/index.md)).
 
 ## 0.9.1 -> 0.9.2
 
@@ -47,11 +79,11 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 - **Some tests need a change**, because Open-WebUI does what the mock did not:
     - The rows in `owui.tools`, `owui.models` and the other tables are copies. A change to a row, or `owui.tool_valves[...] = ...`, does not go into the database. Use `owui.set_tool_valves()`, Open-WebUI's models in `owui.run(...)`, or its API through `owui.client(owui.admin)` ([the rows are copies](testing/harness.md#state-to-set-up-and-assert-on)).
     - Access grants are Open-WebUI's `AccessGrantModel`s. Compare them with `grants(row)` from `owpp.testing`.
-    - `owui.load()` switches the function on through Open-WebUI's API, so the function gets `function.enable_started` when it loads, as on a deploy.
+    - `owui.load()` switches the function on through Open-WebUI's API, so the function gets `function.enabling` when it loads, as on a deploy.
     - Valves that Open-WebUI refuses raise `OwppError` with `HTTP 400`, not a `ValueError`.
     - `owui.client()` is an `httpx.Client`, not a Starlette `TestClient`.
     - The model is aimock: a test that sets `owui.model_reply` needs Bun, Node or Docker. A model id other than `mock-model` needs `owui.serve_model(id)`. `owui.completions` holds the requests as Open-WebUI sent them, without `metadata` ([the model](testing/harness.md#the-model-aimock)).
-    - `owui.load()` runs `owpp deploy` itself: a filter is made global as a deploy makes it, and an update with unchanged code writes nothing (change the code to test an update). Its `valves=` and `content=` arguments are gone. `owui.emit()` no longer sends a function its own `*_started` event: use `owui.enable(id)`.
+    - `owui.load()` runs `owpp deploy` itself: a filter is made global as a deploy makes it, and an update with unchanged code writes nothing (change the code to test an update). Its `valves=` and `content=` arguments are gone. `owui.emit()` no longer sends a function its own `enabling` event: use `owui.enable(id)`.
     - `plugin.call("action")` runs Open-WebUI's `chat_action`: a user can press an action only on a model that offers it (`owui.add_model(id, actions=[...])`), and a page reaches the chat as an `embeds` event. `plugin.call("pipe")` returns the completion that the chat gets (`owui.stream_text()` reads a streamed one). `tool.call()` runs through Open-WebUI's `get_tools`, which checks the user's access.
     - `plugin.inlet()` and `plugin.outlet()` run the filter with Open-WebUI's own code. `__model__` is the model as Open-WebUI lists it, `__user__` has the user's valves in `valves`, and a filter does not get `__app__`, as on an instance. `owui.send(user, text)` runs the whole chat pipeline.
     - `MockOpenWebUI` and `Record` are gone. Outside pytest, use `with Harness() as owui:` from `owpp.testing`.
@@ -108,4 +140,4 @@ The [changelog](../CHANGELOG.md) has the full list of changes.
 
 ## How versions relate
 
-`protocol:` in `plugin.yaml` is a quoted major.minor version that follows owpp's major.minor. A release moves it when it changes the meaning of a manifest key, removes a key, or changes how the code must be written (0.5). 0.7 moved it only to match the release. A patch release never moves it, so a patch release never needs a migration. An owpp that is older than the protocol of a manifest refuses it: upgrade owpp first. See [the protocol key](plugin-format.md#protocol).
+`protocol:` in `plugin.yaml` is a quoted major.minor version that follows owpp's major.minor. A release moves it when it changes the meaning of a manifest key, removes a key, or changes how the code must be written (0.5, 0.10). 0.7 moved it only to match the release. A patch release never moves it, so a patch release never needs a migration. An owpp that is older than the protocol of a manifest refuses it: upgrade owpp first. See [the protocol key](plugin-format.md#protocol).

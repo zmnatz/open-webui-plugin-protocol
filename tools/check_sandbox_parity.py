@@ -1,9 +1,9 @@
 """Compare owpp.sandbox with Open-WebUI's own tool sandbox loader, to find drift.
 
-    uv run python tools/check_sandbox_parity.py /path/to/open-webui     # a checkout of dev
+    uv run python tools/check_sandbox_parity.py /path/to/open-webui
 
 `owpp.sandbox.sandbox_problem` is a port of `load_sandboxed_tool` (backend/open_webui/utils/
-tool_sandbox.py in Open-WebUI's development branch). This script loads that file unchanged, with
+tool_sandbox.py in Open-WebUI's development branch; open_webui/utils/ in a release wheel). This script loads that file unchanged, with
 only the modules it imports stubbed, and runs both on the tools of tests/test_sandbox.py, the
 tools of the example plugins and some edge cases. It also compares the `pydantic-monty` that
 Open-WebUI pins with the one owpp runs. It prints each difference and exits 1 when there is one.
@@ -77,6 +77,20 @@ EDGE_CASES = {
 }
 
 
+def _utils_dir(checkout: Path):
+    """The utils dir, in either layout: a dev checkout (backend/open_webui/utils) or the wheel
+    (open_webui/utils)."""
+    for candidate in (
+        checkout / "backend" / "open_webui" / "utils",
+        checkout / "open_webui" / "utils",
+    ):
+        if (candidate / "tool_sandbox.py").is_file():
+            return candidate
+    raise SystemExit(
+        f"no utils/ with tool_sandbox.py in {checkout} (a dev checkout or a release wheel)"
+    )
+
+
 def stub_open_webui(checkout: Path):
     """Load the loader with the Open-WebUI modules it imports stubbed. `extract_frontmatter` is
     Open-WebUI's own function, cut out of utils/plugin.py."""
@@ -107,7 +121,7 @@ def stub_open_webui(checkout: Path):
             loads=json.loads, dumps=lambda value, default=None: json.dumps(value, default=default)
         ),
     )
-    backend = checkout / "backend" / "open_webui" / "utils"
+    backend = _utils_dir(checkout)
     source = (backend / "plugin.py").read_text()
     start = source.index("def extract_frontmatter")
     namespace = {"re": re, "log": logging.getLogger("plugin")}

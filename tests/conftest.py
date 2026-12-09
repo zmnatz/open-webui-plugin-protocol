@@ -75,7 +75,7 @@ def write_plugin(root: Path, files: dict[str, str | bytes]) -> Path:
 
 
 SKETCH = {
-    "sketch/plugin.yaml": 'protocol: "0.7"\n'
+    "sketch/plugin.yaml": 'protocol: "0.10"\n'
     "function: {title: Sketch, description: A small plugin with every part., global: true}\n"
     "tool: {id: sketch, title: Sketch, include: [chat_data], access: public}\n"
     "include: [routes, chat_data]\n",

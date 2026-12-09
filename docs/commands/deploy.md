@@ -78,19 +78,20 @@ A deploy does these steps in this order:
 1. It waits for `GET /health`, because the instance can be in a restart.
 2. It [signs in](#signing-in).
 3. It reads the git sources and bundles every plugin. With `--from`, it reads the build instead.
-4. If a plugin [requires](../plugin-format.md#requires) `iframe_sandbox_allow_same_origin`, it reads the instance's admin config. If the setting is off, the report gets a **warning**. The deploy continues, and it does not change instance settings.
-5. It lists the functions (`GET /api/v1/functions/list`). A bad API key fails here, before the deploy writes anything.
-6. It stops if the run must delete two or more functions that are more than half of the managed functions. Thus renamed folders cannot delete them all. `--force-prune` removes this limit.
-7. It deals with each version that goes back: it stops, unless you give `--force` (write the older code) or `--warn-on-downgrade` (keep the newer one) ([older versions](#deploying-an-older-version)).
-8. It creates or updates each function. Then, if necessary, it activates the function and makes it global or not global.
-9. It sets the valves that the manifest declares. All other valves keep their values.
-10. It deletes each managed function that has no plugin.
+4. If a function listens for an [event that Open-WebUI renamed](../upgrading.md#09-010), it reads the instance's version (`GET /api/version`). It stops if the instance is older than 0.14.0, because that instance never sends the new name. It skips this step when the instance does not say its version.
+5. If a plugin [requires](../plugin-format.md#requires) `iframe_sandbox_allow_same_origin`, it reads the instance's admin config. If the setting is off, the report gets a **warning**. The deploy continues, and it does not change instance settings.
+6. It lists the functions (`GET /api/v1/functions/list`). A bad API key fails here, before the deploy writes anything.
+7. It stops if the run must delete two or more functions that are more than half of the managed functions. Thus renamed folders cannot delete them all. `--force-prune` removes this limit.
+8. It deals with each version that goes back: it stops, unless you give `--force` (write the older code) or `--warn-on-downgrade` (keep the newer one) ([older versions](#deploying-an-older-version)).
+9. It creates or updates each function. Then, if necessary, it activates the function and makes it global or not global.
+10. It sets the valves that the manifest declares. All other valves keep their values.
+11. It deletes each managed function that has no plugin.
 
-A dry run also stops at step 6, but not at step 7.
+A dry run also stops at step 7, but not at step 8.
 
 With `--warn-on-downgrade`, a function whose version goes back is skipped in steps 8 and 9: nothing is written for it, code or valves. The report lists it as `kept at the live version (--warn-on-downgrade)`, and the run ends normally. Step 10 is unaffected: a function with a folder is never pruned.
 
-In step 8, the deploy compares each function with the one on the instance:
+In step 9, the deploy compares each function with the one on the instance:
 
 | On the instance | What the deploy does |
 | --- | --- |
@@ -115,7 +116,7 @@ flowchart TD
     same -- No --> parts["Examine each part: the function's own code, each tool and each skill, by id"]
     parts --> status["Give each part a status: new, removed, changed or unchanged"]
     status --> older{"Does the version of a part go back?"}
-    older -- Yes --> downgrade["The part is a downgrade (see step 7)"]
+    older -- Yes --> downgrade["The part is a downgrade (see step 8)"]
     older -- No --> report["The report shows each part that is not unchanged"]
 ```
 
@@ -148,7 +149,7 @@ Dry run at the latest commits: Open-WebUI functions
 To get this report in CI on a schedule:
 
 ```yaml
-- uses: zmnatz/open-webui-plugin-protocol@v0.9.3
+- uses: zmnatz/open-webui-plugin-protocol@v0.10.0
   with:
     url: https://chat.example.com
     api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}

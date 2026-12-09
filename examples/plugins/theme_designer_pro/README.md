@@ -2,6 +2,8 @@
 
 # Theme Designer Pro
 
+> **Legacy example.** [G30 still maintains Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets). This copy only shows how to adapt a large plugin to owpp. It is too large to keep current with the original or with each Open-WebUI version, so its tests are skipped. Its screenshots were taken on Open-WebUI v0.13.5. For the current plugin, use the original.
+
 Themes the whole of Open-WebUI for every user: a palette in Open-WebUI's own grey steps, accents, gradients, animated Canvas FX backgrounds, frosted glass surfaces, pictures behind pages and on the sign-in page, and custom CSS, designed in a page of its own at `/api/v1/theme-designer`. Saves reach every open page live, and the theme is there from the first paint, the sign-in page included. With **Allow Personal Themes** on, each user designs a theme of their own that only they see.
 
 Enabling the function installs two things, and disabling it removes them:
@@ -42,7 +44,7 @@ The Launcher's, in Workspace > Tools > Theme Designer Pro Launcher > Valves: `de
 
 ## Requirements
 
-- Open-WebUI 0.13.4 or newer (the original's `required_open_webui_version`). Checked on v0.13.5, with the change [below](#what-changed-for-open-webui-v0135).
+- Open-WebUI 0.14.0 or newer: owpp's event libraries listen for the event names of 0.14.0. (The original's `required_open_webui_version` is 0.13.4.) Checked on v0.13.5, with the change [below](#what-changed-for-open-webui-v0135).
 - **iframe Sandbox Allow Same Origin**, for the Launcher's Apply and for the designer inside a chat: without it, the chat's frame has no origin and the browser sends the designer no sign-in. `plugin.yaml` says so (`requires:`), and `owpp deploy` warns when it is off. Turn it on per user under Settings > Interface, or for everyone under Admin Settings > General > Default Interface Settings. It applies to every artifact, not only this plugin's: HTML a model writes then runs with Open-WebUI's origin and can act as the user, so turn it on only where what models put into artifacts is trusted ([the cost, in full](../../../docs/libraries.md#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin)).
 - Live updates stream from the function: behind nginx, `proxy_buffering off;` for `/api/v1/theme-designer/events`.
 
@@ -157,11 +159,11 @@ Your aliases (the read-only routes kept at every Designer Url this app served, f
 | Handler | Events | Was |
 | --- | --- | --- |
 | `_shutting_down` | `system.shutdown.started`, `.completed` | the first `if` |
-| `_disabling` | `function.disable_started` (its own) | `if is_own and ... disable_started` |
-| `_enabling` | `function.enable_started` (its own) | `if is_own and ... enable_started` |
+| `_disabling` | `function.disabling` (its own) | `if is_own and ... disabling` |
+| `_enabling` | `function.enabling` (its own) | `if is_own and ... enabling` |
 | `_account_deleted` | `user.deleted` | `if __event_name__ == "user.deleted"` |
 | `_background_changed` | `user.settings_updated`, `model.*` | `_broadcast_background_event` |
-| `_sync` | `system.startup.started`, `.completed`, and its own `function.enable_started`, `.updated`, `.valves_updated` | the rest of `event()` |
+| `_sync` | `system.startup.started`, `.completed`, and its own `function.enabling`, `.updated`, `.valves_updated` | the rest of `event()` |
 
 `event()` itself is kept, short: it shares the stream set and calls `reload_on_event` (skipping shutdown, as you did), then hands over to the handlers. `owpp check` checks the event names, so a typo cannot silently never fire.
 
@@ -251,7 +253,7 @@ Adapting it changed owpp, and found two things to fix there:
 
 - `owpp check theme_designer_pro` bundles it exactly as the deploy does, compiles it, lists the public mounts and the three environment variables, and checks the event names.
 - `owpp bundle theme_designer_pro out.py` writes the deployed code to read or diff.
-- `owpp test theme_designer_pro` runs `tests/` against the real Open-WebUI, in process: the designer page (`test_tdp_designer.py`), saving and serving the theme and the first-paint fragments (`test_tdp_theme.py`), personal themes and pictures (`test_tdp_personal.py`), live updates and the lifecycle (`test_tdp_live.py`), the AI Consultant (`test_tdp_consultant.py`), the Launcher (`test_tdp_launcher.py`), the shared link format (`test_tdp_shared.py`) and what it installs (`test_tdp_install.py`).
+- `owpp test theme_designer_pro` skips `tests/`, because this is a legacy example. They run against the real Open-WebUI, in process, once you delete the skip hook in `tests/conftest.py`: the designer page (`test_tdp_designer.py`), saving and serving the theme and the first-paint fragments (`test_tdp_theme.py`), personal themes and pictures (`test_tdp_personal.py`), live updates and the lifecycle (`test_tdp_live.py`), the AI Consultant (`test_tdp_consultant.py`), the Launcher (`test_tdp_launcher.py`), the shared link format (`test_tdp_shared.py`) and what it installs (`test_tdp_install.py`).
 - On a live Open-WebUI:
   - Enable the function: Workspace > Tools lists Theme Designer Pro Launcher and Workspace > Skills lists theme-designer-pro, for a user too.
   - As an admin, open `/api/v1/theme-designer`; as a user it answers 403; signed out it sends you to sign in.

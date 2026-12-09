@@ -133,12 +133,14 @@ def test_the_open_editor_shows_the_drawing_after_the_models_changes(admin, aimoc
     def fetched(response) -> None:
         if "/excalidraw/api/scenes/" not in response.url or not response.ok:
             return
+        if response.url.split("?")[0].endswith("/events"):  # the stream never ends
+            return
         body = response.json()
         if response.request.method == "GET" and body.get("changed"):
             scenes.append(body)
         elif response.request.method == "POST":
             # A save made from an older version comes back merged with the changes since, and
-            # the editor shows those, so later polls find nothing new; otherwise it shows what
+            # the editor shows those, so its next read finds nothing new; otherwise it shows what
             # it sent.
             sent = response.request.post_data_json["elements"]
             scenes.append({**body, "elements": body.get("elements", sent)})
@@ -157,7 +159,7 @@ def test_the_open_editor_shows_the_drawing_after_the_models_changes(admin, aimoc
     asked = [r for r in aimock.requests() if CHAIN in str(r["messages"]) and r.get("tools")]
     removed = str(asked[-1]["messages"][-1]["content"])
     assert removed.startswith("Deleted ("), removed
-    # the editor asks for changes every 1.5 seconds
+    # the editor reads the drawing when the stream announces a new version
     wait_for(admin, lambda: scenes[-1]["version"] >= version_of(removed), scenes[-1])
     assert texts(scenes[-1]) == {"First"}, scenes[-1]
 

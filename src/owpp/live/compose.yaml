@@ -12,7 +12,7 @@ services:
     # The slim image leaves out the bundled ML models (about 4.5 GB in the full one), which a
     # test has no use for. OWPP_LIVE_IMAGE names another image, such as one with a feature that
     # the pinned release lacks.
-    image: ${OWPP_LIVE_IMAGE:-ghcr.io/open-webui/open-webui:v0.13.5-slim}
+    image: ${OWPP_LIVE_IMAGE:-ghcr.io/open-webui/open-webui:v0.14.0-slim}
     ports: ["127.0.0.1:${OWPP_LIVE_PORT:-3000}:8080"]
     environment:
       WEBUI_SECRET_KEY: owpp-live-only

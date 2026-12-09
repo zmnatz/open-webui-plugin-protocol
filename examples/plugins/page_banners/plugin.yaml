@@ -1,9 +1,9 @@
-protocol: "0.7"
+protocol: "0.10"
 function:
   title: Page Banners
   author: zmnatz
-  version: 0.1.0
-  required_open_webui_version: 0.11.3
+  version: 0.1.1
+  required_open_webui_version: 0.14.0
   license: MIT
   description: Shows the admin banners in every chat, at the top of the page or above the message input, and keeps open tabs in step. A variant of Better Banners by Classic298.
 include: [live_reload]

@@ -22,7 +22,7 @@ from owpp.errors import OwppError
 from owpp.protocol import VERSION
 
 CLEAN = {
-    "plugin.yaml": 'protocol: "0.7"\nfunction:\n  title: T\n',
+    "plugin.yaml": 'protocol: "0.10"\nfunction:\n  title: T\n',
     "function.py": "class Event:\n    pass\n",
 }
 
@@ -182,7 +182,7 @@ def test_a_plugin_taken_whole_from_git_is_checked_in_its_upstream_folder(tmp_pat
         {"plugin.yaml": f"source: {{git: {url}, ref: {sha}, path: up, plugin: true}}\n"},
     )
     upstream = {
-        "up/plugin.yaml": 'protocol: "0.7"\nfunction:\n  title: T\n  version: 1.2.0\n',
+        "up/plugin.yaml": 'protocol: "0.10"\nfunction:\n  title: T\n  version: 1.2.0\n',
         "up/function.py": CLEAN["function.py"],
         "up/config.yaml": "greeting: ${GREETING:-hello}\n",
         "up/CHANGELOG.md": "# Changelog\n\n## 1.1.0\n",
@@ -201,11 +201,11 @@ def test_upstream_code_with_a_def_hook_is_noted_and_never_fails(tmp_path):
     write_tree(
         tmp_path / "p",
         {
-            "plugin.yaml": f'protocol: "0.7"\nsource: {{git: {url}, ref: {sha}, path: up, plugin: true}}\n'
+            "plugin.yaml": f'protocol: "0.10"\nsource: {{git: {url}, ref: {sha}, path: up, plugin: true}}\n'
         },
     )
     upstream = {
-        "up/plugin.yaml": 'protocol: "0.7"\nfunction:\n  title: T\n',
+        "up/plugin.yaml": 'protocol: "0.10"\nfunction:\n  title: T\n',
         "up/function.py": "class Filter:\n    def inlet(self, body):\n        return body\n",
     }
     found = list(check_plugins(tmp_path, FakeRepo(url, upstream).sources()))
@@ -251,7 +251,7 @@ class TestToolSandbox:
         write_tree(
             tmp_path / "p",
             {
-                "plugin.yaml": 'protocol: "0.7"\nfunction: {title: T}\n'
+                "plugin.yaml": 'protocol: "0.10"\nfunction: {title: T}\n'
                 f"tool: {{id: ptool, title: T{include}}}\n",
                 "function.py": f"{function}class Filter:\n    async def inlet(self, body):\n        return body\n",
                 "tool.py": f'{tool}class Tools:\n    async def go(self) -> str:\n        """Go."""\n        return "x"\n',

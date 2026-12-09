@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from owpp.bundle import function_type, parse_frontmatter
 from owpp.deploy import Choices, Instance
-from owpp.openwebui import HttpResponse, replace_imports
+from owpp.openwebui import HttpResponse, upgrade_source
 from owpp.sources import Sources
 
 INSTANCE_FIELDS = set(Instance.__dataclass_fields__)
@@ -50,7 +50,9 @@ class FakeOpenWebUI:
         accounts=None,  # {email: password}: /auths/signin, with `role`
         role="admin",  # of whoever signs in to an account given above
         starting=0,  # how many /health checks fail (connection refused) before it is up
+        version="0.14.0",  # what /api/version says; None: it is not there (404)
     ):
+        self.version = version
         self.calls: list[str] = []
         self.state: dict[str, dict] = {f["id"]: dict(f) for f in live}
         self.accounts: dict[str, dict] = {
@@ -93,6 +95,8 @@ class FakeOpenWebUI:
             return self._auths(method, path, form or {}, token)
         if self.tokens.get(token) != "admin":
             return _json({"detail": "nope"}, 401)
+        if path == "/api/version":
+            return _json({"version": self.version}) if self.version else _json({}, 404)
         self.calls.append(f"{method} {path}")
         return self._functions(method, path, form)
 
@@ -175,7 +179,7 @@ def _saved(form: dict) -> dict:
     """The code and meta as Open-WebUI saves them: imports rewritten, the header it reads from
     the code added to the meta as `manifest`, and `toggle`: whether a filter has the switch
     (Open-WebUI reads `toggle` off the loaded module; here, a `self.toggle = True` in the code)."""
-    content = replace_imports(form["content"])
+    content = upgrade_source(form["content"])
     toggle = function_type(content)[:1] == ["filter"] and bool(
         re.search(r"self\.toggle\s*=\s*True", content)
     )

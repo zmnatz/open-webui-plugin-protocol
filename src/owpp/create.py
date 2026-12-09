@@ -67,7 +67,7 @@ _OWN_PREFIXES = ("function.",)
 # Startup, enable, update and saved valves: when an Event function (re)mounts its routes.
 MOUNT_EVENTS = (
     "system.startup.completed",
-    "function.enable_started",
+    "function.enabling",
     "function.updated",
     "function.valves_updated",
 )
@@ -814,7 +814,7 @@ def render_manifest(spec: PluginSpec) -> str:
         else:
             out.append(
                 Comment(
-                    "include: [routes]   # libraries: core, routes, jobs, events, chat_data, shared_assets, live_reload"
+                    "include: [routes]   # libraries: core, routes, jobs, events, chat_data, pubsub, shared_assets, live_reload"
                 )
             )
     if spec.sync:

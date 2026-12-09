@@ -25,14 +25,14 @@ SHA = "a" * 40
 NEW = "b" * 40
 URL = "https://example.com/owner/repo.git"
 UPSTREAM = {
-    "up/plugin.yaml": "protocol: '0.7'\nfunction:\n  title: Whole\n  version: 1.0.0\n",
+    "up/plugin.yaml": "protocol: '0.10'\nfunction:\n  title: Whole\n  version: 1.0.0\n",
     "up/function.py": "class Filter:\n    pass\n",
     "up/tests/test_up.py": "def test_it():\n    assert True\n",
     "tool.py": "class Tools:\n    pass\n",
 }
-WHOLE = f"protocol: '0.7'\nsource: {{git: {URL}, ref: {SHA}, path: up, plugin: true}}\n"
+WHOLE = f"protocol: '0.10'\nsource: {{git: {URL}, ref: {SHA}, path: up, plugin: true}}\n"
 TAKES = (
-    f"protocol: '0.7'\nsource: {{git: {URL}, ref: {SHA}}}\n"
+    f"protocol: '0.10'\nsource: {{git: {URL}, ref: {SHA}}}\n"
     "function: {title: T}\ntool: {id: t, file: tool.py}\n"
 )
 

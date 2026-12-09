@@ -59,7 +59,7 @@ def test_the_editor_opens_beside_the_reply(admin, api, shot, diagram_model):
     ask_for_a_drawing(admin)
     frame = editor_frame(admin)
     frame.locator(".excalidraw canvas").first.wait_for(timeout=60_000)
-    admin.wait_for_timeout(2000)  # the hand-drawn font, and the scene's first poll
+    admin.wait_for_timeout(2000)  # the hand-drawn font, and the scene's first read
     shot(
         admin,
         "excalidraw",

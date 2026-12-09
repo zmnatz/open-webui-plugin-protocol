@@ -1,6 +1,6 @@
 # The test harness
 
-`owpp test` runs each plugin against the **test harness**: the real Open-WebUI, in the test process. Its app, routers, models, event sinks and plugin loader run as they do on an instance. The harness uses the Open-WebUI version that `owpp live` uses (v0.13.5). [ADR 0004](../adr/0004-unit-tests-run-the-real-open-webui.md) gives the reasons.
+`owpp test` runs each plugin against the **test harness**: the real Open-WebUI, in the test process. Its app, routers, models, event sinks and plugin loader run as they do on an instance. The harness uses the Open-WebUI version that `owpp live` uses. [ADR 0004](../adr/0004-unit-tests-run-the-real-open-webui.md) gives the reasons.
 
 The `owui` fixture is the harness for one test. This page lists what the harness does. [Testing each kind of plugin](kinds.md) shows how to use the calls.
 
@@ -8,7 +8,7 @@ The `owui` fixture is the harness for one test. This page lists what the harness
 
 owpp follows the Open-WebUI version that it pins, and does not keep a copy of it:
 
-- **The same Python.** owpp runs on the Python of Open-WebUI's image: Python 3.12 for v0.13.5. Tell uv to use it: `uvx --python 3.12 ...`. Without the flag, uv can pick a newer Python. It then leaves out Open-WebUI's packages, and `owpp test` stops.
+- **The same Python.** owpp runs on the Python of Open-WebUI's image: Python 3.12. Tell uv to use it: `uvx --python 3.12 ...`. Without the flag, uv can pick a newer Python. It then leaves out Open-WebUI's packages, and `owpp test` stops.
 - **The same packages.** The `test` extra installs the packages of Open-WebUI's slim image, at Open-WebUI's versions.
 - **The same code.** The harness runs Open-WebUI's own code, and its model is aimock, as on the stack of `owpp live`.
 - **The same settings.** The harness reads Open-WebUI's settings from the compose file of `owpp live`, so the unit tests and the live tests run the same Open-WebUI. For example, every user may use the models, and Open-WebUI makes no titles, tags or follow-up suggestions.
@@ -54,7 +54,7 @@ The harness then stops Open-WebUI, removes its modules, and imports and starts i
 1. It bundles the folder.
 2. It creates the function, or updates it if its code changed. If nothing changed, it writes nothing.
 3. It sets the valves in the manifest.
-4. It switches a new function on, and makes it global as a deploy does: a filter by default, any function that says `global: true`. Open-WebUI sends `function.enable_started`, and the runtime installs the tool and the skills.
+4. It switches a new function on, and makes it global as a deploy does: a filter by default, any function that says `global: true`. Open-WebUI sends `function.enabling`, and the runtime installs the tool and the skills.
 
 Its arguments:
 
@@ -76,7 +76,7 @@ If Open-WebUI refuses the deploy, `load()` raises `OwppError` with the HTTP stat
 
 ### Sending an event
 
-`owui.emit()` sends the event as Open-WebUI does. Every Event function that is switched on gets the event, with its stored valves applied. A function's own `function.enable_started` comes from switching it on: use `owui.enable(id)`, which calls Open-WebUI's route that sends it.
+`owui.emit()` sends the event as Open-WebUI does. Every Event function that is switched on gets the event, with its stored valves applied. A function's own `function.enabling` comes from switching it on: use `owui.enable(id)`, which calls Open-WebUI's route that sends it.
 
 `subject` is the id of a function. For an event about something else, `subject` is the subject itself: `owui.emit("user.deleted", {"type": "user", "id": ada.id})`.
 
@@ -186,7 +186,7 @@ Test these [on a real Open-WebUI](live.md). Keep the live checks in each plugin'
 
 ## A package that the slim image does not have
 
-The `test` extra installs the packages of Open-WebUI's slim image. A plugin can import a package that only the full image has. Then the load stops with a `ModuleNotFoundError` that names the package and the version that Open-WebUI pins. An example is `add sentence-transformers==5.5.1 (Open-WebUI v0.13.5's pin) to your test dependencies`.
+The `test` extra installs the packages of Open-WebUI's slim image. A plugin can import a package that only the full image has. Then the load stops with a `ModuleNotFoundError` that names the package and the version that Open-WebUI pins. An example is `add sentence-transformers==5.5.1 (Open-WebUI v<version>'s pin) to your test dependencies`.
 
 To use such a package in the tests:
 

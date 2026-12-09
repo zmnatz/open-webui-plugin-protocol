@@ -16,7 +16,7 @@ plugins/excalidraw/
 
 ```yaml
 # plugin.yaml
-protocol: "0.7"
+protocol: "0.10"
 function:
   title: Excalidraw
   version: 3.1.0
@@ -70,7 +70,7 @@ The deploy reads the instance and the credentials from the environment: [`OPEN_W
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: zmnatz/open-webui-plugin-protocol@v0.9.3
+- uses: zmnatz/open-webui-plugin-protocol@v0.10.0
   with:
     url: https://chat.example.com
     api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
@@ -114,11 +114,11 @@ The ones sourced from upstream (adapted or taken whole from another repository, 
 - `vision_router` (inlet filter, adapted from open-webui's Dynamic Vision Router)
 - `inline_visualizer` (third-party tool and skill from a pinned commit)
 - `page_banners` (a variant of Better Banners: its script and stylesheet are files in `assets/`)
-- `theme_designer_pro` (adapted from G30's Theme Designer Pro: a 1.3 MB event function broken into templates, public and admin routes, `@on` handlers, a tool and a skill)
+- `theme_designer_pro` (a legacy example of adapting G30's Theme Designer Pro, which G30 still maintains: a 1.3 MB event function broken into templates, public and admin routes, `@on` handlers, a tool and a skill)
 
 ## Status
 
-0.9.3, written against Open-WebUI v0.13.5, the one version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI v0.13.5, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI v0.13.5 ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
+0.10.0, written against the one Open-WebUI version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
 
 ## Development
 

@@ -1,11 +1,12 @@
 # Serves the editor, adds it to replies as an artifact and keeps the Excalidraw tool installed.
 
+import asyncio
 import json
 import re
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from owpp.lib import (
@@ -17,6 +18,7 @@ from owpp.lib import (
     plugin_mount,
     plugin_static_ensure,
     plugin_stored_valves,
+    plugin_subscribe,
     plugin_template_text,
     plugin_token,
     plugin_tool_calls,
@@ -45,6 +47,46 @@ REACT_VERSION = "18.3.1"
 
 # A plain http(s) URL or path, safe inside an HTML attribute and a JS string.
 _ASSETS_URL = re.compile(r"(?:https?://|/)[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]*")
+
+
+# The event stream says "still here" this often when the drawing does not change, so that a
+# proxy does not close it. With Redis, it also looks at the drawing this often, in case a notice
+# was lost. Without Redis it looks every second: a notice does not reach another worker.
+KEEP_ALIVE_SECONDS = 15
+CHECK_SECONDS = 1.0
+
+
+def _event(version: int) -> str:
+    return f"data: {json.dumps({'version': version})}\n\n"
+
+
+async def _scene_events(chat_id: str, tick: float):
+    """The drawing's version, as server-sent events: now, and each time it changes."""
+    # Listen before the first read: a change in between is then in the notices.
+    async with plugin_subscribe(Scene.channel(chat_id), timeout=tick) as notices:
+        try:
+            sent = (await Scene.read(chat_id))["version"]
+        except _NoChat:
+            return
+        yield _event(sent)
+        loop = asyncio.get_running_loop()
+        quiet = loop.time()
+        async for notice in notices:
+            if notice is None:  # a tick: nothing was announced, so look
+                try:
+                    version = (await Scene.read(chat_id))["version"]
+                except _NoChat:
+                    return
+                new = version != sent
+            else:
+                version = notice["version"]
+                new = version > sent
+            if new:
+                sent, quiet = version, loop.time()
+                yield _event(sent)
+            elif loop.time() - quiet >= KEEP_ALIVE_SECONDS:
+                quiet = loop.time()
+                yield ": keep-alive\n\n"
 
 
 def _assets_url() -> str:
@@ -213,8 +255,7 @@ class Filter:
 
     async def _stored_valves(self) -> "Filter.Valves":
         """Valves are only applied to this instance when a chat runs the
-        filter, so read them fresh outside one. The editor polls its API every
-        couple of seconds, so a read is reused for a few seconds."""
+        filter, so read them fresh outside one. A read is reused for a few seconds."""
         return await plugin_stored_valves(self.Valves, ttl=10)
 
     # ------------------------------------------------------- editor routes
@@ -254,6 +295,22 @@ class Filter:
             if scene["version"] == since:
                 return JSONResponse({"changed": False, "version": since}, headers=NO_STORE)
             return JSONResponse({"changed": True, **_for_editor(scene)}, headers=NO_STORE)
+
+        @api.get("/api/scenes/{chat_id}/events")
+        async def scene_events(request: Request, chat_id: str):
+            try:
+                await Scene.read(chat_id)
+            except _NoChat:
+                raise HTTPException(404, "Not found") from None
+            # With Redis a notice reaches every worker. Without it, only this one: look often.
+            tick = (
+                KEEP_ALIVE_SECONDS if getattr(request.app.state, "redis", None) else CHECK_SECONDS
+            )
+            return StreamingResponse(
+                _scene_events(chat_id, tick),
+                media_type="text/event-stream",
+                headers={**NO_STORE, "X-Accel-Buffering": "no"},
+            )
 
         @api.post("/api/scenes/{chat_id}")
         async def put_scene(request: Request, chat_id: str):
