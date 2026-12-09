@@ -59,7 +59,7 @@ plugins/<id>/
 
 ```yaml
 # plugin.yaml
-protocol: "0.7"
+protocol: "0.10"
 function:
   title: My Plugin
   author: me

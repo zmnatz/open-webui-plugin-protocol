@@ -24,6 +24,15 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
 
+## 0.9 -> 0.10
+
+- **Protocol 0.10.** `owpp migrate` sets `protocol: "0.10"` and renames the events below in your code. It lists each file that it writes.
+- **owpp needs Open-WebUI 0.14.0 or newer.** The libraries listen for the new event names. On an older Open-WebUI, a deployed bundle never gets those events.
+- **Open-WebUI renamed two events.** `function.enable_started` is now `function.enabling`. `function.disable_started` is now `function.disabling`. A handler with an old name never fires.
+- **`migrate` replaces each old name** in `function.py`, `tool.py` and `shared.py`. It changes a whole string only: in `@on(...)`, in a constant, or in a call that sends the event. It leaves comments and longer texts as they are. It does not change code taken from git (`source:`).
+- **Bundling refuses an old name** and suggests the new one. `owpp check` and `owpp deploy` stop until you migrate or rename it ([events](libraries.md#events)).
+- **Change your tests.** A test that sends an old name with `owui.emit()` must send the new name. `migrate` does not change the `tests/` folder.
+
 ## 0.9.1 -> 0.9.2
 
 - **Nothing to migrate.** The protocol does not change.
@@ -108,4 +117,4 @@ The [changelog](../CHANGELOG.md) has the full list of changes.
 
 ## How versions relate
 
-`protocol:` in `plugin.yaml` is a quoted major.minor version that follows owpp's major.minor. A release moves it when it changes the meaning of a manifest key, removes a key, or changes how the code must be written (0.5). 0.7 moved it only to match the release. A patch release never moves it, so a patch release never needs a migration. An owpp that is older than the protocol of a manifest refuses it: upgrade owpp first. See [the protocol key](plugin-format.md#protocol).
+`protocol:` in `plugin.yaml` is a quoted major.minor version that follows owpp's major.minor. A release moves it when it changes the meaning of a manifest key, removes a key, or changes how the code must be written (0.5, 0.10). 0.7 moved it only to match the release. A patch release never moves it, so a patch release never needs a migration. An owpp that is older than the protocol of a manifest refuses it: upgrade owpp first. See [the protocol key](plugin-format.md#protocol).

@@ -423,7 +423,7 @@ class TestWhatOwppPutIn:
         write_tree(
             tmp_path / "src",
             {
-                "box/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Box}\n'
+                "box/plugin.yaml": 'protocol: "0.10"\nfunction: {title: Box}\n'
                 "tool: {id: box, title: Box, sandbox: true, include: [chat_data]}\n",
                 "box/function.py": "from owpp.lib import PluginToolCalls\n\n\n"
                 "class Filter(PluginToolCalls):\n    pass\n",

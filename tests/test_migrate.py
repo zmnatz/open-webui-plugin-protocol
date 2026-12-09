@@ -56,31 +56,31 @@ class TestMigrate:
         d = plugins()
         assert run(d) == (
             0,
-            "new   old: migrated 0.1 -> 0.2 -> 0.3 -> 0.5 -> 0.7\n        wrote plugin.yaml",
+            "new   old: migrated 0.1 -> 0.2 -> 0.3 -> 0.5 -> 0.7 -> 0.10\n        wrote plugin.yaml",
         )
         text = (d / "old" / "plugin.yaml").read_text()
         assert text.startswith(
-            '# Written before plugin.yaml had a protocol key.\nprotocol: "0.7"\n'
+            '# Written before plugin.yaml had a protocol key.\nprotocol: "0.10"\n'
         )
         assert "  version: 0.1.0\ninclude: [events]\n" in text
-        assert read_manifest(d / "old")["protocol"] == "0.7"
+        assert read_manifest(d / "old")["protocol"] == "0.10"
 
     def test_a_dry_run_writes_nothing(self, plugins):
         d = plugins()
         code, out = run(d, dry_run=True)
-        assert code == 0 and "would migrate 0.1 -> 0.2 -> 0.3 -> 0.5 -> 0.7" in out
+        assert code == 0 and "would migrate 0.1 -> 0.2 -> 0.3 -> 0.5 -> 0.7 -> 0.10" in out
         assert (d / "old" / "plugin.yaml").read_text() == OLD
 
     def test_an_explicit_old_version_is_replaced_keeping_its_comment(self, plugins):
         old = OLD.replace("function:", 'protocol: "0.1" # when we started\nfunction:')
         d = plugins(old=old)
         assert run(d)[0] == 0
-        assert 'protocol: "0.7" # when we started\n' in (d / "old" / "plugin.yaml").read_text()
+        assert 'protocol: "0.10" # when we started\n' in (d / "old" / "plugin.yaml").read_text()
 
     def test_a_plugin_already_at_the_current_version_is_left_alone(self, plugins):
-        old = OLD.replace("function:", 'protocol: "0.7"\nfunction:')
+        old = OLD.replace("function:", 'protocol: "0.10"\nfunction:')
         d = plugins(old=old)
-        assert run(d) == (0, "ok    old: protocol 0.7")
+        assert run(d) == (0, "ok    old: protocol 0.10")
         assert (d / "old" / "plugin.yaml").read_text() == old
 
     def test_only_the_named_plugins_are_migrated(self, plugins):
@@ -93,7 +93,7 @@ class TestMigrate:
             },
         )
         assert run(d, ["old"])[0] == 0
-        assert read_manifest(d / "old")["protocol"] == "0.7"
+        assert read_manifest(d / "old")["protocol"] == "0.10"
         assert 'protocol: "0.2"' in (d / "new" / "plugin.yaml").read_text()
 
     def test_an_unknown_id_is_an_error(self, plugins):
@@ -103,8 +103,8 @@ class TestMigrate:
     def test_the_command_migrates(self, plugins, capsys):
         d = plugins()
         assert main(["migrate", "--dir", str(d)], env={}) == 0
-        assert "migrated 0.1 -> 0.2 -> 0.3 -> 0.5 -> 0.7" in capsys.readouterr().out
-        assert read_manifest(d / "old")["protocol"] == "0.7"
+        assert "migrated 0.1 -> 0.2 -> 0.3 -> 0.5 -> 0.7 -> 0.10" in capsys.readouterr().out
+        assert read_manifest(d / "old")["protocol"] == "0.10"
 
 
 class TestTrackToBranchOrTag:
@@ -117,10 +117,10 @@ class TestTrackToBranchOrTag:
         refs = {"v2": SHA}
         repo = FakeRepo(GIT, branches=refs) if kind == "branch" else FakeRepo(GIT, tags=refs)
         code, out = run(d, repo=repo)
-        assert code == 0 and "migrated 0.2 -> 0.3 -> 0.5 -> 0.7" in out
+        assert code == 0 and "migrated 0.2 -> 0.3 -> 0.5 -> 0.7 -> 0.10" in out
         assert repo.kinds_asked == [(GIT, "v2")]
         text = (d / "old" / "plugin.yaml").read_text()
-        assert text == tracked("v2", '"0.7"', flow).replace("track:", f"{kind}:")
+        assert text == tracked("v2", '"0.10"', flow).replace("track:", f"{kind}:")
         assert read_manifest(d / "old")["source"][kind] == "v2"
 
     def test_a_track_that_looks_like_a_number_is_asked_about_as_written(self, plugins):
@@ -142,7 +142,7 @@ class TestTrackToBranchOrTag:
         code, out = run(d)
         assert code == 1
         assert "FAIL  old: could not tell whether `track: main` is a branch or a tag" in out
-        assert "migrated 0.2 -> 0.3 -> 0.5 -> 0.7" in out  # the others are migrated
+        assert "migrated 0.2 -> 0.3 -> 0.5 -> 0.7 -> 0.10" in out  # the others are migrated
         assert (d / "old" / "plugin.yaml").read_text() == tracked("main")
 
     def test_a_0_3_manifest_with_track_is_refused(self, plugins):
@@ -173,8 +173,8 @@ class TestSteps:
             "p/plugin.yaml",
             FakeRepo(GIT).sources(),
         )
-        assert old == "0.0" and steps == ["0.0", "0.1", "0.2", "0.3", "0.5"]
-        assert 'protocol: "0.7"' in text
+        assert old == "0.0" and steps == ["0.0", "0.1", "0.2", "0.3", "0.5", "0.7"]
+        assert 'protocol: "0.10"' in text
 
     def test_a_version_with_no_step_is_refused(self):
         with pytest.raises(OwppError, match="cannot migrate protocol 0.0"):
@@ -212,7 +212,7 @@ TOOL = """class Tools:
 
 
 class TestTheImportsArriveIn0_5:
-    """0.3 -> 0.5 -> 0.7: a plugin's files import what they used to find in scope (owpp.imports)."""
+    """0.3 -> 0.5: a plugin's files import what they used to find in scope (owpp.imports)."""
 
     def migrated(self, tmp_path, **files):
         write_tree(
@@ -327,3 +327,78 @@ class TestTheImportsArriveIn0_5:
         )
         code, out = run(tmp_path)
         assert code == 0 and out.splitlines()[1:] == ["        wrote plugin.yaml"]
+
+
+V07 = 'protocol: "0.7"\nfunction: {title: T}\ninclude: [events]\n'
+EVENTS = """from owpp.lib import PluginEvents, on
+
+# function.enable_started was the old name
+OLD = "function.enable_started"
+
+
+class Event(PluginEvents):
+    @on("function.enable_started", 'function.disable_started', "function.updated", own=True)
+    async def start(self, name):
+        await self.emit(f"{name}: function.enable_started", "function.enable_started")
+"""
+
+
+class TestTheEventsAreRenamedIn0_10:
+    """0.7 -> 0.10: Open-WebUI 0.14.0 renamed two lifecycle events, so each old name becomes the new
+    one, as a whole string and nowhere else."""
+
+    def migrated(self, tmp_path, **files):
+        write_tree(tmp_path, {"p/plugin.yaml": V07, "p/function.py": EVENTS, **files})
+        code, out = run(tmp_path)
+        return code, out, (tmp_path / "p" / "function.py").read_text()
+
+    def test_each_old_name_in_a_string_becomes_the_new_one(self, tmp_path):
+        code, out, text = self.migrated(tmp_path)
+        assert code == 0, out
+        assert "migrated 0.7 -> 0.10" in out and "wrote function.py" in out
+        assert '@on("function.enabling", \'function.disabling\', "function.updated"' in text
+        assert 'OLD = "function.enabling"' in text
+        assert text.count("function.enabling") == 3  # the handler, OLD and the call
+
+    def test_a_comment_and_a_longer_text_are_left_alone(self, tmp_path):
+        _, _, text = self.migrated(tmp_path)
+        assert "# function.enable_started was the old name" in text
+        assert 'f"{name}: function.enable_started"' in text
+
+    def test_the_result_bundles(self, tmp_path):
+        from owpp.bundle import load_function_files
+
+        self.migrated(tmp_path)
+        (fn,) = load_function_files(tmp_path)
+        assert "function.enabling" in fn.content
+
+    def test_a_plugin_that_uses_no_old_name_changes_only_its_version(self, tmp_path):
+        write_tree(tmp_path, {"p/plugin.yaml": V07, "p/function.py": "class Event:\n    pass\n"})
+        code, out = run(tmp_path)
+        assert code == 0 and "wrote function.py" not in out
+        assert read_manifest(tmp_path / "p")["protocol"] == "0.10"
+
+    def test_it_runs_after_the_imports_step_on_the_files_that_step_wrote(self, tmp_path):
+        """A 0.3 plugin: the imports step adds `from owpp.lib import ...`, and the rename keeps it."""
+        function = FUNCTION.replace('"system.startup.completed"', '"function.enable_started"')
+        write_tree(
+            tmp_path,
+            {
+                "p/plugin.yaml": V03,
+                "p/shared.py": SHARED,
+                "p/function.py": function,
+                "p/tool.py": TOOL,
+            },
+        )
+        code, out = run(tmp_path)
+        text = (tmp_path / "p" / "function.py").read_text()
+        assert code == 0, out
+        assert "from owpp.lib import" in text and "function.enabling" in text
+        assert "function.enable_started" not in text
+
+    def test_a_file_from_git_is_left_alone(self, tmp_path):
+        manifest = f'protocol: "0.7"\nsource: {{git: {GIT}, ref: {SHA}, path: p}}\nfunction:\n  file: f.py\n'
+        write_tree(tmp_path, {"p/plugin.yaml": manifest, "p/function.py": EVENTS})
+        code, out = run(tmp_path)
+        assert code == 0 and "wrote function.py" not in out
+        assert (tmp_path / "p" / "function.py").read_text() == EVENTS

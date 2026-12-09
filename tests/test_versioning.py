@@ -120,7 +120,7 @@ class TestVersionsAsWritten:
         write_tree(
             tmp_path,
             {
-                "demo/plugin.yaml": 'protocol: "0.7"\nfunction: {title: Demo, version: 1.10}\n'
+                "demo/plugin.yaml": 'protocol: "0.10"\nfunction: {title: Demo, version: 1.10}\n'
                 "tool: {id: demo_tool, version: 2.00}\n",
                 "demo/skills/draw/SKILL.md": "---\nname: draw\nversion: 3.10\n---\nbody\n",
             },
@@ -379,7 +379,7 @@ WITH_VALVES = (
 def manifest_at(version: str, title: str, valves: str | None = None) -> str:
     """A manifest for a plugin at this version, asking for these valves."""
     extra = f"  valves: {{LEVEL: {valves}}}\n" if valves else ""
-    return f'protocol: "0.7"\nfunction:\n  title: {title}\n  version: "{version}"\n{extra}'
+    return f'protocol: "0.10"\nfunction:\n  title: {title}\n  version: "{version}"\n{extra}'
 
 
 class TestDowngrade:

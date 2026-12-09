@@ -24,7 +24,7 @@ To let an editor find what a plugin imports, install owpp as a development depen
 4. Run `uvx --python 3.12 --from 'owpp[test]' owpp test <id>`.
 5. **Deploy.** The first deploy **updates** the function with the same id and marks it as managed. The code stays the same, and the deploy keeps its valves and its active and global state.
 6. **Replace copied helpers with libraries** (`routes`, `jobs`, `chat_data`, `static`, `templates`), one at a time. `owpp check` reports all names that are still undefined.
-7. **Add the `protocol:` key** if the manifest has none: run `uvx owpp migrate`, or add `protocol: "0.7"` yourself. A manifest from `owpp import` already has the key.
+7. **Add the `protocol:` key** if the manifest has none: run `uvx owpp migrate`, or add `protocol: "0.10"` yourself. A manifest from `owpp import` already has the key.
 
 `owpp import` reads the function as Open-WebUI stores it. It moves the docstring header into `plugin.yaml` under `function:`, and writes the rest as `plugins/<id>/function.py`. It also writes a README, a CHANGELOG and a first test. A function that an owpp repository deployed comes back as the plugin it was made from, with its tool, skills and `requires:` ([what owpp put into it](commands/import.md#what-owpp-put-into-it-taken-back-out)).
 

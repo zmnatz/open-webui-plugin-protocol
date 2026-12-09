@@ -5,6 +5,7 @@ know. So a name is only refused when it is malformed or looks like a typo of a k
 
 from __future__ import annotations
 
+import ast
 import difflib
 import re
 
@@ -46,3 +47,30 @@ def problem_with(name: str) -> str | None:
     if close:
         return f"{name!r} never fires: did you mean {close[0]!r}?"
     return None
+
+
+def rename_legacy_events(source: str) -> str:
+    """`source` with each string that is exactly an old event name (`LEGACY_EVENTS`) written as
+    the new one: in `@on(...)`, in a constant it names, and in a call that sends the event. Only
+    whole strings change, so a comment or a longer text that mentions the name is left alone."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return source
+    lines = source.split("\n")
+    found = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and node.value in LEGACY_EVENTS
+        and node.end_lineno == node.lineno
+    ]
+    # Right to left, so an edit does not move the columns of the ones still to do. A column is a
+    # count of UTF-8 bytes.
+    for node in sorted(found, key=lambda n: (n.lineno, n.col_offset), reverse=True):
+        raw = lines[node.lineno - 1].encode("utf-8")
+        literal = raw[node.col_offset : node.end_col_offset].decode("utf-8")
+        new = literal.replace(node.value, LEGACY_EVENTS[node.value])
+        raw = raw[: node.col_offset] + new.encode("utf-8") + raw[node.end_col_offset :]
+        lines[node.lineno - 1] = raw.decode("utf-8")
+    return "\n".join(lines)

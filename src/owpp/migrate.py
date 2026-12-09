@@ -2,7 +2,7 @@
 
 Each version has one step from the version before it. A step changes the manifest text, leaving
 comments and layout alone, and a step may also rewrite the plugin's code (0.3 -> 0.5 adds the
-imports, owpp.imports), so the change is there to review and commit. A manifest with no
+imports, owpp.imports; 0.7 -> 0.10 renames the events Open-WebUI renamed), so the change is there to review and commit. A manifest with no
 `protocol:` was written for 0.1, before the key existed. owpp 0.4 left the format at 0.3, so
 there is no 0.4: the protocol follows owpp's major.minor.
 """
@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from .errors import OwppError
-from .imports import Upgrade, upgrade
+from .events import rename_legacy_events
+from .imports import FILES, Upgrade, upgrade
 from .manifest import (
     get,
     parse_manifest,
@@ -67,7 +68,12 @@ def _to_0_7(text: str, manifest: dict, sources: Sources) -> str:
     return set_key(text, "protocol", '"0.7"')
 
 
-def _code_to_0_5(folder: Path, manifest: dict) -> Upgrade:
+def _to_0_10(text: str, manifest: dict, sources: Sources) -> str:
+    """0.7 -> 0.10: record the version; the code step renames the events (owpp.events)."""
+    return set_key(text, "protocol", '"0.10"')
+
+
+def _code_to_0_5(folder: Path, manifest: dict, done: dict[str, str]) -> Upgrade:
     """Each file imports what it used to find already in scope. Only the files in the folder are
     read: one the bundler takes from git instead (`function: {file}`, `tool: {file}`) is the
     upstream's, so a local file of that name is not bundled and is left alone."""
@@ -78,6 +84,26 @@ def _code_to_0_5(folder: Path, manifest: dict) -> Upgrade:
     return upgrade(folder, skip=from_git)
 
 
+def _code_to_0_10(folder: Path, manifest: dict, done: dict[str, str]) -> Upgrade:
+    """Open-WebUI 0.14.0 renamed two lifecycle events: each old name, as a whole string in the
+    plugin's code, becomes the new one. A file from git is the upstream's, so it is left alone;
+    a file an earlier step rewrote is read from `done`."""
+    parts = upstream_parts(manifest)
+    from_git = {
+        f"{key}.py" for key, taken in (("function", parts.function), ("tool", parts.tool)) if taken
+    }
+    result = Upgrade()
+    for name in FILES:
+        path = folder / name
+        if name in from_git or not (name in done or path.exists()):
+            continue
+        old = done[name] if name in done else read_text(path)
+        new = rename_legacy_events(old)
+        if new != old:
+            result.files[name] = new
+    return result
+
+
 @dataclass(frozen=True)
 class Step:
     """One migration: from one protocol version to the next. `code` rewrites the plugin's
@@ -86,7 +112,7 @@ class Step:
     old: str
     new: str
     apply: Callable[[str, dict, Sources], str]
-    code: Callable[[Path, dict], Upgrade] | None = None
+    code: Callable[[Path, dict, dict[str, str]], Upgrade] | None = None
 
 
 STEPS = (
@@ -94,6 +120,7 @@ STEPS = (
     Step("0.2", "0.3", _to_0_3),
     Step("0.3", "0.5", _to_0_5, _code_to_0_5),
     Step("0.5", "0.7", _to_0_7),
+    Step("0.7", "0.10", _to_0_10, _code_to_0_10),
 )
 
 
@@ -174,13 +201,12 @@ def _changed_lines(old: str, new: str) -> list[str]:
 
 
 def _code_changes(folder: Path, steps: list[str], manifest: dict) -> Upgrade:
-    """What the code steps among `steps` (the versions migrated from) do to the folder's files.
-    Each works on the files as they are; one step's changes are not seen by the next, which is
-    fine while only one step has code."""
+    """What the code steps among `steps` (the versions migrated from) do to the folder's files,
+    in order: a step reads the files that the steps before it rewrote."""
     out = Upgrade()
     for step in STEPS:
         if step.old in steps and step.code is not None:
-            done = step.code(folder, manifest)
+            done = step.code(folder, manifest, dict(out.files))
             out.files.update(done.files)
             out.notes += done.notes
     return out

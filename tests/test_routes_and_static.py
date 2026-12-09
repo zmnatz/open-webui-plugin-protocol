@@ -45,7 +45,7 @@ JSON = {"accept": "application/json"}  # a fetch, not a page: signed out is a 40
 def plugin(root: Path, id: str = "demo", access: str = "user") -> Path:
     folder = root / id
     (folder / "static" / "img").mkdir(parents=True)
-    manifest = f'protocol: "0.7"\nfunction:\n  title: {id}\nstatic:\n  access: {access}\n'
+    manifest = f'protocol: "0.10"\nfunction:\n  title: {id}\nstatic:\n  access: {access}\n'
     (folder / "plugin.yaml").write_text(manifest)
     (folder / "function.py").write_text(FUNCTION.format(prefix=f"/{id}"))
     (folder / "static" / "app.js").write_text("console.log(1)\n")

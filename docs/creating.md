@@ -151,7 +151,7 @@ The wizard writes no code. It writes only `plugin.yaml`, a README and tests, and
 
 ```yaml
 # plugin.yaml
-protocol: "0.7"
+protocol: "0.10"
 source:
   git: "https://github.com/Classic298/open-webui-plugins.git"
   ref: 917c88f3029c0c6500139ba7b7b061f358d8aaea
