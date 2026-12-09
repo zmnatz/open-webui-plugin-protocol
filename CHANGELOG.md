@@ -7,6 +7,10 @@
 - **Breaking:** Open-WebUI v0.14.0 renamed events, such as `function.enable_started` to `function.enabling` and `chat.finished` to `chat.response_completed` ([the full list](docs/upgrading.md#09-010)). A handler with an old name never fires, and bundling now refuses it with the new name as a hint. `owpp migrate` renames them in your code (protocol 0.10), and `owpp deploy` stops for a function with a new name when the instance is older than 0.14.0 ([upgrading](docs/upgrading.md#09-010)).
 - **Open-WebUI v0.14.0:** the test harness, `owpp live` and the live suite run on it (`ghcr.io/open-webui/open-webui:v0.14.0-slim`). The screenshots were not retaken and stay on v0.13.5. A guided regeneration no longer makes a stopped call, because v0.14.0 puts the new instruction after the revised reply.
 
+### New Features
+
+- The `pubsub` library tells open pages and SSE streams that something changed, so that a plugin does not poll. A message reaches the subscribers in the process at once, and the other workers and replicas when Open-WebUI has Redis ([pubsub](docs/libraries.md#pubsub), [#221](https://github.com/zmnatz/open-webui-plugin-protocol/issues/221)).
+
 ## 0.9.3 (2026-12-05)
 
 **Excalidraw in Open-WebUI's tool sandbox.** Excalidraw 3.3.0 works with `ENABLE_TOOL_SANDBOX=true`. The sandbox cannot run owpp's libraries or reach the database, where the drawing lives. So Open-WebUI installs a stub of the tool, and the plugin's filter runs the real tool in the server process. Each call runs once, and the drawing works the same with the sandbox on or off. Any owpp tool can do the same with `tool: {sandbox: true}` ([tools in the tool sandbox](docs/plugin-format.md#tools-in-the-tool-sandbox)). Drawings also keep each change when Open-WebUI runs several workers or replicas.
