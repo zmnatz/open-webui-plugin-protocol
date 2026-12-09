@@ -159,7 +159,7 @@ def test_the_open_editor_shows_the_drawing_after_the_models_changes(admin, aimoc
     asked = [r for r in aimock.requests() if CHAIN in str(r["messages"]) and r.get("tools")]
     removed = str(asked[-1]["messages"][-1]["content"])
     assert removed.startswith("Deleted ("), removed
-    # the editor asks for changes every 1.5 seconds
+    # the editor reads the drawing when the stream announces a new version
     wait_for(admin, lambda: scenes[-1]["version"] >= version_of(removed), scenes[-1])
     assert texts(scenes[-1]) == {"First"}, scenes[-1]
 

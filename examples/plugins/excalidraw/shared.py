@@ -239,7 +239,11 @@ def _rebase(editor: list[dict], stored: list[dict], written: dict, base: int) ->
         elif i in stored_by_id:  # changed since base: the stored copy wins
             out.append(stored_by_id[i])
         # else removed since base: stays removed
-    return out + [e for e in stored if e.get("id") in since and e.get("id") not in seen]
+    out += [e for e in stored if e.get("id") in since and e.get("id") not in seen]
+    # The editor makes a shape's label a text element of its own, with an id that the model never
+    # saw. When the model removes the shape, the label would stay on its own: remove it too.
+    shapes = {e.get("id") for e in out}
+    return [e for e in out if e.get("containerId") is None or e.get("containerId") in shapes]
 
 
 # Fields worth showing the model; Excalidraw elements carry ~30 more.
