@@ -27,7 +27,7 @@ You need Docker, and internet access, because the Excalidraw editor loads from e
 
 A full run takes about two minutes after Docker has pulled the images. To check the examples without screenshots, run [the live suite](testing/live.md#this-repositorys-live-suite).
 
-On GitHub, `.github/workflows/screenshots.yml` takes them on each push to `develop`. To take them on another branch, run **Actions > screenshots > Run workflow** on it. The workflow uploads the result as an artifact.
+On GitHub, `.github/workflows/screenshots.yml` takes them on each push to `develop`. It also takes them on a pull request that changes the pinned Open-WebUI version (`src/owpp/testing/pin.py`). To take them on another branch, run **Actions > screenshots > Run workflow** on it. The workflow uploads the result as an artifact.
 
 ## What happens
 
