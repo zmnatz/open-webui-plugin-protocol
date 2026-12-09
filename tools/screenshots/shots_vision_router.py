@@ -38,25 +38,22 @@ def png(path, size: int = 96) -> None:
 
 
 def attach(page, picture) -> None:
-    """Attach the picture, and wait until the input shows its thumbnail. A message sent before
-    that is not routed to the vision model. When no thumbnail shows, the error holds the HTML
-    of the input, to see what it shows instead."""
+    """Attach the picture, and wait until the input shows its thumbnail. Open-WebUI uploads the
+    picture first and shows it from the server (`/api/v1/files/<id>/content`), so the thumbnail
+    means that the upload is done. A message sent before that has no picture, and the filter
+    does not send it to the vision model. When no thumbnail shows, the error holds the HTML of
+    the input."""
     page.get_by_text("Screenshot Model").first.wait_for()  # the models have loaded
     page.locator("input[type=file]").first.set_input_files(str(picture))
-    thumbnail = (
-        page.locator('img[alt="input"]')
-        .or_(page.locator('img[src^="data:image"]'))
-        .or_(page.locator('img[src^="blob:"]'))
-    )
+    thumbnail = page.locator('#message-input-container img[data-cy="image"][src^="/api/v1/files/"]')
     try:
-        thumbnail.first.wait_for(timeout=15_000)
+        thumbnail.first.wait_for(timeout=30_000)
     except PlaywrightTimeout:
         html = page.evaluate(
-            "() => (document.querySelector('#chat-input')?.closest('form') ?? document.body)"
+            "() => (document.querySelector('#message-input-container') ?? document.body)"
             ".outerHTML.slice(0, 4000)"
         )
         raise AssertionError(f"the chat input never showed the attached picture: {html}") from None
-    page.wait_for_timeout(500)  # let the picture finish loading
 
 
 @pytest.fixture
