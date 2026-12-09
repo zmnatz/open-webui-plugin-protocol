@@ -12,12 +12,12 @@
 
 ```sh
 uvx owpp --version         # runs the latest release, nothing installed
-uvx owpp@0.9.3 list        # a pinned release (recommended: see below)
+uvx owpp@0.10.0 list        # a pinned release (recommended: see below)
 ```
 
 `uvx owpp <command>` works from all folders. Each command finds the plugins folder in `--dir`. If there is no `--dir`, it uses [`$OWPP_PLUGINS_DIR`](environment-variables.md#owpp_plugins_dir), then `./plugins`.
 
-**Pin the version.** The runtime and the libraries are copied into the code that you deploy, so a new `owpp` changes your deployed code. In scripts and CI, use `uvx owpp@0.9.3 ...`. Move the pin as a reviewed change, as you do for other dependencies. [Upgrading](upgrading.md) gives the steps.
+**Pin the version.** The runtime and the libraries are copied into the code that you deploy, so a new `owpp` changes your deployed code. In scripts and CI, use `uvx owpp@0.10.0 ...`. Move the pin as a reviewed change, as you do for other dependencies. [Upgrading](upgrading.md) gives the steps.
 
 ## The test extra
 
@@ -36,9 +36,9 @@ The first run downloads Open-WebUI's own code (about 110 MB) to a cache: [`OWPP_
 To put `owpp` on your `PATH`, use one of these commands:
 
 ```sh
-uv tool install owpp==0.9.3  # or: uv tool install --python 3.12 'owpp[test]==0.9.3'
-pipx install owpp==0.9.3     # or with pipx
-pip install owpp==0.9.3      # or into a virtual environment
+uv tool install owpp==0.10.0  # or: uv tool install --python 3.12 'owpp[test]==0.10.0'
+pipx install owpp==0.10.0     # or with pipx
+pip install owpp==0.10.0      # or into a virtual environment
 ```
 
 `python -m owpp` is the same command as `owpp`.
@@ -56,7 +56,7 @@ uvx --from git+https://github.com/zmnatz/open-webui-plugin-protocol@<sha or bran
 You do not install anything. The [action](tooling.md#github-action) sets up uv and runs `owpp` from its own checkout. Thus the version is the tag that you pin in `uses:`.
 
 ```yaml
-- uses: zmnatz/open-webui-plugin-protocol@v0.9.3
+- uses: zmnatz/open-webui-plugin-protocol@v0.10.0
 ```
 
 Next: [getting started](getting-started.md).
