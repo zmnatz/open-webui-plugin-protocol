@@ -24,6 +24,8 @@
 # - The Launcher's signed-link format is shared.py, used here and by tool.py.
 # - The AI Consultant's rate limit is plugin_claim (the jobs library), so it holds across workers.
 # - The per-worker limits on live-update streams can be set in config.yaml.
+# - `required_open_webui_version` is 0.14.0: owpp's event libraries listen for the event names that
+#   Open-WebUI 0.14.0 introduced (the original's is 0.13.4).
 # - For Open-WebUI v0.13.5 (adapt/open-webui-0.13.5.patch, in the page-side scripts): OLED is
 #   kept under a key of its own, since v0.13.5 turns a stored 'oled-dark' theme into 'dark'.
 
