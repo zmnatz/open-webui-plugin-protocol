@@ -42,7 +42,7 @@ def attach(page, picture) -> None:
     chat input can be redrawn while the models load, and the redraw drops what was attached
     to it, so attach it again when the thumbnail is gone. A message sent without it is not
     routed to the vision model."""
-    page.wait_for_load_state("networkidle")
+    page.get_by_text("Screenshot Model").first.wait_for()  # the models have loaded
     for _ in range(5):
         page.locator("input[type=file]").first.set_input_files(str(picture))
         try:
