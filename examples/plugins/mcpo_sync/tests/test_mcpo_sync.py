@@ -1,6 +1,7 @@
 """mcpo Sync on the test harness and a stand-in mcpo proxy on localhost.
 Run with `owpp test mcpo_sync`."""
 
+import asyncio
 import json
 import logging
 import shutil
@@ -31,7 +32,7 @@ def _clean_env(monkeypatch):
 @pytest.fixture
 def mcpo():
     """An mcpo proxy serving ROUTES, which wants the key "mcpo-key"."""
-    state = {"routes": list(ROUTES), "requests": 0}
+    state = {"routes": list(ROUTES), "requests": 0, "empty_first": 0}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -44,7 +45,8 @@ def mcpo():
                 self.end_headers()
                 self.wfile.write(b'{"detail": "bad key"}')
                 return
-            links = "\n".join(f"- [{r}](/{r}/docs)" for r in state["routes"])
+            routes = [] if state["requests"] <= state["empty_first"] else state["routes"]
+            links = "\n".join(f"- [{r}](/{r}/docs)" for r in routes)
             body = json.dumps({"info": {"title": "mcpo", "description": f"Servers:\n{links}"}})
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -151,6 +153,50 @@ def test_a_refused_key_is_logged_and_nothing_is_written(owui, plugin, mcpo, capl
         owui.set_valves("mcpo_sync", MCPO_BASE_URL=mcpo["url"], MCPO_API_KEY="wrong")
     assert "HTTP 401" in caplog.text
     assert list(synced(owui)) == ["manual"]
+
+
+def test_an_mcpo_that_lists_no_servers_leaves_the_tool_servers_alone(owui, plugin, mcpo, caplog):
+    """If mcpo still lists no servers when it is asked again (it can while it starts or reloads its
+    config), nothing is pruned: the servers synced before stay, and the log says mcpo lists no
+    servers.
+
+    By hand: point mcpo at an empty config, restart mcpo and wait for the next sync. External Tool
+    Servers still lists the earlier connections, and the log has the warning.
+    """
+    configure(owui, mcpo, EMPTY_RETRY_SECONDS=1)
+    before = mcpo["requests"]
+    mcpo["routes"] = []
+    with caplog.at_level(logging.WARNING):
+        owui.startup()
+        owui.run(asyncio.sleep(1.5))  # the harness does not wait for a sleeping sync
+    assert mcpo["requests"] == before + 2  # it asked again
+    assert sorted(synced(owui)) == ["mcpo-filesystem", "mcpo-other", "mcpo-time"]
+    assert "lists no servers; leaving" in caplog.text
+
+
+def test_it_asks_again_when_mcpo_lists_no_servers_and_syncs_the_answer(owui, plugin, mcpo):
+    """When mcpo lists no servers, it asks again after EMPTY_RETRY_SECONDS and syncs what the second
+    answer lists.
+
+    By hand: restart mcpo and save the valves while it starts. The log says `asking again`, then
+    `N server(s) synced`.
+    """
+    mcpo["empty_first"] = 1
+    configure(owui, mcpo, EMPTY_RETRY_SECONDS=1)
+    owui.run(asyncio.sleep(1.5))  # the harness does not wait for a sleeping sync
+    assert mcpo["requests"] == 2
+    assert sorted(synced(owui)) == ["mcpo-filesystem", "mcpo-other", "mcpo-time"]
+
+
+def test_with_no_retry_an_empty_list_is_asked_once(owui, plugin, mcpo):
+    """With EMPTY_RETRY_SECONDS at 0, it asks mcpo once and writes nothing for an empty list.
+
+    By hand: set EMPTY_RETRY_SECONDS to 0, point mcpo at an empty config and save. The log has no
+    `asking again`.
+    """
+    mcpo["empty_first"] = 1
+    configure(owui, mcpo, EMPTY_RETRY_SECONDS=0)
+    assert mcpo["requests"] == 1 and synced(owui) == {}
 
 
 # ---- what it writes -------------------------------------------------------------------
