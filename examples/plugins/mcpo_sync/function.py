@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -45,6 +46,10 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             default=True,
             description="Remove previously synced servers that no longer exist in mcpo.",
         )
+        EMPTY_RETRY_SECONDS: int = Field(
+            default=30,
+            description="Seconds to wait before asking mcpo again when it lists no servers. 0 does not ask again.",
+        )
         REQUEST_TIMEOUT: int = Field(
             default=15,
             description="HTTP timeout in seconds for the mcpo request.",
@@ -63,8 +68,20 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
 
         try:
             routes = await self.fetch_servers(base, key)
+            wait = self.valves.EMPTY_RETRY_SECONDS
+            if not routes and wait > 0:
+                # mcpo that is starting or reloading its config answers with no server list.
+                log.warning("mcpo Sync: %s lists no servers; asking again in %ds", base, wait)
+                await asyncio.sleep(wait)
+                routes = await self.fetch_servers(base, key)
         except Exception as e:
             log.error("mcpo Sync: failed to list servers from %s: %s", base, e)
+            return
+        if not routes:
+            # Pruning on an empty list would drop every synced server until the next sync.
+            log.warning(
+                "mcpo Sync: %s lists no servers; leaving the tool servers as they are", base
+            )
             return
 
         connections = self.build_connections(base, key, routes)

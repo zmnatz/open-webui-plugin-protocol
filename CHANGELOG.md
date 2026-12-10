@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1 (2026-12-10)
+
+### Fixes
+
+- `mcpo_sync` no longer removes every synced tool server when mcpo answers with an empty server list, as it can while it starts or reloads its config. It asks again after `EMPTY_RETRY_SECONDS` (default 30) and leaves the tool servers as they are if the list is still empty.
+
 ## 0.10.0 (2026-12-09)
 
 **Open-WebUI v0.14.0, and an Excalidraw that listens.** owpp now pins and tests Open-WebUI v0.14.0, which renamed 15 lifecycle events. A function that listens for an old name never hears the event. So the protocol moves to 0.10, and `owpp migrate` renames the events in your code ([upgrading](docs/upgrading.md#09-010)). Excalidraw 3.4.0 no longer polls: its editor listens to server-sent events, which a new `pubsub` library carries across workers and replicas. Theme Designer Pro is now a legacy example.
