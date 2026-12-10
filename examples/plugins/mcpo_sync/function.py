@@ -79,7 +79,9 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             return
         if not routes:
             # Pruning on an empty list would drop every synced server until the next sync.
-            log.warning("mcpo Sync: %s lists no servers; leaving the tool servers as they are", base)
+            log.warning(
+                "mcpo Sync: %s lists no servers; leaving the tool servers as they are", base
+            )
             return
 
         connections = self.build_connections(base, key, routes)
