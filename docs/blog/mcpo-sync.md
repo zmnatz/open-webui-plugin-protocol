@@ -40,8 +40,7 @@ class Event(PluginScheduledSync):
     class Valves(BaseModel):
         SYNC_INTERVAL_MINUTES: int = Field(default=plugin_sync_minutes())
 
-    async def sync(self):
-        ...  # ask mcpo, update the tool servers
+    async def sync(self): ...  # ask mcpo, update the tool servers
 ```
 
 Every plugin built this way behaves the same:

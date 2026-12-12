@@ -43,8 +43,7 @@ class Event(PluginScheduledSync):
     class Valves(BaseModel):
         SYNC_INTERVAL_MINUTES: int = Field(default=plugin_sync_minutes())
 
-    async def sync(self):
-        ...  # ask the gateway, update the model configs
+    async def sync(self): ...  # ask the gateway, update the model configs
 ```
 
 Every plugin built this way behaves the same:
