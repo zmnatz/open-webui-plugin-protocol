@@ -1,7 +1,7 @@
 {
   "open_webui": "0.14.0",
-  "taken": "2026-12-09",
-  "commit": "9394ccf",
+  "taken": "2026-12-12",
+  "commit": "3caf5da",
   "shots": [
     {
       "file": "clear_thinking_tags/with.png",
@@ -90,6 +90,15 @@
         "test_non_chat_models_are_hidden_but_stay_usable"
       ],
       "script": "shots_litellm_model_sync.py::test_the_admin_model_list"
+    },
+    {
+      "file": "litellm_model_sync/model-selector-denied.png",
+      "plugin": "litellm_model_sync",
+      "caption": "The same selector with DENY_MODELS set to vision: the sync hid Screenshot Vision.",
+      "illustrates": [
+        "test_models_the_deny_list_matches_are_hidden"
+      ],
+      "script": "shots_litellm_model_sync.py::test_a_denied_model_is_not_in_the_selector"
     },
     {
       "file": "litellm_model_sync/model-selector.png",
