@@ -4,7 +4,7 @@
 
 If you use [mcpo](https://github.com/open-webui/mcpo) to hook MCP servers up to Open-WebUI, you know the routine. Add a server to mcpo, then go to the admin settings and type it in again. Remove one, and you've got a dead entry to clean up. Change the API key, and you get to visit every single one.
 
-mcpo already knows what it's serving. So [mcpo Sync](../../examples/plugins/mcpo_sync/README.md) asks it and fills in Open-WebUI for you.
+mcpo already knows what it's serving. So [mcpo Sync](https://zmnatz.github.io/open-webui-plugin-protocol/examples/mcpo_sync/) asks it and fills in Open-WebUI for you.
 
 ## How it works
 
@@ -25,7 +25,7 @@ It only cleans up entries it created, so tool servers you added by hand stay put
 
 ## Scheduled sync is standard in owpp
 
-Keeping Open-WebUI in step with something else is a common job, so [owpp](https://zmnatz.github.io/open-webui-plugin-protocol/) has one standard way to do it: `PluginScheduledSync`. It's built in, it's what [LiteLLM Model Sync](litellm-model-sync.md) uses too, and new sync plugins from `owpp create` start with it.
+Keeping Open-WebUI in step with something else is a common job, so [owpp](https://zmnatz.github.io/open-webui-plugin-protocol/) has one standard way to do it: `PluginScheduledSync`. It's built in, it's what [LiteLLM Model Sync](https://zmnatz.github.io/open-webui-plugin-protocol/examples/litellm_model_sync/) uses too, and new sync plugins from `owpp create` start with it.
 
 A plugin says how often, and what "sync" means:
 
@@ -85,7 +85,7 @@ Then check **Admin Settings > Integrations**. Your tool servers should be waitin
 
 This is optional, but handy if you like your functions in git and updates that aren't copy and paste.
 
-1. In your plugin repo, [set your instance URL and API key](../environment-variables.md#the-instance).
+1. In your plugin repo, [set your instance URL and API key](https://zmnatz.github.io/open-webui-plugin-protocol/environment-variables/#the-instance).
 2. Grab the plugin: `uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/mcpo_sync`
 3. Do a dry run: `uvx owpp deploy --only mcpo_sync --dry-run`
 4. Looks good? Run it again without `--dry-run`. Set `MCPO_API_KEY` in the valves, unless the container already has it.

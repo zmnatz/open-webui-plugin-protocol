@@ -4,7 +4,7 @@
 
 If you run Open-WebUI behind a [LiteLLM](https://docs.litellm.ai/) gateway, you've seen this: a model selector full of raw ids, with embedding models mixed in among the ones you can actually chat with. You can clean it up by hand, sure. Then someone adds a model to the gateway and you're doing it again.
 
-The annoying part is that LiteLLM already knows all this stuff. Open-WebUI just never asks. So [LiteLLM Model Sync](../../examples/plugins/litellm_model_sync/README.md) does the asking for you.
+The annoying part is that LiteLLM already knows all this stuff. Open-WebUI just never asks. So [LiteLLM Model Sync](https://zmnatz.github.io/open-webui-plugin-protocol/examples/litellm_model_sync/) does the asking for you.
 
 ## How it works
 
@@ -28,7 +28,7 @@ Renamed a model yourself? It leaves it alone (unless you turn on `ADOPT_EXISTING
 
 ## Scheduled sync is standard in owpp
 
-Keeping Open-WebUI in step with something else is a common job, so [owpp](https://zmnatz.github.io/open-webui-plugin-protocol/) has one standard way to do it: `PluginScheduledSync`. It's built in, it's what [mcpo Sync](mcpo-sync.md) uses too, and new sync plugins from `owpp create` start with it.
+Keeping Open-WebUI in step with something else is a common job, so [owpp](https://zmnatz.github.io/open-webui-plugin-protocol/) has one standard way to do it: `PluginScheduledSync`. It's built in, it's what [mcpo Sync](https://zmnatz.github.io/open-webui-plugin-protocol/examples/mcpo_sync/) uses too, and new sync plugins from `owpp create` start with it.
 
 A plugin says how often, and what "sync" means:
 
@@ -118,7 +118,7 @@ Then open **Admin Settings > Models** and enjoy your nicely named models.
 
 This is optional, but handy if you like your functions in git and updates that aren't copy and paste.
 
-1. In your plugin repo, [set your instance URL and API key](../environment-variables.md#the-instance).
+1. In your plugin repo, [set your instance URL and API key](https://zmnatz.github.io/open-webui-plugin-protocol/environment-variables/#the-instance).
 2. Grab the plugin: `uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/litellm_model_sync`
 3. Do a dry run: `uvx owpp deploy --only litellm_model_sync --dry-run`
 4. Looks good? Run it again without `--dry-run`.
