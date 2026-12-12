@@ -24,6 +24,16 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
 
+## 0.10 -> 0.11
+
+The protocol stays at 0.10, so there is nothing to migrate.
+
+Caution: before you deploy, disable each sync function that you turned off with its `ENABLE` valve. That valve no longer exists, so the sync runs again.
+
+- **No `ENABLE` valve on a scheduled sync.** The `jobs` library no longer adds it. If your code reads `self.valves.ENABLE` in a sync plugin, delete that check, or define the valve yourself.
+- **A deploy does not enable an existing function.** A disabled function stays disabled, also with `global: true`.
+- **Some bundles change.** A function whose class has a base gets [the community site line](bundling.md#the-community-site-line). The next deploy updates it.
+
 ## 0.9 -> 0.10
 
 - **Protocol 0.10.** `owpp migrate` sets `protocol: "0.10"` and renames the events below in your code. It lists each file that it writes.
