@@ -2,7 +2,8 @@ name: live
 # The live suite (docs/testing/live.md): `owpp live` deploys examples/plugins to a real Open-WebUI
 # (the version the protocol targets, -slim) with aimock as its models and nginx serving fixed files,
 # then asserts on what it does (tools/live), over the API and in Chromium. Runs on every pull
-# request and push to main, like ci.
+# request and push to main, like ci. The live-sandbox job runs the chat page tests again with
+# Open-WebUI's tool sandbox on (tools/screenshots/compose.yaml).
 on:
   push:
     branches: [main, develop]
@@ -13,6 +14,17 @@ permissions:
   contents: read
 jobs:
   live:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: live
+            sandbox: "false"
+            args: ""
+          - name: live-sandbox
+            sandbox: "true"
+            args: -- -k "chat_page or open_editor"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,4 +55,6 @@ jobs:
           files="-f src/owpp/live/compose.yaml -f tools/screenshots/compose.yaml"
           docker compose $files pull
           docker save --output ~/images.tar $(docker compose $files config --images)
-      - run: uv run python tools/screenshots/run.py --live
+      - run: uv run python tools/screenshots/run.py --live ${{ matrix.args }}
+        env:
+          OWPP_LIVE_TOOL_SANDBOX: ${{ matrix.sandbox }}
