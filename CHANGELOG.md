@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- The test harness no longer fails with `database is locked` when an earlier test left a database connection open in the middle of a write.
+
 ## 0.10.2 (2026-12-12)
 
 ### New Features
