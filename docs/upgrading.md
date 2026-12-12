@@ -6,16 +6,16 @@ owpp copies the runtime and the libraries into each bundle, so a new owpp change
 
 Caution: move all the pins before you migrate (CI, the action, your own computer). An older owpp refuses a manifest with a newer protocol.
 
-1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.11.0`, `uv tool install owpp==0.11.0`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.11.0`.
-2. **See what the migration changes:** run `uvx owpp@0.11.0 migrate --dry-run`.
-3. **Migrate the manifests:** run `uvx owpp@0.11.0 migrate`. To migrate only some plugins, give their ids.
+1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.11.1`, `uv tool install owpp==0.11.1`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.11.1`.
+2. **See what the migration changes:** run `uvx owpp@0.11.1 migrate --dry-run`.
+3. **Migrate the manifests:** run `uvx owpp@0.11.1 migrate`. To migrate only some plugins, give their ids.
 
     ```sh
-    uvx owpp@0.11.0 migrate --dry-run
-    uvx owpp@0.11.0 migrate
+    uvx owpp@0.11.1 migrate --dry-run
+    uvx owpp@0.11.1 migrate
     ```
 
-4. **Check:** run `uvx owpp@0.11.0 check --strict`. It bundles each plugin as the deploy does.
+4. **Check:** run `uvx owpp@0.11.1 check --strict`. It bundles each plugin as the deploy does.
 5. **Do a dry run:** run `owpp deploy --dry-run` against your instance. It shows the functions, tools and skills that the new bundles will update.
 6. **Commit** the pin and the manifest changes together.
 7. **Deploy.**
@@ -23,6 +23,12 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 `migrate` changes only what each version step changes, and it keeps comments and layout. It lists each file that it writes, and it does not change a manifest that is already at the current version.
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
+
+## 0.11.0 -> 0.11.1
+
+- **Nothing to migrate.** The protocol does not change.
+- **`owpp check` fails for a missing Open-WebUI name.** It looks for each `open_webui` import, and each table method, in Open-WebUI 0.14.0 ([Open-WebUI names](commands/check.md#open-webui-names)). It warns about an old settings key or API path.
+- **`owpp migrate` changes the names that Open-WebUI 0.14.0 renamed.** It does this at every protocol version. Run it, and review what it writes ([Open-WebUI renames](commands/migrate.md#open-webui-renames)).
 
 ## 0.10 -> 0.11
 

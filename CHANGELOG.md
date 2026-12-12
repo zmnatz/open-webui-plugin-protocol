@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.1 (2026-12-12)
+
+### New Features
+
+- `owpp check` fails for an `open_webui` import or a table method that the pinned Open-WebUI does not have, and gives the new name ([Open-WebUI names](docs/commands/check.md#open-webui-names)).
+- `owpp check` warns about a settings key or an API path that Open-WebUI 0.14.0 renamed, such as `task.model.default`.
+- `owpp migrate` changes each name, keyword argument, settings key and API path that Open-WebUI 0.14.0 renamed 1:1, at every protocol version ([Open-WebUI renames](docs/commands/migrate.md#open-webui-renames)).
+
+### Fixes
+
+- Theme Designer Pro: on Open-WebUI 0.14.0, the AI consultant finds the System Model again, in place of importing two functions that no longer exist.
+
 ## 0.11.0 (2026-12-12)
 
 ### Breaking

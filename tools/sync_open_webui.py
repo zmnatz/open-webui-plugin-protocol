@@ -15,7 +15,10 @@ writes:
   Python as markers. When the slim lock pins `pydantic-monty` (the tool sandbox), owpp's own
   dependency on it takes that version, so `owpp check` loads tools in the same Monty;
 - src/owpp/live/compose.yaml: the `-slim` image tag;
-- .python-version and ruff's `target-version`: the image's Python, for this repository.
+- .python-version and ruff's `target-version`: the image's Python, for this repository;
+- src/owpp/open_webui_index.json: the names each module of the wheel defines, which `owpp check`
+  resolves a plugin's `open_webui` imports against (owpp.open_webui_index). `--check` leaves it to
+  tests/test_open_webui_index.py, which compares it with the wheel the tests download anyway.
 """
 
 from __future__ import annotations
@@ -24,7 +27,9 @@ import argparse
 import json
 import re
 import sys
+import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +37,7 @@ PIN = ROOT / "src" / "owpp" / "testing" / "pin.py"
 PYPROJECT = ROOT / "pyproject.toml"
 COMPOSE = ROOT / "src" / "owpp" / "live" / "compose.yaml"
 PYTHON_VERSION = ROOT / ".python-version"
+INDEX = ROOT / "src" / "owpp" / "open_webui_index.json"
 
 GITHUB = "https://raw.githubusercontent.com/open-webui/open-webui/v{version}/"
 LOCK_URL = GITHUB + "backend/requirements-slim.lock"
@@ -171,6 +177,23 @@ def rendered(version: str) -> dict[Path, str]:
     }
 
 
+def index_file(version: str) -> str:
+    """The index of the names in Open-WebUI `version`'s wheel (owpp.open_webui_index)."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from owpp.open_webui_index import build_index, index_text
+
+    release = json.loads(fetch(PYPI_URL.format(version=version)))
+    (wheel,) = [u for u in release["urls"] if u["filename"].endswith("-py3-none-any.whl")]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "open_webui.whl"
+        path.write_bytes(fetch(wheel["url"]))
+        with zipfile.ZipFile(path) as archive:
+            for member in archive.namelist():
+                if member.startswith("open_webui/") and member.endswith(".py"):
+                    archive.extract(member, tmp)
+        return index_text(build_index(Path(tmp) / "open_webui"), version)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("version", nargs="?", help="the Open-WebUI version (default: the pin)")
@@ -183,6 +206,11 @@ def main() -> int:
             stale.append(path.relative_to(ROOT))
             if not args.check:
                 path.write_text(text)
+    if not args.check:
+        text = index_file(version)
+        if (INDEX.read_text() if INDEX.exists() else None) != text:
+            stale.append(INDEX.relative_to(ROOT))
+            INDEX.write_text(text)
     if args.check and stale:
         names = ", ".join(map(str, stale))
         print(

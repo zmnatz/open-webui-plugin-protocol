@@ -2152,8 +2152,8 @@ class Event(PluginEvents):
                 (
                     m
                     for m in (
-                        await Config.get("task.model.default"),
-                        await Config.get("task.model.external"),
+                        await Config.get("system_model.default"),
+                        await Config.get("system_model.external"),
                     )
                     if m and m in models
                 ),
@@ -2163,9 +2163,9 @@ class Event(PluginEvents):
             return None, None
         if not base:
             return None, None
-        from open_webui.routers.tasks import get_task_model_generation_config
+        from open_webui.routers.system_model import get_system_model_generation_config
 
-        return await get_task_model_generation_config(base, models)
+        return await get_system_model_generation_config(base, models)
 
     @staticmethod
     def _completion_text(result) -> str:
@@ -2275,9 +2275,9 @@ class Event(PluginEvents):
             log.warning("[Theme Pro] A pipeline filter refused the AI Consultant request: %s", exc)
             return JSONResponse({"error": "A pipeline filter refused the request"}, status_code=400)
         if params:
-            from open_webui.routers.tasks import apply_task_model_params
+            from open_webui.routers.system_model import apply_system_model_params
 
-            payload = apply_task_model_params(payload, models, model_id, params)
+            payload = apply_system_model_params(payload, models, model_id, params)
         try:
             from open_webui.utils.chat import generate_chat_completion
 

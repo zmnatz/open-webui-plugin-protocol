@@ -1,6 +1,7 @@
 """What `owpp check` finds (docs/commands/check.md): every plugin bundled as the deploy would
-bundle it, each bundle compiled and searched for undefined names, then what lint, the changelog,
-the protocol version, the environment variables and `--since` say about the plugin.
+bundle it, each bundle compiled and searched for undefined names and for what it uses of
+Open-WebUI that the pinned Open-WebUI does not have (owpp.open_webui_code), then what lint, the
+changelog, the protocol version, the environment variables and `--since` say about the plugin.
 
 `check_plugins` yields the findings; the cli prints them.
 """
@@ -15,11 +16,13 @@ from pathlib import Path
 from typing import Literal
 
 from .bundle import FunctionFile, env_references, load_function_files
-from .embedding import runtime_data
+from .embedding import runtime_data, without_runtime_data
 from .errors import OwppError
 from .flatten import undefined
 from .lint import NOT_ASYNC, lint_notes, lint_plugin, sync_entry_points
 from .manifest import read_manifest, require_plugins_folder
+from .open_webui_code import builtin_tool_names, missing, stale_strings
+from .open_webui_index import shipped
 from .protocol import report as protocol_report
 from .sandbox import sandbox_problem
 from .sources import Sources
@@ -110,6 +113,14 @@ def _check_function(directory: Path, fn: FunctionFile, sources: Sources) -> Iter
         else:
             yield Finding("ok", f"{part} ({len(code)} chars)")
             compiled.append((part, code))
+    for part, code in compiled:
+        for name in missing(code, shipped()):
+            yield Finding("fail", f"{part}: {name}")
+        strings = without_runtime_data(code)  # not the tools the function embeds: their own part
+        for problem in stale_strings(strings):
+            yield Finding("warn", f"{part}: {problem}")
+        for problem in builtin_tool_names(strings):
+            yield Finding("note", f"{part}: {problem}")
     for part, code in compiled:
         # Only a tool runs in the sandbox, and what runs is the bundle (libraries and runtime).
         problem = sandbox_problem(code) if part.startswith("tool ") else None

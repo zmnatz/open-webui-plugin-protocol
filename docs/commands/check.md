@@ -6,7 +6,7 @@ owpp check [id ...] [--strict] [--since ref] [--dir FOLDER]
 
 `owpp check` bundles each plugin exactly as [`owpp deploy`](deploy.md) does. Then it compiles the function and each tool that the function embeds. It lists each name that the code uses, but that is not defined or imported where Python looks for it. The cause can be a typo, or a library that the plugin does not `include`. A variable of a different function does not count.
 
-The check also loads each tool in [Open-WebUI's tool sandbox](#tool-sandbox).
+The check also looks for each [Open-WebUI name](#open-webui-names) that the code uses, and loads each tool in [Open-WebUI's tool sandbox](#tool-sandbox).
 
 With no ids, the command checks every plugin. It reads the files that a `source:` takes from git, so it checks the real upstream code. For where owpp keeps them, see [the `.owpp/` folder](../bundling.md#the-owpp-folder).
 
@@ -45,6 +45,7 @@ The check warns about these:
 - A deprecated `{{file:NAME}}` ([bundling](../bundling.md#filename-deprecated)).
 - A `CHANGELOG.md` with no entry for the current version of the function ([`CHANGELOG.md`](version.md#changelogmd)).
 - A `plugin.yaml` with no `protocol:` key ([upgrading](../upgrading.md)).
+- A settings key or an API path that Open-WebUI renamed ([Open-WebUI names](#open-webui-names)).
 
 The warnings about code come from the plugin's own files: `function.py`, `tool.py`, `shared.py`, or a loose `<id>.py`. They give the real file and line. A plugin with a `source:` gets no warnings about code, because upstream code is not yours to correct. It gets a note for a method that is not `async def`.
 
@@ -55,6 +56,46 @@ The check writes a `note` for these:
 - A mount whose access the code computes, so the check cannot tell if it is public.
 - In a plugin with a `source:`, a tool method or a function hook written as `def` ([async def](#async-def)).
 - A tool that cannot load in Open-WebUI's tool sandbox ([tool sandbox](#tool-sandbox)). This applies to every plugin, also to a plugin with a `source:`.
+- A string that is the name of a built-in tool that Open-WebUI renamed ([Open-WebUI names](#open-webui-names)).
+
+## Open-WebUI names
+
+The check reads each `open_webui` import in each bundle. It looks for the module and the name in the pinned Open-WebUI. If it does not find one, the line is `FAIL`. Open-WebUI cannot load a function with a missing import.
+
+The check also reads these attributes:
+
+- An attribute of a module that the code imports, such as `open_webui.config.TASK_MODEL`.
+- A method of an Open-WebUI table, such as `Chats.get_chat_tasks_by_id`.
+
+A table is a class without a base class, or an instance of one. The check does not read the attributes of other classes, because a base class can supply them.
+
+When Open-WebUI renamed the name, the line gives the new name:
+
+```
+FAIL  my_filter: `open_webui.tasks.stop_task` is not in Open-WebUI 0.14.0: it is `open_webui.runs.stop_run` now (task_id= -> run_id=): run `owpp migrate`
+FAIL  my_filter: `Chats.count_chats_by_folder_id_and_user_id` (`open_webui.models.chats`) is not in Open-WebUI 0.14.0: use `Chats.count_chats_by_folder_ids_and_user_id`, by hand: it takes a list of `folder_ids`
+```
+
+[`owpp migrate`](migrate.md#open-webui-renames) changes each name that has a 1:1 replacement. For the other names, the line tells you what to change.
+
+The check ignores these names, because the code can work without them:
+
+- A name that an import in a `try` block imports, when the block catches `ImportError`, `ModuleNotFoundError` or `Exception`. The code has a fallback.
+- An attribute in a `try` block that catches `AttributeError` or `Exception`.
+- A name that the file binds more than one time, for example an import and a parameter with the same name.
+- A name that starts with `_`.
+
+The check does not import Open-WebUI. It uses a list of the names in each module of the pinned Open-WebUI. owpp contains this list, so the check works offline.
+
+The check gives a `warn` for a string that Open-WebUI 0.14.0 does not know:
+
+| String | Now |
+| --- | --- |
+| A settings key that starts with `task.`, such as `task.model.default` | It starts with `system_model.`, such as `system_model.default`. |
+| A path to a System Model route, such as `/api/v1/tasks/title/completions` | It starts with `/api/v1/system_model/`. `/api/v1/tasks/` is now the API of the tasks in project folders. |
+| The path `/api/tasks` | The runs API: `/api/v1/runs`, `/api/v1/chats/{id}/runs` and `/api/v1/runs/{run_id}/cancel`. Its responses changed, so change the code by hand. |
+
+A string that is the name of a renamed built-in tool, such as `calculate_timestamp`, gives a `note`. A plugin that defines a function with that name gets no note.
 
 ## async def
 
