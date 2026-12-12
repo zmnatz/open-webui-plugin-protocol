@@ -54,16 +54,16 @@ class Event(PluginScheduledSync):
 class TestTheLibrarySuppliesTheValves:
     def test_a_class_with_no_valves_of_its_own_gets_both(self, tmp_path):
         valves = load(tmp_path, SIMPLE)["Event"].Valves()
-        assert (valves.ENABLE, valves.SYNC_INTERVAL_MINUTES) == (True, 60)
+        assert list(valves.model_fields) == ["SYNC_INTERVAL_MINUTES"]
+        assert valves.SYNC_INTERVAL_MINUTES == 60
 
     def test_they_are_added_after_the_functions_own(self, tmp_path):
         valves = load(tmp_path, OWN_VALVES)["Event"].Valves
-        assert list(valves.model_fields) == ["URL", "RETRIES", "ENABLE", "SYNC_INTERVAL_MINUTES"]
+        assert list(valves.model_fields) == ["URL", "RETRIES", "SYNC_INTERVAL_MINUTES"]
         assert valves().URL == "http://x"  # the function's own are untouched
 
     def test_they_have_descriptions_for_the_admin_ui(self, tmp_path):
         properties = load(tmp_path, SIMPLE)["Event"].Valves.model_json_schema()["properties"]
-        assert "Turn this sync on or off" in properties["ENABLE"]["description"]
         assert "0 syncs only at startup" in properties["SYNC_INTERVAL_MINUTES"]["description"]
 
     def test_a_valve_the_function_defines_itself_wins(self, tmp_path):
@@ -77,21 +77,19 @@ class TestTheLibrarySuppliesTheValves:
             valves.model_json_schema()["properties"]["SYNC_INTERVAL_MINUTES"]["description"]
             == "Mine."
         )
-        assert "ENABLE" in valves.model_fields  # the other one is still supplied
 
-    def test_a_function_that_defines_both_gets_its_own_class_back(self, tmp_path):
+    def test_a_function_that_defines_the_valve_gets_its_own_class_back(self, tmp_path):
         code = OWN_VALVES.replace(
             "        RETRIES: int",
-            "        ENABLE: bool = Field(default=False)\n        SYNC_INTERVAL_MINUTES: int = Field(default=1)\n        RETRIES: int",
+            "        SYNC_INTERVAL_MINUTES: int = Field(default=1)\n        RETRIES: int",
         )
         ns = load(tmp_path, code)
         assert list(ns["Event"].Valves.model_fields) == [
             "URL",
-            "ENABLE",
             "SYNC_INTERVAL_MINUTES",
             "RETRIES",
         ]
-        assert ns["Event"].Valves().ENABLE is False
+        assert ns["Event"].Valves().SYNC_INTERVAL_MINUTES == 1
 
     def test_a_subclass_of_a_sync_class_keeps_working(self, tmp_path):
         ns = load(tmp_path, SIMPLE + "\nclass Other(Event):\n    pass\n")

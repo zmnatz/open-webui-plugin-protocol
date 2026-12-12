@@ -83,7 +83,7 @@ A deploy does these steps in this order:
 6. It lists the functions (`GET /api/v1/functions/list`). A bad API key fails here, before the deploy writes anything.
 7. It stops if the run must delete two or more functions that are more than half of the managed functions. Thus renamed folders cannot delete them all. `--force-prune` removes this limit.
 8. It deals with each version that goes back: it stops, unless you give `--force` (write the older code) or `--warn-on-downgrade` (keep the newer one) ([older versions](#deploying-an-older-version)).
-9. It creates or updates each function. Then, if necessary, it activates the function and makes it global or not global.
+9. It creates or updates each function. It activates a new function. If necessary, it makes a function global or not global.
 10. It sets the valves that the manifest declares. All other valves keep their values.
 11. It deletes each managed function that has no plugin.
 
@@ -120,7 +120,9 @@ flowchart TD
     older -- No --> report["The report shows each part that is not unchanged"]
 ```
 
-A plugin with `global: true` is active and global after every deploy. A plugin with `global: false` is never global. In all other cases, an existing function keeps its active and global state.
+A plugin with `global: true` is global after every deploy. A plugin with `global: false` is never global. In all other cases, an existing function keeps its global state.
+
+A deploy never enables an existing function. A disabled function stays disabled.
 
 The deploy decides all these steps before it writes. A dry run reports the steps, for example `would create, activate, make global`. A deploy does the same steps.
 

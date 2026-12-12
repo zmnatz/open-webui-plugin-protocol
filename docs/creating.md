@@ -188,7 +188,7 @@ This repository's tests (`tests/test_create.py`) check each combination. Each on
 
 You edit these in the files, because they depend on what the plugin does:
 
-- **Valves.** `Valves` has `ENABLE` (a scheduled sync adds its own), and `priority` if you selected it. A comment points to [Open-WebUI's valve docs](https://docs.openwebui.com/features/extensibility/plugin/development/valves) for dropdowns, sliders and masked fields. Filters, actions and pipes also get an empty `UserValves`. Give each valve a description: `owpp check` gives a warning for a valve without one.
+- **Valves.** `Valves` has `priority` if you selected it. A comment points to [Open-WebUI's valve docs](https://docs.openwebui.com/features/extensibility/plugin/development/valves) for dropdowns, sliders and masked fields. Filters, actions and pipes also get an empty `UserValves`. Give each valve a description: `owpp check` gives a warning for a valve without one.
 - **Header keys** such as `icon_url` (an action's button, a toggle's chip), `requirements` (pip packages installed when the function is saved) and `funding_url`. Add them under `function:` in `plugin.yaml`.
 - **Tool parameters.** Each method starts with `query: str`.
 - **Other parts:** `shared.py`, the `include:` libraries that it did not offer (`jobs` without a sync, `routes` without a page), and `jobs: adopt_markers`.

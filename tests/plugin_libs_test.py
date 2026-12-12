@@ -304,7 +304,7 @@ class JobsLib(unittest.TestCase):
 
         class Ev(lib.PluginScheduledSync):
             def __init__(self):
-                self.valves = types.SimpleNamespace(ENABLE=True, SYNC_INTERVAL_MINUTES=0)
+                self.valves = types.SimpleNamespace(SYNC_INTERVAL_MINUTES=0)
 
             async def sync(self):
                 calls.append(1)
@@ -327,7 +327,7 @@ class JobsLib(unittest.TestCase):
     def test_the_mixin_names_its_owner_and_allows_a_subclass_to_override_it(self):
         class Ev(self.lib.PluginScheduledSync):
             def __init__(self):
-                self.valves = types.SimpleNamespace(ENABLE=True, SYNC_INTERVAL_MINUTES=0)
+                self.valves = types.SimpleNamespace(SYNC_INTERVAL_MINUTES=0)
 
             async def sync(self):
                 pass
@@ -341,7 +341,7 @@ class JobsLib(unittest.TestCase):
 
         self.assertEqual(Sub().owner, "mine")
 
-    def test_scheduled_sync_mixin_syncs_on_lifecycle_events_and_stops_when_disabled(self):
+    def test_scheduled_sync_mixin_syncs_on_lifecycle_events(self):
         calls, spawned = [], []
         lib = self.lib
         lib.plugin_every = lambda name, seconds, factory, first_after=None: spawned.append(
@@ -350,8 +350,8 @@ class JobsLib(unittest.TestCase):
         lib.plugin_stop_jobs = lambda: spawned.append("stopped")
 
         class Ev(lib.PluginScheduledSync):
-            def __init__(self, enable=True, minutes=60):
-                self.valves = types.SimpleNamespace(ENABLE=enable, SYNC_INTERVAL_MINUTES=minutes)
+            def __init__(self, minutes=60):
+                self.valves = types.SimpleNamespace(SYNC_INTERVAL_MINUTES=minutes)
 
             async def sync(self):
                 calls.append(1)
@@ -360,11 +360,10 @@ class JobsLib(unittest.TestCase):
             await Ev().event({}, "system.startup.completed", "me")
             await Ev().event({}, "chat.created", "me")  # not a sync event
             await Ev(minutes=0).event({}, "function.enabling", "me")
-            await Ev(enable=False).event({}, "system.startup.completed", "me")
 
         asyncio.run(run())
         self.assertEqual(len(calls), 2)
-        self.assertEqual(spawned, [("sync", 3600), "stopped", "stopped"])
+        self.assertEqual(spawned, [("sync", 3600), "stopped"])
 
     def test_stored_valves_are_read_fresh_and_unknown_keys_ignored(self):
         stored = {"A": 2, "junk": 1}

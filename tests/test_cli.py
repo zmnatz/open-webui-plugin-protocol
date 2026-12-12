@@ -139,7 +139,7 @@ class TestTestCommand:
         not named is not run, and a plugin with no tests/ folder is noted."""
         scaffold(tmp_path, "demo", "event")
         (tmp_path / "demo" / "tests" / "test_more.py").write_text(
-            "def test_valves(plugin):\n    assert plugin.valves.ENABLE is False\n"
+            "def test_valves(plugin):\n    assert plugin.valves is None\n"
         )
         scaffold(tmp_path, "skipped", "event")
         scaffold(tmp_path, "b", "event")

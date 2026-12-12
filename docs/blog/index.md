@@ -2,4 +2,7 @@
 
 Posts about owpp releases, and about Open-WebUI changes that affect plugins.
 
+- [Give your model a whiteboard](excalidraw.md)
+- [Stop typing tool servers into Open-WebUI](mcpo-sync.md)
+- [Stop renaming models by hand](litellm-model-sync.md)
 - [Tool methods and function hooks must be async def](async-def.md) (2026-12-03)

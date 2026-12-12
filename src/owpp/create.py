@@ -216,11 +216,6 @@ class PluginSpec:
     def pipe_models(self) -> list[tuple[str, str]]:
         return self.models or [("default", self.title)]
 
-    @property
-    def has_enable(self) -> bool:
-        """The ENABLE valve: the sync mixin adds its own."""
-        return not (self.type == "event" and self.sync)
-
 
 def title_of(plugin_id: str) -> str:
     return re.sub(r"\b\w", lambda m: m.group().upper(), plugin_id.replace("_", " ").strip())
@@ -387,7 +382,12 @@ def _valves_class(spec: PluginSpec) -> list[str]:
         f"        # Dropdowns, sliders and masked fields: {VALVES_DOCS}",
     ]
     if spec.type == "event" and spec.sync:
-        lines.append("        # The sync adds ENABLE and SYNC_INTERVAL_MINUTES itself.")
+        lines += [
+            "        SYNC_INTERVAL_MINUTES: int = Field(",
+            "            default=plugin_sync_minutes(),",
+            f'            description="Minutes between syncs, 0 for none. The default comes from {spec.env_prefix}_SYNC_MINUTES.",',
+            "        )",
+        ]
     if spec.priority:
         lines += _valve(
             "priority",
@@ -395,9 +395,7 @@ def _valves_class(spec: PluginSpec) -> list[str]:
             0,
             "Order among the filters and actions of a model: lower runs first.",
         )
-    if spec.has_enable:
-        lines += _valve("ENABLE", "bool", True, f"Turn {spec.title} on or off.")
-    if not (spec.priority or spec.has_enable):
+    if not (spec.priority or (spec.type == "event" and spec.sync)):
         lines.append("        pass")
     if spec.type in ("filter", "action", "pipe"):
         lines += [
@@ -420,13 +418,11 @@ def _status(text: str, done: bool, indent: str) -> list[str]:
 
 def _filter_body(spec: PluginSpec) -> list[str]:
     out: list[str] = []
-    off = "        if not self.valves.ENABLE:\n            return {0}"
     if "inlet" in spec.hooks:
         out += [
             "    async def inlet(self, body: dict, __user__: dict = None) -> dict:",
             '        """Once per user turn, before the request is sent to the model. Change',
             '        body["messages"] here. Always return body: returning None breaks the chain."""',
-            off.format("body"),
         ]
         if spec.file_handler:
             out.append(
@@ -438,7 +434,6 @@ def _filter_body(spec: PluginSpec) -> list[str]:
             "    async def request(self, body: dict, __user__: dict = None) -> dict:",
             '        """Before every call to the model, each step of a tool loop included, so it',
             '        must give the same result when it runs twice. Needs a recent Open-WebUI."""',
-            off.format("body"),
             "        return body",
             "",
         ]
@@ -446,7 +441,6 @@ def _filter_body(spec: PluginSpec) -> list[str]:
         out += [
             "    async def stream(self, event: dict) -> dict:",
             '        """Each chunk of a streamed reply, as it arrives. Return the chunk."""',
-            off.format("event"),
             "        return event",
             "",
         ]
@@ -454,7 +448,6 @@ def _filter_body(spec: PluginSpec) -> list[str]:
         out += [
             "    async def outlet(self, body: dict, __user__: dict = None) -> dict:",
             '        """The finished reply, before it is saved. Return body."""',
-            off.format("body"),
             "        return body",
             "",
         ]
@@ -475,8 +468,6 @@ def _action_body(spec: PluginSpec) -> list[str]:
         '        body["messages"] the chat. To change the message, return',
         '        {"messages": [{"id": body["id"], "content": "..."}]}.',
         '        __event_call__ asks the user: {"type": "confirmation" or "input", "data": {...}}."""',
-        "        if not self.valves.ENABLE:",
-        "            return None",
         *_status('f"{TITLE}: working"', False, "        "),
     ]
     if spec.buttons:
@@ -547,8 +538,6 @@ def _event_body(spec: PluginSpec) -> list[str]:
             f"    @on({_py(name)}{own})",
             f"    async def {method}(self, event):",
             f'        """{name}: what {spec.title} does then."""',
-            "        if not self.valves.ENABLE:",
-            "            return",
             f'        log.info("%s: {name}", TITLE)',
             "",
         ]
@@ -768,9 +757,7 @@ def render_manifest(spec: PluginSpec) -> str:
         function.append(Key("global", _py(bool(spec.global_)).lower()))
     elif spec.type in ("filter", "action", "upstream"):
         function.append(
-            Comment(
-                "global: true   # active and global on every deploy; false: never (a user toggle)"
-            )
+            Comment("global: true   # global on every deploy; false: never (a user toggle)")
         )
     out.append(Section("function", function))
     if spec.tool:
@@ -897,12 +884,22 @@ def render_tests(spec: PluginSpec) -> str:
         ]
     out += ['"""', "", f"TITLE = {_py(spec.title)}"]
     if spec.has_code:
+        if spec.sync:
+            valve = f"SYNC_INTERVAL_MINUTES == {spec.sync_minutes}"
+        elif spec.priority:
+            valve = "priority == 0"
+        else:
+            valve = None
         out += _test(
             "test_it_loads_with_its_default_valves",
             "plugin",
             "It loads, and its valves start at their defaults.",
-            "install it, then open its valves under Admin Panel > Functions: ENABLE is on.",
-            ["    assert plugin.valves.ENABLE is True"],
+            "install it, then open its valves under Admin Panel > Functions: they are the defaults.",
+            [
+                f"    assert plugin.valves.{valve}"
+                if valve
+                else "    assert plugin.valves is not None"
+            ],
         )
         out += _type_tests(spec)
     elif spec.type == "installer":
@@ -1147,13 +1144,14 @@ def render_readme(spec: PluginSpec) -> str:
         ]
     settings = []
     if spec.has_code:
-        names = (["priority"] if spec.priority else []) + ["ENABLE"]
+        names = ["priority"] if spec.priority else []
         if spec.sync:
             names.append("SYNC_INTERVAL_MINUTES")
             settings.append(
                 f"Environment (on the Open-WebUI container): `{spec.env_prefix}_SYNC_MINUTES`, the default sync interval."
             )
-        settings.insert(0, f"Valves: {', '.join(f'`{v}`' for v in names)}.")
+        if names:
+            settings.insert(0, f"Valves: {', '.join(f'`{v}`' for v in names)}.")
     elif spec.type == "installer":
         settings.append(
             "Valves: `INSTALL_TOOLS` and `INSTALL_SKILLS` (off removes that part), `TOOL_VALVES` "

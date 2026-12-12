@@ -18,6 +18,7 @@ from conftest import (
 )
 
 from owpp.bundle import (
+    FUNCTION_TYPES,
     FunctionFile,
     bundle_function,
     check_frontmatter,
@@ -622,7 +623,7 @@ class TestToolAndSkills:
     def test_without_function_py_the_generated_parent_makes_the_calls(self, plugin):
         d = plugin(self.SANDBOX, {"tool.py": "class Tools:\n    async def a(self): ...\n"})
         (fn,) = load_function_files(d)
-        assert "class Filter(PluginToolCalls):" in fn.content
+        assert "(owpp_declared, PluginToolCalls)" in fn.content
 
     def test_tool_sandbox_must_be_true_or_false(self, plugin):
         d = plugin(
@@ -973,7 +974,7 @@ class TestAssets:
     def test_a_plugin_with_only_assets_gets_a_generated_event(self, plugin):
         (fn,) = load_function_files(self.make(plugin))
         assert fn.type == "event"
-        assert "class Event(PluginAssets):" in fn.content
+        assert "(owpp_declared, PluginAssets)" in fn.content
         assert fn.content.endswith("\n")
         data = self.data(fn.content)
         assert data == {
@@ -996,7 +997,7 @@ class TestAssets:
             c.index("end shared asset block")
             < c.index("end plugin core library")
             < c.index("def plugin_assets_register(")
-            < c.index("class Event(PluginAssets):")
+            < c.index("\nclass Event:")
         )
         assert "end live reload block" not in c  # live reload is opt-in
 
@@ -1082,7 +1083,7 @@ class TestAssets:
         )
         (fn,) = load_function_files(d)
         assert fn.content.index("class PluginAssets(PluginEvents):") < fn.content.index(
-            "class Event(PluginAssets):"
+            "\nclass Event:"
         )
 
     def test_assets_with_a_tool_needs_a_function_py(self, plugin):
@@ -1463,3 +1464,45 @@ class TestProtocol:
     def test_a_newer_version_is_refused(self, tmp_path, value):
         with pytest.raises(OwppError, match=rf"protocol {value} is newer than owpp supports"):
             self.load(tmp_path, f'protocol: "{value}"\nfunction: {{title: T}}\n')
+
+
+class TestPlainClassLine:
+    """The Open-WebUI community site finds a function's type by `class Event:`, so a bundle
+    declares the class without bases and adds them afterwards."""
+
+    BASE = (
+        "class Base:\n    def hello(self):\n        return 'base'\n\n\n"
+        "class {name}(Base):\n    def hello(self):\n        return 'own ' + super().hello()\n"
+    )
+
+    def bundle(self, tmp_path, code: str) -> str:
+        files = {
+            "demo/plugin.yaml": f'protocol: "{VERSION}"\nfunction:\n  title: Demo\n',
+            "demo/function.py": code,
+        }
+        return bundle_function(write_tree(tmp_path, files) / "demo")
+
+    @pytest.mark.parametrize("name", ["Pipe", "Filter", "Action", "Event"])
+    def test_the_class_has_its_bases_when_the_bundle_runs(self, tmp_path, name):
+        code = self.bundle(tmp_path, self.BASE.format(name=name))
+        assert f"\nclass {name}:\n" in code
+        assert function_type(code) == [FUNCTION_TYPES[name]]
+        module: dict = {"__name__": "demo"}
+        exec(code, module)
+        assert module[name]().hello() == "own base"
+        assert module[name].__name__ == name
+
+    def test_a_decorator_stays(self, tmp_path):
+        source = "class Base:\n    pass\n\n\n@final\nclass Event(Base):\n    pass\n"
+        code = self.bundle(tmp_path, "from typing import final\n\n" + source)
+        assert "@final\nclass Event:\n" in code
+        exec(code, {"__name__": "demo"})
+
+    def test_adds_nothing_for_a_class_without_bases(self, tmp_path):
+        assert "owpp_declared" not in self.bundle(tmp_path, "class Event:\n    pass\n")
+
+    def test_unbundle_gives_the_bases_back(self, tmp_path):
+        code = self.bundle(tmp_path, self.BASE.format(name="Event"))
+        restored = unbundle(code).code
+        assert "class Event(Base):" in restored
+        assert "owpp_declared" not in restored
