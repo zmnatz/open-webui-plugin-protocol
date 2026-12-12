@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2 (2026-12-12)
+
+### New Features
+
+- LiteLLM Model Sync example 0.3.2: the `ALLOW_MODELS` and `DENY_MODELS` valves hide models by a regular expression on the gateway's model name ([allow and deny lists](examples/plugins/litellm_model_sync/README.md#allow-and-deny-lists)).
+
 ## 0.10.1 (2026-12-10)
 
 ### Fixes

@@ -435,4 +435,73 @@ def test_adopted_markers_count_as_its_own(owui, tmp_path, plugin_dir, connected)
     assert owui.models["gw.gpt-fast"].meta.model_dump()["managed_by"] == "litellm_model_sync"
 
 
+def hidden(row):
+    return row.meta.model_dump().get("hidden", False)
+
+
+def test_models_the_deny_list_matches_are_hidden(owui, plugin, connected):
+    """DENY_MODELS is a regular expression searched for in the gateway's model name, ignoring
+    case. A model it matches is hidden from the model selector but stays enabled.
+
+    By hand: set DENY_MODELS to inkling and save. Each model with inkling in its name is gone
+    from the chat's model selector; the others are still there.
+    """
+    connected["models"].append(deployment("openrouter/Inkling-mini", "Inkling Mini"))
+    sync(owui, DENY_MODELS="inkling|^smart$")
+    inkling = owui.models["gw.openrouter/Inkling-mini"]
+    assert hidden(inkling) and inkling.is_active
+    assert hidden(owui.models["gw.smart"])
+    assert not hidden(owui.models["gw.gpt-fast"])
+
+
+def test_an_allow_list_hides_every_other_model(owui, plugin, connected):
+    """With ALLOW_MODELS set, a model whose name it does not match is hidden. DENY_MODELS
+    wins over it.
+
+    By hand: set ALLOW_MODELS to gpt|smart and DENY_MODELS to smart, then save. Of the chat
+    models, only GPT Fast is in the model selector.
+    """
+    connected["models"].append(deployment("other", "Other"))
+    sync(owui, ALLOW_MODELS="gpt|smart", DENY_MODELS="smart")
+    assert not hidden(owui.models["gw.gpt-fast"])
+    assert hidden(owui.models["gw.other"])
+    assert hidden(owui.models["gw.smart"])
+
+
+def test_a_model_that_is_no_longer_filtered_comes_back(owui, plugin, connected):
+    """Removing the pattern that hid a model shows it again. A model that was already hidden
+    by hand, or that HIDE_MODES hides, stays hidden.
+
+    By hand: hide a model in Admin Settings > Models. Set DENY_MODELS to . and save, then
+    empty it and save. Only your hidden model and the non-chat models are still hidden.
+    """
+    sync(owui)
+    meta = owui.models["gw.smart"].meta.model_dump()
+    edit_by_hand(owui, "gw.smart", meta={**meta, "hidden": True})
+    sync(owui, DENY_MODELS=".")
+    assert hidden(owui.models["gw.gpt-fast"])
+    sync(owui, DENY_MODELS="")
+    assert not hidden(owui.models["gw.gpt-fast"])
+    assert hidden(owui.models["gw.smart"])
+    assert hidden(owui.models["gw.embed"])
+
+
+def test_a_pattern_that_is_not_a_regular_expression_changes_nothing(
+    owui, plugin, connected, caplog
+):
+    """When ALLOW_MODELS or DENY_MODELS is not a valid regular expression, the sync logs an
+    error and writes nothing, so a typo does not show the models that were hidden.
+
+    By hand: set DENY_MODELS to *inkling* and save. The log names the valve, and no model
+    config changes.
+    """
+    sync(owui, DENY_MODELS="gpt")
+    connected["models"].append(deployment("extra", "Extra"))
+    with caplog.at_level(logging.ERROR):
+        sync(owui, DENY_MODELS="*gpt*")
+    assert "DENY_MODELS" in caplog.text
+    assert hidden(owui.models["gw.gpt-fast"])
+    assert "gw.extra" not in owui.models
+
+
 # ---- valves -----------------------------------------------------------------------------
