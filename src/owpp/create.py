@@ -382,7 +382,12 @@ def _valves_class(spec: PluginSpec) -> list[str]:
         f"        # Dropdowns, sliders and masked fields: {VALVES_DOCS}",
     ]
     if spec.type == "event" and spec.sync:
-        lines.append("        # The sync adds SYNC_INTERVAL_MINUTES itself.")
+        lines += [
+            "        SYNC_INTERVAL_MINUTES: int = Field(",
+            "            default=plugin_sync_minutes(),",
+            f'            description="Minutes between syncs, 0 for none. The default comes from {spec.env_prefix}_SYNC_MINUTES.",',
+            "        )",
+        ]
     if spec.priority:
         lines += _valve(
             "priority",
@@ -390,7 +395,7 @@ def _valves_class(spec: PluginSpec) -> list[str]:
             0,
             "Order among the filters and actions of a model: lower runs first.",
         )
-    if not spec.priority:
+    if not (spec.priority or (spec.type == "event" and spec.sync)):
         lines.append("        pass")
     if spec.type in ("filter", "action", "pipe"):
         lines += [

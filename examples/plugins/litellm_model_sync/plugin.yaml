@@ -8,4 +8,4 @@ function:
   license: MIT
   description: Open-WebUI Event function that syncs LiteLLM gateway model metadata (display names, hidden non-chat models, allow and deny lists, vision, tags, context compaction thresholds) into Open-WebUI's model configs.
 jobs:
-  sync_every_minutes: 60
+  sync_every_minutes: ${LITELLM_SYNC_MINUTES:-60}

@@ -36,6 +36,20 @@ def plugin_sync_markers() -> set:
     return {own, *_JOBS.get("adopt_markers", [])}
 
 
+def plugin_sync_minutes() -> int:
+    """The default sync interval: plugin.yaml's `jobs: sync_every_minutes`, a number or a
+    `${NAME:-60}` read from the container's environment. 60 when it is not a whole number."""
+    minutes = plugin_env(_JOBS["sync_every_minutes"])
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 0:
+        if minutes is not None:
+            _jlog.warning(
+                "jobs: sync_every_minutes %r is not a whole number of minutes, using 60",
+                _JOBS["sync_every_minutes"],
+            )
+        return 60
+    return minutes
+
+
 def _sync_valves(base):
     """`base` (the function's own Valves class, or None) plus the valve the sync mixin
     needs, unless the function defines it itself."""
@@ -44,16 +58,8 @@ def _sync_valves(base):
     existing = getattr(base, "model_fields", {})
     if "SYNC_INTERVAL_MINUTES" in existing:
         return base
-    minutes = plugin_env(_JOBS["sync_every_minutes"])  # a number, or ${NAME:-60} from the container
-    if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 0:
-        if minutes is not None:
-            _jlog.warning(
-                "jobs: sync_every_minutes %r is not a whole number of minutes, using 60",
-                _JOBS["sync_every_minutes"],
-            )
-        minutes = 60
     field = Field(
-        default=minutes,
+        default=plugin_sync_minutes(),
         description=(
             "Also re-sync this often, on one worker, so changes are picked up without a "
             "restart. 0 syncs only at startup, on enable and when valves change."

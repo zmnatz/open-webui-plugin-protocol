@@ -22,10 +22,6 @@ It syncs when Open-WebUI starts, when you turn it on, and when you save its valv
 - **Models everyone can use**, not only admins.
 - **No more chores.** New models show up properly named, and ones you remove from the gateway get cleaned up.
 
-![A model selector after a sync, with the display names from the gateway](../screenshots/litellm_model_sync/model-selector.png)
-
-*Much better.*
-
 ## It won't trample your stuff
 
 Renamed a model yourself? It leaves it alone (unless you turn on `ADOPT_EXISTING`). Added your own tags? They stay. It only deletes configs it created, and if your gateway is down or returns nothing, it doesn't delete anything.
@@ -42,6 +38,8 @@ The defaults are pretty sensible, so you may not need to touch any of these.
 | `INCLUDE_CONNECTIONS` | empty | Only sync connections whose URL contains one of these (comma-separated). |
 | `INFO_PATH` | `/model/info` | Where to find model info, relative to the connection URL minus `/v1`. |
 | `REQUEST_TIMEOUT` | `15` | HTTP timeout, in seconds. |
+
+You can also change the default interval with a `LITELLM_SYNC_MINUTES` environment variable on the Open-WebUI container.
 
 ### What gets written
 
@@ -64,10 +62,6 @@ The defaults are pretty sensible, so you may not need to touch any of these.
 | `DENY_MODELS` | empty | Matching models are hidden. |
 
 `ALLOW_MODELS` and `DENY_MODELS` take regular expressions, not wildcards. They ignore case and match anywhere in the model name (without the connection prefix). So `inkling|^test-` hides anything containing `inkling` or starting with `test-`. If a model matches both, deny wins. If you typo the expression, the sync logs an error and changes nothing.
-
-![A model selector with one model hidden by the deny list](../screenshots/litellm_model_sync/model-selector-denied.png)
-
-*`DENY_MODELS` set to `vision`, and the vision model is gone.*
 
 ### Ownership and access
 

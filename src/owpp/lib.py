@@ -51,6 +51,7 @@ from .runtime.lib.plugin_jobs import (  # jobs
     plugin_spawn,
     plugin_stop_jobs,
     plugin_sync_markers,
+    plugin_sync_minutes,
     plugin_unclaim,
 )
 from .runtime.lib.plugin_json_fetch import (  # json_fetch
@@ -207,6 +208,7 @@ __all__ = [
     "plugin_stored_valves",
     "plugin_subscribe",
     "plugin_sync_markers",
+    "plugin_sync_minutes",
     "plugin_template_bytes",
     "plugin_template_files",
     "plugin_template_text",

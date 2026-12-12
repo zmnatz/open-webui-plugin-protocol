@@ -258,7 +258,7 @@ Open-WebUI reloads functions. A new load replaces the old load's loops and does 
 
 Define `async def sync(self)` in your `class Event(PluginScheduledSync)`. The class runs `sync()` at these events: `system.startup.completed`, `function.enabling` and `function.valves_updated` (the last two for this function only). It then repeats `sync()` every `SYNC_INTERVAL_MINUTES` minutes. With `0`, `sync()` runs only at those events.
 
-The class adds the `SYNC_INTERVAL_MINUTES` (int) valve to your `Valves`. [`jobs:`](plugin-format.md#jobs) in `plugin.yaml` sets the default interval. To change its description or default, define the valve yourself.
+The class adds the `SYNC_INTERVAL_MINUTES` (int) valve to your `Valves`. To show the valve in your code, define it with `default=plugin_sync_minutes()`. This function returns the default from [`jobs:`](plugin-format.md#jobs). [`jobs:`](plugin-format.md#jobs) in `plugin.yaml` sets the default interval. To change its description or default, define the valve yourself.
 
 It also defines `owner`: the marker this sync writes on every entry it manages, and the only thing it prunes (`plugin_sync_markers()` covers it plus any [`jobs: adopt_markers`](plugin-format.md#jobs)). It is the function id, or `None` outside Open-WebUI; a sync that writes a marker stops rather than match entries with no marker. Override it to mark entries with something other than the function id.
 

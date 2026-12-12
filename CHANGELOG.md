@@ -7,7 +7,11 @@
 - The `jobs` library no longer adds an `ENABLE` valve to a scheduled sync. Disable the function to stop it. A stored `ENABLE: false` has no effect after the deploy, so disable that function first.
 - New plugins from `owpp init` and `owpp create` have no `ENABLE` valve.
 - A deploy no longer enables an existing function, even one with `global: true`. It activates only a new function. A disabled function stays disabled.
-- LiteLLM Model Sync example 0.4.0 and mcpo Sync 0.4.0 have no `ENABLE` valve. LiteLLM Model Sync no longer reads `LITELLM_SYNC_MINUTES`: set the `SYNC_INTERVAL_MINUTES` valve.
+- LiteLLM Model Sync example 0.4.0 and mcpo Sync 0.4.0 have no `ENABLE` valve. Both declare `SYNC_INTERVAL_MINUTES` in their code, with its default still from `LITELLM_SYNC_MINUTES` and `MCPO_SYNC_MINUTES`.
+
+### New Features
+
+- `owpp.lib` has `plugin_sync_minutes()`, the default sync interval from `jobs:`. A new scheduled sync from `owpp init` or `owpp create` declares its `SYNC_INTERVAL_MINUTES` valve with it.
 
 ### Fixes
 

@@ -15,6 +15,7 @@ from owpp.lib import (
     managed_plan,
     plugin_fetch_json,
     plugin_sync_markers,
+    plugin_sync_minutes,
 )
 
 log = logging.getLogger(__name__)
@@ -198,10 +199,10 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         )
         REQUEST_TIMEOUT: int = Field(default=15, description="HTTP timeout in seconds.")
         SYNC_INTERVAL_MINUTES: int = Field(
-            default=60,
+            default=plugin_sync_minutes(),
             description=(
                 "How often to sync, in minutes. 0 syncs only at startup, on enable and when "
-                "valves change."
+                "valves change. The default comes from LITELLM_SYNC_MINUTES."
             ),
         )
 

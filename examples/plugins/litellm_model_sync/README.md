@@ -11,7 +11,7 @@ An **event** function that reads each [LiteLLM](https://docs.litellm.ai/) gatewa
 
 It walks the OpenAI connections configured in Open-WebUI, asks each one for `/model/info` (the connection URL minus `/v1`, with the connection's key) and skips any that are not LiteLLM. The config id is the one Open-WebUI gives the connection's model (`prefix.name`), so the config overrides it.
 
-Like [mcpo Sync](../mcpo_sync), it uses the scheduled-sync pattern: `class Event(PluginScheduledSync)` from the `jobs` library runs `sync()` at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 60, on one worker; 0 turns the repeat off).
+Like [mcpo Sync](../mcpo_sync), it uses the scheduled-sync pattern: `class Event(PluginScheduledSync)` from the `jobs` library runs `sync()` at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 60, on one worker; 0 turns the repeat off). The valve's default comes from `LITELLM_SYNC_MINUTES` in the Open-WebUI container's environment (`jobs:` in `plugin.yaml`).
 
 ## Allow and deny lists
 
