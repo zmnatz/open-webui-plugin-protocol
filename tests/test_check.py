@@ -284,3 +284,49 @@ class TestToolSandbox:
 
     def test_the_runtime_in_a_tool_loads_in_the_sandbox(self, tmp_path):
         assert self.notes(self.plugin(tmp_path)) == []
+
+
+class TestWhatOpenWebUIRenamed:
+    """The check resolves the plugin's `open_webui` imports against the index of the pinned
+    Open-WebUI, and warns about setting keys and API paths that Open-WebUI renamed."""
+
+    def plugin(self, tmp_path, code: str) -> list[Finding]:
+        write_tree(tmp_path / "p", {**CLEAN, "function.py": code})
+        return list(check_plugins(tmp_path))
+
+    def test_a_removed_name_fails_with_where_it_is_now(self, tmp_path):
+        found = self.plugin(
+            tmp_path,
+            "from open_webui.routers.tasks import generate_title\nclass Event:\n    pass\n",
+        )
+        assert (
+            Finding(
+                "fail",
+                "p: `open_webui.routers.tasks.generate_title` is not in Open-WebUI 0.14.0: it is "
+                "`open_webui.routers.system_model.generate_title` now: run `owpp migrate`",
+            )
+            in found
+        )
+        assert failed(found)
+
+    def test_a_removed_method_of_a_table_fails(self, tmp_path):
+        code = (
+            "from open_webui.models.chats import Chats\n"
+            "class Event:\n    async def event(self):\n        await Chats.get_chat_tasks_by_id('1')\n"
+        )
+        assert any("`Chats.get_chat_tasks_by_id`" in f.message for f in self.plugin(tmp_path, code))
+
+    def test_an_old_setting_key_warns(self, tmp_path):
+        code = "class Event:\n    KEY = 'task.model.default'\n"
+        found = self.plugin(tmp_path, code)
+        assert [f.kind for f in found] == ["ok", "warn"]
+        assert "'system_model.default'" in found[1].message
+
+    def test_a_renamed_built_in_tool_is_a_note(self, tmp_path):
+        found = self.plugin(tmp_path, "class Event:\n    TOOL = 'view_knowledge_file'\n")
+        assert [f.kind for f in found] == ["ok", "note"]
+
+    def test_the_runtime_in_every_bundle_resolves(self, tmp_path):
+        """owpp's runtime and libraries import Open-WebUI too: on the pin, all of it is there."""
+        sketch(tmp_path)
+        assert not [f for f in check_plugins(tmp_path) if "Open-WebUI 0.14.0" in f.message]

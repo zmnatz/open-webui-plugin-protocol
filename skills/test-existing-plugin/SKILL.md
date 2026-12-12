@@ -18,7 +18,7 @@ Run owpp as `uvx owpp <command>`, and its tests as `uvx --python 3.12 --from 'ow
 
 `owpp import` writes `plugin.yaml` (the header moves there), `function.py`, a README and a first test, and runs `owpp check`. Its notes (header lines dropped, a tool left private) go in your report. Reference: https://zmnatz.github.io/open-webui-plugin-protocol/commands/import/
 
-Then run `owpp check <id> --strict`. A `FAIL` (an undefined name, two function classes) is also broken in Open-WebUI: it is a finding. A `warn` in someone else's code is reported and left alone.
+Then run `owpp check <id> --strict`. A `FAIL` (an undefined name, two function classes, an `open_webui` name the pinned Open-WebUI does not have) is also broken in Open-WebUI: it is a finding. When the line says `run owpp migrate`, `owpp migrate <id>` makes that change. A `warn` in someone else's code is reported and left alone.
 
 Done when `owpp check <id>` reports no `FAIL`, or each one is reported to the user.
 
