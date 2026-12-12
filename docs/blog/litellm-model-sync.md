@@ -1,7 +1,5 @@
 # Stop renaming models by hand
 
-2026-12-12
-
 If you run Open-WebUI behind a [LiteLLM](https://docs.litellm.ai/) gateway, you've seen this: a model selector full of raw ids, with embedding models mixed in among the ones you can actually chat with. You can clean it up by hand, sure. Then someone adds a model to the gateway and you're doing it again.
 
 The annoying part is that LiteLLM already knows all this stuff. Open-WebUI just never asks. So [LiteLLM Model Sync](https://zmnatz.github.io/open-webui-plugin-protocol/examples/litellm_model_sync/) does the asking for you.

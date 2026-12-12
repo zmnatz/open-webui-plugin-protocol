@@ -42,7 +42,7 @@ The posts in `docs/blog/` are also posted on other sites. They do not follow [Wr
 
 Use this order:
 
-1. A title that says what the reader gets, and the date.
+1. A title that says what the reader gets. Do not add a date.
 2. The problem.
 3. How the plugin works.
 4. What the reader gets.

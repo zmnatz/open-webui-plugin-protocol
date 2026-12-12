@@ -1,7 +1,5 @@
 # Stop typing tool servers into Open-WebUI
 
-2026-12-12
-
 If you use [mcpo](https://github.com/open-webui/mcpo) to hook MCP servers up to Open-WebUI, you know the routine. Add a server to mcpo, then go to the admin settings and type it in again. Remove one, and you've got a dead entry to clean up. Change the API key, and you get to visit every single one.
 
 mcpo already knows what it's serving. So [mcpo Sync](https://zmnatz.github.io/open-webui-plugin-protocol/examples/mcpo_sync/) asks it and fills in Open-WebUI for you.
