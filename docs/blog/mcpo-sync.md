@@ -72,13 +72,22 @@ You can also change the default interval with an `MCPO_SYNC_MINUTES` environment
 
 You'll need Open-WebUI 0.14.0 or newer and a running mcpo with an API key.
 
+You **don't need owpp** to use this. It's a regular Open-WebUI function once it's built:
+
+1. Get the finished, single-file version of the plugin (the community site one, not `function.py` from the repo, which won't run on its own).
+2. In **Admin Panel > Functions**, create a new function, paste it in and save.
+3. Turn it on. Set `MCPO_API_KEY` in the valves, unless the container already has it.
+
+Then check **Admin Settings > Integrations**. Your tool servers should be waiting.
+
+### Or deploy it with owpp
+
+This is optional, but handy if you like your functions in git and updates that aren't copy and paste.
+
 1. In your plugin repo, [set your instance URL and API key](../environment-variables.md#the-instance).
 2. Grab the plugin: `uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/mcpo_sync`
 3. Do a dry run: `uvx owpp deploy --only mcpo_sync --dry-run`
-4. Looks good? Run it again without `--dry-run`.
-5. Set `MCPO_API_KEY` in the valves, unless the container already has it.
-
-Then check **Admin Settings > Integrations**. Your tool servers should be waiting.
+4. Looks good? Run it again without `--dry-run`. Set `MCPO_API_KEY` in the valves, unless the container already has it.
 
 ## Links
 

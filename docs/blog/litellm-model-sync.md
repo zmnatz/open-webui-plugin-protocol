@@ -105,12 +105,22 @@ You can also change the default interval with a `LITELLM_SYNC_MINUTES` environme
 
 You'll need Open-WebUI 0.14.0 or newer and a LiteLLM gateway connected as an OpenAI connection.
 
+You **don't need owpp** to use this. It's a regular Open-WebUI function once it's built:
+
+1. Get the finished, single-file version of the plugin (the community site one, not `function.py` from the repo, which won't run on its own).
+2. In **Admin Panel > Functions**, create a new function, paste it in and save.
+3. Turn it on.
+
+Then open **Admin Settings > Models** and enjoy your nicely named models.
+
+### Or deploy it with owpp
+
+This is optional, but handy if you like your functions in git and updates that aren't copy and paste.
+
 1. In your plugin repo, [set your instance URL and API key](../environment-variables.md#the-instance).
 2. Grab the plugin: `uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/litellm_model_sync`
 3. Do a dry run: `uvx owpp deploy --only litellm_model_sync --dry-run`
 4. Looks good? Run it again without `--dry-run`.
-
-Then open **Admin Settings > Models** and enjoy your nicely named models.
 
 ## Links
 
