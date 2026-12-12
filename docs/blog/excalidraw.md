@@ -28,7 +28,7 @@ Turn it on for everyone under **Admin Settings > General > Default Interface Set
 
 ## What it doesn't change
 
-The plugin's pages need a signed-in user, and only someone who can write to a chat can open its editor. Changes you make while the model is working aren't thrown away by a save from an older copy.
+The plugin's pages need a signed-in user, and only someone who can write to a chat can open its editor. And if you're dragging things around while the model is drawing, your save won't wipe out what it just added.
 
 By default your browser loads the editor's code from [esm.sh](https://esm.sh), a public CDN. If you'd rather not, you can [host those files yourself](https://zmnatz.github.io/open-webui-plugin-protocol/examples/excalidraw/) and point `EXCALIDRAW_ASSETS_URL` at them.
 
