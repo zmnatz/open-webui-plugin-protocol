@@ -2,15 +2,19 @@
 
 Each version has one step from the version before it. A step changes the manifest text, leaving
 comments and layout alone, and a step may also rewrite the plugin's code (0.3 -> 0.5 adds the
-imports, owpp.imports; 0.7 -> 0.10 renames the events Open-WebUI renamed), so the change is there to review and commit. A manifest with no
-`protocol:` was written for 0.1, before the key existed. owpp 0.4 left the format at 0.3, so
-there is no 0.4: the protocol follows owpp's major.minor.
+imports, owpp.imports; 0.7 -> 0.10 renames the events Open-WebUI renamed), so the change is there
+to review and commit. A manifest with no `protocol:` was written for 0.1, before the key existed.
+owpp 0.4 left the format at 0.3, so there is no 0.4: the protocol follows owpp's major.minor.
+
+After the steps, every plugin's code gets what Open-WebUI renamed (`_open_webui_changes`), at any
+protocol version: the pinned Open-WebUI is not part of the protocol, so a plugin at the current
+version can still use an old name.
 """
 
 from __future__ import annotations
 
 import difflib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,6 +31,8 @@ from .manifest import (
     set_key,
     text_of,
 )
+from .open_webui_code import rename_open_webui
+from .open_webui_renames import RENAMED_IN
 from .protocol import VERSION, parse
 from .sources import Sources, upstream_parts
 
@@ -84,23 +90,40 @@ def _code_to_0_5(folder: Path, manifest: dict, done: dict[str, str]) -> Upgrade:
     return upgrade(folder, skip=from_git)
 
 
-def _code_to_0_10(folder: Path, manifest: dict, done: dict[str, str]) -> Upgrade:
-    """Open-WebUI renamed events (0.14.0 renamed most of them): each old name, as a whole string in the
-    plugin's code, becomes the new one. A file from git is the upstream's, so it is left alone;
-    a file an earlier step rewrote is read from `done`."""
+def _own_files(folder: Path, manifest: dict, done: dict[str, str]) -> Iterator[tuple[str, str]]:
+    """Each code file of the plugin's own, and its text: from `done` when an earlier step rewrote
+    it. A file from git is the upstream's, so it is left out."""
     parts = upstream_parts(manifest)
     from_git = {
         f"{key}.py" for key, taken in (("function", parts.function), ("tool", parts.tool)) if taken
     }
-    result = Upgrade()
     for name in FILES:
         path = folder / name
         if name in from_git or not (name in done or path.exists()):
             continue
-        old = done[name] if name in done else read_text(path)
+        yield name, done[name] if name in done else read_text(path)
+
+
+def _code_to_0_10(folder: Path, manifest: dict, done: dict[str, str]) -> Upgrade:
+    """Open-WebUI renamed events (0.14.0 renamed most of them): each old name, as a whole string in
+    the plugin's code, becomes the new one."""
+    result = Upgrade()
+    for name, old in _own_files(folder, manifest, done):
         new = rename_legacy_events(old)
         if new != old:
             result.files[name] = new
+    return result
+
+
+def _open_webui_changes(folder: Path, manifest: dict, done: dict[str, str]) -> Upgrade:
+    """What Open-WebUI renamed, in the plugin's own code: the events, and its own names, setting
+    keys and API paths (owpp.open_webui_code). A use with no 1:1 replacement is a note."""
+    result = Upgrade()
+    for name, old in _own_files(folder, manifest, done):
+        new, notes = rename_open_webui(rename_legacy_events(old))
+        if new != old:
+            result.files[name] = new
+        result.notes += [f"{name}: {note}" for note in notes]
     return result
 
 
@@ -170,16 +193,28 @@ def migrate(
             out(f"FAIL  {folder.name}: {e}")
             left += 1
             continue
-        if not steps:
+        manifest = parse_manifest(text) or {}
+        code = _code_changes(folder, steps, manifest)
+        renamed = _open_webui_changes(folder, manifest, dict(code.files))
+        code.files.update(renamed.files)
+        code.notes += renamed.notes
+        if not steps and not code.files and not code.notes:
             out(f"ok    {folder.name}: protocol {VERSION}")
             continue
-        code = _code_changes(folder, steps, parse_manifest(text) or {})
-        verb = "would migrate" if dry_run else "migrated"
-        versions = [old, *steps[1:], VERSION]  # steps are the versions migrated *from*
-        out(f"new   {folder.name}: {verb} {' -> '.join(versions)}")
+        if steps:
+            verb = "would migrate" if dry_run else "migrated"
+            versions = [old, *steps[1:], VERSION]  # steps are the versions migrated *from*
+            out(f"new   {folder.name}: {verb} {' -> '.join(versions)}")
+        elif code.files:
+            verb = "would update" if dry_run else "updated"
+            out(f"new   {folder.name}: {verb} for Open-WebUI {RENAMED_IN} (protocol {VERSION})")
+        else:
+            out(
+                f"note  {folder.name}: protocol {VERSION}, with work left for Open-WebUI {RENAMED_IN}"
+            )
         for note in code.notes:
             out(f"        {note}")
-        written = {"plugin.yaml": text, **code.files}
+        written = {**({"plugin.yaml": text} if steps else {}), **code.files}
         for name, content in written.items():
             if dry_run:
                 out(f"        would write {name}")

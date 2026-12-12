@@ -9,6 +9,7 @@ from owpp.cli import main
 from owpp.errors import OwppError
 from owpp.manifest import read_manifest
 from owpp.migrate import migrate, migrate_text
+from owpp.protocol import VERSION
 
 OLD = """# Written before plugin.yaml had a protocol key.
 function:
@@ -421,3 +422,62 @@ class TestTheEventsAreRenamedIn0_10:
         code, out = run(tmp_path)
         assert code == 0 and "wrote function.py" not in out
         assert (tmp_path / "p" / "function.py").read_text() == EVENTS
+
+
+CURRENT = f'protocol: "{VERSION}"\nfunction: {{title: T}}\n'
+OLD_NAMES = """from open_webui.tasks import stop_task
+
+
+class Event:
+    async def event(self):
+        await stop_task(None, task_id="x")
+        return "task.model.default"
+"""
+
+
+class TestWhatOpenWebUIRenamedAtAnyProtocol:
+    """Open-WebUI's renames are not part of the protocol: a plugin at the current protocol gets
+    them too, and only its own files change."""
+
+    def test_a_current_plugin_with_old_names_is_updated(self, tmp_path):
+        write_tree(tmp_path, {"p/plugin.yaml": CURRENT, "p/function.py": OLD_NAMES})
+        code, out = run(tmp_path)
+        assert code == 0, out
+        assert "new   p: updated for Open-WebUI 0.14.0" in out and "wrote function.py" in out
+        assert "wrote plugin.yaml" not in out
+        text = (tmp_path / "p" / "function.py").read_text()
+        assert "from open_webui.runs import stop_run" in text
+        assert 'await stop_run(None, run_id="x")' in text
+        assert '"system_model.default"' in text
+
+    def test_a_dry_run_shows_the_lines_and_writes_nothing(self, tmp_path):
+        write_tree(tmp_path, {"p/plugin.yaml": CURRENT, "p/function.py": OLD_NAMES})
+        code, out = run(tmp_path, dry_run=True)
+        assert code == 0 and "would update" in out
+        assert "+from open_webui.runs import stop_run" in out
+        assert (tmp_path / "p" / "function.py").read_text() == OLD_NAMES
+
+    def test_a_current_plugin_without_old_names_is_ok(self, tmp_path):
+        write_tree(
+            tmp_path, {"p/plugin.yaml": CURRENT, "p/function.py": "class Event:\n    pass\n"}
+        )
+        assert run(tmp_path) == (
+            0,
+            f"ok    p: protocol {VERSION}",
+        )
+
+    def test_what_has_no_one_to_one_replacement_is_left_for_you(self, tmp_path):
+        code_text = (
+            "from open_webui.tasks import append_response_stream\n\nclass Event:\n    pass\n"
+        )
+        write_tree(tmp_path, {"p/plugin.yaml": CURRENT, "p/function.py": code_text})
+        code, out = run(tmp_path)
+        assert code == 1
+        assert "function.py: line 1: `open_webui.tasks.append_response_stream`: use" in out
+        assert (tmp_path / "p" / "function.py").read_text() == code_text
+
+    def test_an_older_plugin_gets_its_steps_and_the_renames(self, tmp_path):
+        write_tree(tmp_path, {"p/plugin.yaml": V07, "p/function.py": OLD_NAMES})
+        code, out = run(tmp_path)
+        assert code == 0 and "migrated 0.7 -> 0.10" in out
+        assert "stop_run" in (tmp_path / "p" / "function.py").read_text()

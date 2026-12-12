@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Needs Open-WebUI 0.14.0 or newer: owpp's event libraries listen for the event names of 0.14.0 (`required_open_webui_version`). The plugin is a legacy example, and owpp does not keep it current.
+- Open-WebUI 0.14.0: the title and image-prompt models come from the System Model again (`system_model.*` settings, `open_webui.routers.system_model`). On 0.14.0, the old names failed, and `owpp migrate` changed them.
 
 ## 1.23.0
 
