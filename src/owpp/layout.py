@@ -131,3 +131,9 @@ def data_line(source: str, placeholder: str) -> re.Pattern | None:
 def read_data(match: re.Match) -> Any:
     """The data in a data line that data_line() matched."""
     return json.loads(json.loads(match.group(1)))
+
+
+# A function class with bases, and the statement the bundle gives it its bases with, so that it
+# can be declared as a plain `class Event:` (bundle.py writes them, unbundle.py reverses them).
+CLASS_WITH_BASES = re.compile(r"class \w+\((.*?)\):", re.DOTALL)
+ADD_BASES = 'owpp_declared = {name}\n{name} = type("{name}", (owpp_declared, {bases}), {{}})'

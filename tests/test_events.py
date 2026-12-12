@@ -406,7 +406,7 @@ class TestTheLibraryMixinsAreEventsClasses:
                     "class Event(PluginAssets, PluginScheduledSync):\n"
                     "    def __init__(self):\n"
                     "        super().__init__()\n"
-                    "        self.valves = type('V', (), {'ENABLE': True, 'SYNC_INTERVAL_MINUTES': 0})()\n"
+                    "        self.valves = type('V', (), {'SYNC_INTERVAL_MINUTES': 0})()\n"
                     "    async def sync(self):\n        calls.append('sync')\n"
                     "    @on('chat.created')\n    def mine(self):\n        calls.append('mine')\n"
                 ),

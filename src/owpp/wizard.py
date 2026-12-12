@@ -647,7 +647,7 @@ def stage_git_header(p: Prompter, title: str, kind: str) -> dict:
         return stage_header(p, title, kind)
     p.stage("Global?")
     p.say("The function's header comes from its file. One thing is set here:")
-    if p.confirm("Make it active and global on every deploy (filters and actions only)?"):
+    if p.confirm("Make it global on every deploy (filters and actions only)?"):
         return {"global_": True}
     return {}
 

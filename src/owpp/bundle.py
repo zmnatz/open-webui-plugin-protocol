@@ -40,7 +40,7 @@ from .embedding import embed_runtime
 from .errors import OwppError
 from .events import problem_with
 from .flatten import FILE_TOKEN, flatten
-from .layout import hoist_future
+from .layout import ADD_BASES, CLASS_WITH_BASES, hoist_future
 from .libraries import (
     BY_NAME,
     FROM_RUNTIME,
@@ -708,8 +708,39 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
         libs = wanted(manifest.get("include"), held, f"{folder.name}/plugin.yaml")
         _check_lib_imports(folder, from_lib, libs, runtime=has_resources, include="include")
     code = link(code, manifest.get("include"), folder.name, held, data)
+    if not parts.function:  # an upstream function stays verbatim
+        code = _plain_class_line(code)
     if has_resources:
         code = embed_runtime(code, res)
+    return code
+
+
+def _plain_class_line(code: str) -> str:
+    """The Open-WebUI community site refuses `class Event(Base):`, because it looks for
+    `class Event:`. So the class is declared without its bases, and gets them on the next
+    statement. Zero-argument super() still works: the declared class comes first in the MRO."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code  # reported by what compiles the bundle
+    for node in tree.body:
+        if not (isinstance(node, ast.ClassDef) and node.name in FUNCTION_TYPES):
+            continue
+        if not node.bases or node.keywords:  # a metaclass can't be added afterwards
+            continue
+        lines = code.split("\n")
+        head = "\n".join(lines[node.lineno - 1 : node.end_lineno])
+        found = CLASS_WITH_BASES.match(head)
+        if not found:
+            continue
+        name, bases = node.name, found.group(1)
+        lines[node.lineno - 1 : node.end_lineno] = [
+            f"class {name}:{head[found.end() :]}",
+            "",
+            "",
+            ADD_BASES.format(name=name, bases=bases),
+        ]
+        return "\n".join(lines)
     return code
 
 

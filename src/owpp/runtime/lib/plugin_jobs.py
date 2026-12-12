@@ -37,11 +37,13 @@ def plugin_sync_markers() -> set:
 
 
 def _sync_valves(base):
-    """`base` (the function's own Valves class, or None) plus the two valves the sync mixin
-    needs, unless the function defines them itself."""
+    """`base` (the function's own Valves class, or None) plus the valve the sync mixin
+    needs, unless the function defines it itself."""
     from pydantic import BaseModel, Field, create_model
 
     existing = getattr(base, "model_fields", {})
+    if "SYNC_INTERVAL_MINUTES" in existing:
+        return base
     minutes = plugin_env(_JOBS["sync_every_minutes"])  # a number, or ${NAME:-60} from the container
     if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 0:
         if minutes is not None:
@@ -50,23 +52,14 @@ def _sync_valves(base):
                 _JOBS["sync_every_minutes"],
             )
         minutes = 60
-    fields = {}
-    if "ENABLE" not in existing:
-        fields["ENABLE"] = (bool, Field(default=True, description="Turn this sync on or off."))
-    if "SYNC_INTERVAL_MINUTES" not in existing:
-        fields["SYNC_INTERVAL_MINUTES"] = (
-            int,
-            Field(
-                default=minutes,
-                description=(
-                    "Also re-sync this often, on one worker, so changes are picked up without a "
-                    "restart. 0 syncs only at startup, on enable and when valves change."
-                ),
-            ),
-        )
-    if not fields:
-        return base
-    return create_model("Valves", __base__=base or BaseModel, **fields)
+    field = Field(
+        default=minutes,
+        description=(
+            "Also re-sync this often, on one worker, so changes are picked up without a "
+            "restart. 0 syncs only at startup, on enable and when valves change."
+        ),
+    )
+    return create_model("Valves", __base__=base or BaseModel, SYNC_INTERVAL_MINUTES=(int, field))
 
 
 def _jobs_state():
@@ -189,12 +182,12 @@ class PluginScheduledSync(PluginEvents):
     """Mixin for an Event function that repeats one job: `class Event(PluginScheduledSync)`.
     It needs `self.valves` (`self.valves = self.Valves()`) and an async `sync()`. It runs
     `sync()` on those lifecycle events and then every interval, on one worker, and stops
-    when ENABLE is off or the function is disabled. It is a PluginEvents class, so `@on`
-    handlers of your own work beside it.
+    when the function is disabled. It is a PluginEvents class, so `@on` handlers of your own
+    work beside it.
 
-    The `ENABLE` and `SYNC_INTERVAL_MINUTES` valves are added to the class's `Valves` for you
-    (the default interval is plugin.yaml's `jobs.sync_every_minutes`); define either yourself
-    to change its description or default.
+    The `SYNC_INTERVAL_MINUTES` valve is added to the class's `Valves` for you (the default
+    interval is plugin.yaml's `jobs.sync_every_minutes`); define it yourself to change its
+    description or default.
 
     `owner` is this function's id: the marker on every entry this sync writes and the only
     thing it prunes (`plugin_sync_markers()` covers it plus any `jobs: adopt_markers`). It
@@ -212,27 +205,6 @@ class PluginScheduledSync(PluginEvents):
         super().__init_subclass__(**kwargs)
         cls.Valves = _sync_valves(getattr(cls, "Valves", None))
 
-    async def event(
-        self,
-        event: dict = None,
-        __event_name__: str = None,
-        __id__: str = None,
-        __app__=None,
-        __request__=None,
-        **kwargs,
-    ):
-        if not self.valves.ENABLE:
-            plugin_stop_jobs()
-            return
-        await super().event(
-            event,
-            __event_name__=__event_name__,
-            __id__=__id__,
-            __app__=__app__,
-            __request__=__request__,
-            **kwargs,
-        )
-
     @on("system.startup.completed", "function.enabling", "function.valves_updated", own=True)
     async def _sync_on_lifecycle(self):
         """Open-WebUI started, or this function was enabled or had its valves saved."""
@@ -248,8 +220,6 @@ class PluginScheduledSync(PluginEvents):
 
     async def _scheduled(self):
         valves = await plugin_stored_valves(self.Valves)  # fresh: no event applied them
-        if not valves.ENABLE:
-            return
         self.valves = valves
         await self.sync()
 

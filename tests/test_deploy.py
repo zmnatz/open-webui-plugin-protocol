@@ -205,15 +205,15 @@ class TestDeclaredGlobal:
             "POST /api/v1/functions/id/demo/toggle/global"
         ]
 
-    def test_activates_and_makes_global_a_function_that_is_neither(
+    def test_makes_a_disabled_function_global_without_enabling_it(
         self, real_open_webui, git_fn, run
     ):
         m = real_open_webui(
             live=[git_fn("demo", self.GLOBAL_FILTER, is_active=False, is_global=False)]
         )
         res = run(m)
-        assert res[0].action == "unchanged, activated, made global"
-        assert m.state["demo"]["is_active"] is True and m.state["demo"]["is_global"] is True
+        assert res[0].action == "unchanged, made global"
+        assert m.state["demo"]["is_active"] is False and m.state["demo"]["is_global"] is True
 
     def test_makes_no_toggle_call_when_already_active_and_global(
         self, real_open_webui, git_fn, run
@@ -341,8 +341,8 @@ class TestThePlanIsWhatTheDeployDoes:
         live = git_fn("demo", self.ACTION, type="action", is_active=False, is_global=True)
         m = real_open_webui(live=[live])
         folder = functions_dir({"demo.py": self.ACTION})
-        self.check(m, folder, [live], ["activate"], "would activate", "unchanged, activated")
-        assert m.state["demo"]["is_active"] is True and m.state["demo"]["is_global"] is True
+        self.check(m, folder, [live], [], "unchanged", "unchanged")
+        assert m.state["demo"]["is_active"] is False and m.state["demo"]["is_global"] is True
 
     def test_a_metadata_change_alone_is_an_update(self, real_open_webui, functions_dir, git_fn):
         live = git_fn("demo", FILTER)

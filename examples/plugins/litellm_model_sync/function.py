@@ -197,6 +197,13 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             ),
         )
         REQUEST_TIMEOUT: int = Field(default=15, description="HTTP timeout in seconds.")
+        SYNC_INTERVAL_MINUTES: int = Field(
+            default=60,
+            description=(
+                "How often to sync, in minutes. 0 syncs only at startup, on enable and when "
+                "valves change."
+            ),
+        )
 
     def filtered(self, name: str) -> bool:
         """Whether ALLOW_MODELS or DENY_MODELS keeps this model out of the selector."""

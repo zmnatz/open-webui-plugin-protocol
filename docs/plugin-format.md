@@ -72,7 +72,7 @@ owpp writes the keys of `function:` into the docstring header, which Open-WebUI 
 
 | `global` | What a deploy does |
 | --- | --- |
-| `true` | Makes the function active and global, on every run. |
+| `true` | Makes the function global, on every run. A disabled function stays disabled. |
 | `false` | Never makes it global, and removes it from global on every run. Use this for a filter that each user switches on (a toggle). |
 | not set | Makes a new filter global once, on its first deploy, because a filter that is not attached to a model does nothing. |
 
@@ -252,7 +252,7 @@ jobs:
   adopt_markers: [mcpo-sync]                     # optional: an earlier sync's markers
 ```
 
-`jobs:` configures `PluginScheduledSync`, from the [`jobs` library](libraries.md#jobs), which this key turns on. The library adds the `ENABLE` and `SYNC_INTERVAL_MINUTES` valves to the function's `Valves`. `sync_every_minutes` is the default interval (60 if you do not set it). With `0`, the sync does not repeat: it runs only at startup, on enable and on a valve change.
+`jobs:` configures `PluginScheduledSync`, from the [`jobs` library](libraries.md#jobs), which this key turns on. The library adds the `SYNC_INTERVAL_MINUTES` valve to the function's `Valves`. `sync_every_minutes` is the default interval (60 if you do not set it). With `0`, the sync does not repeat: it runs only at startup, on enable and on a valve change.
 
 Use `adopt_markers` when you **move from another sync**. A sync marks what it writes with its function id (`managed_by`), and it replaces or prunes only entries with that mark. Entries that an earlier sync wrote with a different marker stay behind. If you list that marker here, the sync treats those entries as its own: `plugin_sync_markers()` returns the function id and the listed markers.
 

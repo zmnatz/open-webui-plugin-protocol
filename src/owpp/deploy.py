@@ -4,7 +4,7 @@
 The repo is the source of truth: a function whose code differs is updated, one that is
 missing is created, activated and (for a Filter, unless it says `global: false`) made
 global. Existing functions keep their active/global state and their valves, which are
-stored outside the code. A plugin that declares `global: true` is kept active and global on
+stored outside the code. A plugin that declares `global: true` is kept global on
 every run, not just when created; one that declares `global: false` is kept out of global.
 
 Every function it deploys is marked as git-controlled (meta.managed_by, plus a note in the
@@ -303,16 +303,14 @@ def _global_when_created(f: FunctionFile) -> bool:
 
 
 def _flag_steps(f: FunctionFile, existing: dict | None) -> list[str]:
-    """The flag steps. Open-WebUI creates a function inactive and not global. A function
-    declared global is brought to active and global; one declared `global: false` is taken out
-    of global. Any other existing function keeps its flags. A flag already right is no step."""
+    """The flag steps. Open-WebUI creates a function inactive and not global. Only a new
+    function is activated: one an admin disabled stays disabled. A function declared global is
+    made global; one declared `global: false` is taken out of global. A flag already right is
+    no step."""
     if existing is None:
         return ["activate", *(["make global"] if _global_when_created(f) else [])]
     if f.want_global:
-        return [
-            *([] if existing.get("is_active") else ["activate"]),
-            *([] if existing.get("is_global") else ["make global"]),
-        ]
+        return [] if existing.get("is_global") else ["make global"]
     if f.not_global and existing.get("is_global"):
         return ["make not global"]
     return []
