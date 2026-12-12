@@ -26,9 +26,45 @@ The triage labels are `needs-triage`, `needs-info`, `ready-for-agent`, `ready-fo
 | A review of the docs around it | The pages that the change touches, and the ones next to them | For an issue labelled `documentation`: apply the [home page rule](#writing-the-guide). Fix what no longer matches the code. |
 | A commit message that says why | git, with a [conventional-commit prefix](#commit-messages) | A reviewer reads it with the diff. |
 
+## Writing a blog post
+
+The posts in `docs/blog/` are also posted on other sites. They do not follow [Writing the guide](#writing-the-guide): no Simplified Technical English and no home page rule.
+
+### Style
+
+- Write in a casual voice. Use contractions, "you" and short lines.
+- Start with the problem that the reader knows.
+- Explain each thing in the post. The reader does not have to follow a link to understand it.
+- Use full URLs for all links, also for links to this site. A relative link fails on another site.
+- Do not put pictures in the post. Put one picture for the post beside it, with the same name: `my-post.md` and `my-post.png`.
+
+### A post about a plugin
+
+Use this order:
+
+1. A title that says what the reader gets, and the date.
+2. The problem.
+3. How the plugin works.
+4. What the reader gets.
+5. What the plugin does not change.
+6. The owpp feature that the plugin uses, as a standard of owpp. Do not present it as special to this plugin.
+7. The valves, in a table with each default.
+8. **Try it**: first without owpp (paste the bundled file under **Admin Panel > Functions**), then with owpp as an option.
+9. **Links**: the repository, the documentation, the plugin's page, its source folder, Get started and the issues.
+
+### Publish
+
+1. Add the post to `docs/blog/index.md` and to the Blog section of `zensical.toml`.
+2. Run `uv run --group docs python tools/build_docs.py`.
+3. Run `uv run ruff format --check .`, which also checks the Python blocks in Markdown.
+
+Caution: do not commit a bundled `.py` file in `docs/blog/`. The site publishes each file in that folder.
+
+To share a plugin, write its bundle with [`owpp bundle`](commands/bundle.md). Do not share `function.py`: it does not run on its own.
+
 ## Writing the guide
 
-Write the prose in `docs/` in Simplified Technical English. Follow ASD-STE100's writing rules, but not its restricted dictionary: technical names stay as they are (`owpp`, `plugin.yaml`, valve, commands, flags and keys).
+Write the prose in `docs/`, except [blog posts](#writing-a-blog-post), in Simplified Technical English. Follow ASD-STE100's writing rules, but not its restricted dictionary: technical names stay as they are (`owpp`, `plugin.yaml`, valve, commands, flags and keys).
 
 - Write one meaning in each sentence, in the active voice. Give one instruction in each sentence.
 - Keep a sentence in a description to 25 words or fewer. Keep a sentence in a procedure to 20 words or fewer.
