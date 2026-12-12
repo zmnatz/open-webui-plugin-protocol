@@ -1,10 +1,11 @@
 # Syncs LiteLLM's GET /model/info into Open-WebUI's model configs: display names, hidden
-# non-chat models, vision, tags, and context compaction thresholds. Skips non-LiteLLM
+# non-chat and filtered models, vision, tags, and context compaction thresholds. Skips non-LiteLLM
 # connections, and only changes configs it wrote, never on an empty or failed answer.
 
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
@@ -181,7 +182,28 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 "(meta.hidden; they stay enabled). Default covers embeddings, decision and Whisper."
             ),
         )
+        ALLOW_MODELS: str = Field(
+            default="",
+            description=(
+                "Regular expression for the only model names to show, such as gpt|claude. It "
+                "is searched for anywhere in the name, ignoring case. Empty shows all."
+            ),
+        )
+        DENY_MODELS: str = Field(
+            default="",
+            description=(
+                "Regular expression for model names to hide, such as inkling|^test-. It is "
+                "searched for anywhere in the name, ignoring case. Empty hides nothing."
+            ),
+        )
         REQUEST_TIMEOUT: int = Field(default=15, description="HTTP timeout in seconds.")
+
+    def filtered(self, name: str) -> bool:
+        """Whether ALLOW_MODELS or DENY_MODELS keeps this model out of the selector."""
+        allow, deny = self.valves.ALLOW_MODELS, self.valves.DENY_MODELS
+        if allow and not re.search(allow, name, re.IGNORECASE):
+            return True
+        return bool(deny and re.search(deny, name, re.IGNORECASE))
 
     def mine(self, meta: dict) -> bool:
         return meta.get("managed_by") in plugin_sync_markers()
@@ -190,6 +212,12 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         if not self.owner:  # a missing marker would match, and prune, every hand-made config
             log.warning("LiteLLM Model Sync: cannot tell which function this is; skipping")
             return
+        for valve in ("ALLOW_MODELS", "DENY_MODELS"):
+            try:
+                re.compile(getattr(self.valves, valve))
+            except re.error as e:
+                log.error("LiteLLM Model Sync: %s is not a regular expression (%s)", valve, e)
+                return
         try:
             connections = await self.connections()
         except Exception as e:
@@ -372,10 +400,16 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             meta["synced_tags"] = tags
             meta["managed_by"] = self.owner
             meta["sync_source"] = conn["base"]
+            # Show again what a filter hid; what still applies is hidden again below.
+            if meta.pop("hidden_by_filter", False):
+                meta.pop("hidden", None)
             hidden = record.get("mode") in hide_modes
             if hidden:
                 # The admin "hide" toggle: out of the selector, still callable.
                 meta["hidden"] = True
+            # Marked, so that only a model the filter hid is shown again.
+            if self.filtered(name) and not meta.get("hidden"):
+                meta["hidden"] = meta["hidden_by_filter"] = True
             if v.NATIVE_FUNCTION_CALLING and record["capabilities"]["tools"]:
                 params["function_calling"] = "native"
             if v.SET_COMPACTION_THRESHOLD and record.get("max_input_tokens"):
