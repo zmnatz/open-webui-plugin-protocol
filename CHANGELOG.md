@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.11.0 (2026-12-12)
+
+### Breaking
+
+- The `jobs` library no longer adds an `ENABLE` valve to a scheduled sync. Disable the function to stop it. A stored `ENABLE: false` has no effect after the deploy, so disable that function first.
+- New plugins from `owpp init` and `owpp create` have no `ENABLE` valve.
+- A deploy no longer enables an existing function, even one with `global: true`. It activates only a new function. A disabled function stays disabled.
+- LiteLLM Model Sync example 0.4.0 and mcpo Sync 0.4.0 have no `ENABLE` valve. Both declare `SYNC_INTERVAL_MINUTES` in their code, with its default still from `LITELLM_SYNC_MINUTES` and `MCPO_SYNC_MINUTES`.
+
+### New Features
+
+- `owpp.lib` has `plugin_sync_minutes()`, the default sync interval from `jobs:`. A new scheduled sync from `owpp init` or `owpp create` declares its `SYNC_INTERVAL_MINUTES` valve with it.
+
+### Fixes
+
+- The Open-WebUI community site accepts a bundle whose function class has a base, such as `class Event(PluginScheduledSync)` ([the community site line](docs/bundling.md#the-community-site-line)). The next deploy updates each such function once.
+- The test harness no longer fails with `database is locked` when an earlier test left a database connection open in the middle of a write.
+
 ## 0.10.2 (2026-12-12)
 
 ### New Features

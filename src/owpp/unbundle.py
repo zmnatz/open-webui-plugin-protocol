@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .embedding import runtime_data, runtime_start
-from .layout import data_line, read_data, take_blocks
+from .layout import ADD_BASES, data_line, read_data, take_blocks
 from .libraries import (
     BY_NAME,
     LIBRARIES,
@@ -68,6 +68,19 @@ def _protocol_body(lib: Library) -> str:
     return text[m.start() :] if m else text
 
 
+def _restore_bases(code: str) -> str:
+    """`code` with each plain `class Event:` declared with its bases again (bundle.py)."""
+    for name in ("Pipe", "Filter", "Action", "Event"):
+        statement = re.escape(ADD_BASES.format(name=name, bases="\0"))
+        statement = statement.replace(re.escape("\0"), "(.*?)")
+        added = re.search(rf"\n\n\n{statement}(?=\n|$)", code, re.DOTALL)
+        if added:
+            code = code[: added.start()] + code[added.end() :]
+            head = f"class {name}({added[1]}):"
+            code = re.sub(rf"^class {name}:", head.replace("\\", r"\\"), code, count=1, flags=re.M)
+    return code
+
+
 def unbundle(content: str) -> Unbundled:
     """`content` without owpp's libraries and runtime, and the protocol's byte-identical blocks
     (see the module's docstring)."""
@@ -77,6 +90,7 @@ def unbundle(content: str) -> Unbundled:
         data = runtime_data(code[at:])
         tools, skills = data["tools"], data["skills"]
         code = code[:at]
+    code = _restore_bases(code)
     found: list[str] = []
     data: dict[str, Any] = {}
     # A library's block is known by its first lines and its end line.

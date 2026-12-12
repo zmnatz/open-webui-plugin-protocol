@@ -237,7 +237,7 @@ class TestWhatItWrites:
     def test_valves_are_left_to_fill_in(self, written):
         code = (written / "full_filter" / "function.py").read_text()
         assert "plugin/development/valves" in code  # where the widgets are documented
-        assert "priority: int" in code and "ENABLE: bool" in code
+        assert "priority: int" in code and "ENABLE" not in code
         assert "class UserValves(BaseModel):" in code
         assert "self.toggle = True" in code and "self.file_handler = True" in code
 

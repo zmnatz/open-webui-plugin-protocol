@@ -6,16 +6,16 @@ owpp copies the runtime and the libraries into each bundle, so a new owpp change
 
 Caution: move all the pins before you migrate (CI, the action, your own computer). An older owpp refuses a manifest with a newer protocol.
 
-1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.10.2`, `uv tool install owpp==0.10.2`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.10.2`.
-2. **See what the migration changes:** run `uvx owpp@0.10.2 migrate --dry-run`.
-3. **Migrate the manifests:** run `uvx owpp@0.10.2 migrate`. To migrate only some plugins, give their ids.
+1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.11.0`, `uv tool install owpp==0.11.0`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.11.0`.
+2. **See what the migration changes:** run `uvx owpp@0.11.0 migrate --dry-run`.
+3. **Migrate the manifests:** run `uvx owpp@0.11.0 migrate`. To migrate only some plugins, give their ids.
 
     ```sh
-    uvx owpp@0.10.2 migrate --dry-run
-    uvx owpp@0.10.2 migrate
+    uvx owpp@0.11.0 migrate --dry-run
+    uvx owpp@0.11.0 migrate
     ```
 
-4. **Check:** run `uvx owpp@0.10.2 check --strict`. It bundles each plugin as the deploy does.
+4. **Check:** run `uvx owpp@0.11.0 check --strict`. It bundles each plugin as the deploy does.
 5. **Do a dry run:** run `owpp deploy --dry-run` against your instance. It shows the functions, tools and skills that the new bundles will update.
 6. **Commit** the pin and the manifest changes together.
 7. **Deploy.**
@@ -23,6 +23,16 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 `migrate` changes only what each version step changes, and it keeps comments and layout. It lists each file that it writes, and it does not change a manifest that is already at the current version.
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
+
+## 0.10 -> 0.11
+
+The protocol stays at 0.10, so there is nothing to migrate.
+
+Caution: before you deploy, disable each sync function that you turned off with its `ENABLE` valve. That valve no longer exists, so the sync runs again.
+
+- **No `ENABLE` valve on a scheduled sync.** The `jobs` library no longer adds it. If your code reads `self.valves.ENABLE` in a sync plugin, delete that check, or define the valve yourself.
+- **A deploy does not enable an existing function.** A disabled function stays disabled, also with `global: true`.
+- **Some bundles change.** A function whose class has a base gets [the community site line](bundling.md#the-community-site-line). The next deploy updates it.
 
 ## 0.9 -> 0.10
 

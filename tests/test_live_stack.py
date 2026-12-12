@@ -3,9 +3,7 @@ screenshots and live suite layer on it (tools/screenshots/compose.yaml)."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
-import os
 import re
 import subprocess
 from pathlib import Path
@@ -17,13 +15,6 @@ from owpp.live.stack import PINNED_IMAGE, Stack
 ROOT = Path(__file__).resolve().parent.parent
 OWPP_LIVE = ROOT / "src" / "owpp" / "live" / "compose.yaml"
 STACK = ROOT / "tools" / "screenshots"
-
-
-def load_run_py():
-    spec = importlib.util.spec_from_file_location("screenshots_run", STACK / "run.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def image_default(image: str) -> str:
@@ -50,38 +41,12 @@ def test_every_open_webui_it_starts_is_the_slim_image_at_a_pinned_version():
 
 
 def test_the_tool_sandbox_is_off_unless_the_person_running_it_sets_it():
-    """`tools/screenshots/run.py --sandbox` turns Open-WebUI's tool sandbox on by setting
-    `OWPP_LIVE_TOOL_SANDBOX`. A run without it, and a person's own `owpp live`, get it off.
+    """Setting `OWPP_LIVE_TOOL_SANDBOX` turns Open-WebUI's tool sandbox on. A run without it, and a person's own `owpp live`, get it off.
     Only owpp's compose file names the image, so this one cannot pin a second version."""
     services = yaml.safe_load((STACK / "compose.yaml").read_text())["services"]
     assert "image" not in services["open-webui"]
     sandbox = services["open-webui"]["environment"]["ENABLE_TOOL_SANDBOX"]
     assert sandbox == "${OWPP_LIVE_TOOL_SANDBOX:-false}"
-
-
-def test_a_run_with_the_sandbox_on_names_an_image_that_has_the_feature():
-    """run.py's SANDBOX_IMAGE is the only Open-WebUI image here with no version: only the dev
-    image has the tool sandbox (docs/testing/live.md#this-repositorys-live-suite). run.py names
-    the two variables it sets, and writes no compose file of its own."""
-    run = load_run_py()
-    assert run.SANDBOX_ENV == {
-        "OWPP_LIVE_IMAGE": "ghcr.io/open-webui/open-webui:dev-slim",
-        "OWPP_LIVE_TOOL_SANDBOX": "true",
-    }
-    assert not list(STACK.glob("sandbox.compose.y*ml"))
-
-
-def test_building_the_owpp_live_command_line_leaves_the_environment_alone(monkeypatch):
-    """Only main() sets the sandbox's variables: building the arguments changes nothing, so a
-    caller that only wants the command line gets no image change in its own environment."""
-    for name in ("OWPP_LIVE_IMAGE", "OWPP_LIVE_TOOL_SANDBOX"):
-        monkeypatch.delenv(name, raising=False)
-    run = load_run_py()
-    args = run.parse_args(["--live", "--sandbox", "--", "-k", "chat_page"])
-    command = run.owpp_live_args(args)
-    assert command[-3:] == ["--", "-k", "chat_page"]
-    assert command[command.index("--tests") + 1] == str(ROOT / "tools" / "live")
-    assert not {"OWPP_LIVE_IMAGE", "OWPP_LIVE_TOOL_SANDBOX"} & set(os.environ)
 
 
 class Docker:

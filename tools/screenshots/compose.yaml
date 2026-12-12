@@ -5,8 +5,8 @@
 # This file names no Open-WebUI image: owpp's compose file pins it. Two variables of the person
 # running it can change what runs, and both are unset by default:
 # OWPP_LIVE_IMAGE (owpp's compose file reads it, for an image the pinned release is not) and
-# OWPP_LIVE_TOOL_SANDBOX ("true" turns Open-WebUI's tool sandbox on below). Only Open-WebUI's dev
-# image has the sandbox, so `tools/screenshots/run.py --sandbox` sets both.
+# OWPP_LIVE_TOOL_SANDBOX ("true" turns Open-WebUI's tool sandbox on below, as the live-sandbox
+# job in .github/workflows/live.yml does).
 
 services:
   open-webui:

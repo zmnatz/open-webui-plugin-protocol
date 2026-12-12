@@ -24,7 +24,7 @@ A **filter** that serves HTTP routes (Excalidraw) mounts them when the filter lo
 1. **One function class**: `Pipe`, `Filter`, `Action` or `Event`.
 2. **Each file imports what it uses**, as ordinary Python. It imports the libraries with `from owpp.lib import ...`, and the names of `shared.py` with `from shared import ...` ([bundling](bundling.md#imports-between-the-files)).
 3. **The header is in the manifest**, not in the code, for code that is in this repository. Put long text in a comment, not in the header.
-4. **Valves are `UPPER_SNAKE`**, each with a description. `owpp check` gives a warning for a valve without one. A sync event subclasses `PluginScheduledSync`, which adds the `ENABLE` and `SYNC_INTERVAL_MINUTES` valves. The interval is 60 by default, and 0 runs the sync only on events.
+4. **Valves are `UPPER_SNAKE`**, each with a description. `owpp check` gives a warning for a valve without one. A sync event subclasses `PluginScheduledSync`, which adds the `SYNC_INTERVAL_MINUTES` valve. The interval is 60 by default, and 0 runs the sync only on events.
 5. **Use the libraries. Do not copy them.**
     - Routes: `plugin_mount`.
     - Repeated work: `plugin_every` or `PluginScheduledSync`.

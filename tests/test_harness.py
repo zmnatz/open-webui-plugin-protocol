@@ -453,3 +453,21 @@ def test_owpps_upgrade_source_is_open_webuis():
         assert upgrade_source(real(code)) == real(code)
         code2 = "class Filter:\n    def inlet(self, body):\n        return body\n"
         assert upgrade_source(code2) == real(code2)
+
+
+def test_a_connection_left_holding_the_write_lock_does_not_block_the_next_harness():
+    """A connection that a test never returned (a task cancelled in mid write) is rolled back:
+    the next harness can reset the database."""
+    from sqlalchemy import text
+
+    with Harness() as owui:
+        from open_webui.internal.db import async_engine  # noqa: PLC0415
+
+        async def write_and_keep():
+            conn = await async_engine.connect()
+            await conn.execute(text("DELETE FROM knowledge_file"))  # takes the write lock
+            return conn
+
+        leaked = owui.run(write_and_keep())  # noqa: F841  (kept, so nothing collects it)
+    with Harness() as owui:
+        assert [u.name for u in owui.users.values()] == ["Admin"]

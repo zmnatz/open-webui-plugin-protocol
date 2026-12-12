@@ -132,6 +132,7 @@ class _Runtime:
         self.loop.run_until_complete(self._lifespan.__aenter__())
         self.loop.run_until_complete(self.settle())
         self._snapshot()
+        self._watch_connections()
 
     async def refresh_models(self) -> None:
         """Open-WebUI reads its connections' model lists again, as when the model list is
@@ -195,6 +196,33 @@ class _Runtime:
         self._tasks = {t for t in asyncio.all_tasks(self.loop) if not t.done()}  # its own
         self._files = {p for p in self.data_dir.rglob("*") if not p.name.startswith("webui.db")}
 
+    def _watch_connections(self) -> None:
+        """Keep the database connections that are checked out, for reset() to roll back."""
+        from open_webui.internal.db import async_engine, engine
+        from sqlalchemy import event
+
+        self._held: dict = {}
+
+        def checkout(connection, record, proxy) -> None:
+            self._held[record] = connection
+
+        def checkin(connection, record) -> None:
+            self._held.pop(record, None)
+
+        for watched in (engine, async_engine.sync_engine):
+            event.listen(watched, "checkout", checkout)
+            event.listen(watched, "checkin", checkin)
+
+    async def _roll_back_held(self) -> None:
+        """A cancelled task can keep its connection, and the write lock with it, which dispose()
+        leaves open: it closes only the connections in the pool."""
+        from sqlalchemy.util import greenlet_spawn
+
+        for connection in list(self._held.values()):
+            with contextlib.suppress(Exception):
+                await greenlet_spawn(connection.rollback)
+        self._held.clear()
+
     def shut_down(self) -> None:
         """Stop this Open-WebUI and take it out of the process: its startup undone, its loop
         closed, aimock stopped, and every `open_webui` and plugin module removed, so the next
@@ -230,7 +258,8 @@ class _Runtime:
         self.stop_tasks()
         from open_webui.internal.db import async_engine
 
-        # A cancelled task can leave a connection in the middle of a transaction: close them all.
+        # A cancelled task can leave a connection in the middle of a transaction.
+        self.loop.run_until_complete(self._roll_back_held())
         self.loop.run_until_complete(async_engine.dispose())
         engine, tables = self._tables()
         with engine.begin() as conn:

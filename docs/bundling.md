@@ -17,6 +17,10 @@ With `function: {file}` or `tool: {file}`, owpp uses the upstream file, with its
 
 A function bundle and a tool bundle are separate Open-WebUI modules. They share code through `shared.py`: each gets a copy. Where they must share state, they use `sys.modules`, as the `chat_data` library does for temporary chats.
 
+## The community site line
+
+The [Open-WebUI community site](https://openwebui.com) refuses a function whose class has a base, such as `class Event(PluginScheduledSync)`. It looks for the line `class Event:`. The bundle declares such a class without its bases, and adds them in the next statement. owpp does this for `Pipe`, `Filter`, `Action` and `Event`. owpp does not change a function that comes from `function: {file}`.
+
 ## Imports between the files
 
 Each file imports what it uses, as in any Python project. Thus you can read, lint and type-check each file on its own ([why](adr/0002-plugin-source-is-python.md)). This includes the plugin's own code:

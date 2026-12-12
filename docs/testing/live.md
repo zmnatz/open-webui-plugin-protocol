@@ -182,12 +182,12 @@ The [screenshots](../screenshots.md) use the same stack. The screenshots show wh
 uv run python tools/screenshots/run.py --live
 ```
 
-`run.py` is `owpp live` with these parts. Its `--up` and `--keep` flags work as in `owpp live`. It needs Docker and Chromium (`uv run playwright install chromium`). To run it without the `docker` group, see [taking screenshots](../screenshots.md#taking-them). `uv run pytest` does not collect these tests. The workflow runs the suite without `--sandbox`, on the pinned Open-WebUI release only.
+`run.py` is `owpp live` with these parts. Its `--up` and `--keep` flags work as in `owpp live`. It needs Docker and Chromium (`uv run playwright install chromium`). To run it without the `docker` group, see [taking screenshots](../screenshots.md#taking-them). `uv run pytest` does not collect these tests. The workflow runs the suite on the pinned Open-WebUI release.
 
-`--sandbox` runs Open-WebUI's `dev-slim` image with the tool sandbox on (`ENABLE_TOOL_SANDBOX=true`), because only the dev image has the sandbox. It sets two variables, and writes no compose file of its own. `OWPP_LIVE_IMAGE` changes the image owpp runs ([your own services and settings](../commands/live.md#your-own-services-and-settings)). `OWPP_LIVE_TOOL_SANDBOX` turns the sandbox on in `tools/screenshots/compose.yaml`. Unset, both leave a normal run alone. Select the tests in the browser, which run the tool the model calls:
+The workflow has two jobs. `live` runs the full suite with Open-WebUI's tool sandbox off. `live-sandbox` runs the browser tests that call a tool, with the sandbox on. To run those tests with the sandbox on, set `OWPP_LIVE_TOOL_SANDBOX`:
 
 ```sh
-uv run python tools/screenshots/run.py --live --sandbox -- -k "chat_page"
+OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k "chat_page or open_editor"
 ```
 
 | Test | What it shows on a real Open-WebUI |
@@ -202,7 +202,7 @@ uv run python tools/screenshots/run.py --live --sandbox -- -k "chat_page"
 | `test_theme_designer_pros_designer_is_for_admins` | A route marked `PluginAdmin` refuses a user who is not an admin, on the real server. |
 | `test_theme_designer_pros_save_reaches_a_signed_out_page` | A page with no session immediately gets what `theme_designer_pro` saves. |
 | `test_theme_designer_pros_launcher_and_skill_reach_a_user` | A user who is not an admin gets a tool and a skill that an event function installs. |
-| `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) With `--sandbox`, the tool runs in the tool sandbox. |
+| `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) In the `live-sandbox` job, the tool runs in the tool sandbox. |
 | `test_the_chat_page_makes_every_drawing_call_the_model_asks_for` | In the browser, one reply reads, changes, replaces and deletes in the drawing. The model reads the real result of each call before it asks for the next. |
 | `test_the_open_editor_shows_the_drawing_after_the_models_changes` | In the browser, the editor opens in the Artifacts panel. After the model's changes in a later reply, the editor's poll shows the new drawing. |
 

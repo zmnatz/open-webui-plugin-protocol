@@ -22,7 +22,9 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ## Writing docs
 
-Write new or changed prose in `docs/` in Simplified Technical English (ASD-STE100's writing rules, not its restricted dictionary):
+Blog posts in `docs/blog/` have their own rules: `docs/contributing.md#writing-a-blog-post`.
+
+Write new or changed prose in the rest of `docs/` in Simplified Technical English (ASD-STE100's writing rules, not its restricted dictionary):
 
 - One meaning and one instruction in each sentence, in the active voice.
 - At most 25 words in a description, and 20 in a procedure.

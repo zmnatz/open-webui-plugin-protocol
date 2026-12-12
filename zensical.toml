@@ -88,6 +88,9 @@ nav = [
   ] },
   { "Blog" = [
     { "Overview" = "blog/index.md" },
+    { "LiteLLM Model Sync" = "blog/litellm-model-sync.md" },
+    { "mcpo Sync" = "blog/mcpo-sync.md" },
+    { "Excalidraw" = "blog/excalidraw.md" },
     { "Tools and hooks must be async def" = "blog/async-def.md" },
   ] },
   { "Project" = [

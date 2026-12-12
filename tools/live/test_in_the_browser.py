@@ -42,8 +42,8 @@ def test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result
 ):
     """Over the API a tool call comes back to the caller (test_live.py); the chat page runs it:
     the deployed tool answers, the function makes the drawing call before the model's next call,
-    and the model reads the real result, not the tool's pending answer. With `run.py --sandbox`
-    the tool runs in Open-WebUI's tool sandbox.
+    and the model reads the real result, not the tool's pending answer. With
+    `OWPP_LIVE_TOOL_SANDBOX=true` the tool runs in Open-WebUI's tool sandbox.
 
     By hand: in a chat with a model that has the Excalidraw tool, ask for a drawing. The reply
     says "Here is the diagram".
@@ -66,7 +66,8 @@ def version_of(result: str) -> int:
 def test_the_chat_page_makes_every_drawing_call_the_model_asks_for(admin, aimock, diagram_model):
     """One reply reads, then changes, replaces and deletes in the drawing. The function makes each
     call before the model's next call, so the model reads four real results and never the tool's
-    pending answer. With `run.py --sandbox` the tool runs in Open-WebUI's tool sandbox.
+    pending answer. With `OWPP_LIVE_TOOL_SANDBOX=true` the tool runs in Open-WebUI's tool
+    sandbox.
 
     By hand: ask "Read the drawing, add one box, replace everything with two boxes, then delete
     the second box." The reply says all four drawing calls worked.

@@ -77,7 +77,6 @@ MODELS = [
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
-    monkeypatch.delenv("LITELLM_SYNC_MINUTES", raising=False)
     for name in (
         "http_proxy",
         "https_proxy",
