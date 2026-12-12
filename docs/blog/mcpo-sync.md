@@ -23,6 +23,34 @@ It syncs when Open-WebUI starts, when you turn it on, and when you save its valv
 
 It only cleans up entries it created, so tool servers you added by hand stay put. (One exception: if yours has the same id as a synced one, `mcpo-<server>`, it gets replaced.) And if mcpo is restarting and returns an empty list, it waits, asks again, and leaves everything alone if there's still nothing.
 
+## The sync part, courtesy of owpp
+
+Here's the fun bit: mcpo Sync doesn't have any scheduling code of its own. [owpp](https://zmnatz.github.io/open-webui-plugin-protocol/) handles that. The plugin is an event function built on `PluginScheduledSync`, so all it has to do is say what "sync" means:
+
+```yaml
+# plugin.yaml
+jobs:
+  sync_every_minutes: ${MCPO_SYNC_MINUTES:-60}
+```
+
+```python
+class Event(PluginScheduledSync):
+    class Valves(BaseModel):
+        SYNC_INTERVAL_MINUTES: int = Field(default=plugin_sync_minutes())
+
+    async def sync(self):
+        ...  # ask mcpo, update the tool servers
+```
+
+For that, you get:
+
+- A sync when Open-WebUI starts, when the function is turned on, and when you save valves.
+- A repeat on your interval. With Redis, only one worker runs it, so multiple workers don't pile on.
+- A loop that stops by itself once the function is turned off.
+- An `owner` id to stamp on whatever you write, so cleanup only touches your own stuff.
+
+If you've got something else that needs to stay in step with Open-WebUI, you can do the same thing. The [jobs library docs](https://zmnatz.github.io/open-webui-plugin-protocol/libraries/#jobs) have the details.
+
 ## The valves
 
 Out of the box, you mostly just need the API key.
