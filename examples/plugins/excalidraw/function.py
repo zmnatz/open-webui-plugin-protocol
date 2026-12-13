@@ -3,7 +3,6 @@
 import asyncio
 import json
 import re
-from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
@@ -32,6 +31,7 @@ from shared import (
     NO_STORE,
     PREFIX,
     Scene,
+    _editor_artifact,
     _first_json_object,
     _NoChat,
     _text,
@@ -154,16 +154,6 @@ def _shown(message: dict) -> str:
         _text(item.get("content"))
         for item in message.get("output") or []
         if item.get("type") == "message"
-    )
-
-
-def _editor_artifact(chat_id: str) -> str:
-    """The artifact that opens this chat's editor in the Artifacts panel."""
-    src = f"{PREFIX}/view/{quote(chat_id, safe='')}"
-    return (
-        f'<iframe src="{src}" title="Excalidraw" '
-        'style="position:fixed;inset:0;width:100%;height:100%;border:0" '
-        'allow="clipboard-read; clipboard-write"></iframe>'
     )
 
 

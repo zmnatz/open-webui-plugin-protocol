@@ -200,6 +200,21 @@ def test_the_stub_only_answers_and_the_function_makes_the_call(owui, talk):
     assert json.loads(talk.call("show_excalidraw", elements=[RECT]))["version"] == 1
 
 
+def test_an_agent_is_told_to_put_the_editor_in_its_reply(owui, plugin, ada):
+    """Open-WebUI runs no filter for an agent's reply, so the result of show_excalidraw carries
+    the editor's block, and the agent adds it.
+
+    By hand: ask a coding agent for a drawing. The editor opens in the side panel.
+    """
+    chat_id = owui.add_chat(ada)
+    show = owui.tool("excalidraw").instance.show_excalidraw
+    result = json.loads(owui.run(show(__chat_id__=chat_id, __model__={"agent": {}})))
+    assert "Do not paste" in result["status"]
+    agent = {"agent": {"provider": "claude-code"}}
+    result = json.loads(owui.run(show(__chat_id__=chat_id, __model__=agent)))
+    assert f'<iframe src="/excalidraw/view/{chat_id}"' in result["status"]
+
+
 @pytest.mark.parametrize("sandbox", [False], indirect=True, ids=["sandbox off"])
 def test_the_real_tool_makes_the_call_and_answers_for_itself(owui, talk):
     """With the tool sandbox off, the installed tool is the real one: the call changes the drawing
