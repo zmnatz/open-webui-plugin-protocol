@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.3 (2026-12-13)
 
 ### New Features
 
