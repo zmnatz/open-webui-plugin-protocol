@@ -219,13 +219,13 @@ def test_it_applies_the_config_it_ships(plugin):
     got = connections(plugin)
     assert got["mcpo-time"]["info"]["name"] == "Clock"
     assert got["mcpo-time"]["info"]["description"] == "The current time and time zone conversions."
-    assert got["mcpo-time"]["config"] == {"enable": True}
-    assert got["mcpo-filesystem"]["config"] == {"enable": False}
+    assert got["mcpo-time"]["config"]["enable"] is True
+    assert got["mcpo-filesystem"]["config"]["enable"] is False
     assert got["mcpo-filesystem"]["info"]["name"] == "filesystem (mcpo)"  # no name override
     # A server the config does not mention keeps every default.
     assert got["mcpo-other"]["info"]["name"] == "other (mcpo)"
     assert got["mcpo-other"]["info"]["description"] == "other MCP server via mcpo (OpenAPI)"
-    assert got["mcpo-other"]["config"] == {"enable": True}
+    assert got["mcpo-other"]["config"]["enable"] is True
 
 
 def test_the_default_enable_comes_from_the_container(plugin, monkeypatch):
@@ -236,7 +236,7 @@ def test_the_default_enable_comes_from_the_container(plugin, monkeypatch):
     servers config.yaml does not mention are listed, switched off.
     """
     monkeypatch.setenv("MCPO_SERVERS_ENABLED", "false")
-    assert connections(plugin)["mcpo-other"]["config"] == {"enable": False}
+    assert connections(plugin)["mcpo-other"]["config"]["enable"] is False
 
 
 @pytest.fixture
@@ -257,8 +257,8 @@ def test_a_changed_config_changes_what_is_synced(owui, copy):
         "enable: false\nservers:\n  other: {enable: true, name: Other}\n"
     )
     got = connections(owui.load(copy))
-    assert got["mcpo-time"]["config"] == {"enable": False}  # the global default flipped
-    assert got["mcpo-other"]["config"] == {"enable": True}
+    assert got["mcpo-time"]["config"]["enable"] is False  # the global default flipped
+    assert got["mcpo-other"]["config"]["enable"] is True
     assert got["mcpo-other"]["info"]["name"] == "Other"
 
 
@@ -283,8 +283,40 @@ def test_an_empty_config_leaves_the_defaults(owui, copy):
     """
     (copy / "config.yaml").write_text("")
     got = connections(owui.load(copy))
-    assert all(c["config"] == {"enable": True} for c in got.values())
+    assert all(c["config"]["enable"] is True for c in got.values())
     assert got["mcpo-time"]["info"]["name"] == "time (mcpo)"
+
+
+PUBLIC = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
+
+
+def test_every_user_may_use_a_synced_server_by_default(plugin):
+    """Each synced connection grants read to every user. Open-WebUI 0.14.0 keeps a connection
+    with no grants admin-only, so users would not see the server in a chat.
+
+    By hand: sync, then sign in as a user who is not an admin. The mcpo servers are in the chat's
+    Tools menu.
+    """
+    assert all(c["config"]["access_grants"] == PUBLIC for c in connections(plugin).values())
+
+
+def test_config_sets_the_grants_for_all_servers_and_for_one(owui, copy):
+    """A top-level access_grants: in config.yaml replaces the default for every server, and a
+    server's own access_grants: replaces that. An empty list makes a server admin-only.
+
+    By hand: put the text above in config.yaml, deploy and save the valves. time is limited to
+    the group, other is admin-only, and filesystem has the group's grant.
+    """
+    group = [{"principal_type": "group", "principal_id": "g1", "permission": "read"}]
+    (copy / "config.yaml").write_text(
+        "access_grants: [{principal_type: group, principal_id: g1, permission: read}]\n"
+        "servers:\n  other: {access_grants: []}\n"
+        "  time: {access_grants: [{principal_type: user, principal_id: '*', permission: read}]}\n"
+    )
+    got = connections(owui.load(copy))
+    assert got["mcpo-filesystem"]["config"]["access_grants"] == group
+    assert got["mcpo-other"]["config"]["access_grants"] == []
+    assert got["mcpo-time"]["config"]["access_grants"] == PUBLIC
 
 
 # ---- valves ---------------------------------------------------------------------------

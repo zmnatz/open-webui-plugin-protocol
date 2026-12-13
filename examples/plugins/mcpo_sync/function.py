@@ -24,6 +24,9 @@ log = logging.getLogger(__name__)
 # mcpo's root description lists servers as "- [name](/name/docs)".
 MCPO_SERVER_LINK = re.compile(r"\[([^\]]+)\]\(/([^)/]+)/docs\)")
 
+# Every user may use the server. Open-WebUI 0.14.0 keeps a connection without grants admin-only.
+PUBLIC_READ = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
+
 
 class Event(PluginScheduledSync):  # event / repeat: the jobs library
     class Valves(BaseModel):
@@ -113,6 +116,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         config = plugin_config()
         servers = config.get("servers")
         servers = servers if isinstance(servers, dict) else {}
+        default_grants = config.get("access_grants", PUBLIC_READ)
 
         connections = []
         for route in routes:
@@ -122,6 +126,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 continue
             override = servers.get(route)
             override = override if isinstance(override, dict) else {}
+            grants = override.get("access_grants", default_grants)
             connections.append(
                 {
                     "url": f"{base}/{quote(route, safe='')}",
@@ -129,7 +134,11 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                     "type": "openapi",
                     "auth_type": "bearer",
                     "key": key,
-                    "config": {"enable": bool(override.get("enable", config.get("enable", True)))},
+                    "config": {
+                        "enable": bool(override.get("enable", config.get("enable", True))),
+                        # Open-WebUI 0.14.0: no grants means admin-only.
+                        "access_grants": grants if isinstance(grants, list) else PUBLIC_READ,
+                    },
                     "info": {
                         "id": f"mcpo-{route}",
                         "name": str(override.get("name") or f"{route} (mcpo)"),
