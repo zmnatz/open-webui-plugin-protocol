@@ -1,7 +1,7 @@
 {
   "open_webui": "0.14.0",
-  "taken": "2026-12-12",
-  "commit": "a25f355",
+  "taken": "2026-12-13",
+  "commit": "62d3155",
   "shots": [
     {
       "file": "clear_thinking_tags/with.png",
@@ -109,6 +109,15 @@
         "test_non_chat_models_are_hidden_but_stay_usable"
       ],
       "script": "shots_litellm_model_sync.py::test_users_see_the_gateways_names"
+    },
+    {
+      "file": "mcpo_sync/tool-servers-no-suffix.png",
+      "plugin": "mcpo_sync",
+      "caption": "With the NAME_SUFFIX valve empty, \"fetch\" keeps its bare name. Clock is named by config.yaml.",
+      "illustrates": [
+        "test_name_suffix_sets_or_removes_the_text_after_each_name"
+      ],
+      "script": "shots_installed.py::test_the_tool_servers_without_a_name_suffix"
     },
     {
       "file": "mcpo_sync/tool-servers.png",
