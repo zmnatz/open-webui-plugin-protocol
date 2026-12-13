@@ -103,7 +103,7 @@ A function has one type. owpp finds it as Open-WebUI does, from the class at the
 | `valves` | `{name: value}`, set on the tool. See [valves on the parent](runtime.md#valves-on-the-parent). |
 | `include` | Libraries for the tool bundle. The function's `include:` does not apply to the tool. |
 | `templates` | The files of `templates/` that the tool embeds. It needs `include: [templates]`. Each entry is a path, or a folder with a final `/` (`[launcher/]`). Without this key, the tool embeds every template. owpp refuses an entry that matches no file. |
-| `sandbox` | `true` installs a stub of `tool.py` that loads in Open-WebUI's tool sandbox, and the function makes the tool's calls. See [tools in the tool sandbox](#tools-in-the-tool-sandbox). |
+| `sandbox` | `true` installs a stub of `tool.py` that loads in Open-WebUI's tool sandbox, and the function makes the tool's calls. `auto` installs the stub only while the sandbox is on, and the real tool while it is off. See [tools in the tool sandbox](#tools-in-the-tool-sandbox). |
 
 #### Tools in the tool sandbox
 
@@ -133,9 +133,18 @@ owpp refuses these:
 
 - an annotation, default or valve that uses a name the stub does not have (a name from `shared.py`, for example);
 - a `function.py` that is not a Filter, or that does not make the calls;
-- `sandbox: true` together with `from: function`.
+- `sandbox: true` or `sandbox: auto` together with `from: function`.
 
-For what a tool without the runtime does not do, see [when it syncs](runtime.md#when-it-syncs). The stub must also obey the sandbox's own rules. `owpp check` writes a note for a stub that breaks them. The [Excalidraw example](examples/excalidraw.md) uses `sandbox: true`.
+For what a tool without the runtime does not do, see [when it syncs](runtime.md#when-it-syncs). The stub must also obey the sandbox's own rules. `owpp check` writes a note for a stub that breaks them. The [Excalidraw example](examples/excalidraw.md) uses `sandbox: auto`.
+
+#### `sandbox: auto`
+
+With `sandbox: auto`, the runtime installs the tool that fits the instance. It asks Open-WebUI whether the tool sandbox is on each time it syncs:
+
+- **The sandbox is off.** The runtime installs the real tool, bundled as any tool is, with the runtime. Its methods run in the server process and return their real results. A call from a `run_program` program (Programmatic Tool Calling) also gets a real result.
+- **The sandbox is on.** The runtime installs the stub, as `sandbox: true` does. The function makes the calls.
+
+A change of the setting reaches the tool at the next sync. A function that calls `plugin_ensure()` in its `inlet` syncs at the next chat message, at most once in 10 seconds ([when it syncs](runtime.md#when-it-syncs)). The function must make the calls, as with `sandbox: true`. While the sandbox is on, the [limits of `tool_calls`](libraries.md#the-record-of-calls) apply.
 
 ### `skills:`
 

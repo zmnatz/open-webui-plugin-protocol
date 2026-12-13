@@ -17,14 +17,17 @@ from shared import (
 
 class Tools:
     async def show_excalidraw(
-        self, elements: list[dict[str, Any]] | None = None, __chat_id__: str | None = None
+        self,
+        elements: list[dict[str, Any]] | None = None,
+        __chat_id__: str | None = None,
+        __model__: dict[str, Any] | None = None,
     ) -> str:
         """
         Show this chat's Excalidraw drawing to the user as a live editor they can
         draw in. Creates it on first use. Call this whenever the user asks for a
         diagram, sketch, whiteboard or drawing, passing the initial elements in
         the same call. The editor opens in the side panel on its own; do not
-        paste a link for it. Call it once per chat: the panel keeps the
+        paste a link for it, unless the result gives you a block for your reply. Call it once per chat: the panel keeps the
         editor open across later replies, so later changes go through
         upsert_excalidraw_elements and appear in the same editor within about
         two seconds. Call it again only if the user asks to see the drawing.
@@ -44,7 +47,9 @@ class Tools:
 
         :param elements: Optional elements to add before showing. See the element format above.
         """
-        return await Scene.call(__chat_id__, show_call, {"elements": elements})
+        # Open-WebUI runs no filter for an agent's reply, so no outlet adds the editor.
+        paste = __chat_id__ if (__model__ or {}).get("agent") else None
+        return await Scene.call(__chat_id__, show_call, {"elements": elements, "paste": paste})
 
     async def read_excalidraw(self, __chat_id__: str | None = None) -> str:
         """

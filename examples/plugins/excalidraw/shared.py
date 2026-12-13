@@ -8,6 +8,7 @@ import secrets
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote
 
 from owpp.lib import ChatNotSaved, plugin_chat_read, plugin_chat_update, plugin_publish
 
@@ -25,6 +26,16 @@ _ID = re.compile(r"[A-Za-z0-9_:-]{1,128}")  # chat UUIDs, plus "temporary:..." c
 _NoChat = ChatNotSaved
 
 NO_CHAT = "No chat id: send a message first, then retry."
+
+
+def _editor_artifact(chat_id: str) -> str:
+    """The artifact that opens this chat's editor in the Artifacts panel."""
+    src = f"{PREFIX}/view/{quote(chat_id, safe='')}"
+    return (
+        f'<iframe src="{src}" title="Excalidraw" '
+        'style="position:fixed;inset:0;width:100%;height:100%;border:0" '
+        'allow="clipboard-read; clipboard-write"></iframe>'
+    )
 
 
 class Scene:
@@ -125,12 +136,15 @@ def show_call(scene: dict, args: dict) -> tuple[dict, str]:
         scene = _next(scene, _merge(scene["elements"], incoming), "tool")
     elif scene["version"] == 0:  # no drawing yet: show an empty one
         scene = _next(scene, [], "tool")
+    status = "The editor opens in the Artifacts side panel when your reply finishes. Do not paste a link for it."
+    if args.get("paste"):  # no outlet runs for this reply, so the model adds the editor
+        status = (
+            "The editor does not open by itself here. Put this block in your reply, "
+            f"unchanged, to open it:\n\n```html\n{_editor_artifact(args['paste'])}\n```"
+        )
     return scene, json.dumps(
         {
-            "status": (
-                "The editor opens in the Artifacts side panel when your reply "
-                "finishes. Do not paste a link for it."
-            ),
+            "status": status,
             "version": scene["version"],
             "note": "Use upsert_excalidraw_elements to change it and read_excalidraw "
             "to see the user's edits.",

@@ -3,7 +3,6 @@
 import asyncio
 import json
 import re
-from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
@@ -32,6 +31,7 @@ from shared import (
     NO_STORE,
     PREFIX,
     Scene,
+    _editor_artifact,
     _first_json_object,
     _NoChat,
     _text,
@@ -157,25 +157,23 @@ def _shown(message: dict) -> str:
     )
 
 
-def _editor_artifact(chat_id: str) -> str:
-    """The artifact that opens this chat's editor in the Artifacts panel."""
-    src = f"{PREFIX}/view/{quote(chat_id, safe='')}"
-    return (
-        f'<iframe src="{src}" title="Excalidraw" '
-        'style="position:fixed;inset:0;width:100%;height:100%;border:0" '
-        'allow="clipboard-read; clipboard-write"></iframe>'
-    )
+def _marked(text: str) -> bool:
+    """Whether `text` is show_excalidraw's result. A coding agent's MCP call wraps it as
+    `[{"type": "text", "text": "<the result>"}]`, so the result may be in the `text` of what
+    is found first."""
+    found = _first_json_object(text)
+    if not isinstance(found, dict):
+        return False
+    inner = found.get("text")
+    return found.get(MARKER) is True or (isinstance(inner, str) and _marked(inner))
 
 
 def _asks_for_editor(output: list[dict]) -> bool:
     """Whether a tool result in this reply is show_excalidraw's."""
-    for item in output:
-        if item.get("type") != "function_call_output":
-            continue
-        result = _first_json_object(_text(item.get("output")))
-        if isinstance(result, dict) and result.get(MARKER) is True:
-            return True
-    return False
+    return any(
+        item.get("type") == "function_call_output" and _marked(_text(item.get("output")))
+        for item in output
+    )
 
 
 class Filter:

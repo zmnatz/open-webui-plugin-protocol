@@ -86,3 +86,30 @@ def test_the_tool_servers_mcpo_sync_wrote(admin, shot):
             "test_it_applies_the_config_it_ships",
         ],
     )
+
+
+def test_the_tool_servers_without_a_name_suffix(admin, api, shot):
+    """By hand: clear mcpo Sync's NAME_SUFFIX valve and save, then open Admin Settings >
+    Integrations. "fetch" has no "(mcpo)" after its name."""
+    path = "/api/v1/functions/id/mcpo_sync/valves"
+    valves = api("GET", path) or {}
+    api("POST", f"{path}/update", {**valves, "NAME_SUFFIX": ""})
+    try:
+        # The save starts the sync; reload until the new names are there.
+        for _ in range(30):
+            admin.goto(f"{URL}/settings/admin/integrations")
+            admin.get_by_text("Clock").wait_for()
+            if not admin.get_by_text("(mcpo)").count():
+                break
+            admin.wait_for_timeout(1000)
+        assert not admin.get_by_text("(mcpo)").count()
+        shot(
+            admin,
+            "mcpo_sync",
+            "tool-servers-no-suffix",
+            'With the NAME_SUFFIX valve empty, "fetch" keeps its bare name. Clock is named by '
+            "config.yaml.",
+            illustrates=["test_name_suffix_sets_or_removes_the_text_after_each_name"],
+        )
+    finally:
+        api("POST", f"{path}/update", valves)

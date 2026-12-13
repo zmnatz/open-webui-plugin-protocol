@@ -437,6 +437,32 @@ class TestWhatOwppPutIn:
         assert (folder / "tool.py").read_text() == tool_py
         assert _bundle(folder) == deployed
 
+    def test_an_auto_tool_comes_back_with_sandbox_auto(self, tmp_path):
+        """A `sandbox: auto` tool has the real tool and its stub in the function. The import takes
+        the real tool back as tool.py, with `sandbox: auto`, and bundling it gives the same
+        function again."""
+        tool_py = (
+            "from owpp.lib import plugin_chat_read\n\n\n"
+            "class Tools:\n    async def hello(self, __chat_id__: str) -> str:\n"
+            "        return await plugin_chat_read(__chat_id__, 'box')\n"
+        )
+        write_tree(
+            tmp_path / "src",
+            {
+                "box/plugin.yaml": 'protocol: "0.10"\nfunction: {title: Box}\n'
+                "tool: {id: box, title: Box, sandbox: auto, include: [chat_data]}\n",
+                "box/function.py": "from owpp.lib import PluginToolCalls\n\n\n"
+                "class Filter(PluginToolCalls):\n    pass\n",
+                "box/tool.py": tool_py,
+            },
+        )
+        deployed = _bundle(tmp_path / "src" / "box")
+        folder = import_code(tmp_path / "plugins", deployed, "box", "x").folder
+        tool = read_manifest(folder)["tool"]
+        assert tool["sandbox"] == "auto" and tool["include"] == ["chat_data"]
+        assert (folder / "tool.py").read_text() == tool_py
+        assert _bundle(folder) == deployed
+
     def test_a_library_from_another_owpp_version_is_still_taken_out(self, tmp_path):
         """A block is recognised by where link() put it, its first lines and its end line, not
         by its whole text, so a bundle an older owpp deployed imports too."""

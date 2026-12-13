@@ -134,14 +134,18 @@ def _taken_out(
             keys_of_tool.append(Key("from", "function"))
             notes.append(f"the tool {tool['id']} is the function itself (tool: from: function)")
             continue
-        # A `sandbox: true` tool installs a stub: the real tool is the tool_calls library's.
+        # A `sandbox: true` tool installs a stub: the real tool is the tool_calls library's. A
+        # `sandbox: auto` tool carries the stub beside its real tool.
+        auto = bool(tool.get("stub"))
         calls = own.data.get("tool_calls")
-        real = calls["code"] if calls and calls.get("tool") == tool["id"] else None
+        real = calls["code"] if calls and calls.get("tool") == tool["id"] and not auto else None
         code = unbundle(real if real is not None else tool.get("content") or "")
         m = DOCSTRING.match(code.code)
         keys = _header_keys(parse_frontmatter(code.code)) if m else {}
         keys_of_tool += [Key(k, _header_value(v)) for k, v in keys.items()]
-        if real is not None:
+        if auto:
+            keys_of_tool.append(Key("sandbox", "auto"))
+        elif real is not None:
             keys_of_tool.append(Key("sandbox", "true"))
         # A tool's libraries are never turned on by the plugin's files: it names them all.
         tool_include = [
