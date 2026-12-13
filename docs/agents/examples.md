@@ -14,7 +14,7 @@ An example may be adapted from someone else's function. Adapt it to the plugin f
 - `NOTICE.md`: what was adapted, from where, and the licence. MIT and BSD need their full text there with the copyright line. A repository with no licence file of its own falls under its parent project's (open-webui/functions: the Open WebUI License);
 - the main `README.md`'s Licence line, and its Examples list.
 
-Read the licence before taking code. With none at all, take only the idea and write the code here, and say so in the same five places.
+Read the licence before taking code. With none at all, take only the idea and write the code here, and say so in the same five places. A new example written here starts at `0.1.0` and keeps that version until a release ships it.
 
 Done when all five places name the author and the licence.
 
