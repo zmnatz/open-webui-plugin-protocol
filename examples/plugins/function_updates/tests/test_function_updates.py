@@ -1,9 +1,11 @@
 """Function Updates on the test harness, with a stand-in git host on localhost.
 Run with `owpp test function_updates`."""
 
-import json
+import io
 import logging
 import re
+import sys
+import tarfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,14 +48,11 @@ def _clean_env(monkeypatch):
 
 @pytest.fixture
 def host():
-    """A git host: `files` are served at /<name>, /repo.git lists HEAD as state["head"], and
-    a POST lands in state["posts"] with state["post_status"] as its answer."""
+    """A git host: `files` are served at /<name>, /repo.git lists HEAD as state["head"]."""
     state = {
         "files": {},
         "head": HEAD,
         "requests": [],
-        "posts": [],
-        "post_status": 200,
         "delay": 0.0,
         "split": False,
     }
@@ -78,7 +77,7 @@ def host():
             try:
                 self.send_response(status)
                 self.end_headers()
-                data = text.encode()
+                data = text if isinstance(text, bytes) else text.encode()
                 if state["split"]:  # send it in two parts, as a slow network does
                     self.wfile.write(data[: len(data) // 2])
                     self.wfile.flush()
@@ -87,17 +86,6 @@ def host():
                 self.wfile.write(data)
             except (BrokenPipeError, ConnectionResetError):  # the client gave up first
                 pass
-
-        def do_POST(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            state["posts"].append(
-                {
-                    "path": self.path,
-                    "headers": {k.lower(): v for k, v in self.headers.items()},
-                    "body": json.loads(self.rfile.read(length) or b"{}"),
-                }
-            )
-            self.reply(state["post_status"], "taken")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(
@@ -450,119 +438,196 @@ def test_an_owpp_function_compares_its_pin_with_the_default_branch():
     assert source.SHA.search(refs.encode()).group(1).decode() == HEAD
 
 
-# ---- asking the instance's owpp updater -------------------------------------------------
+# ---- rebuilding what owpp deployed ------------------------------------------------------
 
 
-def saved(owui) -> dict:
-    """The state the page shows, by function id."""
-    return {e["id"]: e for e in owui.config[f"{ID}.status"]["functions"]}
+def plugin_files(version: str, body: str = "pass", folder: str = "plugins/bundled") -> dict:
+    """A repository's files: one plugin folder."""
+    return {
+        f"{folder}/plugin.yaml": (
+            f'protocol: "0.10"\nfunction:\n  title: Bundled\n  version: {version}\n'
+        ),
+        f"{folder}/function.py": code(None, body),
+    }
 
 
-def test_an_owpp_row_offers_pull_upstream_only_with_an_updater(owui, plugin, host):
-    """An owpp-deployed function behind its pin gets a Pull upstream button when
-    OWPP_UPDATE_URL is set, and none when it is empty.
+def archive(files: dict) -> bytes:
+    """The files as a git host's .tar.gz: everything under one top folder."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        for name, text in files.items():
+            info = tarfile.TarInfo(f"repo-abc/{name}")
+            data = text.encode()
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
 
-    By hand: set OWPP_UPDATE_URL and press Check now. The "owpp" row gains Pull upstream.
+
+def digest_of(owui, files: dict, tmp_path) -> str:
+    from owpp.lib import plugin_folder_digest
+
+    folder = tmp_path / f"digest{len(list(tmp_path.iterdir()))}"
+    for name, text in files.items():
+        target = folder / name.removeprefix("plugins/bundled/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    return plugin_folder_digest(folder)
+
+
+def deployed(owui, host, tmp_path, files: dict, sources: dict | None = None) -> None:
+    """The function as `owpp deploy` leaves it: with the folder it came from in meta.origin."""
+    from open_webui.models.functions import Functions
+
+    install(owui, "bundled", code("1.0.0"))
+    meta = {
+        "managed_by": "open-webui-plugin-protocol",
+        "manifest": {"version": "1.0.0"},
+        "origin": {
+            "git": f"{host['url']}/repo",
+            "path": "plugins/bundled",
+            "digest": digest_of(owui, files, tmp_path),
+        },
+    }
+    if sources:
+        meta["sources"] = sources
+    owui.run(Functions.update_function_by_id("bundled", {"meta": meta}))
+    host["files"]["repo/archive/HEAD.tar.gz"] = archive(files)
+
+
+def installed(owui):
+    from open_webui.models.functions import Functions
+
+    return owui.run(Functions.get_function_by_id("bundled"))
+
+
+def test_an_unchanged_folder_is_up_to_date_with_no_button(owui, plugin, host, tmp_path):
+    """A function with meta.origin is listed, and "up to date" while its folder in the
+    repository has the recorded digest. There is nothing to press.
+
+    By hand: deploy a plugin from a clean checkout and press Check now.
     """
-    owpp_function(owui, host, PINNED)
+    deployed(owui, host, tmp_path, plugin_files("1.0.0"))
+    got = check(owui)["bundled"]
+    assert got["status"] == "up to date"
+    assert got["repository"] == f"{host['url']}/repo"
+    assert "data-id='bundled'" not in page(owui)
+
+
+def test_a_changed_folder_offers_update_and_is_never_installed_by_itself(
+    owui, plugin, host, tmp_path
+):
+    """A folder that changed in the repository is "update available" with an Update button,
+    also with AUTO_UPDATE on: rebuilt code is installed only by a person.
+
+    By hand: push a change to the plugin's folder and press Check now.
+    """
+    deployed(owui, host, tmp_path, plugin_files("1.0.0"))
+    host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("1.1.0"))
+    got = check(owui, AUTO_UPDATE=True)["bundled"]
+    assert got["status"] == "update available"
+    assert got["upstream"].startswith("1.1.0 (")
+    assert ">Update</button>" in page(owui)
+    assert installed(owui).content == code("1.0.0")
+
+
+def test_update_rebuilds_the_plugin_with_owpp_and_installs_it(owui, plugin, host, tmp_path):
+    """Update bundles the folder as `owpp deploy` would, installs it, and records the new
+    digest, so the next check says "up to date".
+
+    By hand: press Update. The row says "updated".
+    """
+    deployed(owui, host, tmp_path, plugin_files("1.0.0"))
+    host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("1.1.0", "body['v'] = 2"))
     check(owui)
-    assert "Pull upstream" not in page(owui)
-    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook")
-    assert "Pull upstream" in page(owui)
-    assert "are pulled through OWPP_UPDATE_URL" in page(owui)
-
-
-def test_pull_upstream_posts_the_pin_to_the_updater(owui, plugin, host):
-    """Pull upstream sends the function and its pinned commits to OWPP_UPDATE_URL with the
-    token as a bearer, and the row then says the updater took it. The token stays off the page.
-
-    By hand: press Pull upstream. The page reloads with "pull requested".
-    """
-    owpp_function(owui, host, PINNED)
-    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook", OWPP_UPDATE_TOKEN="t0ken")
     res = owui.client(owui.admin).post(f"{PAGE}/update/bundled")
     assert res.status_code == 200, res.text
-    assert res.json()["status"] == "pull requested"
-    post = host["posts"][0]
-    assert post["path"] == "/hook"
-    assert post["headers"]["authorization"] == "Bearer t0ken"
-    assert post["body"] == {
-        "function": "bundled",
-        "repositories": {f"{host['url']}/repo.git functions": PINNED},
+    assert res.json()["status"] == "updated"
+    function = installed(owui)
+    assert "body['v'] = 2" in function.content and "version: 1.1.0" in function.content
+    assert function.meta.model_dump()["origin"]["path"] == "plugins/bundled"
+    assert check(owui, REQUEST_TIMEOUT=10)["bundled"]["status"] == "up to date"
+
+
+def test_update_reads_a_source_at_its_pin_from_an_archive(owui, plugin, host, tmp_path):
+    """A plugin whose `source:` takes a file from another repository is rebuilt with that file
+    at the pinned commit, downloaded as an archive: no git is needed.
+
+    By hand: press Update on a plugin that has a `source:`.
+    """
+    files = {
+        "plugins/bundled/plugin.yaml": (
+            'protocol: "0.10"\n'
+            "source:\n  git: https://git.invalid/o/up\n  ref: " + PINNED + "\n"
+            "function:\n  file: up.py\n"
+        )
     }
-    assert saved(owui)["bundled"]["status"] == "pull requested"
-    assert "t0ken" not in page(owui)
+    deployed(owui, host, tmp_path, plugin_files("1.0.0"))
+    source = plugin_source(__file__.rsplit("/tests/", 1)[0]).function
+    asked = []
+    real = source.repo_files
+
+    def repo_files(git, ref, valves, cache):
+        if git != "https://git.invalid/o/up":
+            return real(git, ref, valves, cache)
+        asked.append(ref)
+        return {"up.py": code("3.0.0").encode()}
+
+    host["files"]["repo/archive/HEAD.tar.gz"] = archive(files)
+    plugin.module.repo_files = repo_files
+    res = owui.client(owui.admin).post(f"{PAGE}/update/bundled")
+    assert res.status_code == 200, res.text
+    assert asked == [PINNED]
+    content = installed(owui).content  # the upstream file, with owpp's identity library
+    assert "version: 3.0.0" in content and "end plugin identity library" in content
 
 
-def test_pull_upstream_needs_an_updater_and_newer_commits(owui, plugin, host):
-    """Pull upstream answers 409 without OWPP_UPDATE_URL, and when every pin is already the
-    latest commit. Neither calls anything.
+def test_a_repository_without_the_folder_is_an_error_and_nothing_is_installed(
+    owui, plugin, host, tmp_path
+):
+    """A download that fails, or has no plugin.yaml at the recorded path, is an "error" row and
+    a 502. The installed code stays.
 
-    By hand: the button is missing in both cases.
+    By hand: rename the plugin's folder in the repository and press Update.
     """
-    owpp_function(owui, host, PINNED)
+    deployed(owui, host, tmp_path, plugin_files("1.0.0"))
+    host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("2.0.0", folder="moved"))
+    assert "no plugin.yaml" in check(owui)["bundled"]["detail"]
+    assert owui.client(owui.admin).post(f"{PAGE}/update/bundled").status_code == 502
+    assert installed(owui).content == code("1.0.0")
+
+
+def test_update_without_owpp_installed_says_why(owui, plugin, host, tmp_path, monkeypatch):
+    """When Open-WebUI did not install the requirement, Update answers 502 and names the
+    settings that skip it.
+
+    By hand: set OFFLINE_MODE=true and press Update.
+    """
+    deployed(owui, host, tmp_path, plugin_files("1.0.0"))
+    host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("1.1.0"))
     check(owui)
-    client = owui.client(owui.admin)
-    assert client.post(f"{PAGE}/update/bundled").status_code == 409
-    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook")
-    host["head"] = PINNED  # the pin is the default branch's commit now
-    assert client.post(f"{PAGE}/update/bundled").status_code == 409
-    assert host["posts"] == []
-    # The row still shows the last check's state; the next check clears the button.
-    assert check(owui)["bundled"]["status"] == "up to date"
-    assert "Pull upstream" not in page(owui)
-
-
-def test_pull_upstream_refuses_blocked_functions(owui, plugin, host):
-    """A function in BLOCK_FUNCTIONS is never pulled, even with an updater set.
-
-    By hand: a blocked owpp row has no Pull upstream button.
-    """
-    owpp_function(owui, host, PINNED)
-    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook", BLOCK_FUNCTIONS="bundled")
-    assert owui.client(owui.admin).post(f"{PAGE}/update/bundled").status_code == 409
-    assert host["posts"] == [] and "Pull upstream" not in page(owui)
-
-
-def test_an_updater_that_refuses_is_a_502_and_the_row_says_error(owui, plugin, host):
-    """An updater that answers anything but 2xx puts its answer on the row and the button
-    answers 502.
-
-    By hand: point OWPP_UPDATE_URL at a URL that answers 500.
-    """
-    owpp_function(owui, host, PINNED)
-    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook")
-    host["post_status"] = 500
+    monkeypatch.setitem(sys.modules, "owpp.bundle", None)  # as if it cannot be imported
     res = owui.client(owui.admin).post(f"{PAGE}/update/bundled")
     assert res.status_code == 502
-    assert "HTTP 500" in res.json()["detail"]
-    assert saved(owui)["bundled"]["status"] == "error"
+    assert "OFFLINE_MODE" in res.json()["detail"]
 
 
-def test_the_body_valve_adds_keys_to_the_updater_request(owui, plugin, host):
-    """OWPP_UPDATE_BODY adds its keys, so GitHub's workflow dispatch gets {"ref": "main"}. A
-    value that is not a JSON object is an error on the row.
+def test_the_token_goes_only_to_github():
+    """REPO_TOKEN reads a private GitHub repository through GitHub's API. Other hosts get no
+    token.
 
-    By hand: set OWPP_UPDATE_BODY to {"ref": "main"} for a workflow_dispatch URL.
+    By hand: set REPO_TOKEN for a private repository and press Check now.
     """
-    owpp_function(owui, host, PINNED)
-    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook", OWPP_UPDATE_BODY='{"ref": "main"}')
-    assert owui.client(owui.admin).post(f"{PAGE}/update/bundled").status_code == 200
-    assert host["posts"][0]["body"]["ref"] == "main"
-    assert host["posts"][0]["body"]["function"] == "bundled"
-    check(owui, OWPP_UPDATE_BODY="[]")
-    assert owui.client(owui.admin).post(f"{PAGE}/update/bundled").status_code == 502
-
-
-def test_a_scheduled_check_never_calls_the_updater(owui, plugin, host):
-    """A check only reads, even with AUTO_UPDATE on: the updater is called by a button. A
-    scheduled call would ask for a pull at every sync.
-
-    By hand: with AUTO_UPDATE on and OWPP_UPDATE_URL set, wait for a sync: no request arrives.
-    """
-    owpp_function(owui, host, PINNED)
-    check(owui, AUTO_UPDATE=True, OWPP_UPDATE_URL=f"{host['url']}/hook")
-    assert host["posts"] == []
+    source = plugin_source(__file__.rsplit("/tests/", 1)[0]).function
+    assert source.archive_url("https://github.com/o/r", "HEAD", "t") == (
+        "https://api.github.com/repos/o/r/tarball/HEAD",
+        "t",
+    )
+    assert source.archive_url("https://github.com/o/r.git", "HEAD", "") == (
+        "https://codeload.github.com/o/r/tar.gz/HEAD",
+        "",
+    )
+    assert source.archive_url("https://gitlab.com/o/r", "HEAD", "t")[1] == ""
+    assert source.archive_url("https://git.example/o/r", "HEAD", "t")[1] == ""
 
 
 # ---- telling the admins -----------------------------------------------------------------

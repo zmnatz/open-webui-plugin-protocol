@@ -3,13 +3,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import hashlib
 import html
+import importlib
+import io
 import json
 import logging
 import re
+import tarfile
+import tempfile
 import time
+import urllib.request
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -23,6 +30,7 @@ from owpp.lib import (
     PluginScheduledSync,
     on,
     plugin_app,
+    plugin_folder_digest,
     plugin_mount,
     plugin_stored_valves,
     plugin_sync_minutes,
@@ -35,6 +43,9 @@ _INDEX = plugin_template_text("index.html")  # templates/index.html, filled in p
 
 # The largest function file it downloads. Open-WebUI functions are single files.
 MAX_BYTES = 2 * 1024 * 1024
+# The largest repository archive it downloads, and the most it unpacks from one.
+MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
+MAX_UNPACKED_BYTES = 200 * 1024 * 1024
 
 SHA = re.compile(rb"([0-9a-f]{40}) HEAD(?:\x00|\n)")
 
@@ -46,7 +57,6 @@ SKIPPED = "skipped"
 ERROR = "error"
 NO_FILE = "no file"
 OWPP = "owpp"  # deployed by owpp from a pinned commit; `owpp pull` moves it
-PULLED = "pull requested"  # the instance's owpp updater accepted a pull for it
 
 
 # ---- what a function names --------------------------------------------------------------
@@ -155,6 +165,123 @@ def normalized(content: str) -> str:
     return upgrade_source(content)
 
 
+# ---- rebuilding what owpp deployed -------------------------------------------------------
+
+
+def archive_url(git: str, ref: str, token: str) -> tuple[str, str]:
+    """Where a repository's files at `ref` are as a .tar.gz, and the token to send there.
+    REPO_TOKEN is a GitHub token, so it goes to GitHub's API and nowhere else."""
+    parts = urlsplit(git)
+    if parts.scheme not in ("http", "https"):
+        raise RuntimeError(f"cannot read {git}: only http:// or https:// repositories")
+    repo = git.rstrip("/").removesuffix(".git")
+    if parts.netloc == "github.com":
+        name = parts.path.strip("/").removesuffix(".git")
+        if token:
+            return f"https://api.github.com/repos/{name}/tarball/{ref}", token
+        return f"https://codeload.github.com/{name}/tar.gz/{ref}", ""
+    if "gitlab" in parts.netloc:
+        return f"{repo}/-/archive/{ref}/archive.tar.gz", ""
+    return f"{repo}/archive/{ref}.tar.gz", ""  # Gitea and Forgejo
+
+
+def repo_files(git: str, ref: str, valves, cache: dict) -> dict[str, bytes]:
+    """Every regular file of a repository at `ref`, by path. Read in memory: nothing from
+    the archive is written where its names say."""
+    if (git, ref) in cache:
+        return cache[(git, ref)]
+    url, token = archive_url(git, ref, valves.REPO_TOKEN.strip())
+    request = urllib.request.Request(url)
+    if token:  # not repeated to where GitHub redirects
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(request, timeout=valves.REQUEST_TIMEOUT) as response:
+            data = response.read(MAX_ARCHIVE_BYTES + 1)
+    except OSError as e:
+        raise RuntimeError(f"cannot download {git}: {e}") from e
+    if len(data) > MAX_ARCHIVE_BYTES:
+        raise RuntimeError(f"{git} is larger than {MAX_ARCHIVE_BYTES >> 20} MB")
+    files, size = {}, 0
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        for member in archive:
+            # The first folder of an archive is the repository itself.
+            path = member.name.partition("/")[2]
+            if not member.isfile() or not path or ".." in path.split("/"):
+                continue
+            size += member.size
+            if size > MAX_UNPACKED_BYTES:
+                raise RuntimeError(f"{git} unpacks to more than {MAX_UNPACKED_BYTES >> 20} MB")
+            files[path] = archive.extractfile(member).read()
+    cache[(git, ref)] = files
+    return files
+
+
+def write_folder(origin: dict, folder: Path, valves, cache: dict) -> None:
+    """Writes the deployed plugin folder, as its repository's default branch holds it."""
+    prefix = f"{origin['path']}/" if origin["path"] else ""
+    files = repo_files(origin["git"], "HEAD", valves, cache)
+    for path, data in files.items():
+        if path.startswith(prefix):
+            target = folder / path[len(prefix) :]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    if not (folder / "plugin.yaml").is_file():
+        raise RuntimeError(f"{origin['git']} has no plugin.yaml in {origin['path'] or 'its root'}")
+
+
+def read_origin(function_id: str, origin: dict, valves, cache: dict) -> tuple[str, str]:
+    """(digest, version) of the deployed folder as the repository holds it now."""
+    import yaml
+
+    with tempfile.TemporaryDirectory() as work:
+        folder = Path(work) / function_id
+        write_folder(origin, folder, valves, cache)
+        manifest = yaml.safe_load((folder / "plugin.yaml").read_text()) or {}
+        version = (manifest.get("function") or {}).get("version")
+        return plugin_folder_digest(folder), str(version or "")
+
+
+def build_origin(function_id: str, origin: dict, valves) -> tuple[str, str, dict]:
+    """(code, digest, pins): the plugin bundled by owpp, as `owpp deploy` would."""
+    # The owpp package itself, which the header's `requirements` installs. The bundler allows
+    # only `from owpp.lib import`, because other plugins run without owpp.
+    try:
+        bundle_function = importlib.import_module("owpp.bundle").bundle_function
+        file_value = importlib.import_module("owpp.manifest").file_value
+        Sources = importlib.import_module("owpp.sources").Sources
+    except ImportError as e:
+        raise RuntimeError(
+            "owpp is not installed. Open-WebUI skips a function's requirements with OFFLINE_MODE "
+            "on, or ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS off"
+        ) from e
+
+    cache: dict = {}
+
+    def fetch(git: str, sha: str, paths: list[str]) -> dict:
+        # What a plugin's `source:` takes, from the archive of its pinned commit.
+        files, found = repo_files(git, sha, valves, cache), {}
+        for entry in paths:
+            if entry.endswith("/"):
+                prefix = "" if entry == "./" else entry
+                found |= {p: file_value(d) for p, d in files.items() if p.startswith(prefix)}
+            elif entry in files:
+                found[entry] = file_value(files[entry])
+            else:
+                raise RuntimeError(f"{entry} not found in {git} at {sha[:7]}")
+        return found
+
+    with tempfile.TemporaryDirectory() as work:
+        folder = Path(work) / function_id  # owpp takes the plugin's id from its folder
+        write_folder(origin, folder, valves, cache)
+        digest = plugin_folder_digest(folder)
+        with Sources(fetch) as sources:
+            resolved = sources.resolve(folder)
+            code = bundle_function(resolved)
+            if code is None:
+                raise RuntimeError("the plugin no longer has a function")
+            return code, digest, dict(resolved.pins)
+
+
 # ---- one check --------------------------------------------------------------------------
 
 
@@ -166,7 +293,40 @@ def repository_of(manifest: dict, keys: list[str]) -> str:
     return ""
 
 
-async def check_function(function, valves, *, force: bool = False, user=None) -> dict | None:
+async def behind_pins(sources: dict, timeout: int) -> list[str]:
+    """The repositories whose default branch is past the pinned commit."""
+    behind = []
+    for label, sha in sources.items():
+        git = label.split(" ", 1)[0]
+        head = await remote_head(git, timeout)
+        if head != sha:
+            behind.append(f"{git} @ {head[:7]}")
+    return behind
+
+
+async def update_from_origin(function, entry: dict, origin: dict, valves, user) -> dict:
+    """Rebuilds the plugin from its repository with owpp and installs it."""
+    code, digest, pins = await asyncio.to_thread(build_origin, function.id, origin, valves)
+
+    from open_webui.utils.plugin import extract_frontmatter
+
+    version = str(extract_frontmatter(code).get("version") or "")
+    changes = {"origin": {**origin, "digest": digest}}
+    if pins:
+        changes["sources"] = pins
+    await install(function, code, user, changes)
+    return {
+        **entry,
+        "installed": version,
+        "upstream": version,
+        "status": UPDATED,
+        "detail": f"rebuilt from its repository (was {entry['installed'] or 'no version'})",
+    }
+
+
+async def check_function(
+    function, valves, *, force: bool = False, user=None, cache: dict | None = None
+) -> dict | None:
     """One function's state, or None when it names no repository. With AUTO_UPDATE (or
     `force`) it also installs the upstream file."""
     meta = function.meta.model_dump() if hasattr(function.meta, "model_dump") else {}
@@ -177,8 +337,11 @@ async def check_function(function, valves, *, force: bool = False, user=None) ->
         if isinstance(raw_sources, dict) and raw_sources and meta.get("managed_by")
         else None
     )
+    origin = meta.get("origin") if meta.get("managed_by") else None
+    if not (isinstance(origin, dict) and origin.get("git") and "path" in origin):
+        origin = None
     repository = repository_of(manifest, patterns(valves.REPO_KEYS))
-    if not repository and not sources:
+    if not repository and not sources and not origin:
         return None
 
     entry = {
@@ -188,30 +351,51 @@ async def check_function(function, valves, *, force: bool = False, user=None) ->
         "active": bool(function.is_active),
         "installed": str(manifest.get("version") or ""),
         "upstream": "",
-        "repository": repository or ", ".join(s.split(" ", 1)[0] for s in sources),
-        "owpp": bool(sources),
+        "repository": origin["git"]
+        if origin
+        else repository or ", ".join(s.split(" ", 1)[0] for s in sources),
+        "owpp": bool(sources or origin),
+        "origin": bool(origin),
         "status": "",
         "detail": "",
     }
     reason = scope(function.id, valves)
     if reason:
         return {**entry, "status": SKIPPED, "detail": reason}
-    if meta.get("managed_by") and not sources:
+    if meta.get("managed_by") and not sources and not origin:
         # Also a bundle: the file its header names would replace it without its libraries.
         detail = "owpp deployed it with no pinned source: update it with owpp"
         return {**entry, "status": SKIPPED, "detail": detail}
 
     timeout = valves.REQUEST_TIMEOUT
     try:
+        if origin:
+            cache = {} if cache is None else cache
+            if force:
+                return await update_from_origin(function, entry, origin, valves, user)
+            digest, version = await asyncio.to_thread(
+                read_origin, function.id, origin, valves, cache
+            )
+            if digest != origin.get("digest"):
+                return {
+                    **entry,
+                    "status": AVAILABLE,
+                    "upstream": f"{version} ({digest[:7]})".strip(),
+                    "detail": "its folder changed in the repository: press Update",
+                }
+            behind = await behind_pins(sources or {}, timeout)
+            if behind:
+                return {
+                    **entry,
+                    "status": OWPP,
+                    "upstream": ", ".join(behind),
+                    "detail": "newer upstream than your repository pins: run `owpp pull`",
+                }
+            return {**entry, "status": UP_TO_DATE, "upstream": entry["installed"]}
+
         if sources:
             # owpp built this function from a pinned commit; the bundle cannot be fetched.
-            entry["pins"] = dict(sources)
-            behind = []
-            for label, sha in sources.items():
-                git = label.split(" ", 1)[0]
-                head = await remote_head(git, timeout)
-                if head != sha:
-                    behind.append(f"{git} @ {head[:7]}")
+            behind = await behind_pins(sources, timeout)
             entry["installed"] = ", ".join(sha[:7] for sha in sources.values())
             if not behind:
                 return {**entry, "status": UP_TO_DATE, "upstream": entry["installed"]}
@@ -219,11 +403,7 @@ async def check_function(function, valves, *, force: bool = False, user=None) ->
                 **entry,
                 "status": OWPP,
                 "upstream": ", ".join(behind),
-                "detail": (
-                    "newer commits on the default branch: press Pull upstream"
-                    if valves.OWPP_UPDATE_URL.strip()
-                    else "newer commits on the default branch: run `owpp pull` and deploy"
-                ),
+                "detail": "run `owpp pull`, then deploy with a newer owpp to update from here",
             }
 
         url = raw_url(repository)
@@ -252,7 +432,7 @@ async def check_function(function, valves, *, force: bool = False, user=None) ->
         return {**entry, "status": ERROR, "detail": str(e)}
 
 
-async def install(function, content: str, user=None) -> None:
+async def install(function, content: str, user=None, changes: dict | None = None) -> None:
     """Saves the new code through Open-WebUI's own update, as an admin's save does: it loads
     the module, keeps a version in the function's history and sends function.updated."""
     from open_webui.models.functions import FunctionForm, FunctionMeta
@@ -269,66 +449,12 @@ async def install(function, content: str, user=None) -> None:
         id=function.id,
         name=function.name,
         content=content,
-        meta=FunctionMeta(**meta),
-        commit_message="Function Updates: installed from the upstream file",
+        meta=FunctionMeta(**{**meta, **(changes or {})}),
+        commit_message="Function Updates: installed from its repository",
     )
     request = SimpleNamespace(app=plugin_app())  # the update reads only request.app
     await update_function_by_id(request, function.id, form, actor, None)
     log.info("Function Updates: %s updated", function.id)
-
-
-# ---- asking the instance's owpp updater --------------------------------------------------
-
-
-async def dispatch_pull(url: str, entry: dict, valves) -> None:
-    """Asks the owpp updater for this instance to pull one function's repositories.
-
-    Only owpp can rebuild a bundle: it needs the plugin folder and its own bundler, and
-    neither is in the Open-WebUI process. So the updater runs elsewhere (a job with the
-    checkout and `owpp`), and this sends it what it needs to pull.
-    """
-    import aiohttp
-
-    try:
-        extra = json.loads(valves.OWPP_UPDATE_BODY or "{}")
-    except ValueError as e:
-        raise RuntimeError(f"OWPP_UPDATE_BODY is not JSON: {e}") from e
-    if not isinstance(extra, dict):
-        raise RuntimeError('OWPP_UPDATE_BODY must be a JSON object, such as {"ref": "main"}')
-    payload = {"function": entry["id"], "repositories": entry.get("pins") or {}, **extra}
-    headers = {"Content-Type": "application/json"}
-    token = valves.OWPP_UPDATE_TOKEN.strip()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    client_timeout = aiohttp.ClientTimeout(total=valves.REQUEST_TIMEOUT)
-    async with (
-        aiohttp.ClientSession(timeout=client_timeout, trust_env=True) as session,
-        session.post(url, json=payload, headers=headers) as response,
-    ):
-        if not response.ok:
-            said = (await response.text())[:200]
-            raise RuntimeError(f"the owpp updater answered HTTP {response.status}: {said}")
-
-
-async def pull(entry: dict, valves) -> dict:
-    """The entry after the owpp updater took the pull, or an error entry when it refused."""
-    if entry["status"] == UP_TO_DATE:
-        raise HTTPException(409, f"{entry['id']} is at the latest commit of every repository")
-    url = valves.OWPP_UPDATE_URL.strip()
-    if not url:
-        raise HTTPException(
-            409, f"{entry['id']} is deployed by owpp: set OWPP_UPDATE_URL to pull it"
-        )
-    try:
-        await dispatch_pull(url, entry, valves)
-    except Exception as e:
-        log.warning("Function Updates: the owpp updater refused %s: %s", entry["id"], e)
-        return {**entry, "status": ERROR, "detail": str(e)}
-    return {
-        **entry,
-        "status": PULLED,
-        "detail": "the owpp updater took it: the new commits arrive when it deploys",
-    }
 
 
 # ---- the state the page shows -----------------------------------------------------------
@@ -354,11 +480,11 @@ async def write_state(function_id: str, state: dict) -> None:
 async def check_all(owner: str, valves, user=None) -> dict:
     from open_webui.models.functions import Functions
 
-    entries = []
+    entries, cache = [], {}  # one download for each repository
     for function in await Functions.get_functions():
         if function.id == owner:
             continue
-        entry = await check_function(function, valves, user=user)
+        entry = await check_function(function, valves, user=user, cache=cache)
         if entry is not None:
             entries.append(entry)
     state = {"checked_at": int(time.time()), "functions": entries}
@@ -413,7 +539,6 @@ BADGES = {
     UPDATED: "ok",
     AVAILABLE: "new",
     OWPP: "new",
-    PULLED: "new",
     ERROR: "bad",
     SKIPPED: "off",
     NO_FILE: "off",
@@ -430,22 +555,18 @@ def render(state: dict, valves) -> str:
         return esc(url)
 
     def row(e: dict) -> str:
-        button = ""
-        if e.get("owpp"):
-            # A bundle can only be rebuilt by owpp, so the button asks the instance's updater.
-            if e["status"] == OWPP and valves.OWPP_UPDATE_URL.strip():
-                button = (
-                    f"<button data-id='{html.escape(e['id'])}' "
-                    "data-confirm='Ask the owpp updater to pull this repository now? It runs "
-                    "owpp outside Open-WebUI; the deploy follows its own review.'>"
-                    "Pull upstream</button>"
-                )
-        elif e["status"] in (UP_TO_DATE, AVAILABLE, UPDATED, ERROR) and raw_url(e["repository"]):
+        button, label = "", ""
+        if e.get("origin"):
+            if e["status"] in (AVAILABLE, ERROR):
+                label = "Update"
+        elif not e.get("owpp") and e["status"] in (UP_TO_DATE, AVAILABLE, UPDATED, ERROR):
             # Force update: only for a file it can fetch and a function the valves let it touch.
+            label = "Force update" if raw_url(e["repository"]) else ""
+        if label:
             button = (
                 f"<button data-id='{html.escape(e['id'])}' "
-                "data-confirm='Install the upstream code of this function now? It runs with "
-                "admin rights.'>Force update</button>"
+                "data-confirm='Install the code from the repository now? It runs with "
+                f"admin rights.'>{label}</button>"
             )
         repos = "<br>".join(link(r.strip()) for r in e["repository"].split(","))
         return (
@@ -468,17 +589,11 @@ def render(state: dict, valves) -> str:
     )
     checked = state.get("checked_at") or 0
     available = sum(e["status"] in (AVAILABLE, OWPP) for e in functions)
-    owpp = (
-        "owpp-deployed functions are pulled through OWPP_UPDATE_URL."
-        if valves.OWPP_UPDATE_URL.strip()
-        else "owpp-deployed functions are only reported: set OWPP_UPDATE_URL to pull them."
-    )
     values = {
         "CHECKED": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(checked))
         if checked
         else "never",
         "MODE": "installs updates" if valves.AUTO_UPDATE else "tells the admins",
-        "OWPP": owpp,
         "INTERVAL": str(valves.SYNC_INTERVAL_MINUTES),
         "COUNT": str(len(functions)),
         "AVAILABLE": str(available),
@@ -521,8 +636,8 @@ async def _force_update(function_id: str, user: PluginAdmin):
         raise HTTPException(409, f"{function_id} names no file to install from")
     if entry["status"] == SKIPPED:
         raise HTTPException(409, f"{function_id}: {entry['detail']}")
-    if entry["owpp"] and entry["status"] != ERROR:
-        entry = await pull(entry, valves)  # 409 without an updater, or when nothing is newer
+    if entry["owpp"] and not entry["origin"] and entry["status"] != ERROR:
+        raise HTTPException(409, f"{function_id}: {entry['detail'] or 'update it with owpp'}")
     state = await read_state(PLUGIN_FUNCTION_ID)
     others = [e for e in state.get("functions") or [] if e.get("id") != function_id]
     state["functions"] = [*others, entry]
@@ -578,23 +693,11 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 "their inbox and on the page."
             ),
         )
-        OWPP_UPDATE_URL: str = Field(
+        REPO_TOKEN: str = Field(
             default="",
             description=(
-                "URL of this instance's owpp updater, which runs `owpp pull` and its deploy. "
-                "With it, an owpp-deployed function behind its pin gets a Pull upstream "
-                "button. Empty only reports those. Never called on a schedule."
-            ),
-        )
-        OWPP_UPDATE_TOKEN: str = Field(
-            default="",
-            description="Bearer token sent to OWPP_UPDATE_URL, when it needs one.",
-        )
-        OWPP_UPDATE_BODY: str = Field(
-            default="{}",
-            description=(
-                "JSON object to add to the request OWPP_UPDATE_URL receives. GitHub's "
-                'workflow dispatch wants {"ref": "main"}.'
+                "GitHub token with read access to contents, for private repositories that "
+                "owpp deployed from. It is sent only to api.github.com."
             ),
         )
         NOTIFY_ADMINS: bool = Field(

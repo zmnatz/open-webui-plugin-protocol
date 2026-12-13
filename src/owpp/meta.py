@@ -12,6 +12,7 @@ class FunctionMeta:
     description: str = ""
     sources: dict = field(default_factory=dict)
     requires: dict | None = None
+    origin: dict | None = None
 
     @classmethod
     def of(cls, function: Any) -> FunctionMeta:
@@ -23,11 +24,13 @@ class FunctionMeta:
     def from_stored(cls, meta: Any) -> FunctionMeta:
         meta = meta if isinstance(meta, dict) else {}
         requires = meta.get("requires")
+        origin = meta.get("origin")
         return cls(
             managed_by=meta.get("managed_by") or "",
             description=meta.get("description") or "",
             sources=meta.get("sources") or {},
             requires=requires if isinstance(requires, dict) else None,
+            origin=origin if isinstance(origin, dict) else None,
         )
 
     def stored(self) -> dict:
@@ -35,6 +38,8 @@ class FunctionMeta:
         if self.sources:
             meta["sources"] = self.sources
         meta["requires"] = self.requires or {}
+        if self.origin:
+            meta["origin"] = self.origin
         return meta
 
     def same_as(self, other: FunctionMeta) -> bool:
@@ -44,6 +49,7 @@ class FunctionMeta:
 def function_meta(content: str, plugin: Any = None) -> FunctionMeta:
     from .bundle import NOTE, parse_frontmatter, text_of
     from .openwebui import MANAGED_BY
+    from .origin import plugin_origin
 
     description = " ".join(text_of(parse_frontmatter(content).get("description")).split())
     requires = plugin.manifest.get("requires") if plugin is not None else None
@@ -53,4 +59,5 @@ def function_meta(content: str, plugin: Any = None) -> FunctionMeta:
         description=f"{NOTE} {description}" if description else NOTE,
         sources=sources,
         requires=dict(requires) if isinstance(requires, dict) else {},
+        origin=plugin_origin(plugin.folder) if plugin is not None else None,
     )

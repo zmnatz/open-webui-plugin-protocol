@@ -4,7 +4,8 @@
 
 ### New Features
 
-- Function Updates example 0.1.0 checks other functions that name a git repository (or `owpp` source pins) for updates on a schedule, with allow/block lists, optional `AUTO_UPDATE`, admin inbox notifications, and an admin-only page with **Force update** buttons and **Pull upstream** through the instance's `owpp` updater ([Function Updates](examples/plugins/function_updates/README.md)).
+- Function Updates example 0.1.0 checks other functions that name a git repository (or `owpp` source pins) for updates on a schedule, with allow/block lists, optional `AUTO_UPDATE`, admin inbox notifications, and an admin-only page with **Force update** for single-file functions and **Update** for `owpp` plugins, which it rebuilds from their repository ([Function Updates](examples/plugins/function_updates/README.md)).
+- `owpp deploy` records each plugin folder's repository, path and digest in the function's `meta.origin`. A new `origin` library has `plugin_folder_digest` ([origin](docs/libraries.md#origin)).
 
 ## 0.11.2 (2026-12-13)
 
