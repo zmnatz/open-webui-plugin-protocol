@@ -625,12 +625,65 @@ class TestToolAndSkills:
         (fn,) = load_function_files(d)
         assert "(owpp_declared, PluginToolCalls)" in fn.content
 
-    def test_tool_sandbox_must_be_true_or_false(self, plugin):
+    def test_tool_sandbox_must_be_true_false_or_auto(self, plugin):
         d = plugin(
             "function:\n  title: T\ntool:\n  id: t\n  sandbox: yes please\n",
             {"function.py": "class Filter:\n    pass\n", "tool.py": "class Tools:\n    pass\n"},
         )
-        with pytest.raises(OwppError, match=r"tool\.sandbox must be true or false"):
+        with pytest.raises(OwppError, match=r"tool\.sandbox must be true, false or auto"):
+            load_function_files(d)
+
+    AUTO = "function:\n  title: T\ntool:\n  id: t\n  title: T\n  sandbox: auto\n"
+    AUTO_TOOL = (
+        "from shared import SHARED\n\nclass Tools:\n"
+        '    async def hello(self, name: str) -> str:\n        """Say hello."""\n'
+        "        return name * SHARED\n"
+    )
+
+    def test_an_auto_tool_has_the_real_tool_and_the_stub(self, plugin):
+        """`sandbox: auto` bundles both forms for the runtime to choose from. The real tool is
+        bundled as any tool is, with the runtime and shared.py. The stub has neither and loads in
+        the tool sandbox."""
+        d = plugin(
+            self.AUTO,
+            {
+                "shared.py": "SHARED = 2\n",
+                "function.py": self.MAKES_CALLS,
+                "tool.py": self.AUTO_TOOL,
+            },
+        )
+        tool = embedded(load_function_files(d)[0].content)["tools"][0]
+        real, stub = tool["content"], tool["stub"]
+        assert "SHARED = 2" in real and "return name * SHARED" in real
+        assert real.endswith("_plugin_start()\n")
+        assert runtime_start(stub) < 0 and "SHARED" not in stub
+        assert sandbox_problem(stub) is None
+        assert "run" not in tool  # the function holds the real code for the stub's calls
+
+    def test_an_auto_function_must_make_the_stubs_calls(self, plugin):
+        """With the sandbox on, the stub is installed, so the function makes the calls as it does
+        for `sandbox: true`: its Filter uses the tool_calls library."""
+        d = plugin(
+            self.AUTO,
+            {
+                "function.py": "class Filter:\n    pass\n",
+                "tool.py": "class Tools:\n    async def a(self): ...\n",
+            },
+        )
+        with pytest.raises(OwppError, match=r"Filter to make its calls"):
+            load_function_files(d)
+
+    def test_without_function_py_an_auto_tools_parent_makes_the_calls(self, plugin):
+        d = plugin(self.AUTO, {"tool.py": "class Tools:\n    async def a(self): ..."})
+        (fn,) = load_function_files(d)
+        assert "(owpp_declared, PluginToolCalls)" in fn.content
+
+    def test_an_auto_tool_cannot_be_the_function(self, plugin):
+        d = plugin(
+            "function:\n  title: T\ntool:\n  id: t\n  from: function\n  sandbox: auto\n",
+            {"function.py": self.MAKES_CALLS + "\nclass Tools:\n    pass\n"},
+        )
+        with pytest.raises(OwppError, match=r"`sandbox: auto` needs its own tool\.py"):
             load_function_files(d)
 
     def test_the_tool_can_reuse_the_functions_own_bundle(self, plugin):

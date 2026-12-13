@@ -1,6 +1,7 @@
-"""The model's drawing calls, on the test harness. The installed tool is a stub that only answers
-that each call is recorded (`sandbox: true`), and the function makes the call, so these tests talk
-to the model through owpp's `Talk` (conftest.py).
+"""The model's drawing calls, on the test harness, with Open-WebUI's tool sandbox off and on. With
+it off, the installed tool is the real tool.py. With it on, the tool is a stub that only answers
+that each call is recorded, and the function makes the call, so these tests talk to the model
+through owpp's `Talk` (conftest.py).
 
 Run with `owpp test excalidraw`."""
 
@@ -184,10 +185,11 @@ def test_arguments_the_drawing_cannot_take_are_an_error_for_that_call_only(owui,
 # ---- when the function makes a call ---------------------------------------------------
 
 
-def test_the_tool_only_answers_and_the_function_makes_the_call(owui, talk):
-    """The installed tool is a stub: its answer changes nothing. The function makes the call just
-    before the model's next call, and the model reads the real result. (How owpp makes the calls,
-    and keeps each from being made twice, is tested in owpp.)
+@pytest.mark.parametrize("sandbox", [True], indirect=True, ids=["sandbox on"])
+def test_the_stub_only_answers_and_the_function_makes_the_call(owui, talk):
+    """With the tool sandbox on, the installed tool is a stub: its answer changes nothing. The
+    function makes the call just before the model's next call, and the model reads the real
+    result. (How owpp makes the calls, and keeps each from being made twice, is tested in owpp.)
 
     By hand: with ENABLE_TOOL_SANDBOX=true, ask for a drawing. The editor shows it, and the
     model's reply describes what it drew, not the stub's answer.
@@ -196,3 +198,35 @@ def test_the_tool_only_answers_and_the_function_makes_the_call(owui, talk):
     assert tool.call("show_excalidraw", elements=[RECT], chat_id=talk.chat_id) == RECORDED
     assert "excalidraw" not in owui.chat(talk.chat_id).meta
     assert json.loads(talk.call("show_excalidraw", elements=[RECT]))["version"] == 1
+
+
+def test_an_agent_is_told_to_put_the_editor_in_its_reply(owui, plugin, ada):
+    """Open-WebUI runs no filter for an agent's reply, so the result of show_excalidraw carries
+    the editor's block, and the agent adds it.
+
+    By hand: ask a coding agent for a drawing. The editor opens in the side panel.
+    """
+    chat_id = owui.add_chat(ada)
+    show = owui.tool("excalidraw").instance.show_excalidraw
+    result = json.loads(owui.run(show(__chat_id__=chat_id, __model__={"agent": {}})))
+    assert "Do not paste" in result["status"]
+    agent = {"agent": {"provider": "claude-code"}}
+    result = json.loads(owui.run(show(__chat_id__=chat_id, __model__=agent)))
+    assert f'<iframe src="/excalidraw/view/{chat_id}"' in result["status"]
+
+
+@pytest.mark.parametrize("sandbox", [False], indirect=True, ids=["sandbox off"])
+def test_the_real_tool_makes_the_call_and_answers_for_itself(owui, talk):
+    """With the tool sandbox off, the installed tool is the real one: the call changes the drawing
+    at once and its answer is the real result, a read included. It needs no help from the function,
+    so a call from a `run_program` program works too.
+
+    By hand: with ENABLE_TOOL_SANDBOX=false, ask for a drawing and then "what is in it?". The
+    model describes the drawing, and the tool call shows the drawing's elements, not "recorded".
+    """
+    tool = owui.tool("excalidraw")
+    result = json.loads(tool.call("show_excalidraw", elements=[RECT], chat_id=talk.chat_id))
+    assert result["version"] == 1
+    assert scene(owui, talk.chat_id)["elements"] == [RECT]
+    read = json.loads(tool.call("read_excalidraw", chat_id=talk.chat_id))
+    assert read["version"] == 1 and read["elements"][0]["id"] == "a"

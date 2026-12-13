@@ -72,11 +72,16 @@ def check_bundle(code: str, name: str = "bundle.py") -> str | None:
 
 
 def bundle_parts(fn: FunctionFile) -> list[tuple[str, str]]:
-    """The function bundle, then each tool bundle the runtime embeds for it."""
-    tools = runtime_data(fn.content)["tools"]
-    return [(fn.id, fn.content)] + [
-        (f"tool {t['id']}", t["content"]) for t in tools if not t.get("self")
-    ]
+    """The function bundle, then each tool bundle the runtime embeds for it, and for a tool with
+    a stub (`sandbox: auto`), the stub."""
+    parts = [(fn.id, fn.content)]
+    for t in runtime_data(fn.content)["tools"]:
+        if t.get("self"):
+            continue
+        parts.append((f"tool {t['id']}", t["content"]))
+        if t.get("stub"):
+            parts.append((f"tool {t['id']} (stub)", t["stub"]))
+    return parts
 
 
 def check_plugins(
@@ -121,9 +126,13 @@ def _check_function(directory: Path, fn: FunctionFile, sources: Sources) -> Iter
             yield Finding("warn", f"{part}: {problem}")
         for problem in builtin_tool_names(strings):
             yield Finding("note", f"{part}: {problem}")
+    # The real tool of a tool with a stub (`sandbox: auto`) does not run in the sandbox: the stub does.
+    unsandboxed = {f"tool {t['id']}" for t in runtime_data(fn.content)["tools"] if t.get("stub")}
     for part, code in compiled:
         # Only a tool runs in the sandbox, and what runs is the bundle (libraries and runtime).
-        problem = sandbox_problem(code) if part.startswith("tool ") else None
+        problem = (
+            sandbox_problem(code) if part.startswith("tool ") and part not in unsandboxed else None
+        )
         if problem:
             yield Finding("note", f"{part}: does not load in the tool sandbox: {problem}")
     name = fn.file.rstrip("/")

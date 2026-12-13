@@ -275,36 +275,41 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
     folder, manifest = plugin.root, plugin.manifest
     parts = upstream_parts(manifest)
     tools: list[dict] = []
-    sandbox = False  # the tool is a stub (stubtool.py): no runtime
+    sandbox: bool | str = False  # true: the tool is a stub (stubtool.py), with no runtime
     tool = manifest.get("tool")
     if isinstance(tool, dict):
         is_self = parts.tool_is_function
         tool_id = text_of(coalesce(tool.get("id"), folder.name)).lower()
         sandbox = tool.get("sandbox", False)
-        if not isinstance(sandbox, bool):
-            raise OwppError(f"{folder.name}/plugin.yaml: tool.sandbox must be true or false")
+        if not isinstance(sandbox, bool) and sandbox != "auto":
+            raise OwppError(f"{folder.name}/plugin.yaml: tool.sandbox must be true, false or auto")
         if sandbox and is_self:
             raise OwppError(
-                f"{folder.name}/plugin.yaml: a tool with `sandbox: true` needs its own tool.py, "
-                "not `from: function`"
+                f"{folder.name}/plugin.yaml: a tool with `sandbox: {str(sandbox).lower()}` "
+                "needs its own tool.py, not `from: function`"
             )
         keys = omit(
             tool,
             ["id", "from", "access", "file", "valves", "include", "sandbox", *_tool_library_keys()],
         )
-        run = None  # a sandbox tool's real code, which the function runs
+        run = stub = None  # a sandbox tool's real code, which the function runs; auto: its stub
         if is_self:
             content = None
-        elif sandbox:
+        elif sandbox is True:
             content, run = _sandbox_tool(plugin, tool, keys, tool_id)
-        elif parts.tool_file:
-            content = plugin.read(parts.tool_file)
         else:
-            code, from_lib = _bundle_code(folder, "tool", keys)
-            # A tool bundle carries the runtime too (below), with just the ids to remove.
-            libs = wanted(tool.get("include"), set(), f"{folder.name}/plugin.yaml")
-            _check_lib_imports(folder, from_lib, libs, runtime=True, include="tool.include")
-            content = link(code, tool.get("include"), folder.name, None, _tool_data(folder, tool))
+            if sandbox == "auto":
+                stub, run = _sandbox_tool(plugin, tool, keys, tool_id)
+            if parts.tool_file:
+                content = plugin.read(parts.tool_file)
+            else:
+                code, from_lib = _bundle_code(folder, "tool", keys)
+                # A tool bundle carries the runtime too (below), with just the ids to remove.
+                libs = wanted(tool.get("include"), set(), f"{folder.name}/plugin.yaml")
+                _check_lib_imports(folder, from_lib, libs, runtime=True, include="tool.include")
+                content = link(
+                    code, tool.get("include"), folder.name, None, _tool_data(folder, tool)
+                )
         tools.append(
             {
                 "id": tool_id,
@@ -318,6 +323,7 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
                 "valves": _tool_valves(folder, tool.get("valves")),
                 "content": content,
                 **({"run": run} if run is not None else {}),
+                **({"stub": stub} if stub is not None else {}),
             }
         )
 
@@ -378,7 +384,7 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
         "skills": [{"id": k["id"]} for k in skills],
     }
     for t in tools:
-        if not t["self"] and not sandbox:
+        if not t["self"] and sandbox is not True:
             t["content"] = embed_runtime(t["content"], ids)
     return {"tools": tools, "skills": skills}
 

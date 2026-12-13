@@ -120,6 +120,8 @@ Open-WebUI can run each workspace tool in a sandbox (`ENABLE_TOOL_SANDBOX=true`)
 
 The check loads each bundled tool in Monty, in the way that Open-WebUI does. It uses the version of `pydantic-monty` that Open-WebUI pins. The check reads the bundled tool, which is the code that Open-WebUI saves. The bundled tool includes its [libraries](../bundling.md) and the [runtime](../runtime.md). The check does not load the function, because the sandbox runs only tools.
 
+A tool with [`sandbox: auto`](../plugin-format.md#sandbox-auto) has two bundles. The check loads its stub, which it names `tool <id> (stub)`. It does not load the real tool, because Open-WebUI installs that tool only while the sandbox is off.
+
 When the load fails, the check writes a `note` with the error of Monty:
 
 ```

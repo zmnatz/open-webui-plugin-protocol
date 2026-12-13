@@ -70,6 +70,7 @@ class Fake:
         self.tools, self.skills, self.sinks = {}, {}, []
         self.function_valves, self.tool_valves = {}, {}
         self.tool_module = types.SimpleNamespace()
+        self.sandbox = None  # the engine of Open-WebUI's tool sandbox, None while it is off
         fake = self
 
         class Functions:
@@ -146,6 +147,9 @@ class Fake:
             async def delete_skill_by_id(i):
                 return fake.skills.pop(i, None) is not None
 
+        async def get_tool_sandbox_engine():
+            return fake.sandbox
+
         async def load_tool_module_by_id(i, content=None):
             return fake.tool_module, {"description": "from header"}, None
 
@@ -162,6 +166,7 @@ class Fake:
             "open_webui.utils": {},
             "open_webui.utils.plugin": {
                 "load_tool_module_by_id": load_tool_module_by_id,
+                "get_tool_sandbox_engine": get_tool_sandbox_engine,
                 rewrite: lambda c: c,
             },
             "open_webui.utils.tools": {"get_tool_specs": lambda m: []},
@@ -379,6 +384,45 @@ class PluginRuntime(unittest.TestCase):
         finally:
             sys.modules.pop(tool_rt.__name__, None)
         self.assertIn("demo_tool", self.fake.tools)
+
+    def with_stub(self):
+        """A runtime whose tool has a stub beside its real code (`sandbox: auto`)."""
+        tool = {**DATA["tools"][0], "content": "# the real tool\n", "stub": "# the stub\n"}
+        self.rt = load_runtime(data={"tools": [tool], "skills": []})
+
+    def test_a_tool_with_a_stub_is_the_real_tool_while_the_sandbox_is_off(self):
+        self.with_stub()
+        self.sync()
+        self.assertEqual(self.fake.tools["demo_tool"].content, "# the real tool\n")
+
+    def test_a_tool_with_a_stub_is_the_stub_while_the_sandbox_is_on(self):
+        self.with_stub()
+        self.fake.sandbox = "monty"
+        self.sync()
+        self.assertEqual(self.fake.tools["demo_tool"].content, "# the stub\n")
+
+    def test_the_tool_follows_the_setting_at_the_next_sync(self):
+        """An admin turns the sandbox on, then off again: each sync installs the form that fits."""
+        self.with_stub()
+        self.sync()
+        self.fake.sandbox = "monty"
+        self.sync()
+        self.assertEqual(self.fake.tools["demo_tool"].content, "# the stub\n")
+        self.fake.sandbox = None
+        self.sync()
+        self.assertEqual(self.fake.tools["demo_tool"].content, "# the real tool\n")
+
+    def test_a_tool_without_a_stub_ignores_the_setting(self):
+        """`sandbox: true` has the stub as its content, so the setting changes nothing for it."""
+        self.fake.sandbox = "monty"
+        self.sync()
+        self.assertEqual(self.fake.tools["demo_tool"].content, "class Tools: pass\n")
+
+    def test_an_open_webui_without_the_tool_sandbox_gets_the_real_tool(self):
+        self.with_stub()
+        del sys.modules["open_webui.utils.plugin"].get_tool_sandbox_engine
+        self.sync()
+        self.assertEqual(self.fake.tools["demo_tool"].content, "# the real tool\n")
 
 
 if __name__ == "__main__":
