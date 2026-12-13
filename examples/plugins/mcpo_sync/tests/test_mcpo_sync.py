@@ -399,7 +399,10 @@ def test_an_admins_grants_stay_and_an_entry_without_grants_gets_the_default(owui
         for i in ("mcpo-time", "mcpo-other", "mcpo-old", "mcpo-new")
     ]
     owui.run(plugin.instance.persist(built))
-    got = {c["info"]["id"]: c["config"]["access_grants"] for c in owui.config["tool_server.connections"]}
+    got = {
+        c["info"]["id"]: c["config"]["access_grants"]
+        for c in owui.config["tool_server.connections"]
+    }
     assert got == {"mcpo-time": group, "mcpo-other": [], "mcpo-old": PUBLIC, "mcpo-new": PUBLIC}
 
 

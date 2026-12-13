@@ -188,7 +188,9 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             return False
         if v.ALLOW_PUBLIC_SERVERS and not re.search(v.ALLOW_PUBLIC_SERVERS, route, re.IGNORECASE):
             return False
-        return not (v.DENY_PUBLIC_SERVERS and re.search(v.DENY_PUBLIC_SERVERS, route, re.IGNORECASE))
+        return not (
+            v.DENY_PUBLIC_SERVERS and re.search(v.DENY_PUBLIC_SERVERS, route, re.IGNORECASE)
+        )
 
     @staticmethod
     def _names(value: str) -> set[str]:
