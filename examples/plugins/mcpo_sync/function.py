@@ -46,6 +46,29 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             default="",
             description="Comma-separated denylist of mcpo server names.",
         )
+        PUBLIC_READ: bool = Field(
+            default=True,
+            description=(
+                "Give every synced server a public read grant. Without one Open-WebUI 0.14.0 "
+                "keeps the server admin-only. config.yaml access_grants overrides this."
+            ),
+        )
+        ALLOW_PUBLIC_SERVERS: str = Field(
+            default="",
+            description=(
+                "Regular expression for the only server names to make public, such as "
+                "time|fetch. It is searched for anywhere in the name, ignoring case. "
+                "Empty makes all public."
+            ),
+        )
+        DENY_PUBLIC_SERVERS: str = Field(
+            default="",
+            description=(
+                "Regular expression for server names to keep admin-only, such as "
+                "filesystem|^test-. It is searched for anywhere in the name, ignoring case. "
+                "Empty keeps none."
+            ),
+        )
         PRUNE_MANAGED: bool = Field(
             default=True,
             description="Remove previously synced servers that no longer exist in mcpo.",
@@ -70,6 +93,12 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         if not self.owner:  # a missing marker would match, and prune, every hand-made entry
             log.warning("mcpo Sync: cannot tell which function this is; skipping")
             return
+        for valve in ("ALLOW_PUBLIC_SERVERS", "DENY_PUBLIC_SERVERS"):
+            try:
+                re.compile(getattr(self.valves, valve))
+            except re.error as e:
+                log.error("mcpo Sync: %s is not a regular expression (%s)", valve, e)
+                return
         base = self.valves.MCPO_BASE_URL.strip().rstrip("/")
         # The valve wins; otherwise the container's MCPO_API_KEY.
         key = (self.valves.MCPO_API_KEY or os.environ.get("MCPO_API_KEY", "")).strip()
@@ -116,7 +145,6 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         config = plugin_config()
         servers = config.get("servers")
         servers = servers if isinstance(servers, dict) else {}
-        default_grants = config.get("access_grants", PUBLIC_READ)
 
         connections = []
         for route in routes:
@@ -126,7 +154,9 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 continue
             override = servers.get(route)
             override = override if isinstance(override, dict) else {}
-            grants = override.get("access_grants", default_grants)
+            grants = override.get("access_grants", config.get("access_grants"))
+            if not isinstance(grants, list):
+                grants = PUBLIC_READ if self._is_public(route) else []
             connections.append(
                 {
                     "url": f"{base}/{quote(route, safe='')}",
@@ -137,7 +167,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                     "config": {
                         "enable": bool(override.get("enable", config.get("enable", True))),
                         # Open-WebUI 0.14.0: no grants means admin-only.
-                        "access_grants": grants if isinstance(grants, list) else PUBLIC_READ,
+                        "access_grants": grants,
                     },
                     "info": {
                         "id": f"mcpo-{route}",
@@ -150,6 +180,15 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 }
             )
         return connections
+
+    def _is_public(self, route: str) -> bool:
+        """Whether the valves give this server the public read grant."""
+        v = self.valves
+        if not v.PUBLIC_READ:
+            return False
+        if v.ALLOW_PUBLIC_SERVERS and not re.search(v.ALLOW_PUBLIC_SERVERS, route, re.IGNORECASE):
+            return False
+        return not (v.DENY_PUBLIC_SERVERS and re.search(v.DENY_PUBLIC_SERVERS, route, re.IGNORECASE))
 
     @staticmethod
     def _names(value: str) -> set[str]:
@@ -185,8 +224,20 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             if (connection.get("info") or {}).get("id") in decision.keep
         ]
         written_ids = set(decision.add) | set(decision.replace)
-        written = [
-            connection for connection in connections if connection["info"]["id"] in written_ids
-        ]
+        # An admin's grants stay as they are, even an empty list (admin-only). Only an entry
+        # without the key, such as one an earlier version wrote, gets the grants computed here.
+        admin_grants = {
+            (connection.get("info") or {}).get("id"): connection["config"]["access_grants"]
+            for connection in existing
+            if isinstance(connection.get("config"), dict)
+            and isinstance(connection["config"].get("access_grants"), list)
+        }
+        written = []
+        for connection in connections:
+            id_ = connection["info"]["id"]
+            if id_ in written_ids:
+                if id_ in admin_grants:
+                    connection.setdefault("config", {})["access_grants"] = admin_grants[id_]
+                written.append(connection)
         await Config.upsert({"tool_server.connections": kept + written})
         log.info("mcpo Sync: %d server(s) synced", len(written))

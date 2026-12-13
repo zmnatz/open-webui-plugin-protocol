@@ -319,6 +319,37 @@ def test_config_sets_the_grants_for_all_servers_and_for_one(owui, copy):
     assert got["mcpo-time"]["config"]["access_grants"] == PUBLIC
 
 
+def grants(plugin, **valves):
+    plugin.instance.valves = plugin.instance.Valves(**valves)
+    return {k: c["config"]["access_grants"] for k, c in connections(plugin).items()}
+
+
+def test_the_public_valves_pick_the_servers_that_are_public(plugin):
+    """ALLOW_PUBLIC_SERVERS keeps the public grant to the servers it matches, DENY_PUBLIC_SERVERS
+    takes it from the servers it matches (deny wins), and PUBLIC_READ off makes all admin-only.
+    Both match anywhere in the name, ignoring case.
+
+    By hand: set DENY_PUBLIC_SERVERS to "file" and save. A user who is not an admin sees time and
+    other but not filesystem. Set PUBLIC_READ off: no server is visible to that user.
+    """
+    assert grants(plugin, ALLOW_PUBLIC_SERVERS="TIME|oth")["mcpo-filesystem"] == []
+    assert grants(plugin, ALLOW_PUBLIC_SERVERS="TIME|oth")["mcpo-time"] == PUBLIC
+    got = grants(plugin, ALLOW_PUBLIC_SERVERS="time|file", DENY_PUBLIC_SERVERS="^file")
+    assert (got["mcpo-time"], got["mcpo-filesystem"], got["mcpo-other"]) == (PUBLIC, [], [])
+    assert set(map(len, grants(plugin, PUBLIC_READ=False).values())) == {0}
+
+
+def test_a_bad_public_expression_is_logged_and_nothing_is_written(owui, plugin, mcpo, caplog):
+    """A DENY_PUBLIC_SERVERS that is not a regular expression is logged and the sync writes nothing.
+
+    By hand: set DENY_PUBLIC_SERVERS to "(" and save. The log names the valve, and the tool
+    servers stay as they were.
+    """
+    with caplog.at_level(logging.ERROR):
+        configure(owui, mcpo, DENY_PUBLIC_SERVERS="(")
+    assert synced(owui) == {} and "DENY_PUBLIC_SERVERS is not a regular expression" in caplog.text
+
+
 # ---- valves ---------------------------------------------------------------------------
 
 
@@ -347,6 +378,29 @@ def persisted(owui, plugin, existing, prune=True, synced_ids=("mcpo-time",)):
     plugin.instance.valves.PRUNE_MANAGED = prune
     owui.run(plugin.instance.persist([connection(i, "mcpo_sync") for i in synced_ids]))
     return [c["info"]["id"] for c in owui.config["tool_server.connections"]]
+
+
+def test_an_admins_grants_stay_and_an_entry_without_grants_gets_the_default(owui, plugin):
+    """A synced server whose connection has an access_grants list keeps it, even an empty one
+    (admin-only). A connection without the key, such as one that version 0.4.0 wrote, gets the
+    grants of this sync.
+
+    By hand: in Connectors, limit mcpo-time to one group and save. Sync again: the group stays.
+    Clear the grants of mcpo-other and sync: it stays admin-only.
+    """
+    group = [{"principal_type": "group", "principal_id": "g1", "permission": "read"}]
+    owui.config["tool_server.connections"] = [
+        {**connection("mcpo-time", "mcpo_sync"), "config": {"access_grants": group}},
+        {**connection("mcpo-other", "mcpo_sync"), "config": {"access_grants": []}},
+        {**connection("mcpo-old", "mcpo_sync"), "config": {"enable": True}},
+    ]
+    built = [
+        {**connection(i, "mcpo_sync"), "config": {"enable": True, "access_grants": PUBLIC}}
+        for i in ("mcpo-time", "mcpo-other", "mcpo-old", "mcpo-new")
+    ]
+    owui.run(plugin.instance.persist(built))
+    got = {c["info"]["id"]: c["config"]["access_grants"] for c in owui.config["tool_server.connections"]}
+    assert got == {"mcpo-time": group, "mcpo-other": [], "mcpo-old": PUBLIC, "mcpo-new": PUBLIC}
 
 
 def test_it_prunes_only_what_it_wrote(owui, plugin):
