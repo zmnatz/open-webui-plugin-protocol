@@ -1,8 +1,12 @@
 # Laid over function.py's defaults; UI-tunable values stay valves. No secrets as text: use ${NAME}.
 enable: ${MCPO_SERVERS_ENABLED:-true}   # whether synced servers start enabled; from the container's environment
+# access_grants: [...]  # optional: grants for every server, in place of the PUBLIC_READ valves; [] is admin-only
 servers:                # overrides per mcpo server name
   time:
     name: Clock         # shown in the tool list (default "<server> (mcpo)")
     description: The current time and time zone conversions.
   filesystem:
     enable: false       # keep it listed, switched off
+# fetch:
+#   access_grants:    # a server can have its own grants, for example one group; they beat the valves
+#     - {principal_type: group, principal_id: <group id>, permission: read}

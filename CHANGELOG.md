@@ -9,6 +9,7 @@
 ### Fixes
 
 - The `tool_calls` library finds the recorded answer inside the list of text parts that Open-WebUI's MCP server returns. Before, a hook or outlet that got such a result did not make the call.
+- mcpo Sync 0.4.1 gives each synced tool server an `access_grants` list, read for every user by default. The `PUBLIC_READ`, `ALLOW_PUBLIC_SERVERS` and `DENY_PUBLIC_SERVERS` valves choose which servers are public. Grants that an admin set on a server stay. Open-WebUI 0.14.0 keeps a connection without grants admin-only, so users who are not admins saw no mcpo server in a chat. Set other grants in `config.yaml`, for all servers or for one ([mcpo Sync](examples/plugins/mcpo_sync/README.md)).
 
 ## 0.11.1 (2026-12-12)
 
