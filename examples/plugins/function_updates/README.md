@@ -2,6 +2,8 @@
 
 > ## ⚠️ DANGER: do not run this in production without care
 >
+> ![Jeff Goldblum in Jurassic Park: "Your scientists were so preoccupied with whether or not they could that they didn't stop to think if they should"](https://media.tenor.com/6Yul1dcO4kkAAAAM/ian-malcom-jurassic-park.gif)
+>
 > **This function installs code from the internet into your Open-WebUI. That code runs on your server with admin rights.** It can read and change your chats, users, keys and files.
 >
 > - **Anyone who can push to a listed repository can run code on your server** once you install their change. This includes a person who takes over their account.

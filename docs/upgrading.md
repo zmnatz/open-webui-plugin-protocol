@@ -24,6 +24,11 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
 
+## 0.11.2 -> 0.11.3
+
+- **Nothing to migrate.** The protocol does not change.
+- **The first deploy reports a change to each function.** `owpp deploy` now records the plugin folder of a clean git checkout in the function's `meta.origin` ([origin](libraries.md#origin)).
+
 ## 0.11.0 -> 0.11.1
 
 - **Nothing to migrate.** The protocol does not change.
