@@ -70,6 +70,22 @@ def test_the_tools_artifact_is_added_to_the_reply_as_an_html_block(plugin):
     assert reply["output"][-1]["type"] == "message"
 
 
+def test_a_result_wrapped_by_a_coding_agents_mcp_call_adds_the_editor_too(plugin):
+    """A coding agent calls the tool through Open-WebUI's MCP server, which gives the result as
+    `[{"type": "text", "text": "<the result>"}]`. The filter finds the result inside it.
+
+    By hand: in a chat with a coding agent that has the tool, ask it to draw. The editor opens in
+    the Artifacts panel, and the reply ends with an html code block.
+    """
+    result = json.dumps({"version": 1, "excalidraw_artifact": True})
+    wrapped = json.dumps([{"type": "text", "text": result}])
+    body = reply_with_tool_result()
+    body["messages"][-1]["output"] = [
+        {"type": "function_call_output", "output": [{"type": "input_text", "text": wrapped}]}
+    ]
+    assert EDITOR in plugin.outlet(body)["messages"][-1]["content"]
+
+
 def test_the_chat_id_may_come_from_the_metadata(plugin):
     """With no chat id in the outlet's body, the filter takes it from __metadata__. With neither,
     it leaves the reply alone.
