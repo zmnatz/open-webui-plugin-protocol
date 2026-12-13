@@ -58,11 +58,13 @@ def test_the_status_page_lists_the_functions_and_their_states(admin, shot):
     repository are listed with their versions, status and Force update buttons, and a function
     owpp deployed behind its pin gets Pull upstream."""
     admin.goto(f"{URL}/function-updates")
-    admin.locator("#check").click()
+    # The page may already list them: wait for the reload, not for what is there before it.
+    with admin.expect_navigation():
+        admin.locator("#check").click()
     admin.locator('button[data-id="sample_greeter"]').wait_for()
     admin.get_by_text("update available").first.wait_for()
     admin.get_by_text("sample_helper").wait_for()
-    admin.get_by_text("Pull upstream").wait_for()
+    admin.get_by_role("button", name="Pull upstream").wait_for()
     shot(
         admin,
         "function_updates",

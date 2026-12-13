@@ -12,8 +12,11 @@ It shows three patterns together:
 
 On each check, it reads every installed function except itself:
 
-- **Header keys (`REPO_KEYS`)**: checks the function's docstring header (`manifest`) for the comma-separated keys in `REPO_KEYS` (default `git_url, repository, source_url`). The first key with a value wins. GitHub (`/blob/`, `/raw/`), GitLab (`/-/blob/`), Gitea/Forgejo (`/src/branch/`) file URLs and direct `.py` URLs are fetched; a repository URL without a `.py` file is listed as `no file` with no **Force update** button.
-- **Functions deployed by `owpp`**: a function with `meta.managed_by` (default `open-webui-plugin-protocol` or a custom `OWPP_MANAGED_BY` marker) and pinned commits in `meta.sources` is checked against each repository's default-branch `HEAD`. Newer commits are reported as `owpp`, and the row offers **Pull upstream** when `OWPP_UPDATE_URL` is set ([Pulling owpp-deployed functions](#pulling-owpp-deployed-functions)).
+- **Header keys (`REPO_KEYS`)**: checks the function's docstring header (`manifest`) for the comma-separated keys in `REPO_KEYS` (default `git_url, repository, source_url`). The first key with a value wins. GitHub (`/blob/`, `/raw/`), GitLab (`/-/blob/`), Gitea/Forgejo (`/src/branch/`) file URLs and direct `.py` URLs are fetched; a URL that does not end in a `.py` file is listed as `no file` with no **Force update** button.
+- **Functions deployed by `owpp`**: a function with `meta.managed_by` (default `open-webui-plugin-protocol` or a custom `OWPP_MANAGED_BY` marker) and pinned commits in `meta.sources` is checked against each repository's default-branch `HEAD`. Newer commits are reported as `owpp`, and the row offers **Pull upstream** when `OWPP_UPDATE_URL` is set ([Pulling owpp-deployed functions](#pulling-owpp-deployed-functions)). The check compares the whole repository, so a commit outside the plugin's folder, or a plugin that follows a tag, also shows as `owpp`.
+- **`owpp` functions without pins**: a function with `meta.managed_by` and no `meta.sources` that names a repository is listed as `skipped`. Its file is never fetched, because it would replace the bundle.
+
+The page lists functions by name, without regard to case, and then by id.
 
 When both the installed and upstream headers parse as PEP 440 versions, a higher upstream version is an update. When either has no version, normalized upstream code (`upgrade_source`) that differs from the installed code counts as an update.
 

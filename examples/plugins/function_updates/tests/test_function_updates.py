@@ -3,6 +3,7 @@ Run with `owpp test function_updates`."""
 
 import json
 import logging
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,6 +55,7 @@ def host():
         "posts": [],
         "post_status": 200,
         "delay": 0.0,
+        "split": False,
     }
 
     class Handler(BaseHTTPRequestHandler):
@@ -76,7 +78,13 @@ def host():
             try:
                 self.send_response(status)
                 self.end_headers()
-                self.wfile.write(text.encode())
+                data = text.encode()
+                if state["split"]:  # send it in two parts, as a slow network does
+                    self.wfile.write(data[: len(data) // 2])
+                    self.wfile.flush()
+                    time.sleep(0.2)
+                    data = data[len(data) // 2 :]
+                self.wfile.write(data)
             except (BrokenPipeError, ConnectionResetError):  # the client gave up first
                 pass
 
@@ -208,6 +216,12 @@ def test_github_pages_are_read_from_their_raw_files():
         == "https://codeberg.org/o/r/raw/branch/main/f.py"
     )
     assert raw_url("https://raw.githubusercontent.com/o/r/main/f.py").endswith("/f.py")
+    for page_url in (
+        "https://github.com/o/r/blob/main/README.md",
+        "https://gitlab.com/o/r/-/blob/main/README.md",
+        "https://codeberg.org/o/r/src/branch/main/README.md",
+    ):
+        assert raw_url(page_url) is None
     assert raw_url("https://github.com/o/r") is None
     assert raw_url("ssh://git@github.com/o/r.git") is None
 
@@ -700,3 +714,70 @@ def test_every_replica_syncs_when_config_is_not_persistent(plugin, monkeypatch):
     assert plugin.instance.every_replica() is False
     monkeypatch.setattr(Config, "PERSISTENT_ENABLED", False)
     assert plugin.instance.every_replica() is True
+
+
+def test_a_file_that_arrives_in_parts_is_installed_whole(owui, plugin, host):
+    """A download that arrives in more than one part is read to the end before it is compared
+    or installed.
+
+    By hand: point git_url at a large file on a slow host and press Force update. The
+    function's code in Admin Settings > Functions is the whole file.
+    """
+    install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
+    host["split"] = True
+    check(owui, AUTO_UPDATE=True)
+    saved = owui.client(owui.admin).get("/api/v1/functions/id/greeter").json()["content"]
+    assert saved.strip() == host["files"]["greeter.py"].strip()
+
+
+def test_an_owpp_function_without_pins_is_never_overwritten(owui, plugin, host):
+    """A function owpp deployed with no pinned source is a bundle too: its header's git_url
+    is not fetched, and neither AUTO_UPDATE nor Force update installs over it.
+
+    By hand: deploy a plugin whose header has `git_url:` with owpp, from a local folder. The
+    page lists it as "skipped", with no Force update button.
+    """
+    content = from_git(host, "greeter.py", "1.0.0", "1.1.0")
+    res = owui.client(owui.admin).post(
+        "/api/v1/functions/create",
+        json={
+            "id": "greeter",
+            "name": "greeter",
+            "content": content,
+            "meta": {"managed_by": "open-webui-plugin-protocol"},
+        },
+    )
+    assert res.status_code == 200, res.text
+    got = check(owui, AUTO_UPDATE=True)
+    assert got["greeter"]["status"] == "skipped"
+    assert host["requests"] == []
+    assert "Force update" not in page(owui)
+    assert owui.client(owui.admin).post(f"{PAGE}/update/greeter").status_code == 409
+
+
+def test_rows_are_sorted_by_name_after_a_check_and_after_a_button(owui, plugin, host):
+    """The page lists functions by name, without regard to case, and then by id. A row's button
+    does not move it.
+
+    By hand: install functions named "beta", "Alpha" and "gamma". The page lists Alpha, beta,
+    gamma, before and after you press Force update on one of them.
+    """
+    for function_id, name in (("a_id", "gamma"), ("b_id", "beta"), ("c_id", "Alpha")):
+        res = owui.client(owui.admin).post(
+            "/api/v1/functions/create",
+            json={
+                "id": function_id,
+                "name": name,
+                "content": from_git(host, f"{function_id}.py", "1.0.0", "1.0.0"),
+                "meta": {},
+            },
+        )
+        assert res.status_code == 200, res.text
+
+    def order() -> list[str]:
+        return re.findall(r"<strong>(.*?)</strong>", page(owui))
+
+    check(owui)
+    assert order() == ["Alpha", "beta", "gamma"]
+    assert owui.client(owui.admin).post(f"{PAGE}/update/b_id").status_code == 200
+    assert order() == ["Alpha", "beta", "gamma"]

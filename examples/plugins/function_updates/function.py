@@ -55,6 +55,8 @@ PULLED = "pull requested"  # the instance's owpp updater accepted a pull for it
 def raw_url(url: str) -> str | None:
     """The URL of the function's file itself, or None when the URL names no file."""
     parts = urlsplit(url.strip())
+    if not parts.path.endswith(".py"):
+        return None  # a repository, a folder or a file that is not a function
     if parts.scheme not in ("http", "https"):
         return None
     path = [p for p in parts.path.split("/") if p]
@@ -68,7 +70,7 @@ def raw_url(url: str) -> str | None:
         return url.strip().replace("/-/blob/", "/-/raw/", 1)
     if "/src/branch/" in parts.path:  # Gitea and Forgejo
         return url.strip().replace("/src/branch/", "/raw/branch/", 1)
-    return url.strip() if path and path[-1].endswith(".py") else None
+    return url.strip()
 
 
 def patterns(value: str) -> list[str]:
@@ -123,9 +125,12 @@ async def fetch_text(url: str, timeout: int) -> str:
     ):
         if response.status != 200:
             raise RuntimeError(f"HTTP {response.status} from {url}")
-        body = await response.content.read(MAX_BYTES + 1)
-    if len(body) > MAX_BYTES:
-        raise RuntimeError(f"{url} is larger than {MAX_BYTES // 1024} KB")
+        body = bytearray()
+        # One read() returns only what has arrived, so read in parts to the end.
+        async for part in response.content.iter_chunked(65536):
+            body += part
+            if len(body) > MAX_BYTES:
+                raise RuntimeError(f"{url} is larger than {MAX_BYTES // 1024} KB")
     return body.decode("utf-8")
 
 
@@ -191,6 +196,10 @@ async def check_function(function, valves, *, force: bool = False, user=None) ->
     reason = scope(function.id, valves)
     if reason:
         return {**entry, "status": SKIPPED, "detail": reason}
+    if meta.get("managed_by") and not sources:
+        # Also a bundle: the file its header names would replace it without its libraries.
+        detail = "owpp deployed it with no pinned source: update it with owpp"
+        return {**entry, "status": SKIPPED, "detail": detail}
 
     timeout = valves.REQUEST_TIMEOUT
     try:
@@ -346,7 +355,7 @@ async def check_all(owner: str, valves, user=None) -> dict:
     from open_webui.models.functions import Functions
 
     entries = []
-    for function in sorted(await Functions.get_functions(), key=lambda f: f.id):
+    for function in await Functions.get_functions():
         if function.id == owner:
             continue
         entry = await check_function(function, valves, user=user)
@@ -452,7 +461,8 @@ def render(state: dict, valves) -> str:
             "</tr>"
         )
 
-    functions = state.get("functions") or []
+    # The one place rows are ordered: by the name the page shows, then by id.
+    functions = sorted(state.get("functions") or [], key=lambda e: (e["name"].casefold(), e["id"]))
     rows = "".join(row(e) for e in functions) or (
         "<tr><td colspan='6' class='sub'>No function names a git repository.</td></tr>"
     )
@@ -509,11 +519,13 @@ async def _force_update(function_id: str, user: PluginAdmin):
     entry = await check_function(function, valves, force=True, user=user)
     if entry is None or entry["status"] == NO_FILE:
         raise HTTPException(409, f"{function_id} names no file to install from")
+    if entry["status"] == SKIPPED:
+        raise HTTPException(409, f"{function_id}: {entry['detail']}")
     if entry["owpp"] and entry["status"] != ERROR:
         entry = await pull(entry, valves)  # 409 without an updater, or when nothing is newer
     state = await read_state(PLUGIN_FUNCTION_ID)
     others = [e for e in state.get("functions") or [] if e.get("id") != function_id]
-    state["functions"] = sorted([*others, entry], key=lambda e: e["id"])
+    state["functions"] = [*others, entry]
     await write_state(PLUGIN_FUNCTION_ID, state)
     if entry["status"] == ERROR:
         raise HTTPException(502, entry["detail"])
