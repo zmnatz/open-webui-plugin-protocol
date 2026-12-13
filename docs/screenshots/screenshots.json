@@ -1,7 +1,7 @@
 {
   "open_webui": "0.14.0",
   "taken": "2026-12-13",
-  "commit": "62d3155",
+  "commit": "dad811e",
   "shots": [
     {
       "file": "clear_thinking_tags/with.png",
@@ -52,6 +52,27 @@
         "test_the_page_needs_a_signed_in_user"
       ],
       "script": "shots_excalidraw.py::test_signed_out_the_editor_sends_you_to_sign_in"
+    },
+    {
+      "file": "function_updates/dashboard.png",
+      "plugin": "function_updates",
+      "caption": "The Function Updates admin page after Check now: update available with Force update, up to date, skipped (BLOCK_FUNCTIONS), no file, and an owpp plugin whose folder changed, with Update.",
+      "illustrates": [
+        "test_it_lists_only_the_functions_that_name_a_git_repository",
+        "test_a_newer_upstream_version_is_an_update_and_is_left_alone_by_default",
+        "test_allow_and_block_lists_pick_the_functions_and_block_wins",
+        "test_a_changed_folder_offers_update_and_is_never_installed_by_itself"
+      ],
+      "script": "shots_function_updates.py::test_the_status_page_lists_the_functions_and_their_states"
+    },
+    {
+      "file": "function_updates/not-an-admin.png",
+      "plugin": "function_updates",
+      "caption": "A user who is not an admin gets 403, \"Admins only.\".",
+      "illustrates": [
+        "test_only_admins_reach_the_page_and_its_buttons"
+      ],
+      "script": "shots_function_updates.py::test_a_user_is_refused"
     },
     {
       "file": "inline_visualizer/disabled.png",

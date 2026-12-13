@@ -325,6 +325,7 @@ LIBRARIES: tuple[Library, ...] = (
     Library("identity", "plugin_identity", "end plugin identity library", always=True),
     Library("managed", "plugin_managed", "end plugin managed library", always=True),
     Library("json_fetch", "plugin_json_fetch", "end plugin json fetch library"),
+    Library("origin", "plugin_origin", "end plugin origin library"),
     Library("live_reload", "live_reload", "end live reload block", needs="shared_assets"),
     Library("shared_assets", "shared_assets", "end shared asset block"),
     # Function id, app, is-it-enabled, stored valves: what most others build on.

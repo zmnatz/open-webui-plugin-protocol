@@ -31,12 +31,14 @@ services:
 
   static:
     # Fixed files for what the examples talk to besides a model (nginx.conf): a LiteLLM
-    # gateway's /model/info as "gateway", and mcpo's OpenAPI documents as "mcpo".
+    # gateway's /model/info as "gateway", mcpo's OpenAPI documents as "mcpo", and raw git files
+    # as "git" (for examples/plugins/function_updates).
     image: nginx:1.27-alpine
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./gateway:/srv/gateway:ro
       - ./mcpo:/srv/mcpo:ro
+      - ./git:/srv/git:ro
     networks:
       default:
-        aliases: [gateway, mcpo]
+        aliases: [gateway, mcpo, git]

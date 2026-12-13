@@ -23,9 +23,19 @@ def test_the_deployed_functions_are_installed_and_active(api):
     status, functions = api("GET", "/api/v1/functions/")
     assert status == 200
     by_id = {f["id"]: f for f in functions}
-    for plugin in ("excalidraw", "stale_data", "page_banners"):
+    for plugin in ("excalidraw", "stale_data", "page_banners", "function_updates"):
         assert plugin in by_id, f"{plugin} was not deployed"
         assert by_id[plugin]["is_active"], f"{plugin} is not active"
+
+
+def test_function_updates_is_admin_only(api, user_api):
+    """function_updates locks its page and action routes to admins."""
+    assert _get("/function-updates")[0] == 401
+    assert _get("/function-updates", user_api.token)[0] == 403
+    status, _ = user_api("POST", "/function-updates/check")
+    assert status == 403
+    status, _, body = _get("/function-updates", api.token)
+    assert status == 200 and "<title>Function Updates</title>" in body
 
 
 def test_a_public_tool_is_readable_by_a_user_who_is_not_the_owner(user_api):

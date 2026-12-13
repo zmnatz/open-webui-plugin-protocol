@@ -61,6 +61,9 @@ from .runtime.lib.plugin_managed import (  # managed
     ManagedPlan,
     managed_plan,
 )
+from .runtime.lib.plugin_origin import (  # origin
+    plugin_folder_digest,
+)
 from .runtime.lib.plugin_pubsub import (  # pubsub
     plugin_publish,
     plugin_subscribe,
@@ -196,6 +199,7 @@ __all__ = [
     "plugin_env",
     "plugin_every",
     "plugin_guard",
+    "plugin_folder_digest",
     "plugin_is_active",
     "plugin_mount",
     "plugin_publish",
