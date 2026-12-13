@@ -22,12 +22,16 @@ Valve (Admin Panel > Functions > Excalidraw): `SESSION_TOKEN_HOURS`.
 
 ## The tool sandbox
 
-With `ENABLE_TOOL_SANDBOX=true`, Open-WebUI runs tools in its [tool sandbox](../../../docs/commands/check.md#tool-sandbox). There a tool cannot read or write the chat's metadata, where the drawing lives. So `plugin.yaml` sets `tool: {sandbox: true}` ([tools in the tool sandbox](../../../docs/plugin-format.md#tools-in-the-tool-sandbox)):
+`plugin.yaml` sets `tool: {sandbox: auto}` ([`sandbox: auto`](../../../docs/plugin-format.md#sandbox-auto)). The tool that Open-WebUI installs depends on its `ENABLE_TOOL_SANDBOX` setting. The plugin checks it at each sync, so a change applies at the next chat message.
 
-1. Open-WebUI installs a stub of `tool.py`. Its methods only answer that each call is recorded.
+**The sandbox is off.** Open-WebUI installs the real `tool.py`. Its methods run in the server process, read and change the drawing, and give the model the real result. This includes the calls of a `run_program` program (Programmatic Tool Calling).
+
+**The sandbox is on.** In Open-WebUI's [tool sandbox](../../../docs/commands/check.md#tool-sandbox), a tool cannot read or write the chat's metadata, where the drawing lives. So Open-WebUI installs a stub:
+
+1. The stub of `tool.py` has methods that only answer that each call is recorded.
 2. The filter's `request` hook makes those calls with the real `tool.py`, before the model reads the results. Its outlet saves the real results in the reply. owpp's [`tool_calls`](../../../docs/libraries.md#tool_calls) library does both, and records each call so that it is made once.
 
-This works with the sandbox on or off. Each drawing call is one change of the drawing.
+Each drawing call is one change of the drawing.
 
 These do not change:
 
@@ -40,6 +44,7 @@ These limits apply, besides [those of `tool_calls`](../../../docs/libraries.md#t
 
 - **Open-WebUI's own writes.** Each change of the drawing goes through `plugin_chat_update`, which keeps a change from another worker or replica ([concurrent changes](../../../docs/libraries.md#concurrent-changes)). It does not protect the drawing from Open-WebUI itself. A change to a chat's folder status or priority rewrites the whole metadata, and can drop a change made at the same moment.
 - **A large read is not kept.** After its reply, a read of a large drawing gives way to a short note in the record. From then on, the model reads that note for the old read.
+- **`run_program` needs the sandbox off.** With the sandbox on, a program of Programmatic Tool Calling reads the stub's answer, and the function does not make its drawing calls ([limits of `tool_calls`](../../../docs/libraries.md#the-record-of-calls)).
 
 ## Changes reach the editor at once
 

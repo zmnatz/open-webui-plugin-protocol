@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- `sandbox: auto` under `tool:` installs the real tool while Open-WebUI's tool sandbox is off, and the stub while it is on ([`sandbox: auto`](docs/plugin-format.md#sandbox-auto)). Excalidraw 3.4.1 uses it, so with the sandbox off the model reads the real result of each call, and `run_program` works.
+
+### Fixes
+
+- The `tool_calls` library finds the recorded answer inside the list of text parts that Open-WebUI's MCP server returns. Before, a hook or outlet that got such a result did not make the call.
+
 ## 0.11.1 (2026-12-12)
 
 ### New Features

@@ -208,6 +208,28 @@ def test_a_call_the_reply_ended_before_is_made_by_the_outlet(owui, talk):
     assert tally(owui, talk.chat_id) == [1]
 
 
+def test_the_outlet_makes_a_call_that_came_over_mcp(owui, plugin, talk):
+    """A coding agent's call through Open-WebUI's MCP server saves the stub's answer inside a
+    list of text parts. No model call of Open-WebUI follows, so the outlet makes the call."""
+    wrapped = json.dumps([{"type": "text", "text": json.dumps(RECORDED)}])
+    reply = {
+        "id": "reply",
+        "role": "assistant",
+        "output": [
+            {"type": "function_call", "call_id": "c1", "name": "add", "arguments": '{"n": 1}'},
+            {
+                "type": "function_call_output",
+                "call_id": "c1",
+                "output": [{"type": "input_text", "text": wrapped}],
+            },
+        ],
+    }
+    body = plugin.outlet({"id": "reply", "messages": [reply]}, chat_id=talk.chat_id)
+    result = body["messages"][-1]["output"][1]["output"][0]["text"]
+    assert tally(owui, talk.chat_id) == [1]
+    assert result == "Added 1 (1 items)"
+
+
 @pytest.mark.parametrize(
     "chat_id",
     [None, "temporary:sid:0b9f3f2e-1c5d-4f5e-9a39-2a8f1c7d3e10", "no-such-chat"],
@@ -240,6 +262,9 @@ def test_the_answer_is_matched_on_its_key_and_values_not_its_whole_shape(plugin)
     assert not is_recorded(json.dumps({**RECORDED, "tool": "another"}))
     assert not is_recorded(json.dumps({"owpp_call": "failed", "tool": "tally"}))
     assert not is_recorded("a model's own text, not an answer")
+    wrapped = [{"type": "text", "text": json.dumps(RECORDED)}]
+    assert is_recorded(json.dumps(wrapped))
+    assert not is_recorded(json.dumps([{"type": "text", "text": "not an answer"}]))
 
 
 def test_another_tools_result_that_looks_like_the_answer_is_left_alone(owui, talk):
