@@ -263,6 +263,25 @@ def test_every_replica_syncs_when_the_connections_are_not_persistent(plugin, mon
     assert plugin.instance.every_replica() is True
 
 
+def test_name_suffix_sets_or_removes_the_text_after_each_name(owui, plugin, mcpo):
+    """NAME_SUFFIX is the text after each server name, "(mcpo)" by default. Saving it renames the
+    servers already synced, and an empty value leaves the bare server name. A name from
+    config.yaml gets no suffix.
+
+    By hand: clear NAME_SUFFIX and save. The Tools menu shows "other" in place of "other (mcpo)".
+    """
+
+    def names():
+        return {s["id"]: synced(owui)[s["id"]]["info"]["name"] for s in owui.app.state.TOOL_SERVERS}
+
+    configure(owui, mcpo)
+    assert names() == {"mcpo-time": "Clock", "mcpo-other": "other (mcpo)"}
+    configure(owui, mcpo, NAME_SUFFIX="")
+    assert names() == {"mcpo-time": "Clock", "mcpo-other": "other"}
+    configure(owui, mcpo, NAME_SUFFIX="[home]")
+    assert names() == {"mcpo-time": "Clock", "mcpo-other": "other [home]"}
+
+
 # ---- what it writes -------------------------------------------------------------------
 
 

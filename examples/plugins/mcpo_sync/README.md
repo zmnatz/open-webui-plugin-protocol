@@ -8,7 +8,9 @@ Per-server overrides ship in `config.yaml`, read with `plugin_config()` (the `co
 
 Two settings can come from the Open-WebUI container's environment, written as templates in the files: `MCPO_SYNC_MINUTES` (the interval valve's default, `jobs:` in `plugin.yaml`, default 60) and `MCPO_SERVERS_ENABLED` (`enable:` in `config.yaml`, default `true`). They are read when the plugin loads inside the container, never when it is deployed. `owpp check mcpo_sync` lists them.
 
-Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses the container's `MCPO_API_KEY` environment variable), `INCLUDE_SERVERS`, `EXCLUDE_SERVERS`, `PUBLIC_READ`, `ALLOW_PUBLIC_SERVERS`, `DENY_PUBLIC_SERVERS`, `PRUNE_MANAGED`, `REQUEST_TIMEOUT`, `EMPTY_RETRY_SECONDS`, `SYNC_INTERVAL_MINUTES`.
+Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses the container's `MCPO_API_KEY` environment variable), `INCLUDE_SERVERS`, `EXCLUDE_SERVERS`, `NAME_SUFFIX`, `PUBLIC_READ`, `ALLOW_PUBLIC_SERVERS`, `DENY_PUBLIC_SERVERS`, `PRUNE_MANAGED`, `REQUEST_TIMEOUT`, `EMPTY_RETRY_SECONDS`, `SYNC_INTERVAL_MINUTES`.
+
+**Names.** The tool list shows each server as `<server> (mcpo)`. `NAME_SUFFIX` sets the text after the name, and an empty value adds none. A `name` in `config.yaml` is used as it is. A change applies to all synced servers at the next sync.
 
 **Who may use a server.** Open-WebUI 0.14.0 keeps a connection with no grants admin-only. With `PUBLIC_READ` on (the default), each synced server gets a public read grant, so users who are not admins can use it. Two valves narrow this, as `ALLOW_MODELS` and `DENY_MODELS` do in [LiteLLM Model Sync](../litellm_model_sync/README.md#allow-and-deny-lists):
 

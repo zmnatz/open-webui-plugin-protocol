@@ -5,6 +5,7 @@
 ### New Features
 
 - `sandbox: auto` under `tool:` installs the real tool while Open-WebUI's tool sandbox is off, and the stub while it is on ([`sandbox: auto`](docs/plugin-format.md#sandbox-auto)). Excalidraw 3.4.1 uses it, so with the sandbox off the model reads the real result of each call, and `run_program` works.
+- mcpo Sync 0.4.2 has a `NAME_SUFFIX` valve for the text after each server name. It is `(mcpo)` by default, and an empty value adds none.
 - A scheduled sync can override `every_replica()` to run on each replica, not only on one ([scheduled sync](docs/libraries.md#scheduled-sync)).
 
 ### Fixes

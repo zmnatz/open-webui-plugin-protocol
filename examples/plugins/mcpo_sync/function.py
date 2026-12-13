@@ -48,6 +48,13 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             default="",
             description="Comma-separated denylist of mcpo server names.",
         )
+        NAME_SUFFIX: str = Field(
+            default="(mcpo)",
+            description=(
+                "Text after each server name in the tool list. Empty adds none. A name set in "
+                "config.yaml has no suffix."
+            ),
+        )
         PUBLIC_READ: bool = Field(
             default=True,
             description=(
@@ -154,6 +161,8 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         servers = config.get("servers")
         servers = servers if isinstance(servers, dict) else {}
 
+        suffix = self.valves.NAME_SUFFIX.strip()
+
         connections = []
         for route in routes:
             if allow and route not in allow:
@@ -179,7 +188,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                     },
                     "info": {
                         "id": f"mcpo-{route}",
-                        "name": str(override.get("name") or f"{route} (mcpo)"),
+                        "name": str(override.get("name") or f"{route} {suffix}".rstrip()),
                         "description": str(
                             override.get("description") or f"{route} MCP server via mcpo (OpenAPI)"
                         ),

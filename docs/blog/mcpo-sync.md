@@ -60,6 +60,7 @@ Out of the box, you mostly just need the API key.
 | `MCPO_API_KEY` | empty | Your mcpo API key. If empty, it uses the `MCPO_API_KEY` environment variable. |
 | `INCLUDE_SERVERS` | empty | Only sync these servers (comma-separated). |
 | `EXCLUDE_SERVERS` | empty | Skip these servers (comma-separated). |
+| `NAME_SUFFIX` | `(mcpo)` | Text after each server name in the tool list. Empty adds none. |
 | `PRUNE_MANAGED` | `True` | Remove synced servers that are gone from mcpo. |
 | `SYNC_INTERVAL_MINUTES` | `60` | How often to sync. `0` means only at startup, on enable and on save. |
 | `EMPTY_RETRY_SECONDS` | `30` | How long to wait before asking again after an empty list. `0` skips the retry. |
