@@ -112,6 +112,7 @@ def _tc_text(value) -> str:
 
 def _tc_is_recorded(content) -> bool:
     """Whether a tool result is the stub's answer (Open-WebUI may append context after it).
+    A coding agent's MCP call wraps the answer as `[{"type": "text", "text": "<the answer>"}]`.
 
     Matched on the answer's key and its values, not on the whole dict, so a word added to the
     answer (the note, or one Open-WebUI appends) does not stop every call being made."""
@@ -123,6 +124,8 @@ def _tc_is_recorded(content) -> bool:
         answer = _json.JSONDecoder().raw_decode(text, start)[0]
     except ValueError:
         return False
+    if isinstance(answer, dict) and answer.get("type") == "text":
+        return _tc_is_recorded(answer.get("text"))
     return (
         isinstance(answer, dict)
         and answer.get("owpp_call") == "recorded"
