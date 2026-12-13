@@ -43,6 +43,9 @@ _INDEX = plugin_template_text("index.html")  # templates/index.html, filled in p
 
 # The largest function file it downloads. Open-WebUI functions are single files.
 MAX_BYTES = 2 * 1024 * 1024
+# Installed at the first Update, not named in the header: a failed install there would stop
+# Open-WebUI loading this function, also for those who never rebuild an owpp plugin.
+OWPP_REQUIREMENT = "owpp>=0.11.2"
 # The largest repository archive it downloads, and the most it unpacks from one.
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_UNPACKED_BYTES = 200 * 1024 * 1024
@@ -241,19 +244,29 @@ def read_origin(function_id: str, origin: dict, valves, cache: dict) -> tuple[st
         return plugin_folder_digest(folder), str(version or "")
 
 
+def load_owpp() -> tuple:
+    """(bundle_function, file_value, Sources) of the owpp package, installed first when it is
+    missing, as Open-WebUI installs a function's requirements."""
+    from open_webui.utils.plugin import install_frontmatter_requirements
+
+    try:
+        install_frontmatter_requirements(OWPP_REQUIREMENT)  # does nothing where it is off
+        importlib.invalidate_caches()
+        # The bundler allows only `from owpp.lib import`: other plugins run without owpp.
+        bundle = importlib.import_module("owpp.bundle")
+        manifest = importlib.import_module("owpp.manifest")
+        sources = importlib.import_module("owpp.sources")
+    except Exception as e:
+        raise RuntimeError(
+            f"cannot install or import {OWPP_REQUIREMENT}. Open-WebUI installs nothing with "
+            "OFFLINE_MODE on, or ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS off"
+        ) from e
+    return bundle.bundle_function, manifest.file_value, sources.Sources
+
+
 def build_origin(function_id: str, origin: dict, valves) -> tuple[str, str, dict]:
     """(code, digest, pins): the plugin bundled by owpp, as `owpp deploy` would."""
-    # The owpp package itself, which the header's `requirements` installs. The bundler allows
-    # only `from owpp.lib import`, because other plugins run without owpp.
-    try:
-        bundle_function = importlib.import_module("owpp.bundle").bundle_function
-        file_value = importlib.import_module("owpp.manifest").file_value
-        Sources = importlib.import_module("owpp.sources").Sources
-    except ImportError as e:
-        raise RuntimeError(
-            "owpp is not installed. Open-WebUI skips a function's requirements with OFFLINE_MODE "
-            "on, or ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS off"
-        ) from e
+    bundle_function, file_value, Sources = load_owpp()
 
     cache: dict = {}
 
