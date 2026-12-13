@@ -104,6 +104,7 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 [`examples/plugins/`](examples/plugins). The ones written here:
 
 - `excalidraw` (filter + tool + page)
+- `function_updates` (scheduled event + admin page that checks git-backed functions for updates)
 - `mcpo_sync` (scheduled event)
 - `stale_data` (admin dashboard)
 - `litellm_model_sync` (scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway)

@@ -172,3 +172,42 @@ def wait_for(page, check, failure) -> None:
             return
         page.wait_for_timeout(500)
     raise AssertionError(failure)
+
+
+def test_function_updates_check_and_force_update_in_browser(admin, api):
+    """On /function-updates, Check now detects a newer upstream version and Force update installs
+    it on the real Open-WebUI.
+
+    By hand: install a function at 1.0.0 pointing to an upstream 1.1.0 file, open /function-updates,
+    press Check now, then press Force update and confirm.
+    """
+    fid = "live_force_demo"
+    old_code = (
+        '"""\ntitle: Live Force Demo\nversion: 1.0.0\ngit_url: http://git/greeter.py\n"""\n'
+        "class Filter:\n    async def inlet(self, body: dict) -> dict:\n        return body\n"
+    )
+    status, body = api(
+        "POST",
+        "/api/v1/functions/create",
+        {"id": fid, "name": "Live Force Demo", "content": old_code, "meta": {}},
+    )
+    assert status == 200, body
+    before = api("GET", "/api/v1/functions/id/function_updates/valves")[1] or {}
+    api(
+        "POST",
+        "/api/v1/functions/id/function_updates/valves/update",
+        {**before, "BLOCK_FUNCTIONS": "inline_visualizer"},
+    )
+    try:
+        admin.goto(f"{url()}/function-updates")
+        admin.locator("#check").click()
+        admin.locator(f'button[data-id="{fid}"]').wait_for(timeout=30_000)
+        admin.once("dialog", lambda dialog: dialog.accept())
+        admin.locator(f'button[data-id="{fid}"]').click()
+        admin.get_by_text("was 1.0.0").wait_for(timeout=30_000)
+        status, updated = api("GET", f"/api/v1/functions/id/{fid}")
+        assert status == 200, updated
+        assert updated["meta"]["manifest"]["version"] == "1.1.0", updated
+    finally:
+        api("DELETE", f"/api/v1/functions/id/{fid}/delete")
+        api("POST", "/api/v1/functions/id/function_updates/valves/update", before)

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- Function Updates example 0.1.0 checks other functions that name a git repository (or `owpp` source pins) for updates on a schedule, with allow/block lists, optional `AUTO_UPDATE`, admin inbox notifications, and an admin-only page with **Force update** buttons ([Function Updates](examples/plugins/function_updates/README.md)).
+
 ## 0.11.2 (2026-12-13)
 
 ### New Features

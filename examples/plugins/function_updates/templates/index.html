@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Function Updates</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: #0f172a; color: #e2e8f0; padding: 24px; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 1.5em; margin-bottom: 6px; color: #f8fafc; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
+  .sub { color: #94a3b8; font-size: .85em; }
+  table { width: 100%; border-collapse: collapse; font-size: .9em; background: #1e293b; border-radius: 6px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.08); vertical-align: top; }
+  th { color: #94a3b8; font-weight: 600; font-size: .75em; text-transform: uppercase; letter-spacing: .05em; background: #0f172a; }
+  td.repo { max-width: 360px; overflow-wrap: anywhere; }
+  a { color: #60a5fa; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8em; font-weight: 600; }
+  .badge.ok { background: #14532d; color: #86efac; }
+  .badge.new { background: #713f12; color: #fde68a; }
+  .badge.bad { background: #7f1d1d; color: #fca5a5; }
+  .badge.off { background: #334155; color: #cbd5e1; }
+  button { font: inherit; font-size: .85em; padding: 5px 12px; border-radius: 6px; border: 1px solid #475569;
+    background: #334155; color: #f8fafc; cursor: pointer; white-space: nowrap; }
+  button:hover { background: #475569; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #message { margin-bottom: 12px; min-height: 1.5em; }
+  #message.bad { color: #fca5a5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <h1>Function Updates</h1>
+      <div class="sub">__COUNT__ function(s) name a git repository, __AVAILABLE__ with an update. Last check: __CHECKED__.</div>
+      <div class="sub">It checks every __INTERVAL__ minute(s) and __MODE__.</div>
+    </div>
+    <button id="check">Check now</button>
+  </div>
+  <div id="message" class="sub"></div>
+  <table>
+    <thead><tr><th>Function</th><th>Repository</th><th>Installed</th><th>Upstream</th><th>Status</th><th></th></tr></thead>
+    <tbody>__ROWS__</tbody>
+  </table>
+</div>
+<script>
+  const BASE = __BASE__;
+  const message = document.getElementById("message");
+
+  async function post(button, url, busy) {
+    document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    message.className = "sub";
+    message.textContent = busy;
+    const response = await fetch(url, { method: "POST", credentials: "same-origin" });
+    if (response.ok) {
+      location.reload();
+      return;
+    }
+    const body = await response.json().catch(() => ({}));
+    message.className = "bad";
+    message.textContent = body.detail || `HTTP ${response.status}`;
+    document.querySelectorAll("button").forEach((b) => (b.disabled = false));
+  }
+
+  document.getElementById("check").addEventListener("click", (e) =>
+    post(e.target, `${BASE}/check`, "Checking every repository…"));
+  document.querySelectorAll("button[data-id]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const id = button.dataset.id;
+      if (!confirm(`Install the upstream code of ${id} now? It runs with admin rights.`)) return;
+      post(button, `${BASE}/update/${encodeURIComponent(id)}`, `Updating ${id}…`);
+    }));
+</script>
+</body>
+</html>
