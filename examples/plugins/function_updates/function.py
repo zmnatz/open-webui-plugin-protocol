@@ -46,6 +46,7 @@ SKIPPED = "skipped"
 ERROR = "error"
 NO_FILE = "no file"
 OWPP = "owpp"  # deployed by owpp from a pinned commit; `owpp pull` moves it
+PULLED = "pull requested"  # the instance's owpp updater accepted a pull for it
 
 
 # ---- what a function names --------------------------------------------------------------
@@ -195,6 +196,7 @@ async def check_function(function, valves, *, force: bool = False, user=None) ->
     try:
         if sources:
             # owpp built this function from a pinned commit; the bundle cannot be fetched.
+            entry["pins"] = dict(sources)
             behind = []
             for label, sha in sources.items():
                 git = label.split(" ", 1)[0]
@@ -208,7 +210,11 @@ async def check_function(function, valves, *, force: bool = False, user=None) ->
                 **entry,
                 "status": OWPP,
                 "upstream": ", ".join(behind),
-                "detail": "newer commits on the default branch: run `owpp pull` and deploy",
+                "detail": (
+                    "newer commits on the default branch: press Pull upstream"
+                    if valves.OWPP_UPDATE_URL.strip()
+                    else "newer commits on the default branch: run `owpp pull` and deploy"
+                ),
             }
 
         url = raw_url(repository)
@@ -260,6 +266,60 @@ async def install(function, content: str, user=None) -> None:
     request = SimpleNamespace(app=plugin_app())  # the update reads only request.app
     await update_function_by_id(request, function.id, form, actor, None)
     log.info("Function Updates: %s updated", function.id)
+
+
+# ---- asking the instance's owpp updater --------------------------------------------------
+
+
+async def dispatch_pull(url: str, entry: dict, valves) -> None:
+    """Asks the owpp updater for this instance to pull one function's repositories.
+
+    Only owpp can rebuild a bundle: it needs the plugin folder and its own bundler, and
+    neither is in the Open-WebUI process. So the updater runs elsewhere (a job with the
+    checkout and `owpp`), and this sends it what it needs to pull.
+    """
+    import aiohttp
+
+    try:
+        extra = json.loads(valves.OWPP_UPDATE_BODY or "{}")
+    except ValueError as e:
+        raise RuntimeError(f"OWPP_UPDATE_BODY is not JSON: {e}") from e
+    if not isinstance(extra, dict):
+        raise RuntimeError('OWPP_UPDATE_BODY must be a JSON object, such as {"ref": "main"}')
+    payload = {"function": entry["id"], "repositories": entry.get("pins") or {}, **extra}
+    headers = {"Content-Type": "application/json"}
+    token = valves.OWPP_UPDATE_TOKEN.strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    client_timeout = aiohttp.ClientTimeout(total=valves.REQUEST_TIMEOUT)
+    async with (
+        aiohttp.ClientSession(timeout=client_timeout, trust_env=True) as session,
+        session.post(url, json=payload, headers=headers) as response,
+    ):
+        if not response.ok:
+            said = (await response.text())[:200]
+            raise RuntimeError(f"the owpp updater answered HTTP {response.status}: {said}")
+
+
+async def pull(entry: dict, valves) -> dict:
+    """The entry after the owpp updater took the pull, or an error entry when it refused."""
+    if entry["status"] == UP_TO_DATE:
+        raise HTTPException(409, f"{entry['id']} is at the latest commit of every repository")
+    url = valves.OWPP_UPDATE_URL.strip()
+    if not url:
+        raise HTTPException(
+            409, f"{entry['id']} is deployed by owpp: set OWPP_UPDATE_URL to pull it"
+        )
+    try:
+        await dispatch_pull(url, entry, valves)
+    except Exception as e:
+        log.warning("Function Updates: the owpp updater refused %s: %s", entry["id"], e)
+        return {**entry, "status": ERROR, "detail": str(e)}
+    return {
+        **entry,
+        "status": PULLED,
+        "detail": "the owpp updater took it: the new commits arrive when it deploys",
+    }
 
 
 # ---- the state the page shows -----------------------------------------------------------
@@ -344,6 +404,7 @@ BADGES = {
     UPDATED: "ok",
     AVAILABLE: "new",
     OWPP: "new",
+    PULLED: "new",
     ERROR: "bad",
     SKIPPED: "off",
     NO_FILE: "off",
@@ -360,15 +421,23 @@ def render(state: dict, valves) -> str:
         return esc(url)
 
     def row(e: dict) -> str:
-        # Force update: only for a file it can fetch and a function the valves let it touch.
-        can_update = (
-            not e.get("owpp")
-            and e["status"] in (UP_TO_DATE, AVAILABLE, UPDATED, ERROR)
-            and bool(raw_url(e["repository"]))
-        )
-        button = (
-            f"<button data-id='{html.escape(e['id'])}'>Force update</button>" if can_update else ""
-        )
+        button = ""
+        if e.get("owpp"):
+            # A bundle can only be rebuilt by owpp, so the button asks the instance's updater.
+            if e["status"] == OWPP and valves.OWPP_UPDATE_URL.strip():
+                button = (
+                    f"<button data-id='{html.escape(e['id'])}' "
+                    "data-confirm='Ask the owpp updater to pull this repository now? It runs "
+                    "owpp outside Open-WebUI; the deploy follows its own review.'>"
+                    "Pull upstream</button>"
+                )
+        elif e["status"] in (UP_TO_DATE, AVAILABLE, UPDATED, ERROR) and raw_url(e["repository"]):
+            # Force update: only for a file it can fetch and a function the valves let it touch.
+            button = (
+                f"<button data-id='{html.escape(e['id'])}' "
+                "data-confirm='Install the upstream code of this function now? It runs with "
+                "admin rights.'>Force update</button>"
+            )
         repos = "<br>".join(link(r.strip()) for r in e["repository"].split(","))
         return (
             "<tr>"
@@ -389,11 +458,17 @@ def render(state: dict, valves) -> str:
     )
     checked = state.get("checked_at") or 0
     available = sum(e["status"] in (AVAILABLE, OWPP) for e in functions)
+    owpp = (
+        "owpp-deployed functions are pulled through OWPP_UPDATE_URL."
+        if valves.OWPP_UPDATE_URL.strip()
+        else "owpp-deployed functions are only reported: set OWPP_UPDATE_URL to pull them."
+    )
     values = {
         "CHECKED": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(checked))
         if checked
         else "never",
         "MODE": "installs updates" if valves.AUTO_UPDATE else "tells the admins",
+        "OWPP": owpp,
         "INTERVAL": str(valves.SYNC_INTERVAL_MINUTES),
         "COUNT": str(len(functions)),
         "AVAILABLE": str(available),
@@ -405,7 +480,9 @@ def render(state: dict, valves) -> str:
 
 
 async def _valves():
-    return await plugin_stored_valves(Event.Valves, ttl=5)
+    # Read on every request: a saved valve must reach the next check and the next page view,
+    # and plugin_stored_valves caches a read only while its ttl lasts.
+    return await plugin_stored_valves(Event.Valves)
 
 
 async def _page(user: PluginAdmin):  # admins only: it installs code that runs with admin rights
@@ -430,8 +507,10 @@ async def _force_update(function_id: str, user: PluginAdmin):
     if reason:
         raise HTTPException(409, f"{function_id} is {reason}")
     entry = await check_function(function, valves, force=True, user=user)
-    if entry is None or entry["status"] in (NO_FILE, OWPP):
+    if entry is None or entry["status"] == NO_FILE:
         raise HTTPException(409, f"{function_id} names no file to install from")
+    if entry["owpp"] and entry["status"] != ERROR:
+        entry = await pull(entry, valves)  # 409 without an updater, or when nothing is newer
     state = await read_state(PLUGIN_FUNCTION_ID)
     others = [e for e in state.get("functions") or [] if e.get("id") != function_id]
     state["functions"] = sorted([*others, entry], key=lambda e: e["id"])
@@ -485,6 +564,25 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             description=(
                 "Install an update when a check finds one. Off only tells the admins, in "
                 "their inbox and on the page."
+            ),
+        )
+        OWPP_UPDATE_URL: str = Field(
+            default="",
+            description=(
+                "URL of this instance's owpp updater, which runs `owpp pull` and its deploy. "
+                "With it, an owpp-deployed function behind its pin gets a Pull upstream "
+                "button. Empty only reports those. Never called on a schedule."
+            ),
+        )
+        OWPP_UPDATE_TOKEN: str = Field(
+            default="",
+            description="Bearer token sent to OWPP_UPDATE_URL, when it needs one.",
+        )
+        OWPP_UPDATE_BODY: str = Field(
+            default="{}",
+            description=(
+                "JSON object to add to the request OWPP_UPDATE_URL receives. GitHub's "
+                'workflow dispatch wants {"ref": "main"}.'
             ),
         )
         NOTIFY_ADMINS: bool = Field(

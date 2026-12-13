@@ -1,6 +1,7 @@
 """Function Updates on the test harness, with a stand-in git host on localhost.
 Run with `owpp test function_updates`."""
 
+import json
 import logging
 import threading
 import time
@@ -44,8 +45,16 @@ def _clean_env(monkeypatch):
 
 @pytest.fixture
 def host():
-    """A git host: `files` are served at /<name>, and /repo.git lists HEAD as state["head"]."""
-    state = {"files": {}, "head": HEAD, "requests": [], "delay": 0.0}
+    """A git host: `files` are served at /<name>, /repo.git lists HEAD as state["head"], and
+    a POST lands in state["posts"] with state["post_status"] as its answer."""
+    state = {
+        "files": {},
+        "head": HEAD,
+        "requests": [],
+        "posts": [],
+        "post_status": 200,
+        "delay": 0.0,
+    }
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -64,9 +73,23 @@ def host():
             self.reply(404, "not found")
 
         def reply(self, status: int, text: str):
-            self.send_response(status)
-            self.end_headers()
-            self.wfile.write(text.encode())
+            try:
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(text.encode())
+            except (BrokenPipeError, ConnectionResetError):  # the client gave up first
+                pass
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            state["posts"].append(
+                {
+                    "path": self.path,
+                    "headers": {k.lower(): v for k, v in self.headers.items()},
+                    "body": json.loads(self.rfile.read(length) or b"{}"),
+                }
+            )
+            self.reply(state["post_status"], "taken")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(
@@ -411,6 +434,121 @@ def test_an_owpp_function_compares_its_pin_with_the_default_branch():
     source = plugin_source(__file__.rsplit("/tests/", 1)[0]).function
     refs = f"001e# service=git-upload-pack\n0000{HEAD} HEAD\x00multi_ack\n003f{PINNED} refs/heads/main\n"
     assert source.SHA.search(refs.encode()).group(1).decode() == HEAD
+
+
+# ---- asking the instance's owpp updater -------------------------------------------------
+
+
+def saved(owui) -> dict:
+    """The state the page shows, by function id."""
+    return {e["id"]: e for e in owui.config[f"{ID}.status"]["functions"]}
+
+
+def test_an_owpp_row_offers_pull_upstream_only_with_an_updater(owui, plugin, host):
+    """An owpp-deployed function behind its pin gets a Pull upstream button when
+    OWPP_UPDATE_URL is set, and none when it is empty.
+
+    By hand: set OWPP_UPDATE_URL and press Check now. The "owpp" row gains Pull upstream.
+    """
+    owpp_function(owui, host, PINNED)
+    check(owui)
+    assert "Pull upstream" not in page(owui)
+    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook")
+    assert "Pull upstream" in page(owui)
+    assert "are pulled through OWPP_UPDATE_URL" in page(owui)
+
+
+def test_pull_upstream_posts_the_pin_to_the_updater(owui, plugin, host):
+    """Pull upstream sends the function and its pinned commits to OWPP_UPDATE_URL with the
+    token as a bearer, and the row then says the updater took it. The token stays off the page.
+
+    By hand: press Pull upstream. The page reloads with "pull requested".
+    """
+    owpp_function(owui, host, PINNED)
+    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook", OWPP_UPDATE_TOKEN="t0ken")
+    res = owui.client(owui.admin).post(f"{PAGE}/update/bundled")
+    assert res.status_code == 200, res.text
+    assert res.json()["status"] == "pull requested"
+    post = host["posts"][0]
+    assert post["path"] == "/hook"
+    assert post["headers"]["authorization"] == "Bearer t0ken"
+    assert post["body"] == {
+        "function": "bundled",
+        "repositories": {f"{host['url']}/repo.git functions": PINNED},
+    }
+    assert saved(owui)["bundled"]["status"] == "pull requested"
+    assert "t0ken" not in page(owui)
+
+
+def test_pull_upstream_needs_an_updater_and_newer_commits(owui, plugin, host):
+    """Pull upstream answers 409 without OWPP_UPDATE_URL, and when every pin is already the
+    latest commit. Neither calls anything.
+
+    By hand: the button is missing in both cases.
+    """
+    owpp_function(owui, host, PINNED)
+    check(owui)
+    client = owui.client(owui.admin)
+    assert client.post(f"{PAGE}/update/bundled").status_code == 409
+    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook")
+    host["head"] = PINNED  # the pin is the default branch's commit now
+    assert client.post(f"{PAGE}/update/bundled").status_code == 409
+    assert host["posts"] == []
+    # The row still shows the last check's state; the next check clears the button.
+    assert check(owui)["bundled"]["status"] == "up to date"
+    assert "Pull upstream" not in page(owui)
+
+
+def test_pull_upstream_refuses_blocked_functions(owui, plugin, host):
+    """A function in BLOCK_FUNCTIONS is never pulled, even with an updater set.
+
+    By hand: a blocked owpp row has no Pull upstream button.
+    """
+    owpp_function(owui, host, PINNED)
+    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook", BLOCK_FUNCTIONS="bundled")
+    assert owui.client(owui.admin).post(f"{PAGE}/update/bundled").status_code == 409
+    assert host["posts"] == [] and "Pull upstream" not in page(owui)
+
+
+def test_an_updater_that_refuses_is_a_502_and_the_row_says_error(owui, plugin, host):
+    """An updater that answers anything but 2xx puts its answer on the row and the button
+    answers 502.
+
+    By hand: point OWPP_UPDATE_URL at a URL that answers 500.
+    """
+    owpp_function(owui, host, PINNED)
+    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook")
+    host["post_status"] = 500
+    res = owui.client(owui.admin).post(f"{PAGE}/update/bundled")
+    assert res.status_code == 502
+    assert "HTTP 500" in res.json()["detail"]
+    assert saved(owui)["bundled"]["status"] == "error"
+
+
+def test_the_body_valve_adds_keys_to_the_updater_request(owui, plugin, host):
+    """OWPP_UPDATE_BODY adds its keys, so GitHub's workflow dispatch gets {"ref": "main"}. A
+    value that is not a JSON object is an error on the row.
+
+    By hand: set OWPP_UPDATE_BODY to {"ref": "main"} for a workflow_dispatch URL.
+    """
+    owpp_function(owui, host, PINNED)
+    check(owui, OWPP_UPDATE_URL=f"{host['url']}/hook", OWPP_UPDATE_BODY='{"ref": "main"}')
+    assert owui.client(owui.admin).post(f"{PAGE}/update/bundled").status_code == 200
+    assert host["posts"][0]["body"]["ref"] == "main"
+    assert host["posts"][0]["body"]["function"] == "bundled"
+    check(owui, OWPP_UPDATE_BODY="[]")
+    assert owui.client(owui.admin).post(f"{PAGE}/update/bundled").status_code == 502
+
+
+def test_a_scheduled_check_never_calls_the_updater(owui, plugin, host):
+    """A check only reads, even with AUTO_UPDATE on: the updater is called by a button. A
+    scheduled call would ask for a pull at every sync.
+
+    By hand: with AUTO_UPDATE on and OWPP_UPDATE_URL set, wait for a sync: no request arrives.
+    """
+    owpp_function(owui, host, PINNED)
+    check(owui, AUTO_UPDATE=True, OWPP_UPDATE_URL=f"{host['url']}/hook")
+    assert host["posts"] == []
 
 
 # ---- telling the admins -----------------------------------------------------------------

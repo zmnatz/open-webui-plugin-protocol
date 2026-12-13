@@ -37,7 +37,7 @@
     <div>
       <h1>Function Updates</h1>
       <div class="sub">__COUNT__ function(s) name a git repository, __AVAILABLE__ with an update. Last check: __CHECKED__.</div>
-      <div class="sub">It checks every __INTERVAL__ minute(s) and __MODE__.</div>
+      <div class="sub">It checks every __INTERVAL__ minute(s) and __MODE__. __OWPP__</div>
     </div>
     <button id="check">Check now</button>
   </div>
@@ -71,7 +71,7 @@
   document.querySelectorAll("button[data-id]").forEach((button) =>
     button.addEventListener("click", () => {
       const id = button.dataset.id;
-      if (!confirm(`Install the upstream code of ${id} now? It runs with admin rights.`)) return;
+      if (!confirm(button.dataset.confirm)) return;
       post(button, `${BASE}/update/${encodeURIComponent(id)}`, `Updating ${id}…`);
     }));
 </script>
