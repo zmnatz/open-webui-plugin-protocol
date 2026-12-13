@@ -21,6 +21,7 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 | [`identity`](#identity) | the bundle's kind and id as constants |
 | [`managed`](#managed) | the keep/add/replace/remove decision for a managed collection |
 | [`json_fetch`](#json_fetch) | read a JSON document over HTTP |
+| [`origin`](#origin) | the digest of a plugin folder |
 | [`core`](#core) | app, is-enabled, stored valves, environment templates |
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
 | [`jobs`](#jobs) | background and repeating jobs, one worker per period by default |
@@ -73,6 +74,12 @@ With no `owned` id the plan is a no-op: it keeps every existing entry and adds n
 
 - `await plugin_fetch_json(url, key=None, timeout=15, trust_env=True)`: returns the JSON document at `url`. It sends `Authorization: Bearer <key>` only when `key` is set, and applies `timeout` seconds to the session. `trust_env` lets the container's proxy environment variables apply.
 - A non-ok answer is logged with its status, and raises `RuntimeError` with the status and the start of the body. Read and parse the document only after it returns, so a refused or failed request writes nothing.
+
+## origin
+
+- `plugin_folder_digest(folder, names=None)`: returns the sha256 of the files in a plugin folder. It reads the path and content of each file. It does not read `tests/` or cache files. `names` limits it to those files.
+- `owpp deploy` records this digest in the function's `meta.origin`, with the folder's repository and path. A plugin can compare it with the folder that the repository holds now.
+- `owpp deploy` records no origin for a folder with uncommitted changes, or without an `origin` git remote.
 
 ## core
 

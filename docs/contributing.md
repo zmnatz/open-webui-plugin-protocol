@@ -130,6 +130,8 @@ The repository follows [gitflow](https://nvie.com/posts/a-successful-git-branchi
 
 ## Releasing
 
+Bump the package version, date the changelog, and bump an unreleased plugin only during a release.
+
 You start a release from the Actions tab. After you merge its pull request, workflows do the rest. Shared workflows in [zmnatz/github-workflows](https://github.com/zmnatz/github-workflows) do the branches, the tag and the merge-back. This repository's `release.yml`, `tag.yml` and `merge-back.yml` call them with its own commands. Publishing on the tag belongs to this repository.
 
 Those three workflows need a `RELEASE_TOKEN` Actions secret, and fail at once without it. It is a fine-grained token (or a GitHub App's) for this repository, with **Contents** and **Pull requests: read and write** ([the token](https://github.com/zmnatz/github-workflows#the-token)). GitHub starts no workflows for what a workflow's own token does. So with that token, the release pull request would get no checks, and the tag would release nothing. When the token expires, renew it and update the secret.

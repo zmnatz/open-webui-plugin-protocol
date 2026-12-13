@@ -70,7 +70,7 @@ The deploy reads the instance and the credentials from the environment: [`OPEN_W
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: zmnatz/open-webui-plugin-protocol@v0.11.2
+- uses: zmnatz/open-webui-plugin-protocol@v0.11.3
   with:
     url: https://chat.example.com
     api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
@@ -104,9 +104,10 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 [`examples/plugins/`](examples/plugins). The ones written here:
 
 - `excalidraw` (filter + tool + page)
+- `function_updates` (scheduled event + admin page that checks git-backed functions for updates; **dangerous in production**, read [its warning](examples/plugins/function_updates/README.md) first)
+- `litellm_model_sync` (scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway)
 - `mcpo_sync` (scheduled event)
 - `stale_data` (admin dashboard)
-- `litellm_model_sync` (scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway)
 
 The ones sourced from upstream (adapted or taken whole from another repository, and credited in each plugin's README and in [NOTICE.md](NOTICE.md)):
 
@@ -118,7 +119,7 @@ The ones sourced from upstream (adapted or taken whole from another repository, 
 
 ## Status
 
-0.11.2, written against the one Open-WebUI version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
+0.11.3, written against the one Open-WebUI version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
 
 ## Development
 
