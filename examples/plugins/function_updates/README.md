@@ -9,7 +9,7 @@
 > - **Keep `AUTO_UPDATE` off.** With it on, a single-file function is replaced with no review.
 > - **There is no test step.** A bad update can break chats for every user. To go back, use the function's version history in Open-WebUI.
 > - **An update replaces your local edits** to the function.
-> - **It installs `owpp` from PyPI** through `requirements`. If that install fails, Open-WebUI can fail to load this function.
+> - **The first Update installs `owpp` from PyPI** into Open-WebUI's Python environment.
 >
 > For production, deploy from a repository that you control, with review and tests. Use `ALLOW_FUNCTIONS` to limit what this function can touch.
 
@@ -19,7 +19,7 @@ It shows three patterns together:
 
 - **Scheduled sync (`PluginScheduledSync`)**: runs at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 360, on one worker; `0` checks only on lifecycle events). The interval default comes from `FUNCTION_UPDATES_MINUTES` in the Open-WebUI container's environment (`jobs:` in `plugin.yaml`).
 - **Admin-only routes (`include: [routes]`)**: mounts `templates/index.html` and its action endpoints with `plugin_mount(..., access="admin")` and `user: PluginAdmin`. A signed-out request is redirected to `/auth` (or answered `401` on API calls), a signed-in user who is not an admin gets `403`, and disabling the function answers `404`.
-- **`owpp` as a requirement (`requirements:`)**: Open-WebUI installs `owpp` when it loads the function, so the function can bundle a plugin as `owpp deploy` does.
+- **`owpp` installed on demand**: the first **Update** installs `owpp`, so the function can bundle a plugin as `owpp deploy` does. A check does not need it.
 
 ## Which functions it checks
 
@@ -60,7 +60,7 @@ The limits are:
 2. A function that an older `owpp` deployed has no origin. Deploy it again.
 3. The comparison is with the default branch. If you deployed from another branch, **Update** replaces that code.
 4. A private repository needs `REPO_TOKEN`, and only GitHub accepts it.
-5. The Open-WebUI container needs access to PyPI to install `owpp`, and to the repository host.
+5. The Open-WebUI container needs access to the repository host, and to PyPI for the first **Update**.
 6. With `OFFLINE_MODE=true`, or `ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS=false`, Open-WebUI does not install `owpp`. **Update** then fails, and the checks still work.
 
 Valves: `PAGE_PATH` (default `/function-updates`), `REPO_KEYS` (default `git_url, repository, source_url`), `ALLOW_FUNCTIONS`, `BLOCK_FUNCTIONS`, `AUTO_UPDATE` (default `false`), `REPO_TOKEN` (default empty), `NOTIFY_ADMINS` (default `true`), `REQUEST_TIMEOUT` (default `15`), `SYNC_INTERVAL_MINUTES` (default `360`, or `FUNCTION_UPDATES_MINUTES`).

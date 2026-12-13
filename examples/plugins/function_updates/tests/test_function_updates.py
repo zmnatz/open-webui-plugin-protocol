@@ -474,6 +474,16 @@ def digest_of(owui, files: dict, tmp_path) -> str:
     return plugin_folder_digest(folder)
 
 
+@pytest.fixture(autouse=True)
+def installs(owui, monkeypatch):
+    """What Open-WebUI is asked to pip install; owpp is already here, so nothing is."""
+    from open_webui.utils import plugin as utils
+
+    asked: list[str] = []
+    monkeypatch.setattr(utils, "install_frontmatter_requirements", asked.append)
+    return asked
+
+
 def deployed(owui, host, tmp_path, files: dict, sources: dict | None = None) -> None:
     """The function as `owpp deploy` leaves it: with the folder it came from in meta.origin."""
     from open_webui.models.functions import Functions
@@ -609,6 +619,21 @@ def test_update_without_owpp_installed_says_why(owui, plugin, host, tmp_path, mo
     res = owui.client(owui.admin).post(f"{PAGE}/update/bundled")
     assert res.status_code == 502
     assert "OFFLINE_MODE" in res.json()["detail"]
+
+
+def test_owpp_is_installed_at_the_first_update_and_not_before(
+    owui, plugin, host, tmp_path, installs
+):
+    """Loading the function and checking install nothing. Update installs owpp first.
+
+    By hand: on a new instance, press Check now, then Update: the log shows the install.
+    """
+    deployed(owui, host, tmp_path, plugin_files("1.0.0"))
+    host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("1.1.0"))
+    check(owui)
+    assert not any(installs)  # Open-WebUI itself passes "" for a header with none
+    assert owui.client(owui.admin).post(f"{PAGE}/update/bundled").status_code == 200
+    assert [r for r in installs if r] == ["owpp>=0.11.2"]
 
 
 def test_the_token_goes_only_to_github():
