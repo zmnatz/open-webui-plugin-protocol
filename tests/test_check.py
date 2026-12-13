@@ -285,6 +285,24 @@ class TestToolSandbox:
     def test_the_runtime_in_a_tool_loads_in_the_sandbox(self, tmp_path):
         assert self.notes(self.plugin(tmp_path)) == []
 
+    def test_a_tool_with_a_stub_is_judged_by_its_stub(self, tmp_path):
+        """`sandbox: auto` installs the real tool only while the sandbox is off, so the real tool
+        is not noted, and the stub, which runs in the sandbox, is a part of its own."""
+        write_tree(
+            tmp_path / "p",
+            {
+                "plugin.yaml": 'protocol: "0.10"\nfunction: {title: T}\n'
+                "tool: {id: ptool, title: T, sandbox: auto, include: [chat_data]}\n",
+                "function.py": "from owpp.lib import PluginToolCalls\n\n\n"
+                "class Filter(PluginToolCalls):\n    pass\n",
+                "tool.py": 'class Tools:\n    async def go(self) -> str:\n        """Go."""\n        return "x"\n',
+                "CHANGELOG.md": "# Changelog\n",
+            },
+        )
+        (fn,) = load_function_files(tmp_path)
+        assert [name for name, _ in bundle_parts(fn)] == ["p", "tool ptool", "tool ptool (stub)"]
+        assert self.notes(list(check_plugins(tmp_path))) == []
+
 
 class TestWhatOpenWebUIRenamed:
     """The check resolves the plugin's `open_webui` imports against the index of the pinned

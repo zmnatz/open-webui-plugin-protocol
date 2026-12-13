@@ -23,7 +23,7 @@ except ImportError:
     _types = None
 
 _plog = _logging.getLogger(__name__ + ".plugin") if _logging else None
-# {"tools": [{id, name, access, self, valves, content}], "skills": [{id, name, description, access, files: [{path, content, encoding?}]}]}
+# {"tools": [{id, name, access, self, valves, content, stub?}], "skills": [{id, name, description, access, files: [{path, content, encoding?}]}]}
 __PLUGIN_DATA__ = '{"tools": [], "skills": []}'  # for imports; the bundler drops it
 _PLUGIN = _json.loads(__PLUGIN_DATA__)
 _PLUGIN_TAG = "plugin:"  # skills carry plugin:<function id> in their tags
@@ -157,6 +157,15 @@ async def _plugin_apply_valves(item: dict, overrides: dict) -> None:
     _plog.info("plugin: set valves %s on tool %r", sorted(wanted), item["id"])
 
 
+async def _plugin_sandbox_on() -> bool:
+    """Whether Open-WebUI runs workspace tools in its tool sandbox now."""
+    try:
+        from open_webui.utils.plugin import get_tool_sandbox_engine
+    except ImportError:  # an Open-WebUI without the tool sandbox
+        return False
+    return await get_tool_sandbox_engine() is not None
+
+
 async def _plugin_install_tools(function, overrides: dict) -> None:
     if not _PLUGIN["tools"]:
         return
@@ -185,6 +194,9 @@ async def _plugin_install_tools(function, overrides: dict) -> None:
     claimed = owned | (set(wanted) - (set(found) - owned))
     decision = managed_plan(list(found), wanted, claimed)
 
+    # A tool with a stub (`sandbox: auto`) is the stub while Open-WebUI runs workspace tools in
+    # its tool sandbox, and the real tool while it does not.
+    stub_wanted = any(i.get("stub") for i in _PLUGIN["tools"]) and await _plugin_sandbox_on()
     for item in _PLUGIN["tools"]:
         tool = found.get(item["id"])
         if tool is not None and item["id"] not in owned:
@@ -196,7 +208,10 @@ async def _plugin_install_tools(function, overrides: dict) -> None:
             continue
         if item["id"] not in decision.add and item["id"] not in decision.replace:
             continue
-        content = rewrite(function.content if item["self"] else item["content"])
+        source = function.content if item["self"] else item["content"]
+        if item.get("stub") and stub_wanted:
+            source = item["stub"]
+        content = rewrite(source)
         if tool is not None:
             await _plugin_repair_public("tool", item, getattr(tool, "access_grants", None))
             if tool.content == content:

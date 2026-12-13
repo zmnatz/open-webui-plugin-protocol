@@ -1,10 +1,13 @@
-"""The Excalidraw tool and the plugin runtime that installs it, on the test harness. The installed
-tool is a stub of tool.py that only answers that each call is recorded; the function makes the
-calls (test_excalidraw_calls.py).
+"""The Excalidraw tool and the plugin runtime that installs it, on the test harness. With
+Open-WebUI's tool sandbox off, the installed tool is the real tool.py. With it on, the tool is a
+stub of tool.py that only answers that each call is recorded, and the function makes the calls
+(test_excalidraw_calls.py).
 
 Run with `owpp test excalidraw`. The `owui` and `plugin` fixtures come with owpp
 (docs/testing.md): `plugin` is this folder, bundled as the deploy would and loaded.
 """
+
+import json
 
 import pytest
 
@@ -17,7 +20,7 @@ RECORDED = recorded_answer("excalidraw")
 
 
 @pytest.fixture
-def tool(owui, plugin):
+def tool(owui, plugin, sandbox):
     return owui.tool("excalidraw")
 
 
@@ -105,10 +108,11 @@ def test_the_tool_goes_with_the_function_and_comes_back_with_it(owui, plugin):
     assert "excalidraw" not in owui.tools
 
 
+@pytest.mark.parametrize("sandbox", [True], indirect=True, ids=["sandbox on"])
 def test_every_method_only_answers_that_the_call_is_recorded(owui, tool, ada):
-    """Each method of the installed stub answers the same and changes nothing. The stub loads in
-    Open-WebUI's tool sandbox, which cannot reach the chat, so the function makes the call before
-    the model reads the result.
+    """With the tool sandbox on, each method of the installed stub answers the same and changes
+    nothing. The stub loads in Open-WebUI's tool sandbox, which cannot reach the chat, so the
+    function makes the call before the model reads the result.
 
     By hand: with ENABLE_TOOL_SANDBOX=true, deploy the plugin: Workspace > Tools lists
     Excalidraw, and a chat with it can draw.
@@ -124,6 +128,26 @@ def test_every_method_only_answers_that_the_call_is_recorded(owui, tool, ada):
     for method, args in calls.items():
         assert tool.call(method, chat_id=chat, user=ada, **args) == RECORDED, method
     assert "excalidraw" not in owui.chat(chat).meta
+
+
+def test_the_tool_follows_the_sandbox_setting_at_the_next_sync(owui, plugin, ada):
+    """An admin turns the tool sandbox on and the next sync installs the stub; off, and it
+    installs the real tool again.
+
+    By hand: turn Tool Sandbox on in Admin Settings > Features, then send a chat message: the
+    tool still works, and Workspace > Tools shows the stub's code. Turn it off and send another
+    message: the tool shows the full code again.
+    """
+    chat = owui.add_chat(ada)
+    real = owui.tools["excalidraw"].content
+    owui.config["tools.sandbox.enable"] = True
+    owui.run(plugin.module._plugin_sync("excalidraw"))
+    assert owui.tools["excalidraw"].content != real
+    assert owui.tool("excalidraw").call("read_excalidraw", chat_id=chat, user=ada) == RECORDED
+    owui.config["tools.sandbox.enable"] = False
+    owui.run(plugin.module._plugin_sync("excalidraw"))
+    assert owui.tools["excalidraw"].content == real
+    assert json.loads(owui.tool("excalidraw").call("read_excalidraw", chat_id=chat, user=ada))
 
 
 def test_every_method_the_model_sees_explains_the_element_format(tool):

@@ -26,7 +26,7 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 | [`jobs`](#jobs) | background and repeating jobs, one worker per period |
 | [`chat_data`](#chat_data) | JSON values saved with a chat |
 | [`pubsub`](#pubsub) | tell open pages and streams that something changed, across workers with Redis |
-| [`tool_calls`](#tool_calls) | the calls of a `sandbox: true` tool, made by the function |
+| [`tool_calls`](#tool_calls) | the calls of a `sandbox: true` or `sandbox: auto` tool, made by the function |
 | [`events`](#events) | `@on("event.name")` handlers instead of an `event()` full of `if` checks |
 | [`static`](#static) | files from `static/`, served as they are |
 | [`templates`](#templates) | files from `templates/`, embedded and rendered by the function, never served |
@@ -357,7 +357,7 @@ async def events(chat_id: str):
 
 ## tool_calls
 
-This library makes the calls of a [`sandbox: true` tool](plugin-format.md#tools-in-the-tool-sandbox). `sandbox: true` turns it on. It pulls in `chat_data`.
+This library makes the calls of a [`sandbox: true` or `sandbox: auto` tool](plugin-format.md#tools-in-the-tool-sandbox). Either key turns it on. It pulls in `chat_data`.
 
 The installed tool is a stub. Each of its methods answers that the call is recorded. The function then makes the call with the real `tool.py`, in the server process:
 
@@ -388,6 +388,7 @@ These limits apply:
 - **No HTML results.** Open-WebUI makes an embed from a tool's `HTMLResponse` before the `request` hook runs. The stub's answer gives no embed, and the library keeps only the text.
 - **A guided regeneration does not make a stopped call.** Open-WebUI puts the earlier reply after the last user message, then the new instruction after it. A call in that reply is a call of an earlier reply, so the model reads that it was not applied.
 - **During the reply**, the tool-call display shows the stub's answer until the outlet saves the real result. After Stop, it keeps showing it.
+- **No calls from `run_program`.** A program of Programmatic Tool Calling calls the stub inside the sandbox. The function sees only the result of `run_program`, so it does not make those calls, and the program reads the stub's answer. A tool that must work there needs [`sandbox: auto`](plugin-format.md#sandbox-auto) with the sandbox off.
 
 Test a plugin with a `sandbox: true` tool with [`Talk`](testing/harness.md#a-chat-that-calls-a-tool).
 
