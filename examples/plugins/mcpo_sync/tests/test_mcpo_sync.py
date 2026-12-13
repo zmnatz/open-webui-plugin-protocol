@@ -39,7 +39,8 @@ def mcpo():
             pass
 
         def do_GET(self):
-            state["requests"] += 1
+            # "requests" counts the server list, not the specs Open-WebUI reads afterwards.
+            state["requests"] += self.path == "/openapi.json"
             if self.headers.get("Authorization") != "Bearer mcpo-key":
                 self.send_response(401)
                 self.end_headers()
@@ -47,7 +48,8 @@ def mcpo():
                 return
             routes = [] if state["requests"] <= state["empty_first"] else state["routes"]
             links = "\n".join(f"- [{r}](/{r}/docs)" for r in routes)
-            body = json.dumps({"info": {"title": "mcpo", "description": f"Servers:\n{links}"}})
+            info = {"title": "mcpo", "description": f"Servers:\n{links}"}
+            body = json.dumps({"info": info, "paths": {}})
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -197,6 +199,87 @@ def test_with_no_retry_an_empty_list_is_asked_once(owui, plugin, mcpo):
     mcpo["empty_first"] = 1
     configure(owui, mcpo, EMPTY_RETRY_SECONDS=0)
     assert mcpo["requests"] == 1 and synced(owui) == {}
+
+
+def listed(owui):
+    return sorted(s["id"] for s in owui.app.state.TOOL_SERVERS)
+
+
+class FakeRedis:
+    def __init__(self):
+        self.data = {}
+
+    async def set(self, key, value, **kwargs):
+        self.data[key] = value
+        return True
+
+    async def get(self, key):
+        return self.data.get(key)
+
+    async def delete(self, *keys):
+        for key in keys:
+            self.data.pop(key, None)
+
+
+def test_a_sync_rebuilds_the_tool_list(owui, plugin, mcpo):
+    """After a sync, Open-WebUI's cached tool list has the servers that mcpo serves now, without
+    a save of the Connectors page.
+
+    By hand: add a server to mcpo, restart mcpo and save the valves. The new server is in the
+    chat's Tools menu.
+    """
+    mcpo["routes"] = ["time"]
+    configure(owui, mcpo)
+    assert listed(owui) == ["mcpo-time"]
+    mcpo["routes"] = ["time", "other"]
+    owui.startup()
+    assert listed(owui) == ["mcpo-other", "mcpo-time"]
+
+
+def test_a_sync_rewrites_the_tool_list_that_replicas_share(owui, plugin, mcpo, monkeypatch):
+    """With Redis, a sync writes the rebuilt tool list to the key that every replica reads.
+
+    By hand: with two replicas and Redis, add a server to mcpo and save the valves. Each replica
+    lists the new server.
+    """
+    redis = FakeRedis()
+    monkeypatch.setattr(owui.app.state, "redis", redis, raising=False)
+    configure(owui, mcpo)
+    (value,) = [v for k, v in redis.data.items() if k.endswith(":tool_servers")]
+    assert sorted(s["id"] for s in json.loads(value)) == ["mcpo-other", "mcpo-time"]
+
+
+def test_every_replica_syncs_when_the_connections_are_not_persistent(plugin, monkeypatch):
+    """With ENABLE_PERSISTENT_CONFIG=false the connections are in each process's memory, so each
+    replica runs the scheduled sync. Otherwise one replica does.
+
+    By hand: run two replicas with ENABLE_PERSISTENT_CONFIG=false and add a server to mcpo. After
+    one sync interval, each replica lists it.
+    """
+    from open_webui.models.config import Config
+
+    assert plugin.instance.every_replica() is False
+    monkeypatch.setattr(Config, "PERSISTENT_ENABLED", False)
+    assert plugin.instance.every_replica() is True
+
+
+def test_name_suffix_sets_or_removes_the_text_after_each_name(owui, plugin, mcpo):
+    """NAME_SUFFIX is the text after each server name, "(mcpo)" by default. Saving it renames the
+    servers already synced, and an empty value leaves the bare server name. A name from
+    config.yaml gets no suffix.
+
+    By hand: clear NAME_SUFFIX and save. The Tools menu shows "other" in place of "other (mcpo)".
+    """
+
+    def names():
+        return {s["id"]: synced(owui)[s["id"]]["info"]["name"] for s in owui.app.state.TOOL_SERVERS}
+
+    configure(owui, mcpo)
+    assert names() == {"mcpo-time": "Clock", "mcpo-other": "other (mcpo)"}
+    configure(owui, mcpo, NAME_SUFFIX="")
+    assert names() == {"mcpo-time": "Clock", "mcpo-other": "other"}
+    configure(owui, mcpo, NAME_SUFFIX="[home]")
+    assert names() == {"mcpo-time": "Clock", "mcpo-other": "other [home]"}
 
 
 # ---- what it writes -------------------------------------------------------------------

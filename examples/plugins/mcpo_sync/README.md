@@ -8,7 +8,9 @@ Per-server overrides ship in `config.yaml`, read with `plugin_config()` (the `co
 
 Two settings can come from the Open-WebUI container's environment, written as templates in the files: `MCPO_SYNC_MINUTES` (the interval valve's default, `jobs:` in `plugin.yaml`, default 60) and `MCPO_SERVERS_ENABLED` (`enable:` in `config.yaml`, default `true`). They are read when the plugin loads inside the container, never when it is deployed. `owpp check mcpo_sync` lists them.
 
-Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses the container's `MCPO_API_KEY` environment variable), `INCLUDE_SERVERS`, `EXCLUDE_SERVERS`, `PUBLIC_READ`, `ALLOW_PUBLIC_SERVERS`, `DENY_PUBLIC_SERVERS`, `PRUNE_MANAGED`, `REQUEST_TIMEOUT`, `EMPTY_RETRY_SECONDS`, `SYNC_INTERVAL_MINUTES`.
+Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses the container's `MCPO_API_KEY` environment variable), `INCLUDE_SERVERS`, `EXCLUDE_SERVERS`, `NAME_SUFFIX`, `PUBLIC_READ`, `ALLOW_PUBLIC_SERVERS`, `DENY_PUBLIC_SERVERS`, `PRUNE_MANAGED`, `REQUEST_TIMEOUT`, `EMPTY_RETRY_SECONDS`, `SYNC_INTERVAL_MINUTES`.
+
+**Names.** The tool list shows each server as `<server> (mcpo)`. `NAME_SUFFIX` sets the text after the name, and an empty value adds none. A `name` in `config.yaml` is used as it is. A change applies to all synced servers at the next sync.
 
 **Who may use a server.** Open-WebUI 0.14.0 keeps a connection with no grants admin-only. With `PUBLIC_READ` on (the default), each synced server gets a public read grant, so users who are not admins can use it. Two valves narrow this, as `ALLOW_MODELS` and `DENY_MODELS` do in [LiteLLM Model Sync](../litellm_model_sync/README.md#allow-and-deny-lists):
 
@@ -16,6 +18,14 @@ Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses
 - `ALLOW_PUBLIC_SERVERS` keeps each server that it does not match admin-only. An empty value matches all.
 
 Each valve is one regular expression, searched for anywhere in the mcpo server name, ignoring case, such as `filesystem|^test-`. An `access_grants` entry in `config.yaml` replaces the valves for that server or for all. The grants apply when a server is first synced. After that, the sync keeps the grants that an admin set in Connectors, even an empty list.
+
+**The tool list.** After it writes the connections, the sync rebuilds the tool list that Open-WebUI caches. You do not have to save the Connectors page.
+
+**More than one worker or replica** needs Redis, so that each one reads the same tool list. With `ENABLE_PERSISTENT_CONFIG=false`, each replica keeps its own connections in memory and runs its own sync, and these limits apply:
+
+- A new or removed server reaches all replicas within one sync interval.
+- If you enable the function after startup, restart the other replicas.
+- Set grants with the valves or `config.yaml`. A grant set in Connectors stays on one replica, until it restarts.
 
 **Moving from another sync.** Entries an earlier sync wrote carry its marker, not this function's id, so they are never pruned (only one whose id collides with a synced server is replaced). Name that marker in `plugin.yaml` and deploy, and they are treated as this function's own from the next sync on:
 

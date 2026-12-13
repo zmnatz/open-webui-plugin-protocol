@@ -3,7 +3,7 @@ enable: ${MCPO_SERVERS_ENABLED:-true}   # whether synced servers start enabled; 
 # access_grants: [...]  # optional: grants for every server, in place of the PUBLIC_READ valves; [] is admin-only
 servers:                # overrides per mcpo server name
   time:
-    name: Clock         # shown in the tool list (default "<server> (mcpo)")
+    name: Clock         # shown in the tool list (default "<server>" plus NAME_SUFFIX)
     description: The current time and time zone conversions.
   filesystem:
     enable: false       # keep it listed, switched off
