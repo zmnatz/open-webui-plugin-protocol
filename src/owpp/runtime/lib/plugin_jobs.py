@@ -145,10 +145,13 @@ def plugin_spawn(name: str, factory, on_skip=None):
     return task
 
 
-def plugin_every(name: str, seconds: float, factory, first_after: float = None):
+def plugin_every(
+    name: str, seconds: float, factory, first_after: float = None, every_replica: bool = False
+):
     """Run `factory()` every `seconds`, on one worker per period (a claim, so extra
     workers and replicas skip), until the function is disabled or deleted (checked
-    each period; a later load or enable starts it again). Calling it again with the
+    each period; a later load or enable starts it again). `every_replica` leaves out
+    the claim, so each process that has this loop runs the job. Calling it again with the
     same name replaces the earlier loop, so re-running it on every load is safe.
     The claim lasts at least a second (Redis expiry is whole seconds), so a period
     shorter than that still runs at most once a second. Needs a running event
@@ -167,7 +170,7 @@ def plugin_every(name: str, seconds: float, factory, first_after: float = None):
     async def repeat():
         await _asyncio.sleep(seconds if first_after is None else first_after)
         while await plugin_is_active():
-            if await plugin_claim(f"every:{name}", seconds * 0.9):
+            if every_replica or await plugin_claim(f"every:{name}", seconds * 0.9):
                 await _jobs_run(name, factory)
             await _asyncio.sleep(seconds)
 
@@ -211,6 +214,11 @@ class PluginScheduledSync(PluginEvents):
         super().__init_subclass__(**kwargs)
         cls.Valves = _sync_valves(getattr(cls, "Valves", None))
 
+    def every_replica(self) -> bool:
+        """Override to return True when `sync()` writes to the memory of its own process, so
+        that each replica must run it on the interval."""
+        return False
+
     @on("system.startup.completed", "function.enabling", "function.valves_updated", own=True)
     async def _sync_on_lifecycle(self):
         """Open-WebUI started, or this function was enabled or had its valves saved."""
@@ -220,7 +228,9 @@ class PluginScheduledSync(PluginEvents):
     def _schedule(self):
         minutes = int(self.valves.SYNC_INTERVAL_MINUTES or 0)
         if minutes > 0:
-            plugin_every("sync", minutes * 60, self._scheduled)  # replaces an earlier loop
+            plugin_every(  # replaces an earlier loop
+                "sync", minutes * 60, self._scheduled, every_replica=self.every_replica()
+            )
         else:
             plugin_stop_jobs()
 

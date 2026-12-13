@@ -344,9 +344,7 @@ class JobsLib(unittest.TestCase):
     def test_scheduled_sync_mixin_syncs_on_lifecycle_events(self):
         calls, spawned = [], []
         lib = self.lib
-        lib.plugin_every = lambda name, seconds, factory, first_after=None: spawned.append(
-            (name, seconds)
-        )
+        lib.plugin_every = lambda name, seconds, factory, **kwargs: spawned.append((name, seconds))
         lib.plugin_stop_jobs = lambda: spawned.append("stopped")
 
         class Ev(lib.PluginScheduledSync):

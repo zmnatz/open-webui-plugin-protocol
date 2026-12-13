@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import re
+from types import SimpleNamespace
 from urllib.parse import quote
 
 from pydantic import BaseModel, Field
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 from owpp.lib import (
     PluginScheduledSync,
     managed_plan,
+    plugin_app,
     plugin_config,
     plugin_fetch_json,
     plugin_sync_markers,
@@ -88,6 +90,12 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 "valves change. The default comes from MCPO_SYNC_MINUTES."
             ),
         )
+
+    def every_replica(self) -> bool:
+        from open_webui.models.config import Config
+
+        # Config that is not persistent is in each process's memory, so each must sync.
+        return not Config.persistent_enabled_for("tool_server.connections")
 
     async def sync(self):
         if not self.owner:  # a missing marker would match, and prune, every hand-made entry
@@ -242,4 +250,12 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                     connection.setdefault("config", {})["access_grants"] = admin_grants[id_]
                 written.append(connection)
         await Config.upsert({"tool_server.connections": kept + written})
+        await self.refresh_tool_list()
         log.info("mcpo Sync: %d server(s) synced", len(written))
+
+    async def refresh_tool_list(self):
+        """Rebuild the tool list that Open-WebUI caches, in Redis too, as the admin's save does."""
+        from open_webui.utils.tools import set_tool_servers
+
+        # It reads only request.app. Open-WebUI itself passes a stand-in request at startup.
+        await set_tool_servers(SimpleNamespace(app=plugin_app()))

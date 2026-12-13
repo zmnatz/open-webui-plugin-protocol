@@ -17,6 +17,14 @@ Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses
 
 Each valve is one regular expression, searched for anywhere in the mcpo server name, ignoring case, such as `filesystem|^test-`. An `access_grants` entry in `config.yaml` replaces the valves for that server or for all. The grants apply when a server is first synced. After that, the sync keeps the grants that an admin set in Connectors, even an empty list.
 
+**The tool list.** After it writes the connections, the sync rebuilds the tool list that Open-WebUI caches. You do not have to save the Connectors page.
+
+**More than one worker or replica** needs Redis, so that each one reads the same tool list. With `ENABLE_PERSISTENT_CONFIG=false`, each replica keeps its own connections in memory and runs its own sync, and these limits apply:
+
+- A new or removed server reaches all replicas within one sync interval.
+- If you enable the function after startup, restart the other replicas.
+- Set grants with the valves or `config.yaml`. A grant set in Connectors stays on one replica, until it restarts.
+
 **Moving from another sync.** Entries an earlier sync wrote carry its marker, not this function's id, so they are never pruned (only one whose id collides with a synced server is replaced). Name that marker in `plugin.yaml` and deploy, and they are treated as this function's own from the next sync on:
 
 ```yaml

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import types
 
@@ -196,3 +197,28 @@ class TestAdoptMarkers:
         write_plugin(folder, {"plugin.yaml": manifest, "function.py": SIMPLE})
         with pytest.raises(OwppError, match="must be a list of markers"):
             load_function_files(tmp_path)
+
+
+@pytest.mark.parametrize(("every_replica", "runs"), [(False, False), (True, True)])
+def test_a_replica_without_the_claim_runs_only_an_every_replica_job(tmp_path, every_replica, runs):
+    library = load(tmp_path, SIMPLE)
+    ran = []
+
+    async def another_replica_has_it(*args):
+        return False
+
+    async def active(*args):
+        return True
+
+    async def job():
+        ran.append(True)
+
+    async def main():
+        library["plugin_every"]("t", 60, job, first_after=0, every_replica=every_replica)
+        await asyncio.sleep(0.05)
+        library["plugin_stop_jobs"]()
+
+    library["plugin_claim"] = another_replica_has_it
+    library["plugin_is_active"] = active
+    asyncio.run(main())
+    assert bool(ran) is runs

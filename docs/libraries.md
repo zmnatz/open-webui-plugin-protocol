@@ -23,7 +23,7 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 | [`json_fetch`](#json_fetch) | read a JSON document over HTTP |
 | [`core`](#core) | app, is-enabled, stored valves, environment templates |
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
-| [`jobs`](#jobs) | background and repeating jobs, one worker per period |
+| [`jobs`](#jobs) | background and repeating jobs, one worker per period by default |
 | [`chat_data`](#chat_data) | JSON values saved with a chat |
 | [`pubsub`](#pubsub) | tell open pages and streams that something changed, across workers with Redis |
 | [`tool_calls`](#tool_calls) | the calls of a `sandbox: true` or `sandbox: auto` tool, made by the function |
@@ -245,7 +245,7 @@ We will review this if Open-WebUI gives artifacts a way to get a scoped credenti
 - `await plugin_claim(key, ttl_seconds) -> bool`: returns true to exactly one caller across all workers during the ttl. It uses Redis `SET NX EX` through `app.state.redis` when present, else a map in the process. The ttl is at least 1 second, and also works as a cooldown.
 - `await plugin_unclaim(key)`: cancels a claim whose work never ran.
 - `plugin_spawn(name, factory, on_skip=None)`: runs an async `factory()` in the background. Each process runs one job at a time per function. If a job is already running, it skips the new one and calls `on_skip`.
-- `plugin_every(name, seconds, factory, first_after=None)`: repeats a job on one worker per period (a claim). It stops when the function is disabled or deleted, which it checks each period. A second call with the same name **replaces** the earlier loop, so you can call it on every load. It needs a running event loop.
+- `plugin_every(name, seconds, factory, first_after=None, every_replica=False)`: repeats a job on one worker per period (a claim). With `every_replica=True`, each process that has the loop runs the job. It stops when the function is disabled or deleted, which it checks each period. A second call with the same name **replaces** the earlier loop, so you can call it on every load. It needs a running event loop.
 - `plugin_stop_jobs()`: cancels this function's repeating jobs.
 - `class PluginScheduledSync`: a base class for an Event function that repeats one job, `class Event(PluginScheduledSync)`. See [scheduled sync](#scheduled-sync).
 - `plugin_sync_markers() -> set[str]`: returns the `managed_by` markers that a sync treats as its own when it replaces and prunes. These are the function id, plus the [`jobs: adopt_markers`](plugin-format.md#jobs) of `plugin.yaml`. The set is empty when the function id is unknown, so that nothing matches by accident. Mark what you write with the function id, and use this set to test ownership.
@@ -263,6 +263,17 @@ The class adds the `SYNC_INTERVAL_MINUTES` (int) valve to your `Valves`. To show
 It also defines `owner`: the marker this sync writes on every entry it manages, and the only thing it prunes (`plugin_sync_markers()` covers it plus any [`jobs: adopt_markers`](plugin-format.md#jobs)). It is the function id, or `None` outside Open-WebUI; a sync that writes a marker stops rather than match entries with no marker. Override it to mark entries with something other than the function id.
 
 To stop a sync, disable the function.
+
+**Every replica.** Override `every_replica()` to return `True` when `sync()` writes to the memory of its process. Each process that has a loop then runs `sync()` on the interval. Without the override, one replica runs it in each period.
+
+```python
+def every_replica(self) -> bool:
+    from open_webui.models.config import Config
+
+    return not Config.persistent_enabled_for("tool_server.connections")
+```
+
+A replica starts its loop when it receives one of the events above. `function.enabling` and `function.valves_updated` reach only one replica.
 
 It is a [`PluginEvents`](#events) class, so your own `@on` handlers work with it.
 
