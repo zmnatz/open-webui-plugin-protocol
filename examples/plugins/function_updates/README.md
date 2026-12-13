@@ -1,5 +1,18 @@
 # Function Updates
 
+> ## ⚠️ DANGER: do not run this in production without care
+>
+> **This function installs code from the internet into your Open-WebUI. That code runs on your server with admin rights.** It can read and change your chats, users, keys and files.
+>
+> - **Anyone who can push to a listed repository can run code on your server** once you install their change. This includes a person who takes over their account.
+> - **The buttons show no diff.** Read the change in the repository before you press **Force update** or **Update**.
+> - **Keep `AUTO_UPDATE` off.** With it on, a single-file function is replaced with no review.
+> - **There is no test step.** A bad update can break chats for every user. To go back, use the function's version history in Open-WebUI.
+> - **An update replaces your local edits** to the function.
+> - **It installs `owpp` from PyPI** through `requirements`. If that install fails, Open-WebUI can fail to load this function.
+>
+> For production, deploy from a repository that you control, with review and tests. Use `ALLOW_FUNCTIONS` to limit what this function can touch.
+
 An **event** function that checks every other function on the Open-WebUI instance that names a git repository for updates on a schedule, and serves an admin-only status page at `/function-updates` with **Check now**, a **Force update** button for single-file functions, and an **Update** button for functions `owpp` deployed.
 
 It shows three patterns together:

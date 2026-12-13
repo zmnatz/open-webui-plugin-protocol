@@ -7,6 +7,6 @@ function:
   required_open_webui_version: 0.14.0
   license: MIT
   requirements: owpp>=0.11.2
-  description: Open-WebUI Event function that checks the functions installed from a git repository for updates, and shows them on an admin page.
+  description: Open-WebUI Event function that checks the functions installed from a git repository for updates, and shows them on an admin page. DANGER - installing an update runs code from the internet with admin rights; read its README before using it in production.
 jobs:
   sync_every_minutes: ${FUNCTION_UPDATES_MINUTES:-360}
