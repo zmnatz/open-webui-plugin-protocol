@@ -108,6 +108,7 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 - `litellm_model_sync` (scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway)
 - `mcpo_sync` (scheduled event)
 - `stale_data` (admin dashboard)
+- `tab_middle_close` (middle-click a tab to close it: one script in `assets/` and an `Event` class with nothing in it)
 
 The ones sourced from upstream (adapted or taken whole from another repository, and credited in each plugin's README and in [NOTICE.md](NOTICE.md)):
 
