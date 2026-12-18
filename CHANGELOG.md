@@ -13,6 +13,7 @@
 - The Excalidraw example is now a **legacy** example. Open-WebUI v0.14.1 has shared canvases, which the assistant can draw on. owpp does not keep Excalidraw current with each Open-WebUI version. Its tests, live tests and screenshot script stay as examples, and a run skips them. The examples overview and the docs menu list it with Theme Designer Pro.
 - Inline Visualizer example 1.0.1 follows upstream Inline Visualizer 2.2.5. Its notices point to the settings pages of Open-WebUI v0.14, and a downloaded visualization loads the self-hosted libraries.
 - Open-WebUI v0.14 calls the Artifacts panel the Preview panel. The docs use the new name.
+- Page Banners reads the banners with the session cookie. Open-WebUI v0.14.2 keeps the browser session in an HTTP-only cookie and no longer stores a token in `localStorage`, so the banners did not show ([Page Banners](examples/plugins/page_banners/README.md)).
 
 ### New Features
 
