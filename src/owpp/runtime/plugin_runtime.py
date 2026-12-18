@@ -106,11 +106,82 @@ async def _plugin_valves(function_id: str) -> dict:
             _plog.warning("plugin %s: TOOL_VALVES is not a JSON object; ignored", function_id)
             overrides = {}
     return {
+        "groups": stored.get("ACCESS_GROUPS") or "",
+        "admins": stored.get("SHARE_WITH_ADMINS") is True,
         "tools": stored.get("INSTALL_TOOLS", True) is not False,
         "skills": stored.get("INSTALL_SKILLS", True) is not False,
         "artifacts": stored.get("INSTALL_ARTIFACTS", True) is not False,
         "tool_valves": overrides,
     }
+
+
+def _plugin_group_names(raw, item_id: str) -> list:
+    """The group names for one item from the ACCESS_GROUPS valve: a comma-separated list
+    for every item, or a JSON object {item id or "*": [names] or "a, b"}."""
+    if isinstance(raw, str):
+        raw = raw.strip()
+        if raw.startswith("{"):
+            try:
+                raw = _json.loads(raw)
+            except ValueError:
+                _plog.warning("plugin: ACCESS_GROUPS is not valid JSON; ignored")
+                return []
+    if isinstance(raw, dict):
+        raw = raw.get(item_id, raw.get("*", []))
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    return [str(n).strip() for n in raw or [] if str(n).strip()]
+
+
+async def _plugin_share(function_id: str, valves: dict) -> None:
+    """Add read grants beyond `access:`, each sync, and never remove one: a named group
+    (`ACCESS_GROUPS`) for each item, and each admin user (`SHARE_WITH_ADMINS`) for an item
+    that is not public. Open-WebUI has no admin group, so admins are listed one by one."""
+    if not valves["groups"] and not valves["admins"]:
+        return
+    from open_webui.models.access_grants import AccessGrants
+    from open_webui.models.groups import Groups
+    from open_webui.models.users import Users
+
+    admin_ids = []
+    if valves["admins"]:
+        result = await Users.get_users(filter={"roles": ["admin"]})
+        admin_ids = [u.id for u in result.get("users", []) if u.role == "admin"]
+    group_ids, missing = {}, set()
+
+    async def group_id(name):
+        if name not in group_ids:
+            group = await Groups.get_group_by_name(name)
+            group_ids[name] = group.id if group else None
+            if group is None and name not in missing:
+                missing.add(name)
+                _plog.warning("plugin %s: ACCESS_GROUPS names no group %r; skipped", function_id, name)
+        return group_ids[name]
+
+    kinds = (
+        ("tool", _PLUGIN["tools"], valves["tools"]),
+        ("skill", _PLUGIN["skills"], valves["skills"]),
+        ("artifact", _PLUGIN.get("artifacts", []), valves["artifacts"]),
+    )
+    for kind, items, installed in kinds:
+        if not installed:
+            continue
+        for item in items:
+            resource_id = plugin_artifact_id(item["id"], function_id) if kind == "artifact" else item["id"]
+            if kind == "artifact":
+                from open_webui.models.artifacts import Artifacts
+
+                if await Artifacts.get_artifact_by_id(resource_id) is None:
+                    continue
+            principals = []
+            for name in _plugin_group_names(valves["groups"], item["id"]):
+                gid = await group_id(name)
+                if gid:
+                    principals.append(("group", gid))
+            if item["access"] != "public":
+                principals += [("user", uid) for uid in admin_ids]
+            for principal_type, principal_id in principals:
+                await AccessGrants.grant_access(kind, resource_id, principal_type, principal_id, "read")
 
 
 async def _plugin_sync(function_id: str) -> None:
@@ -135,6 +206,7 @@ async def _plugin_sync(function_id: str) -> None:
             await _plugin_install_artifacts(function)
         else:
             await _plugin_remove(function_id, tools=False, skills=False)
+        await _plugin_share(function_id, valves)
     except Exception:
         _plog.exception("plugin %s: could not sync its tool, skills and artifacts", function_id)
 

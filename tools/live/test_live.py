@@ -35,7 +35,7 @@ def test_function_updates_is_admin_only(api, user_api):
     status, _ = user_api("POST", "/function-updates/check")
     assert status == 403
     status, _, body = _get("/function-updates", api.token)
-    assert status == 200 and "<title>Function Updates</title>" in body
+    assert status == 200 and "<title>Function Checker</title>" in body
 
 
 def test_a_public_tool_is_readable_by_a_user_who_is_not_the_owner(user_api):

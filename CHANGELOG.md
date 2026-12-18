@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- **Share plugin items with groups and admins.** The generated parent function has two valves. `ACCESS_GROUPS` names groups, as a comma-separated list or as JSON keyed by item id (`{"<id or *>": ["Group"]}`). The runtime adds a read grant for each named group to the tools, skills and artifacts the plugin installs, and logs a warning for a name that matches no group. `SHARE_WITH_ADMINS` gives each admin a read grant on every item that is not `access: public`, since Open-WebUI has no admin group. Both add to `access:` and never remove a grant, and the admins are listed again at each sync ([runtime](docs/runtime.md)).
+- Function Checker example 0.3.0 (before, Function Updates) only reports out of the box: it lists the functions that are out of date, on its page and in its Home widget. Installing is behind a new `ALLOW_UPDATES` valve, off by default. Off, the page has no **Update** or **Force update** buttons, their route answers 403, and `AUTO_UPDATE` installs nothing. Its artifact is public, so every user can add the widget to Home, and the widget links to the admin functions page and to each function. It has the `ACCESS_GROUPS` and `SHARE_WITH_ADMINS` valves, and it uses the theme's own colors ([Function Checker](examples/plugins/function_updates/README.md)).
+
+### Changes
+
+- The Function Updates example is now called Function Checker. Its id, folder and `/function-updates` page path stay, so a deployed copy updates in place.
+- The test harness imports the Open-WebUI models it reads (`users`, `models`, `functions`, `artifacts`) when it starts, so a test never imports one in the middle of a run. This fixes a CI failure, "Table 'user' is already defined".
+
 ## 0.12.0 (2026-12-18)
 
 **Open-WebUI v0.14.2.** owpp now pins and tests Open-WebUI v0.14.2, which follows v0.14.1. The protocol stays at 0.10, so there is nothing to migrate. Every current example passes its tests and the live suite. Excalidraw is now a legacy example, because Open-WebUI's own shared canvases do its work ([upgrading](docs/upgrading.md#011-012)).

@@ -1,4 +1,4 @@
-"""Function Updates on the test harness, with a stand-in git host on localhost.
+"""Function Checker on the test harness, with a stand-in git host on localhost.
 Run with `owpp test function_updates`."""
 
 import io
@@ -121,6 +121,7 @@ def with_url(content: str, host, name: str) -> str:
 
 def check(owui, **valves):
     """Saving the valves runs a check."""
+    valves.setdefault("ALLOW_UPDATES", True)  # off by default; most tests install
     owui.set_valves(ID, **valves)
     return {e["id"]: e for e in owui.config[f"{ID}.status"]["functions"]}
 
@@ -141,7 +142,7 @@ def ada(owui):
 
 def test_it_lists_only_the_functions_that_name_a_git_repository(owui, plugin, host):
     """A check lists each function whose header has git_url (or another REPO_KEYS key), with
-    its installed and upstream version. A function with no repository, and Function Updates
+    its installed and upstream version. A function with no repository, and Function Checker
     itself, are not listed.
 
     By hand: install a function whose header has `git_url:` pointing to its .py file on
@@ -159,7 +160,7 @@ def test_it_lists_only_the_functions_that_name_a_git_repository(owui, plugin, ho
 def test_the_check_saves_the_summary_in_its_artifact_state(owui, plugin, host):
     """The artifact page and Home widget read the summary from the artifact state.
 
-    By hand: open the Function Updates artifact (or add its widget to Home): it lists each
+    By hand: open the Function Checker artifact (or add its widget to Home): it lists each
     function that has an update, with its installed and upstream versions.
     """
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "2.0.0"))
@@ -358,7 +359,7 @@ def test_force_update_installs_the_upstream_code_even_when_up_to_date(owui, plug
 
 def test_force_update_refuses_blocked_functions_and_unknown_ids(owui, plugin, host):
     """Force update refuses a function in BLOCK_FUNCTIONS (409), a function that names no file
-    (409), Function Updates itself and an unknown id (404).
+    (409), Function Checker itself and an unknown id (404).
 
     By hand: a blocked or "no file" row has no Force update button.
     """
@@ -587,6 +588,7 @@ def test_update_reads_a_source_at_its_pin_from_an_archive(owui, plugin, host, tm
         )
     }
     deployed(owui, host, tmp_path, plugin_files("1.0.0"))
+    owui.set_valves(ID, ALLOW_UPDATES=True)
     source = plugin_source(__file__.rsplit("/tests/", 1)[0]).function
     asked = []
     real = source.repo_files
@@ -754,7 +756,7 @@ def test_only_admins_reach_the_page_and_its_buttons(owui, plugin, ada):
     assert owui.client(ada).get(PAGE).status_code == 403
     assert owui.client(ada).post(f"{PAGE}/check").status_code == 403
     assert owui.client(ada).post(f"{PAGE}/update/x").status_code == 403
-    assert "Function Updates" in page(owui)
+    assert "Function Checker" in page(owui)
 
 
 def test_a_new_path_moves_the_page(owui, plugin):
@@ -764,7 +766,7 @@ def test_a_new_path_moves_the_page(owui, plugin):
     shows Open-WebUI.
     """
     owui.set_valves(ID, PAGE_PATH="/admin/updates")
-    assert "Function Updates" in owui.client(owui.admin).get("/admin/updates").text
+    assert "Function Checker" in owui.client(owui.admin).get("/admin/updates").text
     assert "<title>Open WebUI</title>" in owui.client(owui.admin).get(PAGE).text
 
 
@@ -786,12 +788,12 @@ def test_the_page_escapes_what_functions_name(owui, plugin, host):
 def test_the_check_logs_a_summary(owui, plugin, host, caplog):
     """Each check logs how many functions it checked, by status.
 
-    By hand: press Check now; Open-WebUI's log has `Function Updates: checked N function(s)`.
+    By hand: press Check now; Open-WebUI's log has `Function Checker: checked N function(s)`.
     """
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     with caplog.at_level(logging.INFO):
         check(owui)
-    assert "Function Updates: checked 1 function(s)" in caplog.text
+    assert "Function Checker: checked 1 function(s)" in caplog.text
 
 
 def test_a_timed_out_fetch_is_an_error(owui, plugin, host):
@@ -814,6 +816,7 @@ def test_force_update_returns_502_and_records_the_error_when_fetch_fails(owui, p
     message and marks that row "error".
     """
     install(owui, "gone", with_url(code("1.0.0"), host, "gone.py"))
+    owui.set_valves(ID, ALLOW_UPDATES=True)
     res = owui.client(owui.admin).post(f"{PAGE}/update/gone")
     assert res.status_code == 502
     assert "HTTP 404" in res.json()["detail"]
@@ -826,7 +829,7 @@ def test_a_slash_only_page_path_falls_back_to_default(owui, plugin):
     By hand: set PAGE_PATH to / and save. /function-updates still loads the page.
     """
     owui.set_valves(ID, PAGE_PATH="/")
-    assert "Function Updates" in page(owui)
+    assert "Function Checker" in page(owui)
 
 
 def test_the_interval_default_comes_from_the_container(owui, plugin_dir, monkeypatch):
@@ -918,3 +921,17 @@ def test_rows_are_sorted_by_name_after_a_check_and_after_a_button(owui, plugin, 
     assert order() == ["Alpha", "beta", "gamma"]
     assert owui.client(owui.admin).post(f"{PAGE}/update/b_id").status_code == 200
     assert order() == ["Alpha", "beta", "gamma"]
+
+
+def test_updates_are_off_by_default_so_it_only_reports(owui, plugin, host):
+    """Out of the box the page lists out-of-date functions with no Update or Force update
+    button, the update route answers 403, and AUTO_UPDATE installs nothing.
+
+    By hand: on a fresh install press Check now; rows say "update available" and have no buttons.
+    """
+    install(owui, "greeter", from_git(host, "greeter.py", "1.0", "2.0"))
+    got = check(owui, ALLOW_UPDATES=False, AUTO_UPDATE=True)
+    assert got["greeter"]["status"] == "update available"
+    assert "Force update" not in page(owui) and "data-id='greeter'" not in page(owui)
+    res = owui.client(owui.admin).post(f"{PAGE}/update/greeter")
+    assert res.status_code == 403, res.text

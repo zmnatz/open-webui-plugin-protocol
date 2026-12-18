@@ -1,14 +1,15 @@
 protocol: "0.10"
 include: [routes, origin]
 function:
-  title: Function Updates
+  title: Function Checker
   author: zmnatz
-  version: 0.2.0
+  version: 0.3.0
   required_open_webui_version: 0.14.1
   license: MIT
-  description: Open-WebUI Event function that checks the functions installed from a git repository for updates, and shows them on an admin page. DANGER - installing an update runs code from the internet with admin rights; read its README before using it in production.
+  description: Open-WebUI Event function that checks the functions installed from a git repository for updates, and shows them on an admin page. It only reports by default; installing updates is behind the ALLOW_UPDATES valve, and an update runs code from the internet with admin rights, so read its README first.
 artifacts:
   updates:
-    title: Function Updates
+    title: Function Checker
+    access: public
 jobs:
   sync_every_minutes: ${FUNCTION_UPDATES_MINUTES:-360}
