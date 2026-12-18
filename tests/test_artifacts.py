@@ -22,7 +22,7 @@ from owpp.testing import Harness
 PAGE = "<!doctype html><html><head><title>Updates</title></head><body>Hi</body></html>\n"
 WIDGET = "<!doctype html><p>2 updates</p>\n"
 # The function pushes state into its artifact when a chat runs it.
-FUNCTION = '''
+FUNCTION = """
 from pydantic import BaseModel
 
 from owpp.lib import plugin_artifact_id, plugin_artifact_state
@@ -38,7 +38,7 @@ class Filter:
     async def inlet(self, body: dict, **kwargs) -> dict:
         await plugin_artifact_state("updates", {"count": 2, "id": plugin_artifact_id("updates")})
         return body
-'''
+"""
 
 
 def plugin(root: Path, manifest: str = "", files: dict | None = None) -> Path:
@@ -166,7 +166,10 @@ def test_a_changed_file_is_a_new_version_and_the_state_stays(tmp_path):
         before = owui.artifacts[ID]
         folder = plugin(
             tmp_path / "v2",
-            files={"artifacts/updates/index.html": PAGE.replace("Hi", "Hello"), "artifacts/updates/widget.html": None},
+            files={
+                "artifacts/updates/index.html": PAGE.replace("Hi", "Hello"),
+                "artifacts/updates/widget.html": None,
+            },
         )
         owui.update("demo", folder)
         after = owui.artifacts[ID]

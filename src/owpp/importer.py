@@ -193,9 +193,7 @@ def _taken_out(
         artifacts.append(Key(str(artifact["id"]), flow(settings)))
     if artifacts:
         entries.append(Section("artifacts", artifacts))
-        notes.append(
-            f"artifacts that came with it: {', '.join(a['id'] for a in own.artifacts)}"
-        )
+        notes.append(f"artifacts that came with it: {', '.join(a['id'] for a in own.artifacts)}")
     return entries, files, notes
 
 
