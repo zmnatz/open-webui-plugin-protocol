@@ -29,12 +29,13 @@ def new_page(browser, storage_state: dict | None = None):
 
 
 def signed_in_state(browser, account: dict) -> dict:
-    """Sign in once on Open-WebUI's own login page, and keep the session (its cookie and
-    the token in localStorage). Open-WebUI limits sign-ins (429 after a few a minute), so
+    """Sign in once on Open-WebUI's own login page, and keep the session (its cookie, the
+    token in localStorage, and the browser key in IndexedDB that the session cookie is bound
+    to: without the key, a new context cannot refresh the session). Open-WebUI limits sign-ins (429 after a few a minute), so
     each page starts from this instead of signing in again."""
     page = sign_in(browser, account)
     try:
-        return page.context.storage_state()
+        return page.context.storage_state(indexed_db=True)
     finally:
         page.context.close()
 
