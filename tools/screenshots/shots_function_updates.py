@@ -82,7 +82,7 @@ def test_the_status_page_lists_the_functions_and_their_states(admin, shot):
     admin.locator('button[data-id="sample_greeter"]').wait_for()
     admin.get_by_text("update available").first.wait_for()
     admin.get_by_text("sample_helper").wait_for()
-    admin.get_by_role("button", name="Update", exact=True).wait_for()
+    admin.locator('button[data-id="sample_bundled"]', has_text="Update").wait_for()
     shot(
         admin,
         "function_updates",
