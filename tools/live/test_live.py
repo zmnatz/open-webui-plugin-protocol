@@ -23,7 +23,7 @@ def test_the_deployed_functions_are_installed_and_active(api):
     status, functions = api("GET", "/api/v1/functions/")
     assert status == 200
     by_id = {f["id"]: f for f in functions}
-    for plugin in ("excalidraw", "stale_data", "page_banners", "function_updates"):
+    for plugin in ("inline_visualizer", "stale_data", "page_banners", "function_updates"):
         assert plugin in by_id, f"{plugin} was not deployed"
         assert by_id[plugin]["is_active"], f"{plugin} is not active"
 
@@ -42,7 +42,7 @@ def test_a_public_tool_is_readable_by_a_user_who_is_not_the_owner(user_api):
     """`access: public` once used a grant Open-WebUI ignores for tools (the old mock agreed)."""
     status, tools = user_api("GET", "/api/v1/tools/")
     assert status == 200
-    assert "excalidraw" in {t["id"] for t in tools}
+    assert "inline_visualizer" in {t["id"] for t in tools}
 
 
 def test_the_scripted_model_answers_a_chat(user_api):
@@ -63,7 +63,7 @@ def test_a_deployed_tool_is_offered_to_the_model_and_the_model_calls_it(user_api
     model records the request) and hands back the call the model makes. It does not run the tool:
     for an API call with no saved chat, the client does that.
 
-    By hand: in a chat with the Excalidraw tool on, ask for a drawing.
+    By hand: in a chat with the Inline Visualizer tool on, ask for a visualization.
     """
     status, reply = user_api(
         "POST",
@@ -71,20 +71,20 @@ def test_a_deployed_tool_is_offered_to_the_model_and_the_model_calls_it(user_api
         {
             "model": MODEL,
             "stream": False,
-            "tool_ids": ["excalidraw"],
+            "tool_ids": ["inline_visualizer"],
             "messages": [{"role": "user", "content": "tool-offer-check-2d5c"}],
         },
     )
     assert status == 200, reply
     choice = reply["choices"][0]
     assert choice["finish_reason"] == "tool_calls", reply
-    assert choice["message"]["tool_calls"][0]["function"]["name"] == "show_excalidraw", reply
+    assert choice["message"]["tool_calls"][0]["function"]["name"] == "visualize", reply
     offered = [
         [t["function"]["name"] for t in r.get("tools") or []]
         for r in _requests()
         if "tool-offer-check-2d5c" in str(r["messages"])
     ]
-    assert any("show_excalidraw" in names for names in offered), offered
+    assert any("visualize" in names for names in offered), offered
 
 
 def test_an_outlet_turns_unfinished_reasoning_into_the_answer(user_api):
