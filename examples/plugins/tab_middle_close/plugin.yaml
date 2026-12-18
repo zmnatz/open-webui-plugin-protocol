@@ -1,0 +1,8 @@
+protocol: "0.10"
+function:
+  title: Tab Middle Close
+  author: zmnatz
+  version: 0.1.0
+  required_open_webui_version: 0.14.0
+  license: MIT
+  description: Middle-click a tab in the Open-WebUI tab bar to close it, like in a browser.

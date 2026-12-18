@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.3 (2026-12-18)
+
+### New Features
+
+- Tab Middle Close example 0.1.0: middle-click a tab in the tab bar to close it, as in a browser. It is only `plugin.yaml` and `assets/loader.js`, a second small example of the `assets/` folder ([Tab Middle Close](examples/plugins/tab_middle_close/README.md)).
+
 ## 0.12.2 (2026-12-18)
 
 ### Changes
