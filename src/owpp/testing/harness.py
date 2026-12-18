@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib
 import inspect
 import json
 import os
@@ -193,6 +194,11 @@ class _Runtime:
         self._state = dict(self.app.state._state)
         self._sinks = list(self._event_sinks())
         self._routes = list(self.app.router.routes)
+        # The models the harness reads lazily (`users`, `models`): imported now, so a test never
+        # imports one first, in the middle of a run, and part-defines its tables twice.
+        for name in ("users", "models", "functions", "artifacts"):
+            with contextlib.suppress(ImportError):
+                importlib.import_module(f"open_webui.models.{name}")
         self._modules = set(sys.modules)
         self._tasks = {t for t in asyncio.all_tasks(self.loop) if not t.done()}  # its own
         self._files = {p for p in self.data_dir.rglob("*") if not p.name.startswith("webui.db")}

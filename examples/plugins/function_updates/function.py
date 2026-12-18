@@ -432,7 +432,7 @@ async def check_function(
         newer = is_newer(upstream, entry["installed"], normalized(content), function.content)
         if not (newer or force):
             return {**entry, "status": UP_TO_DATE}
-        if not (valves.AUTO_UPDATE or force):
+        if not ((valves.AUTO_UPDATE and valves.ALLOW_UPDATES) or force):
             return {**entry, "status": AVAILABLE}
         await install(function, content, user)
         return {
@@ -442,7 +442,7 @@ async def check_function(
             "detail": f"was {entry['installed'] or '(none)'}",
         }
     except Exception as e:
-        log.warning("Function Updates: %s: %s", function.id, e)
+        log.warning("Function Checker: %s: %s", function.id, e)
         return {**entry, "status": ERROR, "detail": str(e)}
 
 
@@ -464,11 +464,11 @@ async def install(function, content: str, user=None, changes: dict | None = None
         name=function.name,
         content=content,
         meta=FunctionMeta(**{**meta, **(changes or {})}),
-        commit_message="Function Updates: installed from its repository",
+        commit_message="Function Checker: installed from its repository",
     )
     request = SimpleNamespace(app=plugin_app())  # the update reads only request.app
     await update_function_by_id(request, function.id, form, actor, None)
-    log.info("Function Updates: %s updated", function.id)
+    log.info("Function Checker: %s updated", function.id)
 
 
 # ---- the state the page shows -----------------------------------------------------------
@@ -511,7 +511,7 @@ async def publish_state(state: dict) -> None:
     try:
         await plugin_artifact_state("updates", {"summary": summary_of(state)})
     except Exception:
-        log.warning("Function Updates: could not update its artifact state")
+        log.warning("Function Checker: could not update its artifact state")
 
 
 async def check_all(owner: str, valves, user=None) -> dict:
@@ -561,7 +561,7 @@ async def notify_admins(owner: str, valves, entries: list[dict]) -> None:
                 await db.commit()
             await emit_changes(notified)
         except Exception as e:
-            log.warning("Function Updates: could not notify the admins: %s", e)
+            log.warning("Function Checker: could not notify the admins: %s", e)
 
 
 # ---- the page ---------------------------------------------------------------------------
@@ -600,7 +600,7 @@ def render(state: dict, valves) -> str:
         elif not e.get("owpp") and e["status"] in (UP_TO_DATE, AVAILABLE, UPDATED, ERROR):
             # Force update: only for a file it can fetch and a function the valves let it touch.
             label = "Force update" if raw_url(e["repository"]) else ""
-        if label:
+        if label and valves.ALLOW_UPDATES:
             button = (
                 f"<button data-id='{html.escape(e['id'])}' "
                 "data-confirm='Install the code from the repository now? It runs with "
@@ -631,7 +631,9 @@ def render(state: dict, valves) -> str:
         "CHECKED": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(checked))
         if checked
         else "never",
-        "MODE": "installs updates" if valves.AUTO_UPDATE else "tells the admins",
+        "MODE": "installs updates"
+        if valves.AUTO_UPDATE and valves.ALLOW_UPDATES
+        else "tells the admins",
         "INTERVAL": str(valves.SYNC_INTERVAL_MINUTES),
         "COUNT": str(len(functions)),
         "AVAILABLE": str(available),
@@ -663,6 +665,8 @@ async def _force_update(function_id: str, user: PluginAdmin):
     from open_webui.models.functions import Functions
 
     valves = await _valves()
+    if not valves.ALLOW_UPDATES:
+        raise HTTPException(403, "installing updates is off: turn on the ALLOW_UPDATES valve")
     function = await Functions.get_function_by_id(function_id)
     if function is None or function_id == PLUGIN_FUNCTION_ID:
         raise HTTPException(404, f"no function {function_id}")
@@ -724,6 +728,15 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 "It wins over ALLOW_FUNCTIONS."
             ),
         )
+        ALLOW_UPDATES: bool = Field(
+            default=False,
+            description=(
+                "Let admins install updates from the page (the Update and Force update "
+                "buttons), and let AUTO_UPDATE install them. Off by default: the function "
+                "only reports which functions are out of date. Installing runs code from the "
+                "internet with admin rights."
+            ),
+        )
         AUTO_UPDATE: bool = Field(
             default=False,
             description=(
@@ -741,7 +754,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         ACCESS_GROUPS: str = Field(
             default="",
             description=(
-                "Group names that get read access to the Function Updates artifact (and its "
+                "Group names that get read access to the Function Checker artifact (and its "
                 "widget), comma-separated. Read by the plugin runtime at each sync."
             ),
         )
@@ -779,13 +792,13 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
 
     async def sync(self):
         if not self.owner:
-            log.warning("Function Updates: cannot tell which function this is; skipping")
+            log.warning("Function Checker: cannot tell which function this is; skipping")
             return
         state = await check_all(self.owner, self.valves)
         counts: dict[str, int] = {}
         for entry in state["functions"]:
             counts[entry["status"]] = counts.get(entry["status"], 0) + 1
-        log.info("Function Updates: checked %d function(s): %s", len(state["functions"]), counts)
+        log.info("Function Checker: checked %d function(s): %s", len(state["functions"]), counts)
 
     # Startup, or this function enabled, updated or its valves saved: (re)mount the page.
     @on(

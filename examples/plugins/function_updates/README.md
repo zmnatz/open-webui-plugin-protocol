@@ -1,10 +1,10 @@
-# Function Updates
+# Function Checker
 
 > ## ⚠️ DANGER: do not run this in production without care
 >
 > ![Jeff Goldblum in Jurassic Park: "Your scientists were so preoccupied with whether or not they could that they didn't stop to think if they should"](https://media.tenor.com/6Yul1dcO4kkAAAAM/ian-malcom-jurassic-park.gif)
 >
-> **This function installs code from the internet into your Open-WebUI. That code runs on your server with admin rights.** It can read and change your chats, users, keys and files.
+> **With `ALLOW_UPDATES` on, this function installs code from the internet into your Open-WebUI. That code runs on your server with admin rights.** It can read and change your chats, users, keys and files.
 >
 > - **Anyone who can push to a listed repository can run code on your server** once you install their change. This includes a person who takes over their account.
 > - **The buttons show no diff.** Read the change in the repository before you press **Force update** or **Update**.
@@ -40,7 +40,8 @@ When both the installed and upstream headers parse as PEP 440 versions, a higher
 ## Allow and block lists, and update mode
 
 - **`ALLOW_FUNCTIONS` and `BLOCK_FUNCTIONS`**: comma-separated function IDs or glob patterns (`vision_*`, `pinned_*`). `BLOCK_FUNCTIONS` wins over `ALLOW_FUNCTIONS`. Excluded functions are listed as `skipped`, are never fetched, and are refused by **Force update** (`409`).
-- **`AUTO_UPDATE`** (default `false`): when off, updates stay listed as `update available` and, with `NOTIFY_ADMINS` on (and Open-WebUI's notifications enabled), each admin receives one inbox message per new upstream version. When on, each fetchable update is installed through Open-WebUI's own `update_function_by_id` (preserving valves and version history).
+- **`ALLOW_UPDATES`** (default `false`): off, the function only reports. The page has no **Update** or **Force update** buttons, their route answers 403, and `AUTO_UPDATE` does nothing. Turn it on to let admins install updates from the page.
+- **`AUTO_UPDATE`** (default `false`, needs `ALLOW_UPDATES`): when off, updates stay listed as `update available` and, with `NOTIFY_ADMINS` on (and Open-WebUI's notifications enabled), each admin receives one inbox message per new upstream version. When on, each fetchable update is installed through Open-WebUI's own `update_function_by_id` (preserving valves and version history).
 
 **More than one worker or replica**: check state is stored in Open-WebUI's `Config` (`<id>.status`). With `ENABLE_PERSISTENT_CONFIG=false`, each replica stores state in memory, so `every_replica()` returns `True` and each replica runs its own scheduled check.
 
@@ -67,7 +68,7 @@ The limits are:
 5. The Open-WebUI container needs access to the repository host, and to PyPI for the first **Update**.
 6. With `OFFLINE_MODE=true`, or `ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS=false`, Open-WebUI does not install `owpp`. **Update** then fails, and the checks still work.
 
-Valves: `PAGE_PATH` (default `/function-updates`), `REPO_KEYS` (default `git_url, repository, source_url`), `ALLOW_FUNCTIONS`, `BLOCK_FUNCTIONS`, `AUTO_UPDATE` (default `false`), `REPO_TOKEN` (default empty), `NOTIFY_ADMINS` (default `true`), `REQUEST_TIMEOUT` (default `15`), `SYNC_INTERVAL_MINUTES` (default `360`, or `FUNCTION_UPDATES_MINUTES`).
+Valves: `PAGE_PATH` (default `/function-updates`), `REPO_KEYS` (default `git_url, repository, source_url`), `ALLOW_FUNCTIONS`, `BLOCK_FUNCTIONS`, `ALLOW_UPDATES` (default `false`), `AUTO_UPDATE` (default `false`), `REPO_TOKEN` (default empty), `NOTIFY_ADMINS` (default `true`), `REQUEST_TIMEOUT` (default `15`), `SYNC_INTERVAL_MINUTES` (default `360`, or `FUNCTION_UPDATES_MINUTES`).
 
 ## Test
 

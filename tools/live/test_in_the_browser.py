@@ -202,7 +202,7 @@ def test_function_updates_check_and_force_update_in_browser(admin, api):
     api(
         "POST",
         "/api/v1/functions/id/function_updates/valves/update",
-        {**before, "BLOCK_FUNCTIONS": "inline_visualizer"},
+        {**before, "BLOCK_FUNCTIONS": "inline_visualizer", "ALLOW_UPDATES": True},
     )
     try:
         admin.goto(f"{url()}/function-updates")
