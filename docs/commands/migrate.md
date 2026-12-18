@@ -39,7 +39,7 @@ The command changes each name that has a 1:1 replacement:
 
 ```
 $ owpp migrate my_filter
-new   my_filter: updated for Open-WebUI 0.14.2 (protocol 0.10)
+new   my_filter: updated for Open-WebUI 0.14.3 (protocol 0.10)
         function.py: line 4: `open_webui.tasks.append_response_stream`: use `open_webui.runs.append_response_stream`, by hand: it takes a list of `events` in place of the text `delta`
         wrote function.py
 ```

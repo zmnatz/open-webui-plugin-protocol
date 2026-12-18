@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **Open-WebUI v0.14.3:** the test harness, `owpp live` and the live suite run on it (`ghcr.io/open-webui/open-webui:v0.14.3-slim`). The protocol stays at 0.10, so there is nothing to migrate. v0.14.3 renames and removes no name that `owpp check` or `owpp migrate` knows, and the packages of the `test` extra do not change.
+
 ## 0.12.1 (2026-12-18)
 
 ### New Features
