@@ -57,6 +57,7 @@ The check writes a `note` for these:
 - In a plugin with a `source:`, a tool method or a function hook written as `def` ([async def](#async-def)).
 - A tool that cannot load in Open-WebUI's tool sandbox ([tool sandbox](#tool-sandbox)). This applies to every plugin, also to a plugin with a `source:`.
 - A string that is the name of a built-in tool that Open-WebUI renamed ([Open-WebUI names](#open-webui-names)).
+- A page script that sends `localStorage.token` as `Authorization: Bearer` with no fallback ([browser sessions](#browser-sessions)).
 
 ## Open-WebUI names
 
@@ -98,6 +99,16 @@ The check gives a `warn` for a string that the pinned Open-WebUI does not know:
 | The path `/api/v1/utils/code/format` | No route. Open-WebUI no longer formats code. |
 
 A string that is the name of a renamed built-in tool, such as `calculate_timestamp` or `create_tool`, gives a `note`. A plugin that defines a function with that name gets no note.
+
+### Browser sessions
+
+Open-WebUI v0.14.2 keeps a browser session in an HTTP-only cookie. A page has no token in `localStorage`, so a script that sends `localStorage.token` as `Authorization: Bearer` sends an empty header.
+
+The check gives a `note` for a string that does this: a script that builds the header from `localStorage.token`, or from a variable that holds it, with no test for an empty value. A script that sends the header only when it has a token needs no change. It falls back to the cookie.
+
+The [Theme Designer Pro](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/theme_designer_pro) example gives this note. It is a legacy example, and owpp does not update it, so the note stays.
+
+To change the code by hand, call Open-WebUI's own address with `credentials: 'same-origin'` and no `Authorization` header. The request carries the session cookie. A site on another origin cannot do this. It needs an API key.
 
 ## async def
 

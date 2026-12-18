@@ -386,6 +386,16 @@ REMOVED_PATHS = {
     ),
 }
 
+# Open-WebUI 0.14.2 keeps a browser's session in an HTTP-only cookie and puts no token in
+# localStorage (0.14.1's page read and wrote `localStorage.token` over 2,000 times; 0.14.2's
+# not once). A script that reads it to send `Authorization: Bearer` finds nothing. One that sends
+# the header only `token ? {...} : {}` falls back to the cookie, and is fine.
+LOCAL_TOKEN = r"""localStorage\s*(?:\.\s*getItem\s*\(\s*['"]token['"]\s*\)|\.\s*token\b|\[\s*['"]token['"]\s*\])"""
+LOCAL_TOKEN_ADVICE = (
+    "by hand, call Open-WebUI's own address with `credentials: 'same-origin'` and no "
+    "`Authorization` header: the session cookie is sent with it"
+)
+
 # Built-in tools that a model or an integration calls by name.
 BUILTIN_TOOLS = {
     old: (rename.name, rename.by_hand is None)

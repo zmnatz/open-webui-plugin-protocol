@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
 from owpp.open_webui_code import (
     Missing,
     builtin_tool_names,
+    local_token_notes,
     missing,
     rename_open_webui,
     stale_strings,
@@ -301,3 +304,46 @@ class TestRename:
 
     def test_code_that_does_not_parse_is_left_alone(self):
         assert rename_open_webui("def f(:\n") == ("def f(:\n", [])
+
+
+class TestLocalToken:
+    def test_a_script_that_sends_the_local_storage_token_as_a_bearer(self):
+        script = "fetch(u, {headers: {Authorization: 'Bearer ' + localStorage.getItem('token')}})"
+        (line,) = local_token_notes(f"JS = {script!r}\n")
+        assert "`localStorage.token` is empty in Open-WebUI 0.14.2" in line
+        assert "credentials: 'same-origin'" in line
+
+    @pytest.mark.parametrize(
+        "read",
+        ["localStorage.token", "localStorage['token']", 'localStorage.getItem("token")'],
+    )
+    def test_each_way_to_read_the_token(self, read):
+        script = f"h = 'Bearer ' + {read};"
+        assert len(local_token_notes(f"JS = {script!r}\n")) == 1
+
+    @pytest.mark.parametrize(
+        "script",
+        [
+            "var t = localStorage.getItem('token') || ''; h = 'Bearer ' + t;",
+            "try { t = parent.localStorage.getItem('token'); } catch (e) {} h = `Bearer ${t}`;",
+        ],
+    )
+    def test_a_bearer_built_from_a_variable_that_holds_the_token(self, script):
+        assert len(local_token_notes(f"JS = {script!r}\n")) == 1
+
+    def test_a_bearer_sent_only_when_there_is_a_token_falls_back_to_the_cookie(self):
+        script = (
+            "var t = null; try { t = parent.localStorage.getItem('token'); } catch (e) {}\n"
+            "fetch(u, {headers: t ? { 'Authorization': 'Bearer ' + t } : {}});"
+        )
+        assert local_token_notes(f"JS = {script!r}\n") == []
+
+    def test_a_script_that_reads_the_token_but_sends_no_bearer_is_fine(self):
+        assert (
+            local_token_notes("JS = \"var t = localStorage.getItem('token'); if (t) go();\"\n")
+            == []
+        )
+
+    def test_a_bearer_with_no_local_storage_token_is_fine(self):
+        script = "fetch(u, {headers: {Authorization: 'Bearer ' + key}})"
+        assert local_token_notes(f"JS = {script!r}\n") == []
