@@ -95,7 +95,7 @@
     {
       "file": "inline_visualizer/tools.png",
       "plugin": "inline_visualizer",
-      "caption": "Workspace > Tools: the tools the Excalidraw and Inline Visualizer functions installed.",
+      "caption": "Workspace > Tools: the tool the Inline Visualizer function installed.",
       "illustrates": [
         "test_loading_it_installs_the_tool_and_the_skill_for_everyone",
         "test_loading_the_function_installs_the_tool_for_everyone"

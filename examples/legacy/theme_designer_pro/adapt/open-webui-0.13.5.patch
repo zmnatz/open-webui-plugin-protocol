@@ -1,7 +1,7 @@
-diff --git a/examples/plugins/theme_designer_pro/templates/bootloader.js b/examples/plugins/theme_designer_pro/templates/bootloader.js
+diff --git a/examples/legacy/theme_designer_pro/templates/bootloader.js b/examples/legacy/theme_designer_pro/templates/bootloader.js
 index db14cfe..7ae41c8 100644
---- a/examples/plugins/theme_designer_pro/templates/bootloader.js
-+++ b/examples/plugins/theme_designer_pro/templates/bootloader.js
+--- a/examples/legacy/theme_designer_pro/templates/bootloader.js
++++ b/examples/legacy/theme_designer_pro/templates/bootloader.js
 @@ -324,6 +324,20 @@
              }
              var _rootModeSet = '';
@@ -71,10 +71,10 @@ index db14cfe..7ae41c8 100644
                      refresh();
                  }
                  // The designer owns its own editing state; another tab's
-diff --git a/examples/plugins/theme_designer_pro/templates/designer/scripts/03-modes.js b/examples/plugins/theme_designer_pro/templates/designer/scripts/03-modes.js
+diff --git a/examples/legacy/theme_designer_pro/templates/designer/scripts/03-modes.js b/examples/legacy/theme_designer_pro/templates/designer/scripts/03-modes.js
 index b5b6ece..3c6c609 100644
---- a/examples/plugins/theme_designer_pro/templates/designer/scripts/03-modes.js
-+++ b/examples/plugins/theme_designer_pro/templates/designer/scripts/03-modes.js
+--- a/examples/legacy/theme_designer_pro/templates/designer/scripts/03-modes.js
++++ b/examples/legacy/theme_designer_pro/templates/designer/scripts/03-modes.js
 @@ -980,16 +980,26 @@ self.onmessage = (e) => {
          return Storage.get('theme', {});
      })();
@@ -107,10 +107,10 @@ index b5b6ece..3c6c609 100644
                  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
                  if (!prefersDark) { activeMode = 'light'; document.body.classList.add('light-mode'); }
              }
-diff --git a/examples/plugins/theme_designer_pro/templates/designer/scripts/06-gradient-css.js b/examples/plugins/theme_designer_pro/templates/designer/scripts/06-gradient-css.js
+diff --git a/examples/legacy/theme_designer_pro/templates/designer/scripts/06-gradient-css.js b/examples/legacy/theme_designer_pro/templates/designer/scripts/06-gradient-css.js
 index 62eff40..7bb2b6a 100644
---- a/examples/plugins/theme_designer_pro/templates/designer/scripts/06-gradient-css.js
-+++ b/examples/plugins/theme_designer_pro/templates/designer/scripts/06-gradient-css.js
+--- a/examples/legacy/theme_designer_pro/templates/designer/scripts/06-gradient-css.js
++++ b/examples/legacy/theme_designer_pro/templates/designer/scripts/06-gradient-css.js
 @@ -497,7 +497,10 @@ ${selector} #sidebar:not(.h-full) { background-color: var(${bgSidebar}) !importa
              // A draft previews the mode in this tab only, never in other tabs
              // or the admin's live session
@@ -132,10 +132,10 @@ index 62eff40..7bb2b6a 100644
                  if (pTheme && document.documentElement.getAttribute('data-theme') !== pTheme) {
                      document.documentElement.setAttribute('data-theme', pTheme);
                  }
-diff --git a/examples/plugins/theme_designer_pro/templates/designer/scripts/15-update-diffs.js b/examples/plugins/theme_designer_pro/templates/designer/scripts/15-update-diffs.js
+diff --git a/examples/legacy/theme_designer_pro/templates/designer/scripts/15-update-diffs.js b/examples/legacy/theme_designer_pro/templates/designer/scripts/15-update-diffs.js
 index 368e342..3e083be 100644
---- a/examples/plugins/theme_designer_pro/templates/designer/scripts/15-update-diffs.js
-+++ b/examples/plugins/theme_designer_pro/templates/designer/scripts/15-update-diffs.js
+--- a/examples/legacy/theme_designer_pro/templates/designer/scripts/15-update-diffs.js
++++ b/examples/legacy/theme_designer_pro/templates/designer/scripts/15-update-diffs.js
 @@ -418,8 +418,8 @@
  
              // Follow Open WebUI's own theme switch in another tab

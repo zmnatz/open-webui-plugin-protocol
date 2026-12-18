@@ -4,6 +4,12 @@ The examples in `examples/plugins/` are the protocol's showcase: each is a worki
 
 They split into two groups: the ones written here, and the ones sourced from upstream (adapted or taken whole from another repository, credited in the plugin's README and in [NOTICE.md](../../NOTICE.md)). The examples index and the README list them separately.
 
+## Legacy examples
+
+An example that owpp no longer keeps current lives in `examples/legacy/`, not in `examples/plugins/`. No CI job tests, checks or deploys it. Do not change it, except to move or rename it. Its README says why it is legacy. The docs site lists it under Legacy.
+
+To make an example legacy, move its folder with `git mv`. Then fix the links to it, and run `uv run python tools/build_docs.py`.
+
 ## 1. Take the code, and credit it
 
 An example may be adapted from someone else's function. Adapt it to the plugin format and keep what it does: the header moves to `plugin.yaml`, the code follows the [rules](../../skills/owpp/SKILL.md#the-rules-owpp-and-open-webui-hold-the-code-to), and its behaviour stays the same. Then **attribute** it in all five places:
