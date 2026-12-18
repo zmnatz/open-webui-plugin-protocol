@@ -46,11 +46,12 @@ The menu has all the other pages: the libraries, the runtime, testing, the envir
 
 ```
 plugins/<id>/
-  plugin.yaml      protocol: / function: (parent) / tool: / skills: / source: / include: / public:
+  plugin.yaml      protocol: / function: (parent) / tool: / skills: / artifacts: / source: / include: / public:
   function.py      the function's code        (a Filter, Event, Action or Pipe)
   tool.py          optional tool code
   shared.py        optional code both need, placed in front of each
   skills/<id>/     optional skills, whole folders
+  artifacts/<id>/  optional Open-WebUI artifacts; index.html is required
   static/          optional files served at /<id>/<path>
   templates/       optional files the function renders itself (never served)
   tests/           optional unit tests, run by `owpp test` (never deployed)

@@ -16,7 +16,8 @@ from owpp.unbundle import unbundle
 
 CODE = '"""\ntitle: T\n"""\n\n\nclass Filter:\n    pass\n'
 IDENTIFIED = add_blocks(CODE, [always_text()])
-EMPTY = {"tools": [], "skills": []}
+EMPTY = {"tools": [], "skills": [], "artifacts": []}
+EMPTY_REST = {"skills": [], "artifacts": []}
 
 # What could end the data early, or be taken for the format around it.
 AWKWARD = (
@@ -66,7 +67,7 @@ def _plugin_data(rng: random.Random) -> dict:
             for _ in range(rng.randrange(4))
         ]
 
-    return {"tools": items(), "skills": items()}
+    return {"tools": items(), "skills": items(), "artifacts": items()}
 
 
 def _loaded_by_python(bundle: str):
@@ -97,6 +98,7 @@ def test_awkward_text_round_trips_and_is_what_the_runtime_loads(text):
     data = {
         "tools": [{"id": "t", "content": f"x = {text}{text}"}],
         "skills": [{"id": text, "files": [{"path": "SKILL.md", "content": text}]}],
+        "artifacts": [{"id": text, "files": [{"path": "index.html", "content": text}]}],
     }
     bundle = embed_runtime(CODE, data)
     assert runtime_data(bundle) == data
@@ -107,8 +109,8 @@ def test_awkward_text_round_trips_and_is_what_the_runtime_loads(text):
 
 def test_a_tools_content_may_embed_a_runtime_of_its_own():
     """A tool carries the runtime too, so the function's data holds a whole embedded runtime."""
-    ids = {"tools": [{"id": "t"}], "skills": []}
-    data = {"tools": [{"id": "t", "content": embed_runtime(CODE, ids)}], "skills": []}
+    ids = {"tools": [{"id": "t"}], "skills": [], "artifacts": []}
+    data = {"tools": [{"id": "t", "content": embed_runtime(CODE, ids)}], **EMPTY_REST}
     bundle = embed_runtime(CODE, data)
     assert runtime_data(bundle) == data
     assert runtime_data(runtime_data(bundle)["tools"][0]["content"]) == ids
@@ -131,7 +133,7 @@ def test_stripping_leaves_the_rest_of_the_bundle_to_compare():
 
 def test_data_is_read_from_a_bundle_whose_banner_differs():
     """A function another owpp deployed is still read when only its banner is not this one's."""
-    data = {"tools": [{"id": "t"}], "skills": []}
+    data = {"tools": [{"id": "t"}], **EMPTY_REST}
     bundle = embed_runtime(CODE, data)
     start = runtime_start(bundle)
     older = bundle[:start] + bundle[start:].replace("plugin runtime", "an older runtime", 1)
@@ -141,7 +143,7 @@ def test_data_is_read_from_a_bundle_whose_banner_differs():
 
 def test_the_appended_runtimes_data_is_read_not_a_line_like_it_in_the_plugins_code():
     own = CODE + '_PLUGIN = _json.loads("not json")\n'
-    data = {"tools": [{"id": "t"}], "skills": []}
+    data = {"tools": [{"id": "t"}], **EMPTY_REST}
     bundle = embed_runtime(own, data)
     assert runtime_data(bundle) == data
     assert add_blocks(own, [always_text()]) in without_runtime_data(bundle)

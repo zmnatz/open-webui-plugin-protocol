@@ -156,6 +156,21 @@ def test_it_lists_only_the_functions_that_name_a_git_repository(owui, plugin, ho
     assert got["greeter"]["status"] == "up to date"
 
 
+def test_the_check_saves_the_summary_in_its_artifact_state(owui, plugin, host):
+    """The artifact page and Home widget read the summary from the artifact state.
+
+    By hand: open the Function Updates artifact (or add its widget to Home): it lists each
+    function that has an update, with its installed and upstream versions.
+    """
+    install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "2.0.0"))
+    check(owui)
+    art = owui.artifacts["owpp-function_updates-updates"]
+    summary = art.state["summary"]
+    assert [u["id"] for u in summary["updates"]] == ["greeter"]
+    assert summary["updates"][0]["installed"] == "1.0.0"
+    assert summary["updates"][0]["upstream"] == "2.0.0"
+
+
 def test_repo_keys_chooses_the_header_keys(owui, plugin, host):
     """REPO_KEYS lists the header keys that name a repository; a function with only another
     key is not listed.

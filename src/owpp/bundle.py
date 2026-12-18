@@ -8,6 +8,8 @@ header and the code is function.py. A plugin may also have
             is the tool) or its own header keys with code in tool.py
   include:  built-in libraries (see libraries.py, the library catalogue)
   skills/<id>/   a skill folder: SKILL.md plus any supporting files
+  artifacts/<id>/   an artifact (a page in Open-WebUI): index.html, an optional widget.html for
+            Home, and the files they load; `artifacts: {<id>: {title, access}}` names it
   static/   files served as they are, to signed-in users unless `static:` says otherwise
   templates/   files the function renders itself, embedded and never served (plugin_template_text())
   assets/   loader.js and custom.css: this plugin's fragments of the Shared Assets Protocol's
@@ -71,6 +73,9 @@ NOTE = "Git-controlled: edits made here are overwritten on the next deploy."
 # Open-WebUI's own rule: an identifier, lowercased.
 VALID_ID = re.compile(r"[a-z_][a-z0-9_]*")
 VALID_SKILL_ID = re.compile(r"[a-z0-9_-]+")
+VALID_ARTIFACT_ID = re.compile(r"[a-z0-9_-]+")
+# An artifact's title, when plugin.yaml names none: its index.html's <title>.
+HTML_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
 DOCSTRING = re.compile(r'\s*"""\n?([\s\S]*?)"""')
 
@@ -375,18 +380,76 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
                 raise OwppError(f"{file} is missing")
             add_skill(file, sk.name, folder_files(skills_dir / sk.name))
 
+    artifacts = _plugin_artifacts(folder, manifest)
+
     # A tool carries the runtime too (with just the ids to remove), so that when it loads
     # after a restart it can notice its function was disabled in the meantime and remove
     # the plugin. The function's own runtime data lists the full content, which a tool
     # must not embed in itself.
-    ids = {
-        "tools": [{"id": t["id"]} for t in tools],
-        "skills": [{"id": k["id"]} for k in skills],
-    }
+    ids = _resource_ids({"tools": tools, "skills": skills, "artifacts": artifacts})
     for t in tools:
         if not t["self"] and sandbox is not True:
             t["content"] = embed_runtime(t["content"], ids)
-    return {"tools": tools, "skills": skills}
+    return {"tools": tools, "skills": skills, "artifacts": artifacts}
+
+
+def _resource_ids(res: dict) -> dict:
+    """Only the ids of what a plugin installs: the runtime data a tool carries."""
+    return {kind: [{"id": item["id"]} for item in res.get(kind, [])] for kind in RESOURCE_KINDS}
+
+
+RESOURCE_KINDS = ("tools", "skills", "artifacts")
+
+
+def _plugin_artifacts(folder: Path, manifest: dict) -> list[dict]:
+    """The plugin's artifacts/<id>/ folders, as the runtime installs them: {id, title, access,
+    files}. `artifacts:` in plugin.yaml may give each a `title` and `access: public`."""
+    declared = manifest.get("artifacts")
+    if declared is not None and not isinstance(declared, dict):
+        raise OwppError(f"{folder.name}/plugin.yaml: `artifacts:` must be a map of artifact ids")
+    declared = {str(k).lower(): v for k, v in (declared or {}).items()}
+    root = folder / "artifacts"
+    found: dict[str, Path] = {}
+    if root.exists():
+        with os.scandir(root) as it:
+            for entry in sorted(it, key=lambda e: e.name):
+                if entry.is_dir(follow_symlinks=False):
+                    found[entry.name.lower()] = Path(entry.path)
+    for artifact_id, settings in declared.items():
+        where = f"{folder.name}/plugin.yaml: artifacts.{artifact_id}"
+        if artifact_id not in found:
+            raise OwppError(f"{where} has no folder artifacts/{artifact_id}/")
+        if settings is not None and not isinstance(settings, dict):
+            raise OwppError(f"{where} must be a map (`title`, `access`)")
+        extra = sorted(set(settings or {}) - {"title", "access"})
+        if extra:
+            raise OwppError(f"{where}: unknown key {', '.join(extra)} (known: title, access)")
+        access = (settings or {}).get("access")
+        if access not in (None, "public", "private"):
+            raise OwppError(f"{where}: access must be public or private")
+    artifacts = []
+    for artifact_id, path in found.items():
+        where = f"{folder.name}/artifacts/{path.name}"
+        if not VALID_ARTIFACT_ID.fullmatch(artifact_id):
+            raise OwppError(f"{where}: an artifact id may only use a-z, 0-9, _ and -")
+        files = folder_files(path)
+        index = next((f for f in files if f["path"] == "index.html"), None)
+        if index is None or "encoding" in index:
+            raise OwppError(f"{where}: an artifact needs a UTF-8 index.html")
+        settings = declared.get(artifact_id) or {}
+        title = HTML_TITLE.search(index["content"])
+        artifacts.append(
+            {
+                "id": artifact_id,
+                "title": text_of(
+                    coalesce(settings.get("title"), title and " ".join(title.group(1).split()))
+                )
+                or artifact_id,
+                "access": "public" if settings.get("access") == "public" else "private",
+                "files": files,
+            }
+        )
+    return artifacts
 
 
 def env_references(folder: Path | str) -> list[tuple[str, str | None]]:
@@ -565,7 +628,7 @@ class Event(PluginAssets):
 
 
 def _stub_parent(res: dict, makes_calls: bool = False) -> str:
-    """A parent that does nothing itself, for a plugin that is only a tool and skills.
+    """A parent that does nothing itself, for a plugin that is only a tool, skills and artifacts.
     Global, so Open-WebUI loads it at startup and the runtime installs the rest. With
     `makes_calls`, it makes the calls of a `sandbox: true` tool (the tool_calls library)."""
     valves = []
@@ -579,6 +642,12 @@ def _stub_parent(res: dict, makes_calls: bool = False) -> str:
         valves.append(
             "        INSTALL_SKILLS: bool = Field(\n"
             '            default=True, description="Install this plugin\'s skills. Off removes them, leaving the rest."\n'
+            "        )"
+        )
+    if res["artifacts"]:
+        valves.append(
+            "        INSTALL_ARTIFACTS: bool = Field(\n"
+            '            default=True, description="Install this plugin\'s artifacts. Off removes them, leaving the rest."\n'
             "        )"
         )
     if res["tools"]:
@@ -595,7 +664,7 @@ from pydantic import BaseModel, Field
 
 
 class Filter{"(PluginToolCalls)" if makes_calls else ""}:
-    """{"Makes the calls of the plugin's tool, and installs" if makes_calls else "Does nothing itself: this function installs"} and removes the plugin's tool and skills."""
+    """{"Makes the calls of the plugin's tool, and installs" if makes_calls else "Does nothing itself: this function installs"} and removes the plugin's tool, skills and artifacts."""
 
     class Valves(BaseModel):
 {joined}
@@ -663,11 +732,11 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
     from_lib: dict[str, str] = {}
     res = _plugin_resources(plugin)
     calls = _tool_calls_data(res)
-    has_resources = bool(res["tools"] or res["skills"])
+    has_resources = any(res[kind] for kind in RESOURCE_KINDS)
     if not isinstance(fn, dict):
         if has_resources:
             raise OwppError(
-                f"{folder}/plugin.yaml: a tool or skills need a `function:` section; the "
+                f"{folder}/plugin.yaml: a tool, skills or artifacts need a `function:` section; the "
                 "function is the parent that installs and removes them"
             )
         return None
@@ -691,7 +760,7 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
     elif not _has_code(folder, "function") and assets is not None:
         if has_resources:
             raise OwppError(
-                f"{folder}: assets/ together with a tool or skills needs a function.py "
+                f"{folder}: assets/ together with a tool, skills or artifacts needs a function.py "
                 "(an Event class); the generated parent can only be one of them"
             )
         code = render_header(folder, keys) + _ASSETS_ONLY_EVENT
@@ -789,16 +858,12 @@ def library_code(folder: Path | str, name: str = "function") -> str:
         code = link(header, tool.get("include"), folder.name, None, _tool_data(folder, tool))
         if calls is not None:  # the function runs it, without the runtime (_sandbox_tool)
             return code
-        ids = {
-            "tools": [{"id": t["id"]} for t in res["tools"]],
-            "skills": [{"id": k["id"]} for k in res["skills"]],
-        }
-        return embed_runtime(code, ids)
+        return embed_runtime(code, _resource_ids(res))
     held, data = _library_data(folder, manifest)
     if calls is not None:
         held, data = held | {"tool.sandbox"}, {**data, "tool_calls": calls}
     code = link(header, manifest.get("include"), folder.name, held, data)
-    if res["tools"] or res["skills"]:
+    if any(res[kind] for kind in RESOURCE_KINDS):
         code = embed_runtime(code, res)
     return code
 

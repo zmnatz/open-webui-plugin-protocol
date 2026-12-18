@@ -21,6 +21,10 @@
 
 - mcpo Sync 0.5.0 has a `HEADERS` valve: a JSON object of headers for every synced server. Open-WebUI fills in its templates for each user, such as `{{USER_EMAIL}}` or a variable from Settings > Profile. An `Authorization` header replaces the mcpo key, so each user can send their own key. Headers that an admin adds in Connectors stay at each sync ([mcpo Sync](examples/plugins/mcpo_sync/README.md)).
 
+- **Artifacts.** A plugin can have `artifacts/<id>/` folders and an `artifacts:` key in `plugin.yaml` ([plugin format](docs/plugin-format.md#artifacts)). The runtime installs each as an Open-WebUI artifact when the function is enabled, updates it when the files change, and removes it when the function is disabled or deleted ([runtime](docs/runtime.md#artifacts)). It records a SHA-256 in `meta.owpp` and warns before it replaces files changed in Open-WebUI. A page reads its files and the state saved by `plugin_artifact_state(id, changes)` ([saving artifact state](docs/runtime.md#saving-artifact-state)). `owpp import` restores artifacts, `owui.artifacts` gives them to plugin tests, and the generated parent has an `INSTALL_ARTIFACTS` valve. Artifacts need Open-WebUI v0.14.1; on an older version the runtime logs a warning and skips them. The protocol stays at 0.10.
+
+- Function Updates example 0.2.0 has an artifact with an admin-only page and a `widget.html` Home widget that list the functions with an update. The function saves a summary in the artifact's state after each check and at startup or enable; the page and widget show it without a tool call. The existing `/function-updates` page stays for **Check now**, **Force update** and **Update**. It needs Open-WebUI v0.14.1 ([Function Updates](examples/plugins/function_updates/README.md)).
+
 ### Fixes
 
 - Stale Data Dashboard 1.4.0: a note's title opens the note. Before, it linked to `/n/<id>`, which Open-WebUI does not have.

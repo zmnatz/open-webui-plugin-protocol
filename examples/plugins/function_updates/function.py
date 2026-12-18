@@ -30,6 +30,7 @@ from owpp.lib import (
     PluginScheduledSync,
     on,
     plugin_app,
+    plugin_artifact_state,
     plugin_folder_digest,
     plugin_mount,
     plugin_stored_valves,
@@ -490,6 +491,29 @@ async def write_state(function_id: str, state: dict) -> None:
     await Config.upsert({state_key(function_id): state})
 
 
+def summary_of(state: dict) -> dict:
+    """The data the artifact page and Home widget read (pushed into artifact state)."""
+    updates = [
+        {
+            "id": e["id"],
+            "title": e["name"] or e["id"],
+            "installed": e.get("installed") or "",
+            "upstream": e.get("upstream") or "",
+            "status": e.get("status") or "",
+        }
+        for e in state.get("functions", [])
+        if e.get("status") in (AVAILABLE, OWPP)
+    ]
+    return {"checked_at": state.get("checked_at", 0), "updates": updates}
+
+
+async def publish_state(state: dict) -> None:
+    try:
+        await plugin_artifact_state("updates", {"summary": summary_of(state)})
+    except Exception:
+        log.warning("Function Updates: could not update its artifact state")
+
+
 async def check_all(owner: str, valves, user=None) -> dict:
     from open_webui.models.functions import Functions
 
@@ -502,6 +526,7 @@ async def check_all(owner: str, valves, user=None) -> dict:
             entries.append(entry)
     state = {"checked_at": int(time.time()), "functions": entries}
     await write_state(owner, state)
+    await publish_state(state)
     if valves.NOTIFY_ADMINS:
         await notify_admins(owner, valves, [e for e in entries if e["status"] in (AVAILABLE, OWPP)])
     return state
@@ -759,3 +784,5 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
     async def mount_page(self, app):
         if app is not None:
             mount(app, self.valves)
+        # Show the last known state in the artifact/widget after a restart or redeploy.
+        await publish_state(await read_state(self.owner or PLUGIN_FUNCTION_ID))

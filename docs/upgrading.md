@@ -40,8 +40,10 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
     | The built-in tool `generate_video`, with `image_url` | It takes the list `image_urls`. |
 
 - **`owpp migrate` renames `ENABLE_ORJSON` to `ENABLE_JITER`** in an `open_webui.env` import ([Open-WebUI renames](commands/migrate.md#open-webui-renames)).
+- **New `artifacts:` key and `artifacts/<id>/` folders.** The protocol does not change. The runtime installs them as Open-WebUI artifacts, saves a SHA-256 in `meta.owpp`, and warns before it replaces files changed in Open-WebUI ([artifacts](runtime.md#artifacts)). `plugin_artifact_state()` saves the data a page reads ([saving artifact state](runtime.md#saving-artifact-state)). Artifacts need Open-WebUI v0.14.1; on an older version the runtime logs a warning and skips them. `owpp import` restores them.
 - **Each tool gets a new version in its history.** At its first sync, the runtime records the SHA-256 of each tool's code. Open-WebUI keeps that as a new version. The code does not change ([a tool changed in Open-WebUI](runtime.md#a-tool-changed-in-open-webui)).
 - **Stale Data Dashboard 1.4.0 needs Open-WebUI v0.14.1.** It reads canvases, artifacts and archived users.
+- **Function Updates 0.2.0 needs Open-WebUI v0.14.1.** It adds an artifact page and Home widget ([Function Updates](../examples/plugins/function_updates/README.md)).
 - **Excalidraw is a legacy example.** Open-WebUI v0.14.1 has shared canvases, which do the same work. owpp does not keep this copy current ([examples](examples/index.md)).
 
 ## 0.11.2 -> 0.11.3

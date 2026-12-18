@@ -46,7 +46,7 @@ def _find_data(content: str) -> re.Match | None:
 
 
 def embed_runtime(code: str, data: dict) -> str:
-    """`code` with the runtime appended, carrying `data`: {"tools": [...], "skills": [...]}.
+    """`code` with the runtime appended, carrying `data`: {"tools", "skills", "artifacts"}.
     The runtime also gets the always-on libraries, even code bundled without any."""
     base = always_text()
     if base and "# end plugin identity library" not in code:
@@ -55,11 +55,11 @@ def embed_runtime(code: str, data: dict) -> str:
 
 
 def runtime_data(content: str | None) -> dict:
-    """The tool and skills a bundle's runtime holds: {"tools": [...], "skills": [...]}, empty
-    for code with no runtime."""
+    """The tool, skills and artifacts a bundle's runtime holds: {"tools": [...], "skills": [...],
+    "artifacts": [...]}, empty for code with no runtime."""
     m = _find_data(content or "")
     data = read_data(m) if m else {}
-    return {"tools": data.get("tools", []), "skills": data.get("skills", [])}
+    return {kind: data.get(kind, []) for kind in ("tools", "skills", "artifacts")}
 
 
 def without_runtime_data(content: str) -> str:

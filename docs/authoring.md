@@ -59,7 +59,7 @@ For a check that these cannot do, the function uses the `user` that it gets.
 ## Steps
 
 1. Make the plugin with `owpp create`. You can also use `owpp init <id> --type event|filter|action|pipe`, or write `plugins/<id>/plugin.yaml` and `function.py` yourself. The manifest needs a `function:` section.
-2. Add `tool.py`, `shared.py`, `skills/`, `static/`, `templates/` or `include:` only when the plugin needs them.
+2. Add `tool.py`, `shared.py`, `skills/`, `artifacts/`, `static/`, `templates/` or `include:` only when the plugin needs them.
 3. Run `owpp check <id>`, and fix what it reports until it is clean.
 4. Add tests ([writing a test](testing/writing.md)). Test through the [test harness](testing/harness.md), or test pure logic with `plugin_source()`.
 5. Put each Open-WebUI import inside the function that uses it.
