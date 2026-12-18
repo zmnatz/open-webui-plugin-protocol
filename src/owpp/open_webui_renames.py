@@ -1,7 +1,7 @@
 """What Open-WebUI renamed or removed, for `owpp check` to name and `owpp migrate` to rewrite.
 
 The tables come from a diff of Open-WebUI 0.13.5 and 0.14.0, of 0.14.0 and 0.14.1, and of 0.14.1
-and 0.14.2 (the names each module defines, the signatures, the config keys and the routes). A `Rename` with `by_hand` has no 1:1 replacement:
+and 0.14.2 (the names each module defines, the signatures, the config keys and the routes). 0.14.3 adds names and removes none. A `Rename` with `by_hand` has no 1:1 replacement:
 `owpp migrate` leaves it, and `owpp check` reports it with the reason. Each other rename keeps the
 call's meaning, with the keyword arguments it renamed.
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-RENAMED_IN = "0.14.2"  # the Open-WebUI version these tables lead to
+RENAMED_IN = "0.14.3"  # the Open-WebUI version these tables lead to
 
 
 @dataclass(frozen=True)

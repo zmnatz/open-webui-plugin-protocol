@@ -73,8 +73,8 @@ A table is a class without a base class, or an instance of one. The check does n
 When Open-WebUI renamed the name, the line gives the new name:
 
 ```
-FAIL  my_filter: `open_webui.tasks.stop_task` is not in Open-WebUI 0.14.2: it is `open_webui.runs.stop_run` now (task_id= -> run_id=): run `owpp migrate`
-FAIL  my_filter: `Chats.count_chats_by_folder_id_and_user_id` (`open_webui.models.chats`) is not in Open-WebUI 0.14.2: use `Chats.count_chats_by_folder_ids_and_user_id`, by hand: it takes a list of `folder_ids`
+FAIL  my_filter: `open_webui.tasks.stop_task` is not in Open-WebUI 0.14.3: it is `open_webui.runs.stop_run` now (task_id= -> run_id=): run `owpp migrate`
+FAIL  my_filter: `Chats.count_chats_by_folder_id_and_user_id` (`open_webui.models.chats`) is not in Open-WebUI 0.14.3: use `Chats.count_chats_by_folder_ids_and_user_id`, by hand: it takes a list of `folder_ids`
 ```
 
 [`owpp migrate`](migrate.md#open-webui-renames) changes each name that has a 1:1 replacement. For the other names, the line tells you what to change.
