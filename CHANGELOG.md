@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 (2026-12-18)
 
 **Open-WebUI v0.14.2.** owpp now pins and tests Open-WebUI v0.14.2, which follows v0.14.1. The protocol stays at 0.10, so there is nothing to migrate. Every current example passes its tests and the live suite. Excalidraw is now a legacy example, because Open-WebUI's own shared canvases do its work ([upgrading](docs/upgrading.md#011-012)).
 
