@@ -10,5 +10,6 @@ function:
 artifacts:
   updates:
     title: Function Updates
+    access: public
 jobs:
   sync_every_minutes: ${FUNCTION_UPDATES_MINUTES:-360}

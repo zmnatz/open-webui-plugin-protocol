@@ -738,6 +738,20 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 "owpp deployed from. It is sent only to api.github.com."
             ),
         )
+        ACCESS_GROUPS: str = Field(
+            default="",
+            description=(
+                "Group names that get read access to the Function Updates artifact (and its "
+                "widget), comma-separated. Read by the plugin runtime at each sync."
+            ),
+        )
+        SHARE_WITH_ADMINS: bool = Field(
+            default=False,
+            description=(
+                "Give each admin read access to the artifact when it is not public, so the "
+                "widget shows for them. Read by the plugin runtime at each sync."
+            ),
+        )
         NOTIFY_ADMINS: bool = Field(
             default=True,
             description=(
