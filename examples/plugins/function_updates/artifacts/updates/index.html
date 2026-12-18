@@ -3,24 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Function Updates</title>
+  <title>Function Checker</title>
   <style>
-    :root { color-scheme: light dark; }
-    body { margin: 0; font: 14px/1.45 system-ui, -apple-system, sans-serif; padding: 16px; background: transparent; color: CanvasText; }
+    body { margin: 0; font: 14px/1.45 system-ui, -apple-system, sans-serif; padding: 16px;  }
     h1 { margin: 0 0 4px; font-size: 18px; }
-    .muted { color: GrayText; font-size: 12px; margin-bottom: 14px; }
+    .muted { opacity: .65; font-size: 12px; margin-bottom: 14px; }
     .count { font-size: 28px; font-weight: 700; margin: 8px 0 2px; }
-    .row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
+    .row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
     .name { font-weight: 600; }
-    .meta { color: GrayText; font-size: 12px; }
-    .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, CanvasText 8%, transparent); white-space: nowrap; height: fit-content; }
-    .pill.update { background: #f59e0b22; color: #b45309; }
+    .meta { opacity: .65; font-size: 12px; }
+    .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); white-space: nowrap; height: fit-content; }
+    .pill.update { background: color-mix(in srgb, currentColor 22%, transparent); font-weight: 600; }
     a { color: inherit; }
-    .empty { padding: 18px 0; color: GrayText; }
+    .empty { padding: 18px 0; opacity: .65; }
   </style>
 </head>
 <body>
-  <h1>Function updates</h1>
+  <h1>Function checker</h1>
   <div class="muted" id="when">Waiting for the function to check…</div>
   <div class="count" id="count">—</div>
   <div class="muted">functions need an update</div>

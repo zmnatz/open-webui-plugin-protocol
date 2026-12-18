@@ -242,6 +242,44 @@ class PluginRuntime(unittest.TestCase):
         self.assertEqual(set(self.fake.tools), {"demo_tool", "self_tool"})
         self.assertEqual(set(self.fake.skills), {"visualize"})
 
+    def test_extra_grants_name_groups_and_list_the_admins_without_removing_any(self):
+        grants = []
+
+        class AccessGrants:
+            @staticmethod
+            async def grant_access(kind, rid, ptype, pid, perm):
+                if (kind, rid, ptype, pid, perm) not in grants:
+                    grants.append((kind, rid, ptype, pid, perm))
+
+        class Groups:
+            @staticmethod
+            async def get_group_by_name(name):
+                return Obj(id="g-" + name) if name == "ops" else None
+
+        class Users:
+            @staticmethod
+            async def get_users(filter=None):
+                return {"users": [Obj(id="a1", role="admin"), Obj(id="m1", role="user")]}
+
+        mods = {
+            "open_webui.models.access_grants": {"AccessGrants": AccessGrants},
+            "open_webui.models.groups": {"Groups": Groups},
+            "open_webui.models.users": {"Users": Users},
+        }
+        for name, attrs in mods.items():
+            m = types.ModuleType(name)
+            m.__dict__.update(attrs)
+            sys.modules[name] = m
+        self.addCleanup(lambda: [sys.modules.pop(n, None) for n in mods])
+        self.fake.function_valves = {"ACCESS_GROUPS": "ops, nope", "SHARE_WITH_ADMINS": True}
+        self.sync()
+        self.sync()  # idempotent
+        self.assertIn(("tool", "demo_tool", "group", "g-ops", "read"), grants)
+        self.assertNotIn(("tool", "demo_tool", "user", "a1", "read"), grants)  # public already
+        self.assertIn(("tool", "self_tool", "user", "a1", "read"), grants)  # private: admin listed
+        self.assertNotIn(("tool", "self_tool", "user", "m1", "read"), grants)
+        self.assertFalse([g for g in grants if g[3] == "g-nope"])
+
     def test_a_second_sync_changes_nothing_and_an_update_is_applied(self):
         self.sync()
         before = dict(self.fake.tools)

@@ -78,6 +78,8 @@ Open-WebUI applies a function's valves to its running instance only when a chat 
 | `INSTALL_TOOLS` | on | If off, the runtime removes only the tools. |
 | `INSTALL_SKILLS` | on | If off, the runtime removes only the skills. |
 | `INSTALL_ARTIFACTS` | on | If off, the runtime removes only the artifacts. |
+| `ACCESS_GROUPS` | empty | Group names that get a `group` read grant on each tool, skill and artifact: a comma-separated list for all items, or JSON `{"<item id or *>": ["group"]}`. It adds to `access:`, and a name with no group is logged and skipped. |
+| `SHARE_WITH_ADMINS` | off | Gives each admin user a read grant on each item that is not `access: public`. Open-WebUI has no admin group, so the runtime lists the admins at each sync. Admins promoted later get the grant at the next sync. |
 | `TOOL_VALVES` | `{}` | JSON `{"<tool id>": {"<valve>": value}}`. The runtime sets these on the tool's valves. They win over the manifest's `tool.valves`. |
 
 Only the generated parent declares these valves (those for what it installs), so only it shows them in the Admin UI. For a plugin with its own function code, the runtime reads the same stored values, if there are any.
@@ -98,3 +100,7 @@ Earlier copies of the runtime (in portainer, before it moved to owpp) granted `p
 ## Source of truth
 
 The runtime is `src/owpp/runtime/plugin_runtime.py` in this package. Change it there, never in a deployed copy. Its tests are in `tests/plugin_runtime_test.py` (Python, with a stand-in for Open-WebUI) and `tests/test_artifacts.py` (against the real Open-WebUI in the test harness).
+
+## Extra grants: groups and admins
+
+At every sync the runtime adds the read grants that `ACCESS_GROUPS` and `SHARE_WITH_ADMINS` name, to each installed tool, skill and artifact. It only adds grants: it never removes one, so a grant that you take away in the UI comes back at the next sync while the valve still names it. Clear the valve to stop.

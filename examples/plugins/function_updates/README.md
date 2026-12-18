@@ -1,21 +1,23 @@
-# Function Updates
+# Function Checker
 
-> ## ⚠️ DANGER: do not run this in production without care
+Checks the functions installed from a git repository and tells you which are out of date. **Checking is safe: out of the box it only reads upstream files and version numbers, and installs nothing.**
+
+> ## ⚠️ DANGER: the `ALLOW_UPDATES` valve
 >
 > ![Jeff Goldblum in Jurassic Park: "Your scientists were so preoccupied with whether or not they could that they didn't stop to think if they should"](https://media.tenor.com/6Yul1dcO4kkAAAAM/ian-malcom-jurassic-park.gif)
 >
-> **This function installs code from the internet into your Open-WebUI. That code runs on your server with admin rights.** It can read and change your chats, users, keys and files.
+> **`ALLOW_UPDATES` is off by default. Turn it on only if you accept this: the function then installs code from the internet into your Open-WebUI, and that code runs on your server with admin rights.** It can read and change your chats, users, keys and files.
 >
 > - **Anyone who can push to a listed repository can run code on your server** once you install their change. This includes a person who takes over their account.
 > - **The buttons show no diff.** Read the change in the repository before you press **Force update** or **Update**.
-> - **Keep `AUTO_UPDATE` off.** With it on, a single-file function is replaced with no review.
+> - **Keep `AUTO_UPDATE` off.** With `ALLOW_UPDATES` on, it replaces a single-file function with no review.
 > - **There is no test step.** A bad update can break chats for every user. To go back, use the function's version history in Open-WebUI.
 > - **An update replaces your local edits** to the function.
 > - **The first Update installs `owpp` from PyPI** into Open-WebUI's Python environment.
 >
 > For production, deploy from a repository that you control, with review and tests. Use `ALLOW_FUNCTIONS` to limit what this function can touch.
 
-An **event** function that checks every other function on the Open-WebUI instance that names a git repository for updates on a schedule, and serves an admin-only status page at `/function-updates` with **Check now**, a **Force update** button for single-file functions, and an **Update** button for functions `owpp` deployed.
+An **event** function that checks every other function on the Open-WebUI instance that names a git repository for updates on a schedule, and serves an admin-only status page at `/function-updates` with **Check now**. With `ALLOW_UPDATES` on, it also has a **Force update** button for single-file functions and an **Update** button for functions `owpp` deployed.
 
 It shows these patterns together:
 
@@ -23,7 +25,7 @@ It shows these patterns together:
 - **Admin-only routes (`include: [routes]`)**: mounts `templates/index.html` and its action endpoints with `plugin_mount(..., access="admin")` and `user: PluginAdmin`. A signed-out request is redirected to `/auth` (or answered `401` on API calls), a signed-in user who is not an admin gets `403`, and disabling the function answers `404`.
 - **`owpp` installed on demand**: the first **Update** installs `owpp`, so the function can bundle a plugin as `owpp deploy` does. A check does not need it.
 
-With Open-WebUI v0.14.1, the function also installs an admin-only artifact (`artifacts/updates/`, at `/artifacts/owpp-function_updates-updates`). Its page and its `widget.html` Home tile list the functions that need an update. The function saves a summary in the artifact's state with `plugin_artifact_state()` after each check and at startup or enable; the page and widget read that state with `openwebui.get` and `openwebui.watch`. There is no tool call, so the viewer does not approve one. Each admin adds the widget to their own Home. The `/function-updates` page stays for **Check now**, **Force update** and **Update**.
+With Open-WebUI v0.14.1, the function also installs an admin-only artifact, shared with each admin by `SHARE_WITH_ADMINS` (default on) and with the groups named in `ACCESS_GROUPS`, so they can add its widget to their Home (`artifacts/updates/`, at `/artifacts/owpp-function_updates-updates`). Its page and its `widget.html` Home tile list the functions that need an update. The function saves a summary in the artifact's state with `plugin_artifact_state()` after each check and at startup or enable; the page and widget read that state with `openwebui.get` and `openwebui.watch`. There is no tool call, so the viewer does not approve one. Each admin adds the widget to their own Home. The `/function-updates` page stays for **Check now**, **Force update** and **Update**.
 
 ## Which functions it checks
 
@@ -40,7 +42,8 @@ When both the installed and upstream headers parse as PEP 440 versions, a higher
 ## Allow and block lists, and update mode
 
 - **`ALLOW_FUNCTIONS` and `BLOCK_FUNCTIONS`**: comma-separated function IDs or glob patterns (`vision_*`, `pinned_*`). `BLOCK_FUNCTIONS` wins over `ALLOW_FUNCTIONS`. Excluded functions are listed as `skipped`, are never fetched, and are refused by **Force update** (`409`).
-- **`AUTO_UPDATE`** (default `false`): when off, updates stay listed as `update available` and, with `NOTIFY_ADMINS` on (and Open-WebUI's notifications enabled), each admin receives one inbox message per new upstream version. When on, each fetchable update is installed through Open-WebUI's own `update_function_by_id` (preserving valves and version history).
+- **`ALLOW_UPDATES`** (default `false`): off, the function only reports. The page has no **Update** or **Force update** buttons, their route answers 403, and `AUTO_UPDATE` does nothing. Turn it on to let admins install updates from the page.
+- **`AUTO_UPDATE`** (default `false`, needs `ALLOW_UPDATES`): when off, updates stay listed as `update available` and, with `NOTIFY_ADMINS` on (and Open-WebUI's notifications enabled), each admin receives one inbox message per new upstream version. When on, each fetchable update is installed through Open-WebUI's own `update_function_by_id` (preserving valves and version history).
 
 **More than one worker or replica**: check state is stored in Open-WebUI's `Config` (`<id>.status`). With `ENABLE_PERSISTENT_CONFIG=false`, each replica stores state in memory, so `every_replica()` returns `True` and each replica runs its own scheduled check.
 
@@ -56,7 +59,7 @@ When both the installed and upstream headers parse as PEP 440 versions, a higher
 
 **Update** downloads the folder, bundles it with `owpp`, and installs it. A `source:` in `plugin.yaml` is read at its pinned commit.
 
-Warning: **Update** installs code that runs with admin rights. `AUTO_UPDATE` never installs these functions.
+Warning: with `ALLOW_UPDATES` on, **Update** installs code that runs with admin rights. `AUTO_UPDATE` never installs these functions.
 
 The limits are:
 
@@ -67,7 +70,7 @@ The limits are:
 5. The Open-WebUI container needs access to the repository host, and to PyPI for the first **Update**.
 6. With `OFFLINE_MODE=true`, or `ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS=false`, Open-WebUI does not install `owpp`. **Update** then fails, and the checks still work.
 
-Valves: `PAGE_PATH` (default `/function-updates`), `REPO_KEYS` (default `git_url, repository, source_url`), `ALLOW_FUNCTIONS`, `BLOCK_FUNCTIONS`, `AUTO_UPDATE` (default `false`), `REPO_TOKEN` (default empty), `NOTIFY_ADMINS` (default `true`), `REQUEST_TIMEOUT` (default `15`), `SYNC_INTERVAL_MINUTES` (default `360`, or `FUNCTION_UPDATES_MINUTES`).
+Valves: `PAGE_PATH` (default `/function-updates`), `REPO_KEYS` (default `git_url, repository, source_url`), `ALLOW_FUNCTIONS`, `BLOCK_FUNCTIONS`, `ALLOW_UPDATES` (default `false`), `AUTO_UPDATE` (default `false`), `REPO_TOKEN` (default empty), `NOTIFY_ADMINS` (default `true`), `REQUEST_TIMEOUT` (default `15`), `SYNC_INTERVAL_MINUTES` (default `360`, or `FUNCTION_UPDATES_MINUTES`).
 
 ## Test
 

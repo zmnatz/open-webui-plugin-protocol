@@ -658,6 +658,21 @@ def _stub_parent(res: dict, makes_calls: bool = False) -> str:
             "each time it syncs (they win over plugin.yaml and manual edits).',\n"
             "        )"
         )
+    if res["tools"] or res["skills"] or res["artifacts"]:
+        valves.append(
+            "        ACCESS_GROUPS: str = Field(\n"
+            '            default="",\n'
+            "            description='Group names that get read access to each item, on top of its access: "
+            'a comma-separated list, or JSON {"<item id or *>": ["group"]}.\',\n'
+            "        )"
+        )
+        valves.append(
+            "        SHARE_WITH_ADMINS: bool = Field(\n"
+            "            default=False,\n"
+            '            description="Give each admin user read access to every item that is not public '
+            '(Open-WebUI has no admin group). Checked at each sync.",\n'
+            "        )"
+        )
     joined = "\n".join(valves)
     return f'''
 from pydantic import BaseModel, Field
