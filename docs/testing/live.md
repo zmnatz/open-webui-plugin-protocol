@@ -85,7 +85,7 @@ Give each test the same docstring as every owpp test, with its **By hand** steps
 | `admin`, `user`, `signed_out` | A [Playwright](https://playwright.dev/python/) page, signed in as the admin or the user, or with no session. |
 | `admin_account`, `user_account` | The accounts: `name`, `email`, `password`, `token`. |
 
-Each account signs in once in each run, on Open-WebUI's login page, because Open-WebUI refuses more than a few sign-ins a minute. Every test gets a new browser context from that session. So a test does not see what an earlier test left in `localStorage`.
+Each test signs in again, on Open-WebUI's login page, in a new browser context. Since v0.14.2, Open-WebUI revokes a session when two contexts use the same refresh token, so the contexts cannot share a session. A test does not see what an earlier test left in `localStorage`. Open-WebUI refuses more than 15 sign-ins in 3 minutes for one account. A refused sign-in waits and tries again.
 
 `owpp.live` also has two functions:
 
