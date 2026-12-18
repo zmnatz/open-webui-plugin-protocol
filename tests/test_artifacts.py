@@ -1,0 +1,243 @@
+"""Artifacts: a plugin's artifacts/<id>/ folders, bundled into the function, and installed,
+updated and removed by its runtime on the real Open-WebUI (the test harness)."""
+
+from __future__ import annotations
+
+import ast
+import base64
+import logging
+import textwrap
+from pathlib import Path
+
+import pytest
+from conftest import embedded
+
+from owpp.bundle import bundle_function
+from owpp.errors import OwppError
+from owpp.importer import import_code
+from owpp.manifest import read_manifest
+from owpp.sources import Sources
+from owpp.testing import Harness
+
+PAGE = "<!doctype html><html><head><title>Updates</title></head><body>Hi</body></html>\n"
+WIDGET = "<!doctype html><p>2 updates</p>\n"
+# The function pushes state into its artifact when a chat runs it.
+FUNCTION = """
+from pydantic import BaseModel
+
+from owpp.lib import plugin_artifact_id, plugin_artifact_state
+
+
+class Filter:
+    class Valves(BaseModel):
+        NOTE: str = ""
+
+    def __init__(self):
+        self.valves = self.Valves()
+
+    async def inlet(self, body: dict, **kwargs) -> dict:
+        await plugin_artifact_state("updates", {"count": 2, "id": plugin_artifact_id("updates")})
+        return body
+"""
+
+
+def plugin(root: Path, manifest: str = "", files: dict | None = None) -> Path:
+    folder = root / "demo"
+    (folder / "artifacts" / "updates").mkdir(parents=True)
+    (folder / "plugin.yaml").write_text("function:\n  title: Demo\n" + manifest)
+    (folder / "function.py").write_text(textwrap.dedent(FUNCTION))
+    tree = {"artifacts/updates/index.html": PAGE, "artifacts/updates/widget.html": WIDGET}
+    for path, content in {**tree, **(files or {})}.items():
+        target = folder / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if content is None:
+            target.unlink(missing_ok=True)
+        elif isinstance(content, bytes):
+            target.write_bytes(content)
+        else:
+            target.write_text(content)
+    return folder
+
+
+ID = "owpp-demo-updates"
+
+
+def files_of(artifact) -> dict[str, str]:
+    return {f["path"]: f["hash"] for f in artifact.data["files"]}
+
+
+# ---- bundling ---------------------------------------------------------------------
+
+
+class TestBundle:
+    def test_each_artifacts_folder_is_embedded_with_its_files(self, tmp_path):
+        """artifacts/<id>/ is embedded whole. Its title is the <title> of its index.html."""
+        (art,) = embedded(bundle_function(plugin(tmp_path)))["artifacts"]
+        assert (art["id"], art["title"], art["access"]) == ("updates", "Updates", "private")
+        assert [f["path"] for f in art["files"]] == ["index.html", "widget.html"]
+
+    def test_plugin_yaml_sets_the_title_and_the_access(self, tmp_path):
+        manifest = "artifacts:\n  updates: {title: Function updates, access: public}\n"
+        (art,) = embedded(bundle_function(plugin(tmp_path, manifest)))["artifacts"]
+        assert (art["title"], art["access"]) == ("Function updates", "public")
+
+    def test_a_file_that_is_not_text_is_embedded_as_base64(self, tmp_path):
+        icon = bytes(range(256))
+        folder = plugin(tmp_path, files={"artifacts/updates/icon.bin": icon})
+        (art,) = embedded(bundle_function(folder))["artifacts"]
+        (file,) = [f for f in art["files"] if f["path"] == "icon.bin"]
+        assert file["encoding"] == "base64" and base64.b64decode(file["content"]) == icon
+
+    @pytest.mark.parametrize(
+        "manifest, files, error",
+        [
+            ("", {"artifacts/updates/index.html": None}, "needs a UTF-8 index.html"),
+            ("artifacts:\n  other: {}\n", {}, "artifacts.other has no folder"),
+            ("artifacts:\n  updates: {icon: x}\n", {}, "unknown key icon"),
+            ("artifacts:\n  updates: {access: everyone}\n", {}, "access must be public"),
+            ("artifacts: [updates]\n", {}, "must be a map of artifact ids"),
+            ("", {"artifacts/Bad Name/index.html": PAGE}, "may only use a-z"),
+        ],
+    )
+    def test_a_wrong_artifact_is_refused(self, tmp_path, manifest, files, error):
+        with pytest.raises(OwppError, match=error):
+            bundle_function(plugin(tmp_path, manifest, files))
+
+    def test_a_plugin_of_only_artifacts_gets_a_parent_with_a_valve_to_remove_them(self, tmp_path):
+        folder = plugin(tmp_path)
+        (folder / "function.py").unlink()
+        code = bundle_function(folder)
+        ast.parse(code)
+        assert "INSTALL_ARTIFACTS: bool" in code and "INSTALL_TOOLS: bool" not in code
+
+
+def test_owpp_import_brings_artifacts_back(tmp_path):
+    """A bundled artifact comes back as artifacts/<id>/ and its plugin.yaml entry."""
+    manifest = "artifacts:\n  updates: {title: Function updates, access: public}\n"
+    folder = plugin(tmp_path / "src", manifest)
+    content = bundle_function(folder)
+    imported = import_code(tmp_path / "plugins", content, "demo", "test")
+    assert (imported.folder / "artifacts/updates/index.html").read_text() == PAGE
+    assert (imported.folder / "artifacts/updates/widget.html").read_text() == WIDGET
+    assert read_manifest(imported.folder)["artifacts"] == {
+        "updates": {"access": "public", "title": "Function updates"}
+    }
+    with Sources() as sources:
+        assert bundle_function(sources.resolve(imported.folder)) == content
+
+
+# ---- on Open-WebUI ------------------------------------------------------------------
+
+
+def test_the_function_installs_its_artifact_for_admins_only(tmp_path):
+    """Its id is owpp-<function id>-<artifact id>, its owner the admin who deployed the
+    function, and it has no access grants: only admins can open it."""
+    with Harness() as owui:
+        owui.load(plugin(tmp_path))
+        art = owui.artifacts[ID]
+        assert art.title == "Updates" and art.user_id == owui.admin.id
+        assert sorted(files_of(art)) == ["index.html", "widget.html"]
+        assert art.access_grants == [] and art.data["tools"] == []
+        assert art.meta["owpp"]["parent_function_id"] == "demo"
+
+
+def test_a_public_artifact_can_be_read_by_every_user(tmp_path):
+    with Harness() as owui:
+        owui.load(plugin(tmp_path, "artifacts:\n  updates: {access: public}\n"))
+        (grant,) = owui.artifacts[ID].access_grants
+        assert (grant.principal_type, grant.principal_id, grant.permission) == ("user", "*", "read")
+
+
+def test_the_function_pushes_its_data_into_the_state_the_page_reads(tmp_path):
+    """plugin_artifact_state() saves values in the artifact's state, for its page to read with
+    openwebui.get or openwebui.watch. It returns the whole state."""
+    with Harness() as owui:
+        owui.load(plugin(tmp_path)).inlet({"messages": []})
+        assert owui.artifacts[ID].state == {"count": 2, "id": ID}
+        changes = [e for e, data in owui.emitted if e == "events"]
+        assert changes, "open pages are sent the change"
+
+
+def test_a_changed_file_is_a_new_version_and_the_state_stays(tmp_path):
+    """A redeploy with other files updates the artifact as a new version with owpp's commit
+    message. A file the plugin no longer has goes. What the page saved stays."""
+    with Harness() as owui:
+        owui.load(plugin(tmp_path)).inlet({"messages": []})
+        before = owui.artifacts[ID]
+        folder = plugin(
+            tmp_path / "v2",
+            files={
+                "artifacts/updates/index.html": PAGE.replace("Hi", "Hello"),
+                "artifacts/updates/widget.html": None,
+            },
+        )
+        owui.update("demo", folder)
+        after = owui.artifacts[ID]
+        assert after.version_id != before.version_id
+        assert sorted(files_of(after)) == ["index.html"]
+        assert after.state == before.state
+        from open_webui.models.artifact_history import ArtifactHistories  # noqa: PLC0415
+
+        latest = owui.run(ArtifactHistories.get_history_by_id(ID, after.version_id))
+        assert latest.commit_message == "owpp: installed by the function demo"
+
+
+def test_an_unchanged_artifact_is_left_as_it_is(tmp_path):
+    with Harness() as owui:
+        owui.load(plugin(tmp_path))
+        before = owui.artifacts[ID]
+        owui.set_valves("demo", NOTE="sync")
+        assert owui.artifacts[ID].version_id == before.version_id
+
+
+def test_an_artifact_changed_in_open_webui_is_replaced_with_a_warning(tmp_path, caplog):
+    """An edit made in Open-WebUI stays in the artifact's history. The next sync puts the
+    plugin's files back and logs a warning."""
+    with Harness() as owui:
+        owui.load(plugin(tmp_path))
+        from open_webui.models.artifacts import Artifacts  # noqa: PLC0415
+
+        art = owui.artifacts[ID]
+        edited = {**art.data, "files": [{**f, "hash": "0" * 64} for f in art.data["files"]]}
+        owui.run(Artifacts.update_artifact_by_id(ID, art.version_id, owui.admin.id, data=edited))
+        with caplog.at_level(logging.WARNING):
+            owui.set_valves("demo", NOTE="sync")
+        assert files_of(owui.artifacts[ID]) == files_of(art)
+        assert "artifact 'updates' was changed in Open-WebUI" in caplog.text
+
+
+def test_disabling_the_function_removes_its_artifact_and_enabling_brings_it_back(tmp_path):
+    with Harness() as owui:
+        owui.load(plugin(tmp_path))
+        owui.disable("demo")
+        assert ID not in owui.artifacts
+        owui.enable("demo")
+        assert ID in owui.artifacts
+
+
+def test_install_artifacts_off_removes_only_the_artifacts(tmp_path):
+    folder = plugin(tmp_path)
+    (folder / "function.py").unlink()  # the generated parent, which has the valve
+    with Harness() as owui:
+        owui.load(folder)
+        owui.set_valves("demo", INSTALL_ARTIFACTS=False)
+        assert ID not in owui.artifacts
+        owui.set_valves("demo", INSTALL_ARTIFACTS=True)
+        assert ID in owui.artifacts
+
+
+def test_an_artifact_the_plugin_no_longer_has_is_removed(tmp_path):
+    with Harness() as owui:
+        owui.load(plugin(tmp_path, files={"artifacts/old/index.html": PAGE}))
+        assert {ID, "owpp-demo-old"} <= set(owui.artifacts)
+        owui.update("demo", plugin(tmp_path / "v2"))
+        assert ID in owui.artifacts and "owpp-demo-old" not in owui.artifacts
+
+
+def test_another_functions_artifacts_are_left_alone(tmp_path):
+    with Harness() as owui:
+        owui.load(plugin(tmp_path))
+        other = plugin(tmp_path / "other")
+        owui.load(other, id="demo_two").inlet({"messages": []})
+        owui.disable("demo_two")
+        assert ID in owui.artifacts and "owpp-demo_two-updates" not in owui.artifacts

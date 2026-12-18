@@ -65,7 +65,6 @@ nav = [
   { "Examples" = [
     { "Overview" = "examples/index.md" },
     { "Mine" = [
-      { "Excalidraw" = "examples/excalidraw.md" },
       { "Function Updates" = "examples/function_updates.md" },
       { "LiteLLM Model Sync" = "examples/litellm_model_sync.md" },
       { "mcpo Sync" = "examples/mcpo_sync.md" },
@@ -78,6 +77,7 @@ nav = [
       { "Page Banners" = "examples/page_banners.md" },
     ] },
     { "Legacy" = [
+      { "Excalidraw" = "examples/excalidraw.md" },
       { "Theme Designer Pro" = "examples/theme_designer_pro.md" },
     ] },
   ] },

@@ -114,6 +114,8 @@ from .runtime.lib.shared_assets import (  # shared_assets
     asset_withdraw_deleted,
 )
 from .runtime.plugin_runtime import (  # runtime
+    plugin_artifact_id,
+    plugin_artifact_state,
     plugin_ensure,
 )
 
@@ -187,6 +189,8 @@ __all__ = [
     "on",
     "plugin_app",
     "plugin_assets_register",
+    "plugin_artifact_id",
+    "plugin_artifact_state",
     "plugin_chat_guard",
     "plugin_chat_is_temp",
     "plugin_chat_read",

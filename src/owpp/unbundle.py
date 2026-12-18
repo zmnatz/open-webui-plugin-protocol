@@ -6,8 +6,8 @@ Assets Protocol) put into it taken back out.
   it carries becomes the file or key it was made from (templates/, static/, assets/,
   config.yaml, `jobs:`). A block is taken only where `link` puts it, and only when it starts as
   owpp's copy does, so a block from an older owpp is recognised too.
-- **The plugin runtime**, which the bundler appends to a function with a tool or skills: it goes,
-  and the tool and skills in its data come back (`tools`, `skills`).
+- **The plugin runtime**, which the bundler appends to a function with a tool, skills or
+  artifacts: it goes, and what its data holds comes back (`tools`, `skills`, `artifacts`).
 - **The Shared Assets Protocol's blocks** (live_reload, shared_assets) anywhere in the code, but
   only when they are byte-identical to owpp's copy, as the protocol requires: they become
   `include:` too. A different copy is the plugin's own code, and stays.
@@ -48,6 +48,7 @@ class Unbundled:
     tools: list[dict] = field(default_factory=list)
     skills: list[dict] = field(default_factory=list)
     found: list[str] = field(default_factory=list)  # every library taken out, in order
+    artifacts: list[dict] = field(default_factory=list)
 
 
 def _lines(lib: Library, n: int = 3) -> str:
@@ -84,11 +85,11 @@ def _restore_bases(code: str) -> str:
 def unbundle(content: str) -> Unbundled:
     """`content` without owpp's libraries and runtime, and the protocol's byte-identical blocks
     (see the module's docstring)."""
-    code, tools, skills = content, [], []
+    code, tools, skills, artifacts = content, [], [], []
     at = runtime_start(code)
     if at >= 0:
         data = runtime_data(code[at:])
-        tools, skills = data["tools"], data["skills"]
+        tools, skills, artifacts = data["tools"], data["skills"], data["artifacts"]
         code = code[:at]
     code = _restore_bases(code)
     found: list[str] = []
@@ -107,4 +108,4 @@ def unbundle(content: str) -> Unbundled:
             code = code.replace(body, "")
             found.append(name)
     found = [lib.name for lib in LIBRARIES if lib.name in found]
-    return Unbundled(code, to_include(found, held_by(data)), data, tools, skills, found)
+    return Unbundled(code, to_include(found, held_by(data)), data, tools, skills, found, artifacts)

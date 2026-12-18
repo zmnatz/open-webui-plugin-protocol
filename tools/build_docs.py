@@ -321,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 # Examples that work and are tested, but that owpp does not adapt to each new Open-WebUI version.
-LEGACY = frozenset({"theme_designer_pro"})
+LEGACY = frozenset({"excalidraw", "theme_designer_pro"})
 
 
 def _upstream_sourced(plugin: Path) -> bool:
@@ -384,12 +384,11 @@ def _examples_index() -> str:
         out += [
             "## Legacy",
             "",
-            "A legacy example shows how to adapt an upstream plugin to owpp. The upstream "
-            "plugin is still maintained by its author. For the current plugin, use the upstream "
-            "one. owpp does not keep the example current with the upstream plugin or with each "
-            "Open-WebUI version. It changes the example only when it stops working. Its tests, "
-            "live tests and screenshot script stay in the repository as examples, and a run "
-            "skips them.",
+            "A legacy example still shows how to write or adapt a plugin with owpp. owpp does "
+            "not keep it current with each Open-WebUI version. It changes the example only when "
+            "it stops working. The example's README tells why it is legacy, and what to use in "
+            "its place. Its tests, live tests and screenshot script stay in the repository as "
+            "examples, and a run skips them.",
             "",
             "| Plugin | What it does | Tests |",
             "| --- | --- | --- |",

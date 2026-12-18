@@ -433,6 +433,111 @@ def test_a_bad_public_expression_is_logged_and_nothing_is_written(owui, plugin, 
     assert synced(owui) == {} and "DENY_PUBLIC_SERVERS is not a regular expression" in caplog.text
 
 
+# ---- headers --------------------------------------------------------------------------
+
+PER_USER = {"X-Mcpo-Key": "{{user.variables.mcpo_key}}", "X-User": "{{USER_EMAIL}}"}
+
+
+def test_headers_go_on_every_synced_server(owui, plugin, mcpo):
+    """HEADERS puts its headers, Open-WebUI's templates included, on each synced server, and keeps
+    the mcpo key. Without HEADERS, a server has no headers.
+
+    By hand: set HEADERS to {"X-User": "{{USER_EMAIL}}"} and save. In External Tool Servers, each
+    mcpo server shows the header. mcpo receives each user's email in X-User.
+    """
+    configure(owui, mcpo)
+    assert "headers" not in synced(owui)["mcpo-time"]
+    configure(owui, mcpo, HEADERS=json.dumps(PER_USER))
+    for server in synced(owui).values():
+        assert server["headers"] == PER_USER
+        assert server["auth_type"] == "bearer" and server["key"] == "mcpo-key"
+
+
+def sent_headers(owui, connection, **variables):
+    """The headers Open-WebUI sends to the server for a user with these variables."""
+    from types import SimpleNamespace
+
+    from open_webui.utils.tools import build_tool_server_headers
+
+    user = SimpleNamespace(
+        id="u1", name="Ada", email="ada@example.com", role="user", variables=variables
+    )
+    headers, _ = owui.run(build_tool_server_headers(connection, SimpleNamespace(), user))
+    return headers
+
+
+def test_open_webui_sends_each_user_their_own_values(owui, plugin, mcpo):
+    """Open-WebUI fills in the templates for the user who calls the tool. An Authorization header
+    replaces the mcpo key, so each user can send their own key.
+
+    By hand: set HEADERS to {"Authorization": "Bearer {{user.variables.mcpo_key}}"}, and in
+    Settings > Profile set the variable mcpo_key. Call a tool: mcpo receives your key.
+    """
+    configure(owui, mcpo, HEADERS=json.dumps(PER_USER))
+    sent = sent_headers(owui, synced(owui)["mcpo-time"], mcpo_key="ada-key")
+    assert sent["Authorization"] == "Bearer mcpo-key"
+    assert sent["X-Mcpo-Key"] == "ada-key" and sent["X-User"] == "ada@example.com"
+    own_key = {"Authorization": "Bearer {{user.variables.mcpo_key}}"}
+    configure(owui, mcpo, HEADERS=json.dumps(own_key))
+    sent = sent_headers(owui, synced(owui)["mcpo-time"], mcpo_key="ada-key")
+    assert sent["Authorization"] == "Bearer ada-key"
+
+
+def test_headers_added_by_hand_stay_and_a_header_taken_out_of_the_valve_goes(owui, plugin, mcpo):
+    """A header an admin added in Connectors stays at each sync. A header the sync wrote follows
+    HEADERS: a new value replaces it, and a name taken out of HEADERS goes.
+
+    By hand: add the header X-Team to mcpo-time in Connectors and sync: it stays. Take X-User out
+    of HEADERS and save: X-User goes from each server, and X-Team stays.
+    """
+    configure(owui, mcpo, HEADERS=json.dumps(PER_USER))
+    saved = owui.config["tool_server.connections"]
+    for c in saved:
+        if c["info"]["id"] == "mcpo-time":
+            c["headers"] = {**c["headers"], "X-Team": "blue"}
+    owui.config["tool_server.connections"] = saved
+    configure(owui, mcpo, HEADERS=json.dumps({"X-Mcpo-Key": "{{user.variables.key}}"}))
+    got = synced(owui)
+    assert got["mcpo-time"]["headers"] == {"X-Team": "blue", "X-Mcpo-Key": "{{user.variables.key}}"}
+    assert got["mcpo-other"]["headers"] == {"X-Mcpo-Key": "{{user.variables.key}}"}
+    configure(owui, mcpo, HEADERS="")
+    got = synced(owui)
+    assert got["mcpo-time"]["headers"] == {"X-Team": "blue"}
+    assert "headers" not in got["mcpo-other"]
+
+
+def test_headers_on_an_entry_from_an_older_version_are_kept_as_hand_made(owui, plugin):
+    """An entry with headers but no record of the names the sync wrote, such as one that version
+    0.4.2 wrote and an admin changed, keeps its headers.
+
+    By hand: after an upgrade, a header that you added in Connectors before is still there.
+    """
+    owui.config["tool_server.connections"] = [
+        {**connection("mcpo-time", "mcpo_sync"), "headers": {"X-Team": "blue"}}
+    ]
+    owui.run(plugin.instance.persist([connection("mcpo-time", "mcpo_sync")]))
+    assert synced(owui)["mcpo-time"]["headers"] == {"X-Team": "blue"}
+
+
+@pytest.mark.parametrize(
+    "value, error",
+    [
+        ("{", "HEADERS is not JSON"),
+        ('["X-Key"]', "HEADERS must be a JSON object"),
+        ('{"X-Key": 1}', "HEADERS must be a JSON object"),
+    ],
+)
+def test_bad_headers_are_logged_and_nothing_is_written(owui, plugin, mcpo, caplog, value, error):
+    """A HEADERS that is not a JSON object of text values is logged and the sync writes nothing.
+
+    By hand: set HEADERS to "{" and save. The log names the valve, and the tool servers stay as
+    they were.
+    """
+    with caplog.at_level(logging.ERROR):
+        configure(owui, mcpo, HEADERS=value)
+    assert synced(owui) == {} and error in caplog.text
+
+
 # ---- valves ---------------------------------------------------------------------------
 
 

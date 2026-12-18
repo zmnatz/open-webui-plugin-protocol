@@ -63,6 +63,7 @@ A function that owpp deployed is a bundle. It holds owpp's [libraries](../librar
 | the data of a library | `templates/`, `static/`, `assets/`, `config.yaml`, and the `jobs:`, `static:` and `assets:` settings that are not the defaults |
 | the runtime's tool | `tool.py` and `tool:` (its header keys, `include:`, `access:`, `valves:`) |
 | the runtime's skills | `skills/<id>/`, with `access: public` in the `SKILL.md` of a public skill |
+| the runtime's artifacts | `artifacts/<id>/`, with its `artifacts:` entry for a title or public access |
 | `meta.requires` (with `--instance`) | `requires:` |
 
 The code that used those libraries gets the `from owpp.lib import` line that it needs.

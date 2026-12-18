@@ -80,18 +80,19 @@ A deploy does these steps in this order:
 3. It reads the git sources and bundles every plugin. With `--from`, it reads the build instead.
 4. If a function listens for an [event that Open-WebUI renamed](../upgrading.md#09-010), it reads the instance's version (`GET /api/version`). It stops if the instance is older than 0.14.0, because that instance never sends the new name. It skips this step when the instance does not say its version.
 5. If a plugin [requires](../plugin-format.md#requires) `iframe_sandbox_allow_same_origin`, it reads the instance's admin config. If the setting is off, the report gets a **warning**. The deploy continues, and it does not change instance settings.
-6. It lists the functions (`GET /api/v1/functions/list`). A bad API key fails here, before the deploy writes anything.
-7. It stops if the run must delete two or more functions that are more than half of the managed functions. Thus renamed folders cannot delete them all. `--force-prune` removes this limit.
-8. It deals with each version that goes back: it stops, unless you give `--force` (write the older code) or `--warn-on-downgrade` (keep the newer one) ([older versions](#deploying-an-older-version)).
-9. It creates or updates each function. It activates a new function. If necessary, it makes a function global or not global.
-10. It sets the valves that the manifest declares. All other valves keep their values.
-11. It deletes each managed function that has no plugin.
+6. If a plugin has a tool, it reads that tool (`GET /api/v1/tools/id/<id>`). If someone changed the tool in Open-WebUI since the function installed it, the report gets a **warning** ([a tool changed in Open-WebUI](../runtime.md#a-tool-changed-in-open-webui)). The deploy continues.
+7. It lists the functions (`GET /api/v1/functions/list`). A bad API key fails here, before the deploy writes anything.
+8. It stops if the run must delete two or more functions that are more than half of the managed functions. Thus renamed folders cannot delete them all. `--force-prune` removes this limit.
+9. It deals with each version that goes back: it stops, unless you give `--force` (write the older code) or `--warn-on-downgrade` (keep the newer one) ([older versions](#deploying-an-older-version)).
+10. It creates or updates each function. It activates a new function. If necessary, it makes a function global or not global.
+11. It sets the valves that the manifest declares. All other valves keep their values.
+12. It deletes each managed function that has no plugin.
 
-A dry run also stops at step 7, but not at step 8.
+A dry run also stops at step 8, but not at step 9.
 
-With `--warn-on-downgrade`, a function whose version goes back is skipped in steps 8 and 9: nothing is written for it, code or valves. The report lists it as `kept at the live version (--warn-on-downgrade)`, and the run ends normally. Step 10 is unaffected: a function with a folder is never pruned.
+With `--warn-on-downgrade`, a function whose version goes back is skipped in steps 9 and 10: nothing is written for it, code or valves. The report lists it as `kept at the live version (--warn-on-downgrade)`, and the run ends normally. Step 12 is unaffected: a function with a folder is never pruned.
 
-In step 9, the deploy compares each function with the one on the instance:
+In step 10, the deploy compares each function with the one on the instance:
 
 | On the instance | What the deploy does |
 | --- | --- |
@@ -116,7 +117,7 @@ flowchart TD
     same -- No --> parts["Examine each part: the function's own code, each tool and each skill, by id"]
     parts --> status["Give each part a status: new, removed, changed or unchanged"]
     status --> older{"Does the version of a part go back?"}
-    older -- Yes --> downgrade["The part is a downgrade (see step 8)"]
+    older -- Yes --> downgrade["The part is a downgrade (see step 9)"]
     older -- No --> report["The report shows each part that is not unchanged"]
 ```
 

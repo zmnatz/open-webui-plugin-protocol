@@ -2,6 +2,8 @@
 
 A shared Excalidraw drawing per chat, opened in the Artifacts side panel.
 
+> **Legacy example.** Open-WebUI v0.14.1 has shared canvases in Library > Canvas. The assistant can draw on a canvas, and people can edit it together. They do the work of this plugin. This copy still shows how to write a filter, a tool and a page with owpp. owpp does not keep it current with each Open-WebUI version, so its tests are skipped. Its screenshots were taken on Open-WebUI v0.14.0. For a drawing in a chat, use Open-WebUI's canvases.
+
 [Excalidraw](https://excalidraw.com/) is an open-source, browser-based whiteboard for sketching diagrams that look hand-drawn: boxes, arrows, text and freehand strokes, stored as a scene you can share or keep in the browser. The editor is published as a [React component](https://github.com/excalidraw/excalidraw) with [documentation](https://docs.excalidraw.com/); this plugin embeds it in Open-WebUI's Artifacts panel and keeps one scene per chat.
 
 | File | What it is |
@@ -16,7 +18,7 @@ A shared Excalidraw drawing per chat, opened in the Artifacts side panel.
 
 The function is global and is the parent of the tool: enabling it installs the `excalidraw` Tool (public), disabling or deleting it removes it. By default the editor's code (React, Excalidraw) loads from esm.sh in the user's browser; to run with nothing from the internet, [host it yourself](#self-hosting-the-editor).
 
-Every route requires a signed-in user (the `routes` library). The editor page opens only for a user who can write to the chat (`chat_id: WritableChat`). Its API checks a short-lived token instead: it is tied to the chat and handed out only on that signed-in page load; there is no permanent link. The page itself needs the session, which inside the panel means the setting [below](#requirement-iframe-sandbox-allow-same-origin) ([libraries](../../../docs/libraries.md#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin) explains why for any plugin).
+Every route requires a signed-in user (the `routes` library). The editor page opens only for a user who can write to the chat (`chat_id: WritableChat`). Its API checks a short-lived token instead: it is tied to the chat and handed out only on that signed-in page load; there is no permanent link. The page itself needs the session, which inside the panel means the setting [below](#requirement-iframe-sandbox-allow-same-origin) ([libraries](../../../docs/libraries.md#pages-in-the-preview-panel-need-iframe-sandbox-allow-same-origin) explains why for any plugin).
 
 Valve (Admin Panel > Functions > Excalidraw): `SESSION_TOKEN_HOURS`.
 
@@ -64,7 +66,7 @@ A notice reaches other workers and replicas only when Open-WebUI has Redis. With
 To make it work, turn the setting on:
 
 - for everyone: **Admin Settings > General > Default Interface Settings**, or the container variable `DEFAULT_INTERFACE_SETTINGS='{"iframeSandboxAllowSameOrigin": true}'`. A user's own setting still wins;
-- or for one user: **Settings > Interface > iframe Sandbox Allow Same Origin**.
+- or for one user: **Settings > Preferences > iframe Sandbox Allow Same Origin**.
 
 **Know what it costs.** The setting applies to every artifact, not only this one. With it on, the script in any HTML a model produces runs with Open-WebUI's own origin, so it can read the sign-in token Open-WebUI keeps in the browser and call the API as that user. This is an Open-WebUI permission that no plugin can narrow. **Use this plugin only on an instance where you trust what the models put into artifacts.**
 
@@ -103,7 +105,7 @@ This host is outside Open-WebUI, so it is yours to keep up: its files are public
 
 - `owpp check excalidraw` bundles it exactly as the deploy does, compiles it and lists names it uses but never defines (the function and any tool it embeds).
 - `owpp bundle excalidraw out.py` writes the deployed code to read or diff.
-- `owpp test excalidraw` runs `tests/` against the real Open-WebUI, in process (docs/testing.md).
+- `owpp test excalidraw` skips `tests/`, because this is a legacy example. They run against the real Open-WebUI, in process, once you delete the skip hook in `tests/conftest.py` (docs/testing.md).
 - On a live Open-WebUI, with [iframe Sandbox Allow Same Origin](#requirement-iframe-sandbox-allow-same-origin) on: open a chat and ask the model to draw something: the editor opens in the Artifacts panel and edits survive a reload. With `EXCALIDRAW_ASSETS_URL` set, the network tab shows every file coming from your host.
 - With `ENABLE_TOOL_SANDBOX=true`, the same steps give the same drawing. Open the tool call under the reply: its result has the drawing's version, not the stub's answer.
 

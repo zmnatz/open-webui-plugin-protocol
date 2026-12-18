@@ -80,9 +80,10 @@ def _norm(s: str) -> str:
     return s.replace("\r\n", "\n").rstrip()
 
 
-def _own_code(content: str) -> str:
-    """A function's code without the tool and skills it embeds, which are versioned apart."""
-    return without_runtime_data(content)
+def _own_code(content: str) -> tuple[str, list]:
+    """A function's code without the tool and skills it embeds, which are versioned apart. Its
+    artifacts are not versioned apart: they are part of the function."""
+    return without_runtime_data(content), runtime_data(content)["artifacts"]
 
 
 def _tools_of(content: str | None) -> dict[str, dict]:

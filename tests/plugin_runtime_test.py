@@ -3,6 +3,7 @@
 Run by pytest."""
 
 import asyncio
+import hashlib
 import json
 import pathlib
 import sys
@@ -52,6 +53,10 @@ DATA = {
 }
 
 
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 class Obj:
     def __init__(self, **kw):
         self.__dict__.update(kw)
@@ -68,6 +73,7 @@ class Fake:
             id="demo", user_id="u1", is_active=True, content="# the function file\n"
         )
         self.tools, self.skills, self.sinks = {}, {}, []
+        self.commits = []  # the commit_message of each tool update, as Open-WebUI's history keeps it
         self.function_valves, self.tool_valves = {}, {}
         self.tool_module = types.SimpleNamespace()
         self.sandbox = None  # the engine of Open-WebUI's tool sandbox, None while it is off
@@ -102,8 +108,9 @@ class Fake:
             @staticmethod
             async def update_tool_by_id(i, updated, user_id=None, module=None):
                 t = fake.tools[i]
-                t.content = updated["content"]
+                t.content = updated.get("content", t.content)
                 t.meta = Obj(**updated["meta"])
+                fake.commits.append(updated.get("commit_message"))
 
             @staticmethod
             async def get_tool_valves_by_id(i):
@@ -389,6 +396,51 @@ class PluginRuntime(unittest.TestCase):
         """A runtime whose tool has a stub beside its real code (`sandbox: auto`)."""
         tool = {**DATA["tools"][0], "content": "# the real tool\n", "stub": "# the stub\n"}
         self.rt = load_runtime(data={"tools": [tool], "skills": []})
+
+    def test_an_installed_tool_records_the_hash_of_what_owpp_wrote(self):
+        """The manifest of each tool that the function installs has the SHA-256 of its code, so
+        a later sync, and `owpp deploy`, can tell an edit made in Open-WebUI."""
+        self.sync()
+        manifest = self.fake.tools["demo_tool"].meta.manifest
+        self.assertEqual(manifest["owpp_content_sha256"], sha256(b"class Tools: pass\n"))
+
+    def test_a_tool_changed_in_open_webui_is_replaced_with_a_warning(self):
+        """An edit made in Open-WebUI (by hand, or by the assistant with `manage_tool`) keeps the
+        tool's meta. The next sync replaces it with the plugin's code, logs a warning that names
+        the tool and its history, and gives the update a commit message.
+
+        By hand: ask the assistant to change a tool that a function installed, then restart
+        Open-WebUI. The log warns about the tool, the tool has the plugin's code again, and the
+        tool's history has the edit."""
+        self.sync()
+        tool = self.fake.tools["demo_tool"]
+        tool.content = "class Tools: pass  # edited in a chat\n"
+        with self.assertLogs(level="WARNING") as logs:
+            self.sync()
+        self.assertEqual(tool.content, "class Tools: pass\n")
+        self.assertIn("'demo_tool' was changed in Open-WebUI", "\n".join(logs.output))
+        self.assertIn("history", "\n".join(logs.output))
+        self.assertEqual(self.fake.commits[-1], "owpp: installed by the function demo")
+
+    def test_a_tool_changed_by_owpp_itself_gives_no_warning(self):
+        """A new version of the plugin's tool is not an edit: no warning."""
+        self.sync()
+        self.rt = load_runtime(
+            data={**DATA, "tools": [{**DATA["tools"][0], "content": "class Tools: x = 2\n"}]}
+        )
+        with self.assertNoLogs(level="WARNING"):
+            self.sync()
+        self.assertEqual(self.fake.tools["demo_tool"].content, "class Tools: x = 2\n")
+
+    def test_a_tool_from_an_older_owpp_gets_its_hash_without_a_new_version(self):
+        """A tool that an older owpp installed has no hash. The sync records it, and keeps the
+        code."""
+        self.sync()
+        tool = self.fake.tools["demo_tool"]
+        del tool.meta.manifest["owpp_content_sha256"]
+        self.sync()
+        self.assertEqual(tool.content, "class Tools: pass\n")
+        self.assertEqual(tool.meta.manifest["owpp_content_sha256"], sha256(b"class Tools: pass\n"))
 
     def test_a_tool_with_a_stub_is_the_real_tool_while_the_sandbox_is_off(self):
         self.with_stub()

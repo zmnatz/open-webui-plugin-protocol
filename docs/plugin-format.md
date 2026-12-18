@@ -9,6 +9,7 @@ plugins/<id>/
   tool.py          the tool
   shared.py        code that both use: each does `from shared import NAME`
   skills/<id>/     SKILL.md plus any supporting files, installed as a whole folder
+  artifacts/<id>/  a page and files installed as an Open-WebUI artifact; index.html is required
   static/          files served as they are; index.html is the plugin's page
   templates/       files that the plugin renders itself; embedded, never served
   assets/          loader.js and custom.css: this plugin's fragments of the shared /static files
@@ -16,13 +17,13 @@ plugins/<id>/
   README.md        required in practice: see "Documentation" in the authoring guide
 ```
 
-A plugin can also be a single file, `<id>.py`: a function with no tool or skills.
+A plugin can also be a single file, `<id>.py`: a function with no tool, skills or artifacts.
 
 The **function id** is the name of the folder, or the name of the file without `.py`. owpp makes it lowercase. The id must match Open-WebUI's rule, `[a-z_][a-z0-9_]*`, and `owpp deploy` refuses any other id. Hyphens are not allowed: use the name `my_plugin`, not `my-plugin`.
 
 ## `plugin.yaml`
 
-A tool or skills need a `function:` section, because the function is their parent. All other sections are optional. The current protocol version is `0.10`.
+A tool, skills or artifacts need a `function:` section, because the function is their parent. All other sections are optional. The current protocol version is `0.10`.
 
 At the top level of `plugin.yaml`, owpp accepts only the keys that this page describes. Any other key is an error, so a typing mistake cannot hide a setting. If the key is close to a known one, the error suggests it. owpp ignores keys that start with `x-`.
 
@@ -159,6 +160,21 @@ owpp includes each local skill, a folder `skills/<id>/`, without an entry here. 
 
 Use `skills:` for other skills, such as those from a `source:`. Each one is a `file:` (a SKILL.md) or a `dir:` (a whole folder). A skill's `access` works like [a tool's](runtime.md#public-tools-and-skills). If both the entry and the front matter give `access`, the entry wins.
 
+### `artifacts:`
+
+```yaml
+artifacts:
+  updates:                  # the folder name in artifacts/<id>/
+    title: Function Updates  # default: the <title> of index.html, then the id
+    access: public           # default: private (admins only)
+```
+
+An `artifacts/<id>/` folder is a saved Open-WebUI artifact. It needs a UTF-8 `index.html`. Other files in the folder go with it, such as `widget.html` for a Home widget. The runtime installs it with the id `owpp-<function id>-<artifact id>`, and its page is at `/artifacts/<id>`. The `artifacts:` key is optional; it sets the title and the access of an artifact.
+
+An artifact only reads files in its folder and the state that the function saves in it. To save state, call `plugin_artifact_state(id, changes)` from the function; the page reads it with `openwebui.get(key)` or `openwebui.watch(key, callback)` ([saving artifact state](runtime.md#saving-artifact-state)).
+
+Artifacts need Open-WebUI v0.14.1 or newer. On an older version the runtime logs a warning and does not install them. See [artifacts in the runtime](runtime.md#artifacts).
+
 ### `source:`
 
 ```yaml
@@ -249,7 +265,7 @@ requires:
 
 `requires:` names instance settings that the plugin needs but cannot set itself. Before `owpp deploy` writes anything, it reads the instance's admin config. If a setting is missing, the deploy report shows a **warning**. The deploy never changes the setting, and a missing setting never stops the deploy.
 
-`iframe_sandbox_allow_same_origin: true` means that Open-WebUI's **iframe Sandbox Allow Same Origin** must be on. Without it, a sandboxed artifact sends no session to a plugin page. For the reason, the risk and the setup, see [pages in the Artifacts panel](libraries.md#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin).
+`iframe_sandbox_allow_same_origin: true` means that Open-WebUI's **iframe Sandbox Allow Same Origin** must be on. Without it, a sandboxed artifact sends no session to a plugin page. For the reason, the risk and the setup, see [pages in the Artifacts panel](libraries.md#pages-in-the-preview-panel-need-iframe-sandbox-allow-same-origin).
 
 owpp refuses an unknown requirement name, and a value that is not `true` or `false`.
 
@@ -322,7 +338,7 @@ The key is optional, and it needs an `assets/` folder. The folder turns on the [
 - `assets/loader.js` becomes this plugin's fragment of `/static/loader.js`.
 - `assets/custom.css` becomes this plugin's fragment of `/static/custom.css`.
 
-`assets/` can hold only these two files, because the [Shared Assets Protocol](https://github.com/Classic298/open-webui-plugins/tree/main/shared-assets-protocol) has no others. A `function.py` must define `class Event(PluginAssets)`. Without a `function.py`, owpp generates that class. A plugin that also has a tool or skills needs the `function.py`.
+`assets/` can hold only these two files, because the [Shared Assets Protocol](https://github.com/Classic298/open-webui-plugins/tree/main/shared-assets-protocol) has no others. A `function.py` must define `class Event(PluginAssets)`. Without a `function.py`, owpp generates that class. A plugin that also has a tool, skills or artifacts needs the `function.py`.
 
 ### `config.yaml`
 

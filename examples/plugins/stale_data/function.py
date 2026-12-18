@@ -80,6 +80,9 @@ def _dashboard_html(payload: dict[str, Any]) -> str:
     stale_chats = payload.get("chats", [])
     stale_notes = payload.get("notes", [])
     stale_files = payload.get("files", [])
+    stale_canvases = payload.get("canvases", [])
+    stale_artifacts = payload.get("artifacts", [])
+    archived_users = payload.get("archived_users", [])
     error_msg = payload.get("error")
     threshold = payload.get("threshold_hours")
     scanned = payload.get("scanned", {})
@@ -92,7 +95,8 @@ def _dashboard_html(payload: dict[str, Any]) -> str:
 
     scan_line = (
         f"Scanned {scanned.get('chats', 0)} chat(s), "
-        f"{scanned.get('notes', 0)} note(s), {scanned.get('files', 0)} file(s)."
+        f"{scanned.get('notes', 0)} note(s), {scanned.get('files', 0)} file(s), "
+        f"{scanned.get('canvases', 0)} canvas(es), {scanned.get('artifacts', 0)} artifact(s)."
     )
 
     def esc(value: Any) -> str:
@@ -128,7 +132,7 @@ def _dashboard_html(payload: dict[str, Any]) -> str:
 
     def note_row(n: dict) -> str:
         title = n.get("title") or "Untitled Note"
-        link = f"<a href='/n/{n.get('id')}' target='_blank'>{html.escape(title)}</a>"
+        link = f"<a href='/notes/{n.get('id')}' target='_blank'>{html.escape(title)}</a>"
         return (
             "<tr>"
             + td_html(link, title, cls="id")
@@ -169,6 +173,46 @@ def _dashboard_html(payload: dict[str, Any]) -> str:
             + "</tr>"
         )
 
+    def library_row(item: dict, page: str, untitled: str) -> str:
+        title = item.get("title") or untitled
+        link = f"<a href='/{page}/{item.get('id')}' target='_blank'>{html.escape(title)}</a>"
+        return (
+            "<tr>"
+            + td_html(link, title, cls="id")
+            + td(item.get("owner"))
+            + td(item.get("created_at"))
+            + td(item.get("updated_at"))
+            + td(item.get("age"))
+            + "</tr>"
+        )
+
+    def archived_row(u: dict) -> str:
+        return (
+            "<tr>"
+            + td(u.get("owner"))
+            + td(u.get("email"))
+            + td(u.get("archived_at"))
+            + "".join(
+                td(u.get(kind, 0)) for kind in ("chats", "notes", "files", "canvases", "artifacts")
+            )
+            + "</tr>"
+        )
+
+    archived_rows = (
+        "".join(archived_row(u) for u in archived_users)
+        or "<tr><td colspan='8' class='unk'>No archived users.</td></tr>"
+    )
+
+    canvases_rows = (
+        "".join(library_row(c, "canvases", "Untitled Canvas") for c in stale_canvases)
+        or "<tr><td colspan='5' class='unk'>No stale canvases found!</td></tr>"
+    )
+
+    artifacts_rows = (
+        "".join(library_row(a, "artifacts", "Untitled Artifact") for a in stale_artifacts)
+        or "<tr><td colspan='5' class='unk'>No stale artifacts found!</td></tr>"
+    )
+
     chats_rows = (
         "".join(chat_row(c) for c in stale_chats)
         or "<tr><td colspan='7' class='unk'>No stale chats found! Yahoo!</td></tr>"
@@ -192,6 +236,12 @@ def _dashboard_html(payload: dict[str, Any]) -> str:
         "N_CHATS": str(len(stale_chats)),
         "N_NOTES": str(len(stale_notes)),
         "N_FILES": str(len(stale_files)),
+        "N_CANVASES": str(len(stale_canvases)),
+        "N_ARTIFACTS": str(len(stale_artifacts)),
+        "N_ARCHIVED": str(len(archived_users)),
+        "ARCHIVED_ROWS": archived_rows,
+        "CANVASES_ROWS": canvases_rows,
+        "ARTIFACTS_ROWS": artifacts_rows,
         "CHATS_ROWS": chats_rows,
         "NOTES_ROWS": notes_rows,
         "FILES_ROWS": files_rows,
@@ -275,6 +325,25 @@ def _file_chat_map_from_chats(raw_chats: list) -> dict[str, list[str]]:
     return mapping
 
 
+async def _rows(model) -> list:
+    """Every canvas or artifact (Open-WebUI 0.14.1): the tables have no call that lists them all."""
+    from open_webui.internal.db import get_async_db_context
+    from sqlalchemy import select
+
+    columns = (model.id, model.title, model.user_id, model.created_at, model.updated_at)
+    async with get_async_db_context() as db:
+        return (await db.execute(select(*columns))).all()
+
+
+async def _archived_users() -> list:
+    """The users an admin archived (Open-WebUI 0.14.1), who can no longer sign in."""
+    from open_webui.models.users import Users
+
+    result = await Users.get_users(filter={"archived": True})
+    users = result.get("users", []) if isinstance(result, dict) else (result or [])
+    return [u for u in users if getattr(u, "archived_at", None)]
+
+
 async def _user_map(user_ids: set) -> dict[str, str]:
     """Resolve user_ids -> display name (or email/id) in one batched query."""
     from open_webui.models.users import Users
@@ -307,11 +376,14 @@ async def _load_stale_data(stale_hours: int) -> dict[str, Any]:
     cutoff_timestamp = int(cutoff_date.timestamp())
     now_ts = datetime.now().timestamp()
 
-    stale_chats, stale_notes, stale_files = [], [], []
-    scanned = {"chats": 0, "notes": 0, "files": 0}
+    stale_chats, stale_notes, stale_files, stale_canvases, stale_artifacts = [], [], [], [], []
+    archived_users: list[dict] = []
+    scanned = {"chats": 0, "notes": 0, "files": 0, "canvases": 0, "artifacts": 0}
     error_str = None
 
     try:
+        from open_webui.models.artifacts import Artifact
+        from open_webui.models.canvases import Canvas
         from open_webui.models.chats import Chats
         from open_webui.models.files import Files
         from open_webui.models.notes import Notes
@@ -319,10 +391,14 @@ async def _load_stale_data(stale_hours: int) -> dict[str, Any]:
         raw_chats = await _paginated(Chats.get_chats)
         raw_notes = await _paginated(Notes.get_notes)
         raw_files = await Files.get_files()
+        raw_canvases = await _rows(Canvas)
+        raw_artifacts = await _rows(Artifact)
         scanned = {
             "chats": len(raw_chats),
             "notes": len(raw_notes),
             "files": len(raw_files),
+            "canvases": len(raw_canvases),
+            "artifacts": len(raw_artifacts),
         }
 
         chat_titles = {c.id: c.title for c in raw_chats}
@@ -394,12 +470,55 @@ async def _load_stale_data(stale_hours: int) -> dict[str, Any]:
                     }
                 )
 
-        user_map = await _user_map(
-            {r.get("user_id") for r in (*stale_chats, *stale_notes, *stale_files)}
-        )
-        for r in (*stale_chats, *stale_notes, *stale_files):
+        for rows, out in ((raw_canvases, stale_canvases), (raw_artifacts, stale_artifacts)):
+            for row in rows:
+                updated = _epoch_seconds(row.updated_at)
+                if updated < cutoff_timestamp:
+                    out.append(
+                        {
+                            "id": row.id,
+                            "title": row.title,
+                            "user_id": row.user_id,
+                            "created_at": _fmt_ts(_epoch_seconds(row.created_at)),
+                            "updated_at": _fmt_ts(updated),
+                            "age": _fmt_age(updated, now_ts),
+                        }
+                    )
+
+        # What each archived user still owns, of any age: their data outlives their access.
+        owned: dict[str, dict[str, int]] = {}
+        for kind, items in (
+            ("chats", raw_chats),
+            ("notes", raw_notes),
+            ("files", raw_files),
+            ("canvases", raw_canvases),
+            ("artifacts", raw_artifacts),
+        ):
+            for item in items:
+                counts = owned.setdefault(item.user_id, {})
+                counts[kind] = counts.get(kind, 0) + 1
+        archived = await _archived_users()
+        archived_ids = {u.id for u in archived}
+        for u in archived:
+            archived_users.append(
+                {
+                    "user_id": u.id,
+                    "email": getattr(u, "email", None),
+                    "archived_at": _fmt_ts(_epoch_seconds(u.archived_at)),
+                    "age": _fmt_age(_epoch_seconds(u.archived_at), now_ts),
+                    **owned.get(u.id, {}),
+                }
+            )
+
+        stale = (*stale_chats, *stale_notes, *stale_files, *stale_canvases, *stale_artifacts)
+        user_map = await _user_map({r.get("user_id") for r in (*stale, *archived_users)})
+        for r in stale:
             uid = r.get("user_id")
             r["owner"] = user_map.get(uid) or uid or "—"
+            if uid in archived_ids:
+                r["owner"] += " (archived)"
+        for r in archived_users:
+            r["owner"] = user_map.get(r["user_id"]) or r["user_id"]
 
     except Exception as e:
         error_str = str(e)
@@ -410,6 +529,9 @@ async def _load_stale_data(stale_hours: int) -> dict[str, Any]:
         "chats": stale_chats,
         "notes": stale_notes,
         "files": stale_files,
+        "canvases": stale_canvases,
+        "artifacts": stale_artifacts,
+        "archived_users": archived_users,
         "scanned": scanned,
         "error": error_str,
     }

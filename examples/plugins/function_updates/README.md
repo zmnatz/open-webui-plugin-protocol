@@ -17,11 +17,13 @@
 
 An **event** function that checks every other function on the Open-WebUI instance that names a git repository for updates on a schedule, and serves an admin-only status page at `/function-updates` with **Check now**, a **Force update** button for single-file functions, and an **Update** button for functions `owpp` deployed.
 
-It shows three patterns together:
+It shows these patterns together:
 
 - **Scheduled sync (`PluginScheduledSync`)**: runs at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 360, on one worker; `0` checks only on lifecycle events). The interval default comes from `FUNCTION_UPDATES_MINUTES` in the Open-WebUI container's environment (`jobs:` in `plugin.yaml`).
 - **Admin-only routes (`include: [routes]`)**: mounts `templates/index.html` and its action endpoints with `plugin_mount(..., access="admin")` and `user: PluginAdmin`. A signed-out request is redirected to `/auth` (or answered `401` on API calls), a signed-in user who is not an admin gets `403`, and disabling the function answers `404`.
 - **`owpp` installed on demand**: the first **Update** installs `owpp`, so the function can bundle a plugin as `owpp deploy` does. A check does not need it.
+
+With Open-WebUI v0.14.1, the function also installs an admin-only artifact (`artifacts/updates/`, at `/artifacts/owpp-function_updates-updates`). Its page and its `widget.html` Home tile list the functions that need an update. The function saves a summary in the artifact's state with `plugin_artifact_state()` after each check and at startup or enable; the page and widget read that state with `openwebui.get` and `openwebui.watch`. There is no tool call, so the viewer does not approve one. Each admin adds the widget to their own Home. The `/function-updates` page stays for **Check now**, **Force update** and **Update**.
 
 ## Which functions it checks
 

@@ -7,6 +7,9 @@ import re
 import pytest
 from conftest import URL, send
 
+# A legacy example: the script stays as an example, and a run skips it. Delete this line to run it.
+pytestmark = pytest.mark.skip(reason="legacy example: its screenshots are not taken")
+
 MODEL = "diagram-assistant"
 ASK = "Draw our API and the database it reads from."
 

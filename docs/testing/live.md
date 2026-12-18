@@ -85,7 +85,7 @@ Give each test the same docstring as every owpp test, with its **By hand** steps
 | `admin`, `user`, `signed_out` | A [Playwright](https://playwright.dev/python/) page, signed in as the admin or the user, or with no session. |
 | `admin_account`, `user_account` | The accounts: `name`, `email`, `password`, `token`. |
 
-Each account signs in once in each run, on Open-WebUI's login page, because Open-WebUI refuses more than a few sign-ins a minute. Every test gets a new browser context from that session. So a test does not see what an earlier test left in `localStorage`.
+Each test signs in again, on Open-WebUI's login page, in a new browser context. Since v0.14.2, Open-WebUI revokes a session when two contexts use the same refresh token, so the contexts cannot share a session. A test does not see what an earlier test left in `localStorage`. Open-WebUI refuses more than 15 sign-ins in 3 minutes for one account. A refused sign-in waits and tries again.
 
 `owpp.live` also has two functions:
 
@@ -100,7 +100,7 @@ Use the browser to test what only the chat page or the browser does:
 
 - a tool that the chat page runs for the model;
 - a button under a reply;
-- the Artifacts panel;
+- the Preview panel;
 - a page that a plugin serves.
 
 In each test:
@@ -206,7 +206,7 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_the_chat_page_makes_every_drawing_call_the_model_asks_for` | In the browser, one reply reads, changes, replaces and deletes in the drawing. The model reads the real result of each call before it asks for the next. |
 | `test_the_open_editor_shows_the_drawing_after_the_models_changes` | In the browser, the editor opens in the Artifacts panel. After the model's changes in a later reply, the editor's poll shows the new drawing. |
 
-The four `theme_designer_pro` tests are skipped, because that plugin is a [legacy example](../examples/index.md).
+The four `theme_designer_pro` tests and the three Excalidraw tests in the browser are skipped, because those plugins are [legacy examples](../examples/index.md). So the `live-sandbox` job runs no test.
 
 To add a test:
 

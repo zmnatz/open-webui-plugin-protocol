@@ -150,7 +150,7 @@ def test_the_tool_goes_with_the_function_and_comes_back_with_it(owui, plugin):
     assert "excalidraw" not in owui.tools
 ```
 
-`owui.skills` contains the skills. The rows in `owui.tools` and `owui.skills` hold their grants. `grants(row)`, from `owpp.testing`, lists them: `access: public` puts a read grant for every user there.
+`owui.skills` contains the skills and `owui.artifacts` contains the artifacts, whose `state` is what the page reads. The rows in `owui.tools`, `owui.skills` and `owui.artifacts` hold their grants. `grants(row)`, from `owpp.testing`, lists them: `access: public` puts a read grant for every user there.
 
 ## A function written elsewhere
 

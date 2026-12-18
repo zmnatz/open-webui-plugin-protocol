@@ -8,7 +8,7 @@ Per-server overrides ship in `config.yaml`, read with `plugin_config()` (the `co
 
 Two settings can come from the Open-WebUI container's environment, written as templates in the files: `MCPO_SYNC_MINUTES` (the interval valve's default, `jobs:` in `plugin.yaml`, default 60) and `MCPO_SERVERS_ENABLED` (`enable:` in `config.yaml`, default `true`). They are read when the plugin loads inside the container, never when it is deployed. `owpp check mcpo_sync` lists them.
 
-Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses the container's `MCPO_API_KEY` environment variable), `INCLUDE_SERVERS`, `EXCLUDE_SERVERS`, `NAME_SUFFIX`, `PUBLIC_READ`, `ALLOW_PUBLIC_SERVERS`, `DENY_PUBLIC_SERVERS`, `PRUNE_MANAGED`, `REQUEST_TIMEOUT`, `EMPTY_RETRY_SECONDS`, `SYNC_INTERVAL_MINUTES`.
+Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses the container's `MCPO_API_KEY` environment variable), `INCLUDE_SERVERS`, `EXCLUDE_SERVERS`, `NAME_SUFFIX`, `PUBLIC_READ`, `ALLOW_PUBLIC_SERVERS`, `DENY_PUBLIC_SERVERS`, `HEADERS`, `PRUNE_MANAGED`, `REQUEST_TIMEOUT`, `EMPTY_RETRY_SECONDS`, `SYNC_INTERVAL_MINUTES`.
 
 **Names.** The tool list shows each server as `<server> (mcpo)`. `NAME_SUFFIX` sets the text after the name, and an empty value adds none. A `name` in `config.yaml` is used as it is. A change applies to all synced servers at the next sync.
 
@@ -18,6 +18,15 @@ Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses
 - `ALLOW_PUBLIC_SERVERS` keeps each server that it does not match admin-only. An empty value matches all.
 
 Each valve is one regular expression, searched for anywhere in the mcpo server name, ignoring case, such as `filesystem|^test-`. An `access_grants` entry in `config.yaml` replaces the valves for that server or for all. The grants apply when a server is first synced. After that, the sync keeps the grants that an admin set in Connectors, even an empty list.
+
+**Headers for each user.** `HEADERS` is a JSON object of headers that the sync puts on every synced server. Open-WebUI fills in its templates each time a user calls a tool:
+
+- `{{user.variables.NAME}}` is a variable that each user sets in **Settings > Profile**. If a user has not set it, Open-WebUI sends an empty value.
+- `{{USER_ID}}`, `{{USER_EMAIL}}`, `{{USER_NAME}}`, `{{USER_ROLE}}` and `{{USER_GROUPS}}` describe the user.
+
+For example, `{"X-User": "{{USER_EMAIL}}"}` tells a proxy in front of mcpo who calls. An `Authorization` header replaces the mcpo key, so each user can send their own key: `{"Authorization": "Bearer {{user.variables.mcpo_key}}"}`. Tell your users the name of each variable to set.
+
+A header that an admin adds in Connectors stays at each sync. A header that the sync wrote follows `HEADERS`. If you remove a name from `HEADERS`, the next sync removes that header. To change a header that `HEADERS` sets, change the valve, not Connectors.
 
 **The tool list.** After it writes the connections, the sync rebuilds the tool list that Open-WebUI caches. You do not have to save the Connectors page.
 

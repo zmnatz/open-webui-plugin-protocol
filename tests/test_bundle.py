@@ -483,7 +483,7 @@ class TestToolAndSkills:
         )
         tool = embedded(load_function_files(d)[0].content)["tools"][0]["content"]
         assert tool.endswith("_plugin_start()\n")
-        assert embedded(tool) == {"tools": [{"id": "t"}], "skills": [{"id": "s"}]}
+        assert embedded(tool) == {"tools": [{"id": "t"}], "skills": [{"id": "s"}], "artifacts": []}
 
     SANDBOX = "function:\n  title: T\ntool:\n  id: t\n  title: T\n  sandbox: true\n"
     MAKES_CALLS = (
@@ -1475,6 +1475,7 @@ class TestUnknownManifestKeys:
             "function",
             "tool",
             "skills",
+            "artifacts",
             "source",
             "include",
             "static",

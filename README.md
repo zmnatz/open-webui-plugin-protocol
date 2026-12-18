@@ -103,7 +103,7 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 
 [`examples/plugins/`](examples/plugins). The ones written here:
 
-- `excalidraw` (filter + tool + page)
+- `excalidraw` (a legacy example: filter + tool + page. Open-WebUI v0.14.1 has shared canvases, which do the same work)
 - `function_updates` (scheduled event + admin page that checks git-backed functions for updates; **dangerous in production**, read [its warning](examples/plugins/function_updates/README.md) first)
 - `litellm_model_sync` (scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway)
 - `mcpo_sync` (scheduled event)

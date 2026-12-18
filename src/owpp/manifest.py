@@ -114,6 +114,7 @@ MANIFEST_KEYS = (
     "function",
     "tool",
     "skills",
+    "artifacts",
     "source",
     "include",
     "static",

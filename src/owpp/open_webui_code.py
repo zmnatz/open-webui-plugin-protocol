@@ -28,6 +28,7 @@ from .open_webui_renames import (
     NEW_SYSTEM_PATH,
     OLD_RUNS_PATH,
     OLD_SYSTEM_PATH,
+    REMOVED_PATHS,
     RENAMED_IN,
     Rename,
     hint,
@@ -308,6 +309,9 @@ def stale_strings(code: str) -> list[str]:
                 "`/api/v1/runs` (read `runs`), a chat's at `/api/v1/chats/{id}/runs` (read "
                 "`run_ids`), and stop one with `POST /api/v1/runs/{run_id}/cancel`"
             )
+        for path, (pattern, what) in REMOVED_PATHS.items():
+            if pattern.search(value):
+                found.append(f"`{path}` is not in Open-WebUI {RENAMED_IN}: {what}")
     return list(dict.fromkeys(found))
 
 

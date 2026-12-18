@@ -119,7 +119,7 @@ The guard cannot do an OIDC or LDAP sign-in itself: those need a redirect to the
 
 Other requests never get a redirect:
 
-- An **iframe** (such as the Artifacts panel): the guard tries the automatic sign-in, and otherwise answers **401**. A login page inside a sandboxed panel is no use. With Open-WebUI's default settings, the panel sends no session at all, so the sign-in usually fails there ([below](#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin)).
+- An **iframe** (such as the Preview panel): the guard tries the automatic sign-in, and otherwise answers **401**. A login page inside a sandboxed panel is no use. With Open-WebUI's default settings, the panel sends no session at all, so the sign-in usually fails there ([below](#pages-in-the-preview-panel-need-iframe-sandbox-allow-same-origin)).
 - An **API call or fetch** (a request that does not ask for HTML): the guard answers a plain **401**, and never creates a session for it.
 
 ### Mounts
@@ -198,7 +198,7 @@ FastAPI resolves a dependency's annotations by name. If a module uses postponed 
 
 Some routes cannot carry an Open-WebUI session, such as an API that a sandboxed iframe calls without cookies. Such a mount can pass its own FastAPI dependency as `guard`. It replaces the sign-in check for that mount only. The function must still be enabled. You cannot use `guard` and `access` together.
 
-Make your guard verify a credential that was **created from a real login**. The library cannot check this for you. Keep the page that creates the credential behind the normal guard. That page needs a session. Inside the Artifacts panel, it gets one only with **iframe Sandbox Allow Same Origin** on ([below](#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin)).
+Make your guard verify a credential that was **created from a real login**. The library cannot check this for you. Keep the page that creates the credential behind the normal guard. That page needs a session. Inside the Artifacts panel, it gets one only with **iframe Sandbox Allow Same Origin** on ([below](#pages-in-the-preview-panel-need-iframe-sandbox-allow-same-origin)).
 
 `plugin_token(subject, hours=12)` and `plugin_check_token(token, subject)` give you that credential. It is a short-lived signed token for one subject (a chat id, for example). It expires. It is stateless, so every worker agrees. Only this function accepts it: another plugin's tokens never pass. To use it:
 
@@ -218,9 +218,9 @@ Such code adds routes that the guard never sees, or removes Open-WebUI's own rou
 
 This check finds the usual patterns and mistakes in the plugin's own code. It does not stop an author who avoids it on purpose (`r = app.routes; r.insert(...)`). A plugin runs with Open-WebUI's rights either way, so a reviewer must read its code ([reviewing](reviewing.md)).
 
-### Pages in the Artifacts panel need "iframe Sandbox Allow Same Origin"
+### Pages in the Preview panel need "iframe Sandbox Allow Same Origin"
 
-A filter can put an `<iframe>` in a reply to show a plugin's page in the Artifacts panel, as Excalidraw does. The panel is a **sandboxed iframe**. What it can do depends on a per-user Open-WebUI setting, **iframe Sandbox Allow Same Origin**. The setting is **off by default** (v0.13.4 and v0.13.5):
+A filter can put an `<iframe>` in a reply to show a plugin's page in the Preview panel, as Excalidraw does. The panel is a **sandboxed iframe**. What it can do depends on a per-user Open-WebUI setting, **iframe Sandbox Allow Same Origin**. The setting is **off by default** (v0.13.4 and v0.13.5):
 
 | Setting | The frame's origin | The page behind the guard | Measured on v0.13.4 and v0.13.5 |
 | --- | --- | --- | --- |
@@ -234,7 +234,7 @@ So **`guard=` covers the API, not the page.** A signed-in user must load the pag
 **If your plugin shows a page in the panel, do these things:**
 
 - **State the requirement and its cost in your README.** Excalidraw's README is the model.
-- Give both ways to turn the setting on. A user can turn it on under **Settings > Interface**. An admin can set it for everyone under **Admin Settings > General > Default Interface Settings** (`DEFAULT_INTERFACE_SETTINGS='{"iframeSandboxAllowSameOrigin": true}'`). A user's own setting still wins.
+- Give both ways to turn the setting on. A user can turn it on under **Settings > Preferences**. An admin can set it for everyone under **Admin Settings > General > Default Interface Settings** (`DEFAULT_INTERFACE_SETTINGS='{"iframeSandboxAllowSameOrigin": true}'`). A user's own setting still wins.
 - Say that the setting is only for instances where you trust what models put into artifacts.
 - Declare it in [`requires:`](plugin-format.md#requires), so that `owpp deploy` warns when it is off.
 - **Keep the page behind the normal guard.** Do not make it `public`, and do not put a token in the iframe's address.

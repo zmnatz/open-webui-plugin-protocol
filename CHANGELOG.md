@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+**Open-WebUI v0.14.2.** owpp now pins and tests Open-WebUI v0.14.2, which follows v0.14.1. The protocol stays at 0.10, so there is nothing to migrate. Every current example passes its tests and the live suite. Excalidraw is now a legacy example, because Open-WebUI's own shared canvases do its work ([upgrading](docs/upgrading.md#011-012)).
+
+### Changes
+
+- **Open-WebUI v0.14.2:** the test harness, `owpp live` and the live suite run on it (`ghcr.io/open-webui/open-webui:v0.14.2-slim`). The `test` extra installs the packages of its slim image. That image no longer has `orjson`, `aiocache`, `pytz`, `black` or the `langchain` packages.
+- `owpp check` gives a note for the built-in tools `create_tool` and `view_note`, which Open-WebUI v0.14.1 merged into `manage_tool` and `manage_note`. It warns about the removed paths `/api/v1/folders/shared` and `/api/v1/utils/code/format`. It names the replacements for `PinnedNote` and `SharedFolderResponse` ([Open-WebUI names](docs/commands/check.md#open-webui-names)).
+- `owpp check` and `owpp migrate` know the names that Open-WebUI v0.14.2 moved in its session rework, such as `JWT_EXPIRES_IN` (now `BROWSER_SESSION_MAX_AGE`) and `refresh_chat_access` (now `refresh_access`). A name with no 1:1 replacement gets a line that says what to change by hand.
+- `owpp migrate` renames `open_webui.env.ENABLE_ORJSON` to `ENABLE_JITER` ([Open-WebUI renames](docs/commands/migrate.md#open-webui-renames)).
+- The Excalidraw example is now a **legacy** example. Open-WebUI v0.14.1 has shared canvases, which the assistant can draw on. owpp does not keep Excalidraw current with each Open-WebUI version. Its tests, live tests and screenshot script stay as examples, and a run skips them. The examples overview and the docs menu list it with Theme Designer Pro.
+- Inline Visualizer example 1.0.1 follows upstream Inline Visualizer 2.2.5. Its notices point to the settings pages of Open-WebUI v0.14, and a downloaded visualization loads the self-hosted libraries.
+- Open-WebUI v0.14 calls the Artifacts panel the Preview panel. The docs use the new name.
+- Page Banners reads the banners with the session cookie. Open-WebUI v0.14.2 keeps the browser session in an HTTP-only cookie and no longer stores a token in `localStorage`, so the banners did not show ([Page Banners](examples/plugins/page_banners/README.md)).
+
+### New Features
+
+- Stale Data Dashboard example 1.4.0 lists the users that an admin archived, with the number of chats, notes, files, canvases and artifacts that each still owns. It also lists old canvases and old artifacts. An archived owner shows as "Name (archived)". It needs Open-WebUI v0.14.1 ([Stale Data Dashboard](examples/plugins/stale_data/README.md)).
+
+- A tool that a function installs keeps the SHA-256 of its code in its manifest. Since Open-WebUI v0.14.1, the assistant can change a workspace tool, and the next sync replaces that change. The runtime now logs a warning that names the tool, and `owpp deploy` gives a warning before it writes. Open-WebUI keeps the change in the tool's history ([a tool changed in Open-WebUI](docs/runtime.md#a-tool-changed-in-open-webui)).
+
+- mcpo Sync 0.5.0 has a `HEADERS` valve: a JSON object of headers for every synced server. Open-WebUI fills in its templates for each user, such as `{{USER_EMAIL}}` or a variable from Settings > Profile. An `Authorization` header replaces the mcpo key, so each user can send their own key. Headers that an admin adds in Connectors stay at each sync ([mcpo Sync](examples/plugins/mcpo_sync/README.md)).
+
+- **Artifacts.** A plugin can have `artifacts/<id>/` folders and an `artifacts:` key in `plugin.yaml` ([plugin format](docs/plugin-format.md#artifacts)). The runtime installs each as an Open-WebUI artifact when the function is enabled, updates it when the files change, and removes it when the function is disabled or deleted ([runtime](docs/runtime.md#artifacts)). It records a SHA-256 in `meta.owpp` and warns before it replaces files changed in Open-WebUI. A page reads its files and the state saved by `plugin_artifact_state(id, changes)` ([saving artifact state](docs/runtime.md#saving-artifact-state)). `owpp import` restores artifacts, `owui.artifacts` gives them to plugin tests, and the generated parent has an `INSTALL_ARTIFACTS` valve. Artifacts need Open-WebUI v0.14.1; on an older version the runtime logs a warning and skips them. The protocol stays at 0.10.
+
+- Function Updates example 0.2.0 has an artifact with an admin-only page and a `widget.html` Home widget that list the functions with an update. The function saves a summary in the artifact's state after each check and at startup or enable; the page and widget show it without a tool call. The existing `/function-updates` page stays for **Check now**, **Force update** and **Update**. It needs Open-WebUI v0.14.1 ([Function Updates](examples/plugins/function_updates/README.md)).
+
+### Fixes
+
+- Stale Data Dashboard 1.4.0: a note's title opens the note. Before, it linked to `/n/<id>`, which Open-WebUI does not have.
+- The docs, the deploy warning and the example READMEs named Settings > Interface for **iframe Sandbox Allow Same Origin**. Since Open-WebUI v0.14.0, it is under Settings > Preferences.
+
 ## 0.11.3 (2026-12-13)
 
 ### New Features

@@ -1,10 +1,11 @@
 # =============================================================== plugin runtime
 # Appended to a plugin's function by the bundler (src/owpp/bundle.py) when the
-# plugin also declares a tool or skills (docs/runtime.md). The function is the parent:
-# while it is enabled this installs (and keeps current) the plugin's tool and
-# skills, and when it is disabled or deleted it removes them again. Edit this
+# plugin also declares a tool, skills or artifacts (docs/runtime.md). The function is the
+# parent: while it is enabled this installs (and keeps current) the plugin's tool, skills
+# and artifacts, and when it is disabled or deleted it removes them again. Edit this
 # file in src/owpp/runtime/, not in a deployed copy.
 import asyncio as _asyncio
+import hashlib as _hashlib
 import json as _json
 import sys as _sys
 import time as _time
@@ -23,15 +24,16 @@ except ImportError:
     _types = None
 
 _plog = _logging.getLogger(__name__ + ".plugin") if _logging else None
-# {"tools": [{id, name, access, self, valves, content, stub?}], "skills": [{id, name, description, access, files: [{path, content, encoding?}]}]}
-__PLUGIN_DATA__ = '{"tools": [], "skills": []}'  # for imports; the bundler drops it
+# {"tools": [{id, name, access, self, valves, content, stub?}], "skills": [{id, name, description, access, files: [{path, content, encoding?}]}],
+#  "artifacts": [{id, title, access, files: [{path, content, encoding?}]}]}
+__PLUGIN_DATA__ = '{"tools": [], "skills": [], "artifacts": []}'  # for imports; the bundler drops it
 _PLUGIN = _json.loads(__PLUGIN_DATA__)
 _PLUGIN_TAG = "plugin:"  # skills carry plugin:<function id> in their tags
 _PLUGIN_EVENTS = {
     "function.enabled",
     "function.disabled",
     "function.updated",
-    "function.valves_updated",  # INSTALL_TOOLS, INSTALL_SKILLS, TOOL_VALVES apply on save
+    "function.valves_updated",  # INSTALL_TOOLS, INSTALL_SKILLS, INSTALL_ARTIFACTS, TOOL_VALVES
     "function.deleted",
 }
 
@@ -86,8 +88,8 @@ async def _plugin_repair_public(resource_type: str, item: dict, grants) -> None:
 
 
 async def _plugin_valves(function_id: str) -> dict:
-    """The function's stored valves that steer this runtime: INSTALL_TOOLS and
-    INSTALL_SKILLS (default on) and TOOL_VALVES, a JSON {tool id: {valve: value}}.
+    """The function's stored valves that steer this runtime: INSTALL_TOOLS, INSTALL_SKILLS
+    and INSTALL_ARTIFACTS (default on) and TOOL_VALVES, a JSON {tool id: {valve: value}}.
     Read from the database because a function's own valves are only applied to
     its instance when a chat runs it."""
     from open_webui.models.functions import Functions
@@ -106,6 +108,7 @@ async def _plugin_valves(function_id: str) -> dict:
     return {
         "tools": stored.get("INSTALL_TOOLS", True) is not False,
         "skills": stored.get("INSTALL_SKILLS", True) is not False,
+        "artifacts": stored.get("INSTALL_ARTIFACTS", True) is not False,
         "tool_valves": overrides,
     }
 
@@ -123,13 +126,17 @@ async def _plugin_sync(function_id: str) -> None:
         if valves["tools"]:
             await _plugin_install_tools(function, valves["tool_valves"])
         else:
-            await _plugin_remove(function_id, skills=False)
+            await _plugin_remove(function_id, skills=False, artifacts=False)
         if valves["skills"]:
             await _plugin_install_skills(function)
         else:
-            await _plugin_remove(function_id, tools=False)
+            await _plugin_remove(function_id, tools=False, artifacts=False)
+        if valves["artifacts"]:
+            await _plugin_install_artifacts(function)
+        else:
+            await _plugin_remove(function_id, tools=False, skills=False)
     except Exception:
-        _plog.exception("plugin %s: could not sync its tool and skills", function_id)
+        _plog.exception("plugin %s: could not sync its tool, skills and artifacts", function_id)
 
 
 async def _plugin_apply_valves(item: dict, overrides: dict) -> None:
@@ -164,6 +171,15 @@ async def _plugin_sandbox_on() -> bool:
     except ImportError:  # an Open-WebUI without the tool sandbox
         return False
     return await get_tool_sandbox_engine() is not None
+
+
+# The SHA-256 of the code the runtime installed, in the tool's manifest: a tool whose code no
+# longer has it was changed in Open-WebUI (by hand, or by the assistant's `manage_tool`).
+_PLUGIN_DIGEST = "owpp_content_sha256"
+
+
+def _plugin_digest(content: str) -> str:
+    return _hashlib.sha256(content.encode()).hexdigest()
 
 
 async def _plugin_install_tools(function, overrides: dict) -> None:
@@ -212,17 +228,32 @@ async def _plugin_install_tools(function, overrides: dict) -> None:
         if item.get("stub") and stub_wanted:
             source = item["stub"]
         content = rewrite(source)
+        recorded = None
         if tool is not None:
             await _plugin_repair_public("tool", item, getattr(tool, "access_grants", None))
-            if tool.content == content:
+            recorded = (tool.meta.manifest or {}).get(_PLUGIN_DIGEST)
+            if tool.content == content and recorded:
                 await _plugin_apply_valves(item, overrides)
                 continue
+            if tool.content != content and recorded and _plugin_digest(tool.content) != recorded:
+                _plog.warning(
+                    "plugin %s: tool %r was changed in Open-WebUI since the function installed "
+                    "it; replaced with the plugin's code. The change is in the tool's history "
+                    "(Workspace > Tools > %s > History)",
+                    function.id,
+                    item["id"],
+                    item["id"],
+                )
         module, frontmatter, _ = await load_tool_module_by_id(item["id"], content=content)
         meta = ToolMeta(
             description=(frontmatter or {}).get("description"),
             # The parent id lets the tool's own module notice, after a restart,
             # that the function was disabled while Open-WebUI was down.
-            manifest={**(frontmatter or {}), "parent_function_id": function.id},
+            manifest={
+                **(frontmatter or {}),
+                "parent_function_id": function.id,
+                _PLUGIN_DIGEST: _plugin_digest(content),
+            },
             has_user_valves=hasattr(module, "UserValves"),
         )
         specs = get_tool_specs(module)
@@ -240,11 +271,20 @@ async def _plugin_install_tools(function, overrides: dict) -> None:
             # Access grants are left as the admin set them.
             await Tools.update_tool_by_id(
                 item["id"],
-                {"content": content, "meta": meta.model_dump(), "specs": specs},
+                {
+                    "content": content,
+                    "meta": meta.model_dump(),
+                    "specs": specs,
+                    # Open-WebUI's tool history shows it beside the version.
+                    "commit_message": f"owpp: installed by the function {function.id}",
+                },
                 user_id=function.user_id,
                 module=module,
             )
-            _plog.info("plugin %s: updated tool %r", function.id, item["id"])
+            if tool.content == content:  # an older owpp installed it: only the hash is new
+                _plog.info("plugin %s: recorded the hash of tool %r", function.id, item["id"])
+            else:
+                _plog.info("plugin %s: updated tool %r", function.id, item["id"])
         await _plugin_apply_valves(item, overrides)
 
 
@@ -324,8 +364,10 @@ async def _plugin_install_skills(function) -> None:
             )
 
 
-async def _plugin_remove(function_id: str, tools: bool = True, skills: bool = True) -> None:
-    """Remove what this plugin installed (the tools, the skills or both). Safe to
+async def _plugin_remove(
+    function_id: str, tools: bool = True, skills: bool = True, artifacts: bool = True
+) -> None:
+    """Remove what this plugin installed (its tools, skills or artifacts). Safe to
     call repeatedly; only things marked as this function's are touched."""
     from open_webui.models.skills import Skills
     from open_webui.models.tools import Tools
@@ -357,6 +399,215 @@ async def _plugin_remove(function_id: str, tools: bool = True, skills: bool = Tr
     for skill_id in managed_plan(list(found_skills), [], owned_skills).remove:
         await Skills.delete_skill_by_id(skill_id)
         _plog.info("plugin %s: removed skill %r (function disabled or gone)", function_id, skill_id)
+
+    if artifacts:
+        # Every artifact this function installed goes, including one its manifest no longer names.
+        await _plugin_prune_artifacts(function_id, keep=set())
+
+
+# ---- artifacts -------------------------------------------------------------------
+#
+# An artifact has the id owpp-<function id>-<artifact id>. Open-WebUI gives its own artifacts a
+# UUID, and a function id has no "-", so the id alone says which function's an artifact is.
+# Its meta keeps the SHA-256 of what the runtime installed, as a tool's manifest does.
+_PLUGIN_ARTIFACT_META = "owpp"
+
+
+def plugin_artifact_id(artifact: str, function_id: _Optional[str] = None) -> str:
+    """The Open-WebUI id of the plugin's artifact `artifact` (its folder name in artifacts/).
+    Its page is at /artifacts/<id>."""
+    return f"owpp-{function_id or PLUGIN_FUNCTION_ID}-{artifact}"
+
+
+def _plugin_artifact_digest(title: str, files) -> str:
+    """The SHA-256 of an artifact's title and its files' (path, SHA-256)."""
+    return _hashlib.sha256(_json.dumps([title, sorted(files)]).encode()).hexdigest()
+
+
+def _plugin_file_bytes(file: dict) -> bytes:
+    if file.get("encoding") == "base64":
+        import base64
+
+        return base64.b64decode(file["content"])
+    return file["content"].encode()
+
+
+def _plugin_item_digest(item: dict) -> str:
+    files = [(f["path"], _hashlib.sha256(_plugin_file_bytes(f)).hexdigest()) for f in item["files"]]
+    return _plugin_artifact_digest(item["title"], files)
+
+
+def _plugin_installed_digest(artifact) -> str:
+    files = [(f["path"], f["hash"]) for f in (artifact.data or {}).get("files", [])]
+    return _plugin_artifact_digest(artifact.title, files)
+
+
+async def _plugin_db(work):
+    """Run `work(db)` in a database session. (The tool sandbox cannot parse `async with`, and
+    the runtime is in a tool too.)"""
+    from open_webui.internal.db import get_async_db_context
+
+    context = get_async_db_context()
+    db = await context.__aenter__()
+    try:
+        result = await work(db)
+    except BaseException as error:
+        await context.__aexit__(type(error), error, error.__traceback__)
+        raise
+    await context.__aexit__(None, None, None)
+    return result
+
+
+async def _plugin_mark_artifact(artifact_id: str, function_id: str, digest: str) -> None:
+    from open_webui.models.artifacts import Artifact
+
+    async def mark(db):
+        row = await db.get(Artifact, artifact_id)
+        if row is not None:
+            owned = {"parent_function_id": function_id, _PLUGIN_DIGEST: digest}
+            row.meta = {**(row.meta or {}), _PLUGIN_ARTIFACT_META: owned}
+            await db.commit()
+
+    await _plugin_db(mark)
+
+
+async def _plugin_install_artifacts(function) -> None:
+    artifacts = _PLUGIN.get("artifacts") or []
+    if not artifacts:
+        return
+    try:
+        import open_webui.models.artifacts  # noqa: F401
+    except ImportError:
+        _plog.warning(
+            "plugin %s: this Open-WebUI has no artifacts (they came in v0.14.1); not installed",
+            function.id,
+        )
+        return
+    # One the plugin no longer has goes: only this function makes ids that start so.
+    await _plugin_prune_artifacts(function.id, keep={item["id"] for item in artifacts})
+    from open_webui.models.artifacts import Artifacts
+    from open_webui.utils.artifacts import apply_operations, delete_contents, update_artifact
+
+    # Open-WebUI's artifact code reads only the id of the user who makes a change.
+    owner = _types.SimpleNamespace(id=function.user_id)
+    message = f"owpp: installed by the function {function.id}"
+    for item in artifacts:
+        artifact_id = plugin_artifact_id(item["id"], function.id)
+        wanted = _plugin_item_digest(item)
+        puts = [
+            {
+                "op": "put",
+                "path": f["path"],
+                "content": f["content"],
+                **({"encoding": "base64"} if f.get("encoding") == "base64" else {}),
+            }
+            for f in item["files"]
+        ]
+        artifact = await Artifacts.get_artifact_by_id(artifact_id)
+        if artifact is None:
+            files, stored = await apply_operations(artifact_id, [], puts, None, owner, {})
+            try:
+                await Artifacts.insert_new_artifact(
+                    artifact_id,
+                    function.user_id,
+                    item["title"],
+                    {"files": files, "tools": []},
+                    access_grants=_plugin_public_read() if item["access"] == "public" else [],
+                    commit_message=message,
+                )
+            except BaseException:
+                await delete_contents(stored)
+                raise
+            await _plugin_mark_artifact(artifact_id, function.id, wanted)
+            _plog.info("plugin %s: installed artifact %r", function.id, item["id"])
+            continue
+        recorded = ((artifact.meta or {}).get(_PLUGIN_ARTIFACT_META) or {}).get(_PLUGIN_DIGEST)
+        current = _plugin_installed_digest(artifact)
+        if current == wanted:
+            if recorded != wanted:
+                await _plugin_mark_artifact(artifact_id, function.id, wanted)
+            continue
+        if recorded and current != recorded:
+            _plog.warning(
+                "plugin %s: artifact %r was changed in Open-WebUI since the function installed "
+                "it; replaced with the plugin's files. The change is in the artifact's history",
+                function.id,
+                item["id"],
+            )
+        paths = {f["path"] for f in item["files"]}
+        # Files the plugin no longer has go first, so a file can become a folder.
+        deletes = [
+            {"op": "delete", "path": f["path"]}
+            for f in (artifact.data or {}).get("files", [])
+            if f["path"] not in paths
+        ]
+        # Access grants and what the page saved stay as they are.
+        await update_artifact(
+            None,
+            owner,
+            artifact,
+            title=item["title"],
+            operations=deletes + puts,
+            commit_message=message,
+        )
+        await _plugin_mark_artifact(artifact_id, function.id, wanted)
+        _plog.info("plugin %s: updated artifact %r", function.id, item["id"])
+
+
+async def _plugin_prune_artifacts(function_id: str, keep) -> None:
+    """Delete this function's artifacts that are not in `keep` (artifact ids)."""
+    try:
+        from open_webui.models.artifacts import Artifact
+    except ImportError:  # an Open-WebUI before artifacts (v0.14.1)
+        return
+    from sqlalchemy import select
+
+    prefix = plugin_artifact_id("", function_id)
+
+    async def ids(db):
+        query = select(Artifact.id).where(Artifact.id.startswith(prefix, autoescape=True))
+        return [row[0] for row in (await db.execute(query)).all()]
+
+    stale = [i[len(prefix) :] for i in await _plugin_db(ids) if i[len(prefix) :] not in keep]
+    await _plugin_delete_artifacts(function_id, stale)
+
+
+async def _plugin_delete_artifacts(function_id: str, artifact_ids) -> None:
+    try:
+        from open_webui.models.artifacts import Artifacts
+        from open_webui.utils.artifacts import delete_artifact
+    except ImportError:
+        return
+
+    for artifact_id in artifact_ids:
+        artifact = await Artifacts.get_artifact_by_id(plugin_artifact_id(artifact_id, function_id))
+        if artifact is not None:
+            await delete_artifact(artifact)
+            _plog.info("plugin %s: removed artifact %r", function_id, artifact_id)
+
+
+async def plugin_artifact_state(artifact: str, changes: dict) -> _Optional[dict]:
+    """Save `changes` in the state of the plugin's artifact `artifact` (its folder name in
+    artifacts/), and send them to each page that has it open. Its page reads them with
+    `openwebui.get(key)` or `openwebui.watch(key, callback)`. A value of None removes a key.
+    Returns the whole state, or None when the artifact is not installed."""
+    from fastapi import HTTPException
+    from open_webui.utils.artifacts import set_artifact_state
+
+    function_id = PLUGIN_FUNCTION_ID
+    if not function_id:
+        return None
+    artifact_id = plugin_artifact_id(artifact, function_id)
+    for attempt in range(2):
+        try:
+            return await set_artifact_state(artifact_id, changes)
+        except HTTPException as error:
+            if error.status_code != 404 or attempt:
+                break
+            # The function may run before the runtime's first sync, at startup.
+            await _plugin_sync(function_id)
+    _plog.warning("plugin %s: no artifact %r to save to", function_id, artifact)
+    return None
 
 
 async def plugin_ensure() -> None:

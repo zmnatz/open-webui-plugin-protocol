@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; }
+  body { margin:0; padding:14px 16px; font: 13px/1.4 system-ui,-apple-system,sans-serif; background:transparent; color:CanvasText; }
+  .label { color: GrayText; font-size: 12px; }
+  .count { font-size: 30px; font-weight: 700; margin: 4px 0; }
+  .item { font-size: 12px; padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ok { color: GrayText; margin-top: 6px; }
+</style></head>
+<body>
+  <div class="label">Function updates</div>
+  <div class="count" id="count">—</div>
+  <div id="items"></div>
+  <script>
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    function render(summary){
+      const items = (summary && summary.updates) || [];
+      document.getElementById('count').textContent = String(items.length);
+      const box = document.getElementById('items');
+      if(!items.length){ box.innerHTML = '<div class="ok">Everything up to date</div>'; return; }
+      box.innerHTML = items.slice(0,4).map(f => `<div class="item">${esc(f.title||f.id)} <span style="color:GrayText">${esc(f.installed||'')} → ${esc(f.upstream||'')}</span></div>`).join('')
+        + (items.length>4 ? `<div class="ok">+${items.length-4} more</div>` : '');
+    }
+    window.openwebui?.watch('summary', render);
+  </script>
+</body></html>
