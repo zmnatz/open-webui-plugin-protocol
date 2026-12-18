@@ -21,7 +21,7 @@ from .errors import OwppError
 from .flatten import undefined
 from .lint import NOT_ASYNC, lint_notes, lint_plugin, sync_entry_points
 from .manifest import read_manifest, require_plugins_folder
-from .open_webui_code import builtin_tool_names, missing, stale_strings
+from .open_webui_code import builtin_tool_names, local_token_notes, missing, stale_strings
 from .open_webui_index import shipped
 from .protocol import report as protocol_report
 from .sandbox import sandbox_problem
@@ -125,6 +125,8 @@ def _check_function(directory: Path, fn: FunctionFile, sources: Sources) -> Iter
         for problem in stale_strings(strings):
             yield Finding("warn", f"{part}: {problem}")
         for problem in builtin_tool_names(strings):
+            yield Finding("note", f"{part}: {problem}")
+        for problem in local_token_notes(strings):
             yield Finding("note", f"{part}: {problem}")
     # The real tool of a tool with a stub (`sandbox: auto`) does not run in the sandbox: the stub does.
     unsandboxed = {f"tool {t['id']}" for t in runtime_data(fn.content)["tools"] if t.get("stub")}
