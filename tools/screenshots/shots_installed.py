@@ -60,8 +60,8 @@ def test_disabling_the_function_removes_them(admin, api, shot):
     api("POST", "/api/v1/functions/id/inline_visualizer/toggle")  # off
     try:
         admin.goto(f"{URL}/workspace/tools")
-        admin.wait_for_load_state("networkidle")
-        admin.wait_for_timeout(2000)
+        # Open-WebUI keeps a socket open, so the page never goes idle: wait a fixed time.
+        admin.wait_for_timeout(3000)
         assert admin.get_by_text("Inline Visualizer").filter(visible=True).count() == 0
         shot(
             admin,
