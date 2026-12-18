@@ -3,7 +3,7 @@ then each run's token is opened by its own designer page.
 
 usage, from the repository root:
 
-    uv run python examples/plugins/theme_designer_pro/adapt/compare_launcher.py <upstream checkout> examples/plugins/theme_designer_pro
+    uv run python examples/legacy/theme_designer_pro/adapt/compare_launcher.py <upstream checkout> examples/legacy/theme_designer_pro
 """
 
 import json

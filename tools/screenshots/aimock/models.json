@@ -226,6 +226,23 @@
     {
       "match": {
         "model": "screenshot-model",
+        "toolName": "visualize",
+        "userMessage": "tool-offer-check-2d5c"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "visualize",
+            "arguments": {
+              "title": "Tool offer check"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
         "toolName": "create_theme",
         "toolResultContains": "A card in the chat shows it"
       },

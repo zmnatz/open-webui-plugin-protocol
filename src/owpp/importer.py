@@ -181,6 +181,19 @@ def _taken_out(
         files |= {f"skills/{skill['id']}/{p}": v for p, v in skill_files.items()}
     if own.skills:
         notes.append(f"skills that came with it: {', '.join(s['id'] for s in own.skills)}")
+    artifacts: list[Entry] = []
+    for artifact in own.artifacts:
+        files |= {
+            f"artifacts/{artifact['id']}/{p}": v
+            for p, v in files_of(artifact.get("files") or []).items()
+        }
+        settings = {"title": artifact.get("title") or artifact["id"]}
+        if artifact.get("access") == "public":
+            settings["access"] = "public"
+        artifacts.append(Key(str(artifact["id"]), flow(settings)))
+    if artifacts:
+        entries.append(Section("artifacts", artifacts))
+        notes.append(f"artifacts that came with it: {', '.join(a['id'] for a in own.artifacts)}")
     return entries, files, notes
 
 

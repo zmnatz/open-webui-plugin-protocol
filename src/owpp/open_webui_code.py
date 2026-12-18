@@ -14,6 +14,7 @@ a fallback, so the name may be missing on purpose.
 from __future__ import annotations
 
 import ast
+import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
@@ -22,12 +23,15 @@ from .open_webui_index import PACKAGE, Index
 from .open_webui_renames import (
     BUILTIN_TOOLS,
     CONFIG_KEYS,
+    LOCAL_TOKEN,
+    LOCAL_TOKEN_ADVICE,
     METHODS,
     MODULES,
     NAMES,
     NEW_SYSTEM_PATH,
     OLD_RUNS_PATH,
     OLD_SYSTEM_PATH,
+    REMOVED_PATHS,
     RENAMED_IN,
     Rename,
     hint,
@@ -275,6 +279,25 @@ def _first_missing(index: Index, bound: Bound, attrs: list[str]) -> Missing | No
     return None
 
 
+def _bearer_of(name: str) -> str:
+    """A pattern for `'Bearer ' + name` and `Bearer ${name}`."""
+    return rf"Bearer\s*(?:['\"]?\s*\+\s*\(?\s*|\$\{{\s*){name}"
+
+
+def sends_local_token(script: str) -> bool:
+    """Whether a script sends `localStorage.token` as a bearer with no fallback: it builds the
+    header from the read, or from a variable that holds it and is used more often than it is
+    tested (`token ? {Authorization: ...} : {}` falls back to the cookie, which works)."""
+    if re.search(_bearer_of(rf"[\w.]*{LOCAL_TOKEN}"), script):
+        return True
+    for name in set(re.findall(rf"\b(\w+)\s*=[^;=]*?{LOCAL_TOKEN}", script)):
+        used = len(re.findall(_bearer_of(rf"{name}\b"), script))
+        tested = len(re.findall(rf"\b{name}\s*\?\s*\{{[^}}]*Bearer", script))
+        if used > tested:
+            return True
+    return False
+
+
 def stale_strings(code: str) -> list[str]:
     """The warnings for strings that Open-WebUI no longer understands: setting keys and API paths."""
     try:
@@ -308,6 +331,27 @@ def stale_strings(code: str) -> list[str]:
                 "`/api/v1/runs` (read `runs`), a chat's at `/api/v1/chats/{id}/runs` (read "
                 "`run_ids`), and stop one with `POST /api/v1/runs/{run_id}/cancel`"
             )
+        for path, (pattern, what) in REMOVED_PATHS.items():
+            if pattern.search(value):
+                found.append(f"`{path}` is not in Open-WebUI {RENAMED_IN}: {what}")
+    return list(dict.fromkeys(found))
+
+
+def local_token_notes(code: str) -> list[str]:
+    """The notes for a page script, kept in a string, that sends `localStorage.token` as a bearer
+    with no fallback. A note, not a warning: the code may be fine on an older Open-WebUI."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return []
+    found = [
+        f"`localStorage.token` is empty in Open-WebUI {RENAMED_IN}, which keeps the browser "
+        f"session in an HTTP-only cookie: {LOCAL_TOKEN_ADVICE}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and sends_local_token(node.value)
+    ]
     return list(dict.fromkeys(found))
 
 

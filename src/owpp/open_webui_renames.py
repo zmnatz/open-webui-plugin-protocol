@@ -1,7 +1,7 @@
 """What Open-WebUI renamed or removed, for `owpp check` to name and `owpp migrate` to rewrite.
 
-The tables come from a diff of Open-WebUI 0.13.5 and 0.14.0 (the names each module defines, the
-signatures, the config keys and the routes). A `Rename` with `by_hand` has no 1:1 replacement:
+The tables come from a diff of Open-WebUI 0.13.5 and 0.14.0, of 0.14.0 and 0.14.1, and of 0.14.1
+and 0.14.2 (the names each module defines, the signatures, the config keys and the routes). A `Rename` with `by_hand` has no 1:1 replacement:
 `owpp migrate` leaves it, and `owpp check` reports it with the reason. Each other rename keeps the
 call's meaning, with the keyword arguments it renamed.
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-RENAMED_IN = "0.14.0"  # the Open-WebUI version these tables lead to
+RENAMED_IN = "0.14.2"  # the Open-WebUI version these tables lead to
 
 
 @dataclass(frozen=True)
@@ -135,6 +135,112 @@ NAMES: dict[tuple[str, str], Rename] = {
         (_BUILTIN, old): _builtin("manage_calendar_event")
         for old in ("create_calendar_event", "update_calendar_event", "delete_calendar_event")
     },
+    # 0.14.1
+    (_BUILTIN, "create_tool"): _builtin(
+        "manage_tool", ', with `method="create"`, the `id`, and the rest in `tool`'
+    ),
+    (_BUILTIN, "view_note"): _builtin("manage_note", ', with `method="view"`'),
+    ("open_webui.env", "ENABLE_ORJSON"): Rename("open_webui.env", "ENABLE_JITER"),
+    ("open_webui.models.notes", "PinnedNote"): Rename(
+        "open_webui.models.pins",
+        "ResourcePin",
+        by_hand="one table pins every kind of resource now, through `Pins`",
+    ),
+    ("open_webui.models.folders", "SharedFolderResponse"): Rename(
+        "open_webui.models.folders",
+        "FolderNameIdResponse",
+        by_hand="`GET /api/v1/folders/` lists shared folders too, with `write_access` in place of "
+        "`permission`",
+    ),
+    # 0.14.2: a session refactor. The settings keys `auth.jwt_expiry` and `auth.session_expiry`
+    # keep their names; only the config names changed.
+    ("open_webui.config", "JWT_EXPIRES_IN"): Rename("open_webui.config", "BROWSER_SESSION_MAX_AGE"),
+    ("open_webui.config", "SESSION_EXPIRES_IN"): Rename("open_webui.config", "SESSION_MAX_AGE"),
+    ("open_webui.utils.oauth", "JWT_EXPIRES_IN"): Rename(
+        "open_webui.config", "BROWSER_SESSION_MAX_AGE"
+    ),
+    ("open_webui.routers.auths", "create_token"): Rename("open_webui.utils.auth", "create_token"),
+    ("open_webui.routers.auths", "parse_duration"): Rename(
+        "open_webui.utils.misc", "parse_duration"
+    ),
+    ("open_webui.routers.auths", "WEBUI_AUTH_COOKIE_SAME_SITE"): Rename(
+        "open_webui.env", "WEBUI_AUTH_COOKIE_SAME_SITE"
+    ),
+    ("open_webui.routers.auths", "WEBUI_AUTH_COOKIE_SECURE"): Rename(
+        "open_webui.env", "WEBUI_AUTH_COOKIE_SECURE"
+    ),
+    ("open_webui.routers.auths", "invalidate_token"): Rename(
+        "open_webui.utils.auth",
+        "revoke_session",
+        by_hand="it takes a session id and a user id, in place of a request and a token",
+    ),
+    ("open_webui.utils.auth", "parse_duration"): Rename("open_webui.utils.misc", "parse_duration"),
+    ("open_webui.utils.auth", "REDIS_KEY_PREFIX"): Rename("open_webui.env", "REDIS_KEY_PREFIX"),
+    ("open_webui.utils.auth", "invalidate_token"): Rename(
+        "open_webui.utils.auth",
+        "revoke_session",
+        by_hand="it takes a session id and a user id, in place of a request and a token",
+    ),
+    ("open_webui.utils.auth", "is_valid_token"): Rename(
+        "open_webui.utils.auth",
+        "get_token_user",
+        by_hand="it returns the user or None, and takes `via_cookie=True` for a browser session",
+    ),
+    ("open_webui.routers.sessions", "ALGORITHM"): Rename("open_webui.utils.auth", "ALGORITHM"),
+    ("open_webui.routers.sessions", "SESSION_SECRET"): Rename(
+        "open_webui.utils.auth", "SESSION_SECRET"
+    ),
+    ("open_webui.routers.sessions", "Config"): Rename("open_webui.models.config", "Config"),
+    ("open_webui.routers.sessions", "get_token_user"): Rename(
+        "open_webui.utils.auth", "get_token_user"
+    ),
+    ("open_webui.routers.sessions", "parse_duration"): Rename(
+        "open_webui.utils.misc", "parse_duration"
+    ),
+    ("open_webui.routers.sessions", "idle_expiry"): Rename(
+        "open_webui.utils.sessions", "session_expiry"
+    ),
+    ("open_webui.routers.mfa", "SessionUserResponse"): Rename(
+        "open_webui.models.auths", "SessionUserResponse"
+    ),
+    ("open_webui.routers.notes", "AccessGrantModel"): Rename(
+        "open_webui.models.access_grants", "AccessGrantModel"
+    ),
+    ("open_webui.routers.notes", "note_rooms"): Rename("open_webui.socket.main", "note_rooms"),
+    ("open_webui.routers.notes", "leave_room_for_users"): Rename(
+        "open_webui.socket.main", "leave_room_for_users"
+    ),
+    ("open_webui.routers.notes", "leave_note_rooms_for_revoked_users"): Rename(
+        "open_webui.socket.main",
+        "refresh_access",
+        by_hand="it takes `note:<id>` and refreshes the note's rooms on every worker",
+    ),
+    ("open_webui.routers.artifacts", "leave_room_for_users"): Rename(
+        "open_webui.socket.main", "leave_room_for_users"
+    ),
+    ("open_webui.routers.artifacts", "emit_to_artifact"): Rename(
+        "open_webui.utils.artifacts", "emit_to_artifact"
+    ),
+    ("open_webui.routers.canvases", "leave_room_for_users"): Rename(
+        "open_webui.socket.main", "leave_room_for_users"
+    ),
+    ("open_webui.routers.canvases", "sio"): Rename("open_webui.socket.main", "sio"),
+    ("open_webui.routers.machines", "ADMIN_API_PATHS"): Rename(
+        "open_webui.routers.machines", "BLOCKED_PATHS"
+    ),
+    ("open_webui.functions", "Models"): Rename("open_webui.models.models", "Models"),
+    ("open_webui.utils.chat", "Models"): Rename("open_webui.models.models", "Models"),
+    ("open_webui.routers.audio.realtime", "Models"): Rename("open_webui.models.models", "Models"),
+    ("open_webui.socket.main", "refresh_chat_access"): Rename(
+        "open_webui.socket.main",
+        "refresh_access",
+        by_hand="it takes `chat:<id>` or None, in place of a chat id",
+    ),
+    ("open_webui.socket.main", "refresh_note_access"): Rename(
+        "open_webui.socket.main",
+        "refresh_access",
+        by_hand="it takes `note:<id>` or None, in place of a note id",
+    ),
 }
 
 # The settings Open-WebUI renamed: the `RAG_` ones dropped the prefix, the Task Model became the
@@ -266,6 +372,29 @@ OLD_SYSTEM_PATH = re.compile(rf"/api/v1/tasks/(?=(?:{_SYSTEM_ROUTES})(?:/|\b))")
 NEW_SYSTEM_PATH = "/api/v1/system_model/"
 # The chat runs API, which changed its responses: no rewrite.
 OLD_RUNS_PATH = re.compile(r"/api/tasks(?=/|\?|$|\b)")
+
+# The routes Open-WebUI 0.14.1 removed, and what to do in their place.
+REMOVED_PATHS = {
+    "/api/v1/folders/shared": (
+        re.compile(r"/api/v1/folders/shared(?![\w-])"),
+        "by hand, list the folders at `/api/v1/folders/`, which has the shared ones, and read "
+        "`write_access` in place of `permission`",
+    ),
+    "/api/v1/utils/code/format": (
+        re.compile(r"/api/v1/utils/code/format(?![\w-])"),
+        "Open-WebUI no longer formats code",
+    ),
+}
+
+# Open-WebUI 0.14.2 keeps a browser's session in an HTTP-only cookie and puts no token in
+# localStorage (0.14.1's page read and wrote `localStorage.token` over 2,000 times; 0.14.2's
+# not once). A script that reads it to send `Authorization: Bearer` finds nothing. One that sends
+# the header only `token ? {...} : {}` falls back to the cookie, and is fine.
+LOCAL_TOKEN = r"""localStorage\s*(?:\.\s*getItem\s*\(\s*['"]token['"]\s*\)|\.\s*token\b|\[\s*['"]token['"]\s*\])"""
+LOCAL_TOKEN_ADVICE = (
+    "by hand, call Open-WebUI's own address with `credentials: 'same-origin'` and no "
+    "`Authorization` header: the session cookie is sent with it"
+)
 
 # Built-in tools that a model or an integration calls by name.
 BUILTIN_TOOLS = {

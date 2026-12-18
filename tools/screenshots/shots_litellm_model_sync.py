@@ -31,7 +31,9 @@ def test_the_admin_model_list(admin, shot):
     """By hand: open Admin Settings > Models. Each synced model has the gateway's name and is
     marked Public, and the embedding model is greyed out: hidden, but still switched on."""
     admin.goto(f"{URL}/settings/admin/models")
-    admin.get_by_text("Screenshot Embeddings").wait_for()
+    # The name is also in the "You saved a new version of Screenshot Embeddings" notification
+    # link, which comes first on the page: the last match is the model's row.
+    admin.get_by_text("Screenshot Embeddings").last.wait_for()
     admin.wait_for_timeout(800)
     shot(
         admin,

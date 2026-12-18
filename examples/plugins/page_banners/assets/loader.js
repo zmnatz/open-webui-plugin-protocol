@@ -495,22 +495,18 @@ function sync() {
     clearTimeout(syncTimer);
     syncTimer = null;
   }
-  var auth = token();
-  if (!auth) {
-    banners = [];
-    render();
-    return;
-  }
   if (inflight) {
     syncAgain = true;
     return;
   }
   inflight = true;
-  fetch('/api/v1/configs/banners', {
-    headers: { Authorization: 'Bearer ' + auth },
-    cache: 'no-store'
-  })
-    .then(function (res) { return res.ok ? res.json() : null; })
+  // Open WebUI 0.14.2 keeps the session in an HTTP-only cookie and no longer puts a token in
+  // localStorage, so send the cookie. A signed-out page gets 401 and shows no banners.
+  fetch('/api/v1/configs/banners', { credentials: 'same-origin', cache: 'no-store' })
+    .then(function (res) {
+      if (res.ok) return res.json();
+      return res.status === 401 || res.status === 403 ? [] : null;
+    })
     .then(function (data) {
       if (!Array.isArray(data)) return;
       banners = data;

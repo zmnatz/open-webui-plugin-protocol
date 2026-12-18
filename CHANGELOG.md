@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.12.0 (2026-12-18)
+
+**Open-WebUI v0.14.2.** owpp now pins and tests Open-WebUI v0.14.2, which follows v0.14.1. The protocol stays at 0.10, so there is nothing to migrate. Every current example passes its tests and the live suite. Excalidraw is now a legacy example, because Open-WebUI's own shared canvases do its work ([upgrading](docs/upgrading.md#011-012)).
+
+### Changes
+
+- **Open-WebUI v0.14.2:** the test harness, `owpp live` and the live suite run on it (`ghcr.io/open-webui/open-webui:v0.14.2-slim`). The `test` extra installs the packages of its slim image. That image no longer has `orjson`, `aiocache`, `pytz`, `black` or the `langchain` packages.
+- `owpp check` gives a note for the built-in tools `create_tool` and `view_note`, which Open-WebUI v0.14.1 merged into `manage_tool` and `manage_note`. It warns about the removed paths `/api/v1/folders/shared` and `/api/v1/utils/code/format`. It names the replacements for `PinnedNote` and `SharedFolderResponse` ([Open-WebUI names](docs/commands/check.md#open-webui-names)).
+- `owpp check` and `owpp migrate` know the names that Open-WebUI v0.14.2 moved in its session rework, such as `JWT_EXPIRES_IN` (now `BROWSER_SESSION_MAX_AGE`) and `refresh_chat_access` (now `refresh_access`). A name with no 1:1 replacement gets a line that says what to change by hand.
+- `owpp check` gives a note for a page script that sends `localStorage.token` as a bearer. Open-WebUI v0.14.2 keeps a browser session in an HTTP-only cookie and no token in `localStorage`, so the header is empty. A script that sends the header only when it has a token is not flagged ([browser sessions](docs/commands/check.md#browser-sessions)). The legacy Theme Designer Pro example keeps the pattern on purpose, and shows the note.
+- `owpp migrate` renames `open_webui.env.ENABLE_ORJSON` to `ENABLE_JITER` ([Open-WebUI renames](docs/commands/migrate.md#open-webui-renames)).
+- The Excalidraw example is now a **legacy** example. Open-WebUI v0.14.1 has shared canvases, which the assistant can draw on. owpp does not keep Excalidraw current with each Open-WebUI version. Its tests, live tests and screenshot script stay as examples, and a run skips them. The examples overview and the docs menu list it with Theme Designer Pro.
+- Inline Visualizer example 1.0.1 follows upstream Inline Visualizer 2.2.5. Its notices point to the settings pages of Open-WebUI v0.14, and a downloaded visualization loads the self-hosted libraries.
+- Open-WebUI v0.14 calls the Artifacts panel the Preview panel. The docs use the new name.
+- The legacy examples, Excalidraw and Theme Designer Pro, moved from `examples/plugins/` to `examples/legacy/`. No test, check or deploy of this repository runs them. Their docs pages and addresses on the site stay the same. Links to their old folders on GitHub need the new path.
+- Page Banners reads the banners with the session cookie. Open-WebUI v0.14.2 keeps the browser session in an HTTP-only cookie and no longer stores a token in `localStorage`, so the banners did not show ([Page Banners](examples/plugins/page_banners/README.md)).
+
+### New Features
+
+- Stale Data Dashboard example 1.4.0 lists the users that an admin archived, with the number of chats, notes, files, canvases and artifacts that each still owns. It also lists old canvases and old artifacts. An archived owner shows as "Name (archived)". It needs Open-WebUI v0.14.1 ([Stale Data Dashboard](examples/plugins/stale_data/README.md)).
+
+- A tool that a function installs keeps the SHA-256 of its code in its manifest. Since Open-WebUI v0.14.1, the assistant can change a workspace tool, and the next sync replaces that change. The runtime now logs a warning that names the tool, and `owpp deploy` gives a warning before it writes. Open-WebUI keeps the change in the tool's history ([a tool changed in Open-WebUI](docs/runtime.md#a-tool-changed-in-open-webui)).
+
+- mcpo Sync 0.5.0 has a `HEADERS` valve: a JSON object of headers for every synced server. Open-WebUI fills in its templates for each user, such as `{{USER_EMAIL}}` or a variable from Settings > Profile. An `Authorization` header replaces the mcpo key, so each user can send their own key. Headers that an admin adds in Connectors stay at each sync ([mcpo Sync](examples/plugins/mcpo_sync/README.md)).
+
+- **Artifacts.** A plugin can have `artifacts/<id>/` folders and an `artifacts:` key in `plugin.yaml` ([plugin format](docs/plugin-format.md#artifacts)). The runtime installs each as an Open-WebUI artifact when the function is enabled, updates it when the files change, and removes it when the function is disabled or deleted ([runtime](docs/runtime.md#artifacts)). It records a SHA-256 in `meta.owpp` and warns before it replaces files changed in Open-WebUI. A page reads its files and the state saved by `plugin_artifact_state(id, changes)` ([saving artifact state](docs/runtime.md#saving-artifact-state)). `owpp import` restores artifacts, `owui.artifacts` gives them to plugin tests, and the generated parent has an `INSTALL_ARTIFACTS` valve. Artifacts need Open-WebUI v0.14.1; on an older version the runtime logs a warning and skips them. The protocol stays at 0.10.
+
+- Function Updates example 0.2.0 has an artifact with an admin-only page and a `widget.html` Home widget that list the functions with an update. The function saves a summary in the artifact's state after each check and at startup or enable; the page and widget show it without a tool call. The existing `/function-updates` page stays for **Check now**, **Force update** and **Update**. It needs Open-WebUI v0.14.1 ([Function Updates](examples/plugins/function_updates/README.md)).
+
+### Fixes
+
+- Stale Data Dashboard 1.4.0: a note's title opens the note. Before, it linked to `/n/<id>`, which Open-WebUI does not have.
+- The docs, the deploy warning and the example READMEs named Settings > Interface for **iframe Sandbox Allow Same Origin**. Since Open-WebUI v0.14.0, it is under Settings > Preferences.
+
 ## 0.11.3 (2026-12-13)
 
 ### New Features
@@ -77,7 +111,7 @@
 
 ### New Features
 
-- Excalidraw 3.4.0: the editor listens to a stream of server-sent events instead of polling every 1.5 s, so a change shows at once. It works with one worker, with several, and with Redis ([changes reach the editor at once](examples/plugins/excalidraw/README.md#changes-reach-the-editor-at-once), [#163](https://github.com/zmnatz/open-webui-plugin-protocol/issues/163)).
+- Excalidraw 3.4.0: the editor listens to a stream of server-sent events instead of polling every 1.5 s, so a change shows at once. It works with one worker, with several, and with Redis ([changes reach the editor at once](examples/legacy/excalidraw/README.md#changes-reach-the-editor-at-once), [#163](https://github.com/zmnatz/open-webui-plugin-protocol/issues/163)).
 - The `pubsub` library tells open pages and SSE streams that something changed, so that a plugin does not poll. A message reaches the subscribers in the process at once, and the other workers and replicas when Open-WebUI has Redis ([pubsub](docs/libraries.md#pubsub), [#221](https://github.com/zmnatz/open-webui-plugin-protocol/issues/221)).
 - `owpp check` and bundling know every event that Open-WebUI renamed (15 names). Real events whose names look like a typo of a new name, such as `chat.deleted`, stay accepted.
 
@@ -105,7 +139,7 @@ The tool sandbox is in Open-WebUI's `dev` branch, not in a tagged release yet. o
 - `tool: {sandbox: true}` in plugin.yaml makes a tool work with Open-WebUI's tool sandbox (`ENABLE_TOOL_SANDBOX=true`). Open-WebUI installs a stub of `tool.py` that loads in the sandbox, and the function makes the calls with the real `tool.py`, which can use `shared.py`, `owpp.lib` and the database ([tools in the tool sandbox](docs/plugin-format.md#tools-in-the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194), [#197](https://github.com/zmnatz/open-webui-plugin-protocol/issues/197)).
 - The `tool_calls` library makes those calls: `class Filter(PluginToolCalls)`, or `plugin_tool_calls()` and `plugin_tool_results()` in the Filter's own hooks. It records each call, so a call is made once ([tool_calls](docs/libraries.md#tool_calls), [#197](https://github.com/zmnatz/open-webui-plugin-protocol/issues/197)).
 - `owpp.testing.Talk` runs a chat in which the model calls a tool, as Open-WebUI's tool loop does, to test a `sandbox: true` tool ([a chat that calls a tool](docs/testing/harness.md#a-chat-that-calls-a-tool)).
-- Excalidraw example 3.3.0 works with Open-WebUI's tool sandbox on, through `sandbox: true` and the `tool_calls` library ([the tool sandbox](examples/plugins/excalidraw/README.md#the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194), [#197](https://github.com/zmnatz/open-webui-plugin-protocol/issues/197)).
+- Excalidraw example 3.3.0 works with Open-WebUI's tool sandbox on, through `sandbox: true` and the `tool_calls` library ([the tool sandbox](examples/legacy/excalidraw/README.md#the-tool-sandbox), [#194](https://github.com/zmnatz/open-webui-plugin-protocol/issues/194), [#197](https://github.com/zmnatz/open-webui-plugin-protocol/issues/197)).
 - `OWPP_LIVE_IMAGE` runs `owpp live` on another Open-WebUI image, such as one with a feature the pinned release lacks ([live in your own repository](docs/commands/live.md#your-own-services-and-settings)).
 - `owpp live` prints the Open-WebUI image it runs, and pulls the `OWPP_LIVE_IMAGE` image before each run, so a tag such as `dev-slim` never runs an old copy ([live in your own repository](docs/commands/live.md#your-own-services-and-settings)).
 - `plugin_chat_update` in the `chat_data` library no longer loses a write from another `UVICORN_WORKERS` worker or replica ([concurrent changes](docs/libraries.md#concurrent-changes), [#198](https://github.com/zmnatz/open-webui-plugin-protocol/issues/198)).
@@ -221,7 +255,7 @@ The headline is **live tests**: a plugins repository tests its plugins on a real
 - [A plugin that already works](https://github.com/zmnatz/open-webui-plugin-protocol/blob/v0.7.2/docs/testing/existing-plugins.md): the `test-existing-plugin` skill tried on Classic298's Better Banners and on the Excalidraw example, with bugs planted in each to see what the tests catch (14 of 16, 16 of 19). Both are in [`examples/existing-plugins/`](https://github.com/zmnatz/open-webui-plugin-protocol/tree/v0.7.2/examples/existing-plugins), runnable. The skill now asks for a test of hostile markup in every field a plugin shows, and for valve values no constant in the code has.
 - **Protocol 0.7**, to match the release: no key changes, so a 0.5 manifest means the same and `owpp migrate` only records the number. owpp 0.6 refuses a 0.7 manifest, so move every pin before migrating ([upgrading](docs/upgrading.md#06-07)).
 - The live suite runs on `owpp live`, and drives Open-WebUI's chat page with Playwright too ([tests in the browser](docs/testing/live.md#tests-in-the-browser)). Its first browser test shows the chat page running the tool a model calls, which the API hands back instead.
-- [Excalidraw](examples/plugins/excalidraw) 3.1.1: its scene API no longer sends `Access-Control-Allow-Origin: *`, and the editor saves as JSON instead of the text/plain that only avoided a CORS preflight. Both were for an editor running at another origin, but it needs iframe Sandbox Allow Same Origin and so runs at Open-WebUI's own; found by the experiment above. Its test of `SESSION_TOKEN_HOURS` sets 2 hours, not 1, so code that ignored the valve for a fixed hour fails it.
+- [Excalidraw](examples/legacy/excalidraw) 3.1.1: its scene API no longer sends `Access-Control-Allow-Origin: *`, and the editor saves as JSON instead of the text/plain that only avoided a CORS preflight. Both were for an editor running at another origin, but it needs iframe Sandbox Allow Same Origin and so runs at Open-WebUI's own; found by the experiment above. Its test of `SESSION_TOKEN_HOURS` sets 2 hours, not 1, so code that ignored the valve for a fixed hour fails it.
 - `owui.load()` refuses a loose `<id>.py` with the `owpp import` that makes a plugin of it, instead of `NotADirectoryError`.
 - Fixed: the `open_webui` stubs no longer depend on the Python that writes them (3.15's `json.loads` has an `array_hook`).
 
@@ -233,7 +267,7 @@ The headline is **live tests**: a plugins repository tests its plugins on a real
 ## 0.6.2 (2026-11-25)
 
 - Open-WebUI v0.13.5: the live suite and the screenshots run on it (`ghcr.io/open-webui/open-webui:v0.13.5-slim`), every example passes there, and the screenshots are retaken. The screenshot scripts type a message with `send()`, which checks the chat input holds all of it: v0.13.5's input takes typing while it loads and can lose what was typed.
-- [`theme_designer_pro`](examples/plugins/theme_designer_pro) follows upstream Theme Designer Pro 1.23.0 (commit `34345ea`): its palette sets Open-WebUI v0.13.5's base colours and steps aside for a user's own; the Surfaces tab replaces the Sidebar Transparency and Overlay Transparency valves; Allow Personal Themes and Auto Sync start on. On top of it, one change for v0.13.5, which dropped Open-WebUI's own OLED Dark theme: the designer's OLED mode is kept under a key of its own, so it lasts past the next page load. The change is `adapt/open-webui-0.13.5.patch`, for the next copy taken from upstream ([what changed for v0.13.5](examples/plugins/theme_designer_pro/README.md#what-changed-for-open-webui-v0135)).
+- [`theme_designer_pro`](examples/legacy/theme_designer_pro) follows upstream Theme Designer Pro 1.23.0 (commit `34345ea`): its palette sets Open-WebUI v0.13.5's base colours and steps aside for a user's own; the Surfaces tab replaces the Sidebar Transparency and Overlay Transparency valves; Allow Personal Themes and Auto Sync start on. On top of it, one change for v0.13.5, which dropped Open-WebUI's own OLED Dark theme: the designer's OLED mode is kept under a key of its own, so it lasts past the next page load. The change is `adapt/open-webui-0.13.5.patch`, for the next copy taken from upstream ([what changed for v0.13.5](examples/legacy/theme_designer_pro/README.md#what-changed-for-open-webui-v0135)).
 
 ## 0.6.1 (2026-11-22)
 
@@ -245,7 +279,7 @@ The headline is **live tests**: a plugins repository tests its plugins on a real
 
 - A tool embeds only the templates it lists, with `tool: templates: [launcher/]`, so a function's large page is not copied into its tool ([plugin format](docs/plugin-format.md#tool)).
 - The mock sends events about users and models (`owui.emit("user.deleted", {"type": "user", "id": ...})`), has `decode_token`, and answers a plugin that asks a model itself: `owui.model_reply`, with what it was asked in `owui.completions` ([the mock](docs/testing/harness.md)).
-- A new example, [`theme_designer_pro`](examples/plugins/theme_designer_pro), adapted from G30's Theme Designer Pro: a 1.3 MB event function broken into templates, routes behind the sign-in guard, `@on` handlers, a tool and a skill, with what changed explained for its author.
+- A new example, [`theme_designer_pro`](examples/legacy/theme_designer_pro), adapted from G30's Theme Designer Pro: a 1.3 MB event function broken into templates, routes behind the sign-in guard, `@on` handlers, a tool and a skill, with what changed explained for its author.
 
 ## 0.5.0 (2026-11-22)
 

@@ -443,7 +443,7 @@ class TestWhatOpenWebUIRenamedAtAnyProtocol:
         write_tree(tmp_path, {"p/plugin.yaml": CURRENT, "p/function.py": OLD_NAMES})
         code, out = run(tmp_path)
         assert code == 0, out
-        assert "new   p: updated for Open-WebUI 0.14.0" in out and "wrote function.py" in out
+        assert "new   p: updated for Open-WebUI 0.14.2" in out and "wrote function.py" in out
         assert "wrote plugin.yaml" not in out
         text = (tmp_path / "p" / "function.py").read_text()
         assert "from open_webui.runs import stop_run" in text

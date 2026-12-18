@@ -23,10 +23,6 @@ EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "plugins"
 NAMES = sorted(p.name for p in EXAMPLES.iterdir() if (p / "plugin.yaml").exists())
 # Examples whose code is all in this repository (no `source:`): they bundle without git.
 LOCAL = [n for n in NAMES if not read_manifest(EXAMPLES / n).get("source")]
-# Theme Designer Pro themes the sign-in page, so what that page reads is public: the theme,
-# its live updates and the sign-in picture, at the designer URL and, for pages loaded before
-# a Designer Url change, at the URLs it had before. Nothing else in the examples is.
-PUBLIC = {"theme_designer_pro": 3}
 
 
 def _bundle(folder: Path) -> str:
@@ -77,7 +73,7 @@ def test_it_lints_clean(name):
 
 @pytest.mark.parametrize("name", NAMES)
 def test_it_serves_nothing_publicly_unless_listed(name):
-    assert len(lint_notes(EXAMPLES / name, name)) == PUBLIC.get(name, 0)
+    assert lint_notes(EXAMPLES / name, name) == []
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -92,7 +88,3 @@ def test_its_readme_shows_how_to_test_and_deploy_it(name):
 @pytest.mark.parametrize("name", NAMES)
 def test_it_has_unit_tests(name):
     assert list((EXAMPLES / name / "tests").glob("test_*.py")), f"{name}/tests/ has no tests"
-
-
-def test_the_public_list_names_only_examples():
-    assert set(PUBLIC) <= set(NAMES), "an example in PUBLIC was moved or removed"

@@ -191,10 +191,20 @@ class _Runtime:
                 t.name: [dict(r) for r in conn.execute(t.select()).mappings()] for t in tables
             }
         self._state = dict(self.app.state._state)
+        self._sinks = list(self._event_sinks())
         self._routes = list(self.app.router.routes)
         self._modules = set(sys.modules)
         self._tasks = {t for t in asyncio.all_tasks(self.loop) if not t.done()}  # its own
         self._files = {p for p in self.data_dir.rglob("*") if not p.name.startswith("webui.db")}
+
+    @staticmethod
+    def _event_sinks() -> list:
+        """Open-WebUI's event sinks: a plugin runtime adds one, which must not outlive its test."""
+        try:
+            from open_webui.events import EVENT_SINKS
+        except ImportError:
+            return []
+        return EVENT_SINKS
 
     def _watch_connections(self) -> None:
         """Keep the database connections that are checked out, for reset() to roll back."""
@@ -276,6 +286,7 @@ class _Runtime:
             {k: (type(v)(v) if type(v) in (dict, list, set) else v) for k, v in self._state.items()}
         )
         self.app.router.routes[:] = self._routes
+        self._event_sinks()[:] = self._sinks
         self.app.openapi_schema = None
         for name in [m for m in sys.modules if m not in self._modules]:
             if name.startswith(_PLUGIN_MODULE_PREFIXES):
@@ -637,8 +648,9 @@ class Harness:
     a context manager.
 
     To set up and assert on:
-      functions, function_valves, tools, tool_valves, skills, models, users: {id: row}, read from
-        the database each time (change them through `run()` and Open-WebUI's models);
+      functions, function_valves, tools, tool_valves, skills, artifacts, models, users: {id: row},
+        read from the database each time (change them through `run()` and Open-WebUI's models);
+        an artifact's `state` is what its page reads;
       config: the config table, read and written through `Config`;
       admin: the admin that deploys the loaded functions;
       emitted, chat_events, completions, model_reply, requirements: what the fakes saw.
@@ -908,6 +920,16 @@ class Harness:
         from open_webui.models.skills import Skills
 
         return {s.id: s for s in self.run(Skills.get_skills())}
+
+    @property
+    def artifacts(self) -> dict:
+        from open_webui.models.artifacts import Artifact, Artifacts
+        from sqlalchemy import select
+
+        engine, _ = self._rt._tables()
+        with engine.connect() as conn:
+            ids = [row[0] for row in conn.execute(select(Artifact.id))]
+        return {i: self.run(Artifacts.get_artifact_by_id(i)) for i in ids}
 
     @property
     def models(self) -> dict:

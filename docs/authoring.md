@@ -59,7 +59,7 @@ For a check that these cannot do, the function uses the `user` that it gets.
 ## Steps
 
 1. Make the plugin with `owpp create`. You can also use `owpp init <id> --type event|filter|action|pipe`, or write `plugins/<id>/plugin.yaml` and `function.py` yourself. The manifest needs a `function:` section.
-2. Add `tool.py`, `shared.py`, `skills/`, `static/`, `templates/` or `include:` only when the plugin needs them.
+2. Add `tool.py`, `shared.py`, `skills/`, `artifacts/`, `static/`, `templates/` or `include:` only when the plugin needs them.
 3. Run `owpp check <id>`, and fix what it reports until it is clean.
 4. Add tests ([writing a test](testing/writing.md)). Test through the [test harness](testing/harness.md), or test pure logic with `plugin_source()`.
 5. Put each Open-WebUI import inside the function that uses it.
@@ -72,7 +72,7 @@ For a check that these cannot do, the function uses the `user` that it gets.
 `owpp init` writes these headings. To make them mandatory, add a test such as `test_every_example_documents_how_to_test_and_deploy_itself` in this repository's `tests/test_bundle.py`.
 
 - **A description:** what the plugin does, which libraries it uses, and what it changes in Open-WebUI.
-- **Settings:** the valves, and each environment variable or external setup that the deploy cannot do. A plugin that shows a page in the Artifacts panel says that it needs **iframe Sandbox Allow Same Origin**, and what that costs ([libraries](libraries.md#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin)).
+- **Settings:** the valves, and each environment variable or external setup that the deploy cannot do. A plugin that shows a page in the Preview panel says that it needs **iframe Sandbox Allow Same Origin**, and what that costs ([libraries](libraries.md#pages-in-the-preview-panel-need-iframe-sandbox-allow-same-origin)).
 - **`## Test`:** how to check the plugin offline (`owpp check <id>`, `owpp bundle <id>`), what your tests cover, and the steps to verify it on a live Open-WebUI.
 - **`## Deploy`:** its function type, how it is deployed (CI on merge, or `owpp deploy --only <id>`), and what it needs before the deploy.
 
@@ -88,6 +88,6 @@ For a plugin taken from git, the README also gives the origin of the code, the p
 - [ ] `owpp check <id>` passes
 - [ ] the README has Test and Deploy sections
 - [ ] routes that show data have an access check
-- [ ] a page in the Artifacts panel: the README gives the same-origin requirement and its cost
+- [ ] a page in the Preview panel: the README gives the same-origin requirement and its cost
 - [ ] remote code pinned to a full SHA
 - [ ] a change has a new version (`owpp version <id> patch`, and a CHANGELOG.md entry); `owpp check --since origin/main` passes

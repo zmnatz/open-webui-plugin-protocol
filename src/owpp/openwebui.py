@@ -292,6 +292,11 @@ class OpenWebUI:
         """One function, with its code. One that is not there is a 401, as unauthorised is."""
         return self.call("GET", f"{FUNCTIONS}/id/{function_id}")
 
+    def tool(self, tool_id: str) -> dict | None:
+        """One workspace tool, with its code and meta, or None when it is not there."""
+        status, body = self.request("GET", f"/api/v1/tools/id/{tool_id}")
+        return body if 200 <= status < 300 and isinstance(body, dict) else None
+
     def create_function(self, function_id: str, name: str, content: str, meta: FunctionMeta) -> Any:
         return self.call("POST", f"{FUNCTIONS}/create", _form(function_id, name, content, meta))
 

@@ -16,6 +16,9 @@ DRAW = "Draw the API of the live suite and its database."
 CHAIN = (
     "Read the drawing, add one box, replace everything with two boxes, then delete the second box."
 )
+# Excalidraw is a legacy example: its browser tests stay as an example, and a run skips them.
+# Delete this marker, and the three uses of it, to run them.
+LEGACY = pytest.mark.skip(reason="legacy example: its live tests are not run")
 
 
 @pytest.fixture(scope="module")
@@ -37,6 +40,7 @@ def diagram_model(api):
     api("POST", "/api/v1/models/model/delete", {"id": MODEL})
 
 
+@LEGACY
 def test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result(
     admin, aimock, diagram_model
 ):
@@ -63,6 +67,7 @@ def version_of(result: str) -> int:
     return int(re.search(r"\d+", result.rpartition("version")[2]).group())
 
 
+@LEGACY
 def test_the_chat_page_makes_every_drawing_call_the_model_asks_for(admin, aimock, diagram_model):
     """One reply reads, then changes, replaces and deletes in the drawing. The function makes each
     call before the model's next call, so the model reads four real results and never the tool's
@@ -120,6 +125,7 @@ def texts(scene: dict) -> set[str]:
     }
 
 
+@LEGACY
 def test_the_open_editor_shows_the_drawing_after_the_models_changes(admin, aimock, diagram_model):
     """show_excalidraw opens the editor in the Artifacts panel. While it stays open, the editor
     gets the drawing after each change that the function makes for the model. With `run.py

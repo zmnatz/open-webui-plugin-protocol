@@ -3,7 +3,7 @@ test harness, and diff every response.
 
 usage, from the repository root:
 
-    uv run python examples/plugins/theme_designer_pro/adapt/compare_pages.py <upstream checkout> examples/plugins/theme_designer_pro
+    uv run python examples/legacy/theme_designer_pro/adapt/compare_pages.py <upstream checkout> examples/legacy/theme_designer_pro
 
 It prints each response that differs, then "N identical, M different". The responses named
 "x: ..." are the ones owpp's sign-in guard answers itself, and differ on purpose (README:

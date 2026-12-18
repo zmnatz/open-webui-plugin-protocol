@@ -4,6 +4,12 @@ The examples in `examples/plugins/` are the protocol's showcase: each is a worki
 
 They split into two groups: the ones written here, and the ones sourced from upstream (adapted or taken whole from another repository, credited in the plugin's README and in [NOTICE.md](../../NOTICE.md)). The examples index and the README list them separately.
 
+## Legacy examples
+
+An example that owpp no longer keeps current lives in `examples/legacy/`, not in `examples/plugins/`. No CI job tests, checks or deploys it. Do not change it, except to move or rename it. Its README says why it is legacy. The docs site lists it under Legacy.
+
+To make an example legacy, move its folder with `git mv`. Then fix the links to it, and run `uv run python tools/build_docs.py`.
+
 ## 1. Take the code, and credit it
 
 An example may be adapted from someone else's function. Adapt it to the plugin format and keep what it does: the header moves to `plugin.yaml`, the code follows the [rules](../../skills/owpp/SKILL.md#the-rules-owpp-and-open-webui-hold-the-code-to), and its behaviour stays the same. Then **attribute** it in all five places:
@@ -32,7 +38,7 @@ The model is [aimock](../testing/live.md#the-model-aimock), answering from `tool
 
 ## 4. Check it live
 
-When the plugin depends on something only the real Open-WebUI does (which model a request goes to, what reaches the model, a grant), add a test to `tools/live/test_live.py` ([the live suite](../testing/live.md#this-repositorys-live-suite)). Its tests can read what Open-WebUI sent the model from aimock's journal. When it is something only the chat page does (running a tool the model calls, a button under a reply, the Artifacts panel), drive the page with Playwright in `tools/live/test_in_the_browser.py` ([tests in the browser](../testing/live.md#tests-in-the-browser), with [owpp live's fixtures](../testing/live.md#the-fixtures)).
+When the plugin depends on something only the real Open-WebUI does (which model a request goes to, what reaches the model, a grant), add a test to `tools/live/test_live.py` ([the live suite](../testing/live.md#this-repositorys-live-suite)). Its tests can read what Open-WebUI sent the model from aimock's journal. When it is something only the chat page does (running a tool the model calls, a button under a reply, the Preview panel), drive the page with Playwright in `tools/live/test_in_the_browser.py` ([tests in the browser](../testing/live.md#tests-in-the-browser), with [owpp live's fixtures](../testing/live.md#the-fixtures)).
 
 ## 5. Run it
 

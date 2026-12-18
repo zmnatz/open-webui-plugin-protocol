@@ -471,3 +471,16 @@ def test_a_connection_left_holding_the_write_lock_does_not_block_the_next_harnes
         leaked = owui.run(write_and_keep())  # noqa: F841  (kept, so nothing collects it)
     with Harness() as owui:
         assert [u.name for u in owui.users.values()] == ["Admin"]
+
+
+def test_an_event_sink_a_plugin_added_is_gone_in_the_next_harness():
+    """A plugin runtime adds an event sink to Open-WebUI. Without a reset, the sink of a function
+    from an earlier test would still sync that function's old data when an event names its id."""
+    with Harness() as owui:
+        from open_webui.events import EVENT_SINKS  # noqa: PLC0415
+
+        before = list(EVENT_SINKS)
+        EVENT_SINKS.append(object())
+        assert owui is not None
+    with Harness():
+        assert EVENT_SINKS == before  # noqa: SIM300
