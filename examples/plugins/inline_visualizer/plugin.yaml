@@ -1,12 +1,12 @@
 protocol: "0.10"
 source:
   git: https://github.com/Classic298/open-webui-plugins.git
-  ref: 917c88f3029c0c6500139ba7b7b061f358d8aaea
+  ref: 2dedd037c689887e24ba2916c85dae7292932a72
   path: inline-visualizer-v2
 function:
   title: Inline Visualizer
   author: zmnatz
-  version: 1.0.0
+  version: 1.0.1
   license: MIT
   global: true
   description: Installs the Inline Visualizer tool and its visualize skill from Classic298/open-webui-plugins; disabling this function removes both.

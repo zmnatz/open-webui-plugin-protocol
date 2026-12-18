@@ -249,7 +249,7 @@ requires:
 
 `requires:` names instance settings that the plugin needs but cannot set itself. Before `owpp deploy` writes anything, it reads the instance's admin config. If a setting is missing, the deploy report shows a **warning**. The deploy never changes the setting, and a missing setting never stops the deploy.
 
-`iframe_sandbox_allow_same_origin: true` means that Open-WebUI's **iframe Sandbox Allow Same Origin** must be on. Without it, a sandboxed artifact sends no session to a plugin page. For the reason, the risk and the setup, see [pages in the Artifacts panel](libraries.md#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin).
+`iframe_sandbox_allow_same_origin: true` means that Open-WebUI's **iframe Sandbox Allow Same Origin** must be on. Without it, a sandboxed artifact sends no session to a plugin page. For the reason, the risk and the setup, see [pages in the Artifacts panel](libraries.md#pages-in-the-preview-panel-need-iframe-sandbox-allow-same-origin).
 
 owpp refuses an unknown requirement name, and a value that is not `true` or `false`.
 

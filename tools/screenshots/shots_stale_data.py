@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 
 import pytest
-from conftest import URL
+from conftest import URL, Api
 
 DAY = 86400
 
@@ -47,6 +47,30 @@ def old_chats(api, user_api):
     )
 
 
+@pytest.fixture(scope="module", autouse=True)
+def archived_user(api, old_chats):
+    """A user who made two old chats and a canvas, and whom an admin then archived (Open-WebUI
+    0.14.1). Archiving signs them out, so their things are made first."""
+    added = api(
+        "POST",
+        "/api/v1/auths/add",
+        {
+            "name": "Grace Hopper",
+            "email": "grace.hopper@example.com",
+            "password": "screenshots-only-1",
+            "role": "user",
+        },
+    )
+    grace = Api(added["token"])
+    grace(
+        "POST",
+        "/api/v1/chats/import",
+        {"chats": [old_chat("Compiler notes", 60), old_chat("Navy talk outline", 33)]},
+    )
+    grace("POST", "/api/v1/canvases/create", {"title": "Bug log whiteboard"})
+    api("POST", f"/api/v1/users/{added['id']}/archive")
+
+
 def test_the_dashboard_lists_what_is_old(admin, shot):
     """By hand: as an admin, open /stale-data. Chats older than STALE_THRESHOLD_HOURS are
     listed with their owners, the pinned one is marked, and the fresh one is not there."""
@@ -60,6 +84,21 @@ def test_the_dashboard_lists_what_is_old(admin, shot):
         "The fresh chat is not listed.",
         illustrates=["test_it_lists_what_is_older_than_the_threshold_and_not_the_rest"],
         full_page=True,
+    )
+
+
+def test_the_archived_users_and_what_they_own(admin, shot):
+    """By hand: archive a user in Admin Panel > Users, and open /stale-data. Archived Users
+    lists them with their chats, notes, files, canvases and artifacts, and their old chats say
+    "(archived)" after the owner."""
+    admin.goto(f"{URL}/stale-data")
+    admin.get_by_text("Grace Hopper (archived)").first.wait_for()
+    shot(
+        admin.locator("table").first,
+        "stale_data",
+        "archived-users",
+        "Archived Users: each user an admin archived, with everything they still own.",
+        illustrates=["test_archived_users_are_listed_with_everything_they_still_own"],
     )
 
 

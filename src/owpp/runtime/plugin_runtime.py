@@ -5,6 +5,7 @@
 # skills, and when it is disabled or deleted it removes them again. Edit this
 # file in src/owpp/runtime/, not in a deployed copy.
 import asyncio as _asyncio
+import hashlib as _hashlib
 import json as _json
 import sys as _sys
 import time as _time
@@ -166,6 +167,15 @@ async def _plugin_sandbox_on() -> bool:
     return await get_tool_sandbox_engine() is not None
 
 
+# The SHA-256 of the code the runtime installed, in the tool's manifest: a tool whose code no
+# longer has it was changed in Open-WebUI (by hand, or by the assistant's `manage_tool`).
+_PLUGIN_DIGEST = "owpp_content_sha256"
+
+
+def _plugin_digest(content: str) -> str:
+    return _hashlib.sha256(content.encode()).hexdigest()
+
+
 async def _plugin_install_tools(function, overrides: dict) -> None:
     if not _PLUGIN["tools"]:
         return
@@ -212,17 +222,32 @@ async def _plugin_install_tools(function, overrides: dict) -> None:
         if item.get("stub") and stub_wanted:
             source = item["stub"]
         content = rewrite(source)
+        recorded = None
         if tool is not None:
             await _plugin_repair_public("tool", item, getattr(tool, "access_grants", None))
-            if tool.content == content:
+            recorded = (tool.meta.manifest or {}).get(_PLUGIN_DIGEST)
+            if tool.content == content and recorded:
                 await _plugin_apply_valves(item, overrides)
                 continue
+            if tool.content != content and recorded and _plugin_digest(tool.content) != recorded:
+                _plog.warning(
+                    "plugin %s: tool %r was changed in Open-WebUI since the function installed "
+                    "it; replaced with the plugin's code. The change is in the tool's history "
+                    "(Workspace > Tools > %s > History)",
+                    function.id,
+                    item["id"],
+                    item["id"],
+                )
         module, frontmatter, _ = await load_tool_module_by_id(item["id"], content=content)
         meta = ToolMeta(
             description=(frontmatter or {}).get("description"),
             # The parent id lets the tool's own module notice, after a restart,
             # that the function was disabled while Open-WebUI was down.
-            manifest={**(frontmatter or {}), "parent_function_id": function.id},
+            manifest={
+                **(frontmatter or {}),
+                "parent_function_id": function.id,
+                _PLUGIN_DIGEST: _plugin_digest(content),
+            },
             has_user_valves=hasattr(module, "UserValves"),
         )
         specs = get_tool_specs(module)
@@ -240,11 +265,20 @@ async def _plugin_install_tools(function, overrides: dict) -> None:
             # Access grants are left as the admin set them.
             await Tools.update_tool_by_id(
                 item["id"],
-                {"content": content, "meta": meta.model_dump(), "specs": specs},
+                {
+                    "content": content,
+                    "meta": meta.model_dump(),
+                    "specs": specs,
+                    # Open-WebUI's tool history shows it beside the version.
+                    "commit_message": f"owpp: installed by the function {function.id}",
+                },
                 user_id=function.user_id,
                 module=module,
             )
-            _plog.info("plugin %s: updated tool %r", function.id, item["id"])
+            if tool.content == content:  # an older owpp installed it: only the hash is new
+                _plog.info("plugin %s: recorded the hash of tool %r", function.id, item["id"])
+            else:
+                _plog.info("plugin %s: updated tool %r", function.id, item["id"])
         await _plugin_apply_valves(item, overrides)
 
 

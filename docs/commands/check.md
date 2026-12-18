@@ -72,8 +72,8 @@ A table is a class without a base class, or an instance of one. The check does n
 When Open-WebUI renamed the name, the line gives the new name:
 
 ```
-FAIL  my_filter: `open_webui.tasks.stop_task` is not in Open-WebUI 0.14.0: it is `open_webui.runs.stop_run` now (task_id= -> run_id=): run `owpp migrate`
-FAIL  my_filter: `Chats.count_chats_by_folder_id_and_user_id` (`open_webui.models.chats`) is not in Open-WebUI 0.14.0: use `Chats.count_chats_by_folder_ids_and_user_id`, by hand: it takes a list of `folder_ids`
+FAIL  my_filter: `open_webui.tasks.stop_task` is not in Open-WebUI 0.14.1: it is `open_webui.runs.stop_run` now (task_id= -> run_id=): run `owpp migrate`
+FAIL  my_filter: `Chats.count_chats_by_folder_id_and_user_id` (`open_webui.models.chats`) is not in Open-WebUI 0.14.1: use `Chats.count_chats_by_folder_ids_and_user_id`, by hand: it takes a list of `folder_ids`
 ```
 
 [`owpp migrate`](migrate.md#open-webui-renames) changes each name that has a 1:1 replacement. For the other names, the line tells you what to change.
@@ -87,15 +87,17 @@ The check ignores these names, because the code can work without them:
 
 The check does not import Open-WebUI. It uses a list of the names in each module of the pinned Open-WebUI. owpp contains this list, so the check works offline.
 
-The check gives a `warn` for a string that Open-WebUI 0.14.0 does not know:
+The check gives a `warn` for a string that Open-WebUI 0.14.1 does not know:
 
 | String | Now |
 | --- | --- |
 | A settings key that starts with `task.`, such as `task.model.default` | It starts with `system_model.`, such as `system_model.default`. |
 | A path to a System Model route, such as `/api/v1/tasks/title/completions` | It starts with `/api/v1/system_model/`. `/api/v1/tasks/` is now the API of the tasks in project folders. |
 | The path `/api/tasks` | The runs API: `/api/v1/runs`, `/api/v1/chats/{id}/runs` and `/api/v1/runs/{run_id}/cancel`. Its responses changed, so change the code by hand. |
+| The path `/api/v1/folders/shared` | `/api/v1/folders/` lists your folders and the shared folders. Read `write_access` in place of `permission`. Change the code by hand. |
+| The path `/api/v1/utils/code/format` | No route. Open-WebUI no longer formats code. |
 
-A string that is the name of a renamed built-in tool, such as `calculate_timestamp`, gives a `note`. A plugin that defines a function with that name gets no note.
+A string that is the name of a renamed built-in tool, such as `calculate_timestamp` or `create_tool`, gives a `note`. A plugin that defines a function with that name gets no note.
 
 ## async def
 

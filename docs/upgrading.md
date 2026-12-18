@@ -24,6 +24,26 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
 
+## 0.11 -> 0.12
+
+- **Nothing to migrate.** The protocol does not change.
+- **The tests run Open-WebUI v0.14.1.** `owpp test` and `owpp live` use it ([owpp mirrors Open-WebUI](testing/harness.md#owpp-mirrors-open-webui)). The `test` extra installs the packages of its slim image.
+- **The slim image has fewer packages.** It no longer has `orjson`, `aiocache`, `pytz`, `black` or the `langchain` packages. If your tests import one of them, add it to your own test dependencies.
+- **Four valve methods raise for a missing row.** `update_function_valves_by_id` and `update_user_valves_by_id_and_user_id` of `Functions`, and the same two methods of `Tools`, raise `ValueError`. In v0.14.0, they returned `None`. If your code checks for `None`, catch the error.
+- **`owpp check` knows the names that Open-WebUI v0.14.1 removed.** It gives a note for the built-in tools `create_tool` and `view_note`. It warns about the paths `/api/v1/folders/shared` and `/api/v1/utils/code/format` ([Open-WebUI names](commands/check.md#open-webui-names)).
+- **Some arguments changed, and `owpp check` does not find this.** Change these calls by hand:
+
+    | Call | In v0.14.1 |
+    | --- | --- |
+    | `Notes.get_pinned_notes_by_user_id(user_id, permission)` | The second argument is `filter`, and it is required. |
+    | `Notes.get_tag_counts(filter)` | The first argument is `user_id`. |
+    | The built-in tool `generate_video`, with `image_url` | It takes the list `image_urls`. |
+
+- **`owpp migrate` renames `ENABLE_ORJSON` to `ENABLE_JITER`** in an `open_webui.env` import ([Open-WebUI renames](commands/migrate.md#open-webui-renames)).
+- **Each tool gets a new version in its history.** At its first sync, the runtime records the SHA-256 of each tool's code. Open-WebUI keeps that as a new version. The code does not change ([a tool changed in Open-WebUI](runtime.md#a-tool-changed-in-open-webui)).
+- **Stale Data Dashboard 1.4.0 needs Open-WebUI v0.14.1.** It reads canvases, artifacts and archived users.
+- **Excalidraw is a legacy example.** Open-WebUI v0.14.1 has shared canvases, which do the same work. owpp does not keep this copy current ([examples](examples/index.md)).
+
 ## 0.11.2 -> 0.11.3
 
 - **Nothing to migrate.** The protocol does not change.

@@ -681,6 +681,38 @@ def test_admins_get_one_inbox_message_for_each_new_version(owui, plugin, host, a
     assert inbox(owui, ada) == []
 
 
+def notifications_of(owui, user) -> int:
+    """How many notifications `user` has, read from the table: an archived user cannot sign in."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.notifications import Notification
+    from sqlalchemy import func, select
+
+    async def count():
+        async with get_async_db_context() as db:
+            query = select(func.count()).where(Notification.user_id == user.id)
+            return (await db.execute(query)).scalar_one()
+
+    return owui.run(count())
+
+
+def test_an_archived_admin_gets_no_message(owui, plugin, host):
+    """An admin whose account is archived (Open-WebUI 0.14.1) gets no inbox message. The other
+    admins still get theirs.
+
+    By hand: archive a second admin in Admin Panel > Users, turn notifications on, and press
+    Check now. Your inbox has the message. Unarchive the other admin: their inbox has none.
+    """
+    from open_webui.models.users import Users
+
+    owui.config["notifications.enable"] = True
+    grace = owui.add_user("Grace Hopper", role="admin")
+    owui.run(Users.set_archived(grace.id, owui.admin.id))
+    install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
+    check(owui)
+    assert notifications_of(owui, owui.admin) == 1
+    assert notifications_of(owui, grace) == 0
+
+
 def test_notify_admins_off_sends_no_message(owui, plugin, host):
     """With NOTIFY_ADMINS off, a check sends no inbox message.
 

@@ -10,7 +10,7 @@ The runtime marks what it installs:
 
 | Object | Marked with |
 | --- | --- |
-| Tool | `meta.manifest.parent_function_id = <function id>` |
+| Tool | `meta.manifest.parent_function_id = <function id>`, and `meta.manifest.owpp_content_sha256`: the SHA-256 of the code it installed |
 | Skill | tag `plugin:<function id>` |
 
 The runtime updates or removes only objects that have its function's marker. It does not change a tool or skill with the same id that someone made by hand.
@@ -24,6 +24,21 @@ A sync **installs and updates** the tool and skills while the function is enable
 - when an admin saves the function's valves (`function.valves_updated`), so `INSTALL_TOOLS`, `INSTALL_SKILLS` and `TOOL_VALVES` apply on save. A user who saves their own UserValves does not start a sync;
 - when the function's `inlet` calls `plugin_ensure()` (`from owpp.lib import plugin_ensure`). This tries a failed startup sync again, at most once in 10 seconds;
 - when the tool's module loads (`_plugin_check_parent`). If the function was disabled during a restart, the tool then removes what the plugin installed. With the [tool sandbox](commands/check.md#tool-sandbox), the tool does not do this, because Open-WebUI does not run the tool's module on the server.
+
+## A tool changed in Open-WebUI
+
+A person can change a tool in Workspace > Tools. Since Open-WebUI v0.14.1, the assistant can also change it, with the built-in tool `manage_tool`. Open-WebUI keeps the tool's marker, so the tool stays the function's.
+
+The plugin's folder is the source of truth. Thus the next sync replaces the change with the plugin's code. A sync occurs, for example, when Open-WebUI restarts. The change is not lost: Open-WebUI keeps each version in the tool's history (Workspace > Tools > the tool > History). The runtime gives its own versions the commit message `owpp: installed by the function <id>`.
+
+To find a change, the runtime compares the tool's code with the SHA-256 in its marker:
+
+- At the sync, the runtime logs a **warning** that names the tool, and then replaces the code.
+- [`owpp deploy`](commands/deploy.md#what-a-deploy-does) gives a **warning** in its report before it writes. The deploy continues.
+
+To keep a change, copy it from the tool's history into the plugin, and deploy the plugin.
+
+A tool that an older owpp installed has no SHA-256. The first sync records it, and does not change the code. Open-WebUI then shows a new version of the tool in its history.
 
 ## Valves on the parent
 

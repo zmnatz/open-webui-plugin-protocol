@@ -24,6 +24,7 @@ iframe_sandbox_warning(instance, plugins) use the same signed-in Instance.
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import os
 import re
@@ -38,6 +39,7 @@ from typing import Any
 from .build import Build, read_build
 from .bundle import VALID_ID, FunctionFile, load_function_files
 from .compare import Comparison, Part, compare
+from .embedding import runtime_data
 from .errors import OwppError
 from .events import LEGACY_EVENTS, RENAMED_IN
 from .manifest import plugin_folders, read_manifest, text_of
@@ -714,6 +716,37 @@ def deploy(instance: Instance, choices: Choices, plugins: Build | None = None) -
     )
 
 
+# Where the runtime records the SHA-256 of the code it installed (plugin_runtime.py).
+TOOL_DIGEST = "owpp_content_sha256"
+
+
+def edited_tools_warning(instance: Instance, plugins: Build) -> str | None:
+    """Warn about each tool that a function installed and that someone changed in Open-WebUI
+    since (by hand, or the assistant's `manage_tool`): the function replaces the change the next
+    time it installs its tools. Reads only the tools of the plugins being deployed, and never
+    stops a deploy. A tool that an older owpp installed has no hash, and is not checked."""
+    edited = []
+    for f in plugins.files:
+        for item in runtime_data(f.content)["tools"]:
+            tool = instance.open_webui.tool(item["id"])
+            manifest = ((tool or {}).get("meta") or {}).get("manifest") or {}
+            recorded = manifest.get(TOOL_DIGEST)
+            if not recorded or manifest.get("parent_function_id") != f.id:
+                continue
+            if hashlib.sha256((tool.get("content") or "").encode()).hexdigest() != recorded:
+                edited.append(f"tool `{item['id']}` (plugin `{f.id}`)")
+    if not edited:
+        return None
+    were = "was" if len(edited) == 1 else "were"
+    return (
+        f"Warning: {', '.join(edited)} {were} changed in Open-WebUI since the function installed "
+        "it. The function replaces the change the next time it installs its tools: when a "
+        "deploy updates it, or when Open-WebUI restarts. Open-WebUI keeps the change in the "
+        "tool's history (Workspace > Tools > the tool > History). To keep it, copy it into the "
+        "plugin first. Deploying anyway."
+    )
+
+
 def iframe_sandbox_warning(instance: Instance, plugins: Build) -> str | None:
     """Warn when a plugin needs Open-WebUI's iframe Sandbox Allow Same Origin but the instance's
     default interface settings do not turn it on. Never changes the instance or stops a deploy:
@@ -729,7 +762,7 @@ def iframe_sandbox_warning(instance: Instance, plugins: Build) -> str | None:
         f"Warning: {', '.join(f'`{i}`' for i in ids)} need Open-WebUI's iframe Sandbox Allow Same "
         "Origin, and it is not on in this instance's default interface settings. Set it with "
         f"{IFRAME_FIX} or under Admin Settings > General > "
-        "Default Interface Settings (each user can also turn it on in Settings > Interface). "
+        "Default Interface Settings (each user can also turn it on in Settings > Preferences). "
         "Deploying anyway."
     )
 
@@ -820,9 +853,10 @@ def run_deploy(instance: Instance, choices: Choices, env: Mapping[str, str] | No
         plugins = plugins_for(choices)
         events_version_problem(instance, plugins)  # before writing: a refusal
         warning = iframe_sandbox_warning(instance, plugins)  # before writing, never a refusal
+        edited = edited_tools_warning(instance, plugins)  # before the deploy replaces them
         latest = choices.latest or bool(plugins.latest)
         results = deploy(instance, choices, plugins)
-        report = render_report(results, choices.dry_run, latest, [warning])
+        report = render_report(results, choices.dry_run, latest, [warning, edited])
     except OwppError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

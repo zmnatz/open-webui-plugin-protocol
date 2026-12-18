@@ -13,6 +13,7 @@ from owpp.deploy import (
     Choices,
     choices_from_env,
     deploy,
+    edited_tools_warning,
     iframe_sandbox_warning,
     instance_from_env,
     plan_deploy,
@@ -824,3 +825,74 @@ class TestWhoOwnsSources:
         target = open_webui().options(functions_dir({"demo.py": FILTER}))
         assert run_deploy(*target, env={}) == 0
         assert not target.choices.sources.closed
+
+
+class TestEditedToolWarning:
+    """A tool that a function installed, and that someone changed in Open-WebUI since (by hand,
+    or the assistant with `manage_tool`): the function replaces the change at its next sync, so
+    the deploy says so first."""
+
+    TOOL = "class Tools:\n    async def hello(self) -> str:\n        return 'hi'\n"
+
+    def make(self, functions_dir):
+        return functions_dir(
+            {
+                "demo/plugin.yaml": "function:\n  title: Demo\ntool:\n  id: demo_tool\n"
+                "  file: tool.py\n",
+                "demo/function.py": "class Event:\n    pass\n",
+                "demo/tool.py": self.TOOL,
+            }
+        )
+
+    def edit(self, m, tool_id: str) -> None:
+        """Change the tool's code and keep its meta, as `manage_tool` does."""
+        from open_webui.models.tools import Tools
+
+        async def change():
+            tool = await Tools.get_tool_by_id(tool_id)
+            await Tools.update_tool_by_id(
+                tool_id, {"content": tool.content.replace("'hi'", "'hello'")}
+            )
+
+        m.owui.run(change())
+
+    def deployed(self, real_open_webui, functions_dir):
+        m = real_open_webui()
+        opts = m.options(self.make(functions_dir))
+        assert run_deploy(*opts, env={}) == 0
+        from open_webui.models.tools import Tools
+
+        assert m.owui.run(Tools.get_tool_by_id("demo_tool")) is not None, "the sync installed it"
+        return m, opts
+
+    def test_an_unchanged_tool_gives_no_warning(self, real_open_webui, functions_dir):
+        m, opts = self.deployed(real_open_webui, functions_dir)
+        assert edited_tools_warning(opts.instance, plugins_for(opts.choices)) is None
+
+    def test_a_tool_changed_in_open_webui_is_named_and_the_deploy_still_writes(
+        self, real_open_webui, functions_dir, capsys
+    ):
+        """By hand: ask the assistant to change a tool that a function installed, then run
+        `owpp deploy --dry-run`. The report warns that the next sync replaces the change, and that
+        the tool's history keeps it."""
+        m, opts = self.deployed(real_open_webui, functions_dir)
+        capsys.readouterr()
+        self.edit(m, "demo_tool")
+        warning = edited_tools_warning(opts.instance, plugins_for(opts.choices))
+        assert warning.startswith(
+            "Warning: tool `demo_tool` (plugin `demo`) was changed in Open-WebUI"
+        )
+        assert "history" in warning
+        assert run_deploy(*opts, env={}) == 0
+        assert "tool `demo_tool` (plugin `demo`) was changed" in capsys.readouterr().out
+
+    def test_a_plugin_without_tools_reads_no_tool(self, real_open_webui, functions_dir):
+        m = real_open_webui()
+        opts = m.options(functions_dir({"demo.py": FILTER}))
+        assert edited_tools_warning(opts.instance, plugins_for(opts.choices)) is None
+        assert not any("/tools/" in c for c in m.calls)
+
+    def test_a_tool_not_there_yet_gives_no_warning(self, real_open_webui, functions_dir):
+        m = real_open_webui()
+        opts = m.options(self.make(functions_dir))
+        assert edited_tools_warning(opts.instance, plugins_for(opts.choices)) is None

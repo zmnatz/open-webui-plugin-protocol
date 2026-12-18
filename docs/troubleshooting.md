@@ -268,16 +268,16 @@ error: --force writes the older code over the newer, and --warn-on-downgrade kee
 
 The two flags answer a downgrade in opposite ways. Give one of them. In a workflow, check that the inputs `force` and `warn-on-downgrade` are not both `"true"`.
 
-### A page in the Artifacts panel answers 401
+### A page in the Preview panel answers 401
 
 The deploy report shows a warning, and the deploy continues:
 
 ```
-Warning: `<id>` need Open-WebUI's iframe Sandbox Allow Same Origin, and it is not on in this instance's default interface settings. Set it with DEFAULT_INTERFACE_SETTINGS='{"iframeSandboxAllowSameOrigin": true}' or under Admin Settings > General > Default Interface Settings (each user can also turn it on in Settings > Interface). Deploying anyway.
+Warning: `<id>` need Open-WebUI's iframe Sandbox Allow Same Origin, and it is not on in this instance's default interface settings. Set it with DEFAULT_INTERFACE_SETTINGS='{"iframeSandboxAllowSameOrigin": true}' or under Admin Settings > General > Default Interface Settings (each user can also turn it on in Settings > Preferences). Deploying anyway.
 ```
 
-The plugin declares [`requires: iframe_sandbox_allow_same_origin`](plugin-format.md#requires). Without that setting, the Artifacts panel sends no session. Thus the plugin's page cannot know who is signed in, and answers 401.
+The plugin declares [`requires: iframe_sandbox_allow_same_origin`](plugin-format.md#requires). Without that setting, the Preview panel sends no session. Thus the plugin's page cannot know who is signed in, and answers 401.
 
-**Warning:** With the setting on, the script in any artifact can act in Open-WebUI as the user. Before you turn it on, read [why pages in the Artifacts panel need it](libraries.md#pages-in-the-artifacts-panel-need-iframe-sandbox-allow-same-origin).
+**Warning:** With the setting on, the script in any artifact can act in Open-WebUI as the user. Before you turn it on, read [why pages in the Preview panel need it](libraries.md#pages-in-the-preview-panel-need-iframe-sandbox-allow-same-origin).
 
 To turn the setting on, do what the warning says.

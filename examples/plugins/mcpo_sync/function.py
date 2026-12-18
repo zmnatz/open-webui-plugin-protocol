@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -28,6 +29,9 @@ MCPO_SERVER_LINK = re.compile(r"\[([^\]]+)\]\(/([^)/]+)/docs\)")
 
 # Every user may use the server. Open-WebUI 0.14.0 keeps a connection without grants admin-only.
 PUBLIC_READ = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
+
+# The info key that lists the header names a sync wrote, so the next sync knows which are its own.
+SYNCED_HEADERS = "synced_headers"
 
 
 class Event(PluginScheduledSync):  # event / repeat: the jobs library
@@ -78,6 +82,14 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 "Empty keeps none."
             ),
         )
+        HEADERS: str = Field(
+            default="",
+            description=(
+                'JSON object of headers for every synced server, such as {"X-Key": '
+                '"{{user.variables.mcpo_key}}"}. Open-WebUI fills in the templates for each '
+                "user. An Authorization header replaces the mcpo key. Headers added by hand stay."
+            ),
+        )
         PRUNE_MANAGED: bool = Field(
             default=True,
             description="Remove previously synced servers that no longer exist in mcpo.",
@@ -114,6 +126,11 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             except re.error as e:
                 log.error("mcpo Sync: %s is not a regular expression (%s)", valve, e)
                 return
+        try:
+            self._headers()
+        except ValueError as e:
+            log.error("mcpo Sync: HEADERS %s", e)
+            return
         base = self.valves.MCPO_BASE_URL.strip().rstrip("/")
         # The valve wins; otherwise the container's MCPO_API_KEY.
         key = (self.valves.MCPO_API_KEY or os.environ.get("MCPO_API_KEY", "")).strip()
@@ -162,6 +179,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         servers = servers if isinstance(servers, dict) else {}
 
         suffix = self.valves.NAME_SUFFIX.strip()
+        headers = self._headers()
 
         connections = []
         for route in routes:
@@ -193,10 +211,28 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                             override.get("description") or f"{route} MCP server via mcpo (OpenAPI)"
                         ),
                         "managed_by": self.owner,
+                        # The header names this sync wrote; any other header was added by hand.
+                        SYNCED_HEADERS: sorted(headers),
                     },
+                    **({"headers": dict(headers)} if headers else {}),
                 }
             )
         return connections
+
+    def _headers(self) -> dict[str, str]:
+        """The HEADERS valve as a dict. Raises ValueError if it is not a JSON object of text."""
+        raw = self.valves.HEADERS.strip()
+        if not raw:
+            return {}
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"is not JSON ({e})") from None
+        if not isinstance(value, dict) or not all(
+            isinstance(k, str) and k.strip() and isinstance(v, str) for k, v in value.items()
+        ):
+            raise ValueError("must be a JSON object of header names and text values")
+        return value
 
     def _is_public(self, route: str) -> bool:
         """Whether the valves give this server the public read grant."""
@@ -251,12 +287,24 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             if isinstance(connection.get("config"), dict)
             and isinstance(connection["config"].get("access_grants"), list)
         }
+        # Headers an admin added by hand stay. A header this sync wrote before follows HEADERS.
+        hand_headers = {}
+        for connection in existing:
+            info = connection.get("info") or {}
+            headers = connection.get("headers")
+            if isinstance(headers, dict):
+                synced = info.get(SYNCED_HEADERS)
+                synced = set(synced) if isinstance(synced, list) else set()
+                hand_headers[info.get("id")] = {k: v for k, v in headers.items() if k not in synced}
         written = []
         for connection in connections:
             id_ = connection["info"]["id"]
             if id_ in written_ids:
                 if id_ in admin_grants:
                     connection.setdefault("config", {})["access_grants"] = admin_grants[id_]
+                headers = {**hand_headers.get(id_, {}), **(connection.get("headers") or {})}
+                if headers:
+                    connection["headers"] = headers
                 written.append(connection)
         await Config.upsert({"tool_server.connections": kept + written})
         await self.refresh_tool_list()

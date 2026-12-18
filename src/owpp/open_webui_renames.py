@@ -1,7 +1,7 @@
 """What Open-WebUI renamed or removed, for `owpp check` to name and `owpp migrate` to rewrite.
 
-The tables come from a diff of Open-WebUI 0.13.5 and 0.14.0 (the names each module defines, the
-signatures, the config keys and the routes). A `Rename` with `by_hand` has no 1:1 replacement:
+The tables come from a diff of Open-WebUI 0.13.5 and 0.14.0, and of 0.14.0 and 0.14.1 (the names
+each module defines, the signatures, the config keys and the routes). A `Rename` with `by_hand` has no 1:1 replacement:
 `owpp migrate` leaves it, and `owpp check` reports it with the reason. Each other rename keeps the
 call's meaning, with the keyword arguments it renamed.
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-RENAMED_IN = "0.14.0"  # the Open-WebUI version these tables lead to
+RENAMED_IN = "0.14.1"  # the Open-WebUI version these tables lead to
 
 
 @dataclass(frozen=True)
@@ -135,6 +135,23 @@ NAMES: dict[tuple[str, str], Rename] = {
         (_BUILTIN, old): _builtin("manage_calendar_event")
         for old in ("create_calendar_event", "update_calendar_event", "delete_calendar_event")
     },
+    # 0.14.1
+    (_BUILTIN, "create_tool"): _builtin(
+        "manage_tool", ', with `method="create"`, the `id`, and the rest in `tool`'
+    ),
+    (_BUILTIN, "view_note"): _builtin("manage_note", ', with `method="view"`'),
+    ("open_webui.env", "ENABLE_ORJSON"): Rename("open_webui.env", "ENABLE_JITER"),
+    ("open_webui.models.notes", "PinnedNote"): Rename(
+        "open_webui.models.pins",
+        "ResourcePin",
+        by_hand="one table pins every kind of resource now, through `Pins`",
+    ),
+    ("open_webui.models.folders", "SharedFolderResponse"): Rename(
+        "open_webui.models.folders",
+        "FolderNameIdResponse",
+        by_hand="`GET /api/v1/folders/` lists shared folders too, with `write_access` in place of "
+        "`permission`",
+    ),
 }
 
 # The settings Open-WebUI renamed: the `RAG_` ones dropped the prefix, the Task Model became the
@@ -266,6 +283,19 @@ OLD_SYSTEM_PATH = re.compile(rf"/api/v1/tasks/(?=(?:{_SYSTEM_ROUTES})(?:/|\b))")
 NEW_SYSTEM_PATH = "/api/v1/system_model/"
 # The chat runs API, which changed its responses: no rewrite.
 OLD_RUNS_PATH = re.compile(r"/api/tasks(?=/|\?|$|\b)")
+
+# The routes Open-WebUI 0.14.1 removed, and what to do in their place.
+REMOVED_PATHS = {
+    "/api/v1/folders/shared": (
+        re.compile(r"/api/v1/folders/shared(?![\w-])"),
+        "by hand, list the folders at `/api/v1/folders/`, which has the shared ones, and read "
+        "`write_access` in place of `permission`",
+    ),
+    "/api/v1/utils/code/format": (
+        re.compile(r"/api/v1/utils/code/format(?![\w-])"),
+        "Open-WebUI no longer formats code",
+    ),
+}
 
 # Built-in tools that a model or an integration calls by name.
 BUILTIN_TOOLS = {
