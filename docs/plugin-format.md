@@ -228,7 +228,7 @@ If the folder at `path` is an owpp plugin (it has a `plugin.yaml`, like the [exa
 protocol: "0.10"
 source:
   git: https://github.com/zmnatz/open-webui-plugin-protocol.git
-  path: examples/plugins/excalidraw
+  path: examples/legacy/excalidraw
   plugin: true
 # then: owpp pull excalidraw, which adds ref:
 ```

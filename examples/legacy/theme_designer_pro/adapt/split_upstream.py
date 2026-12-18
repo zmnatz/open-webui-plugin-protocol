@@ -3,7 +3,7 @@
 usage, from the repository root, with a checkout of silentoplayz/theme-designer-pro-presets at
 the commit to adapt:
 
-    python -I examples/plugins/theme_designer_pro/adapt/split_upstream.py <upstream checkout> examples/plugins/theme_designer_pro
+    python -I examples/legacy/theme_designer_pro/adapt/split_upstream.py <upstream checkout> examples/legacy/theme_designer_pro
 
 It rewrites templates/ from the upstream files; function.py and tool.py are ported by hand
 (see the README's "Moving to a newer upstream release"). Run on the pinned commit, it writes

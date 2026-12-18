@@ -92,7 +92,7 @@ Check **Workspace > Tools**: the `excalidraw` tool should have shown up on its o
 This is optional, but handy if you like your functions in git and updates that aren't copy and paste.
 
 1. In your plugin repo, [set your instance URL and API key](https://zmnatz.github.io/open-webui-plugin-protocol/environment-variables/#the-instance).
-2. Grab the plugin: `uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/excalidraw`
+2. Grab the plugin: `uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/legacy/excalidraw`
 3. Do a dry run: `uvx owpp deploy --only excalidraw --dry-run`
 4. Looks good? Run it again without `--dry-run`. It turns on **Global** for you.
 
@@ -101,6 +101,6 @@ This is optional, but handy if you like your functions in git and updates that a
 - [GitHub repository](https://github.com/zmnatz/open-webui-plugin-protocol)
 - [Documentation](https://zmnatz.github.io/open-webui-plugin-protocol/)
 - [Excalidraw plugin documentation](https://zmnatz.github.io/open-webui-plugin-protocol/examples/excalidraw/)
-- [Source code of the plugin](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/excalidraw)
+- [Source code of the plugin](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/legacy/excalidraw)
 - [Get started with owpp](https://zmnatz.github.io/open-webui-plugin-protocol/getting-started/)
 - [Report a problem](https://github.com/zmnatz/open-webui-plugin-protocol/issues)

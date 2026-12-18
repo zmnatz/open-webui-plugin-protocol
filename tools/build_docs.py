@@ -47,6 +47,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 OUT = ROOT / "build" / "docs"  # zensical.toml: docs_dir
 EXAMPLES = ROOT / "examples" / "plugins"
+# Examples that owpp keeps as they are: no test, check or deploy runs them (docs/agents/examples.md).
+LEGACY_EXAMPLES = ROOT / "examples" / "legacy"
 REPO_URL = "https://github.com/zmnatz/open-webui-plugin-protocol"
 SITE_URL = "https://zmnatz.github.io/open-webui-plugin-protocol/"
 # The menu sections whose pages go, whole, into llms-full.txt: what someone using owpp reads.
@@ -67,7 +69,15 @@ COPIED = {
 
 
 def _plugins() -> list[Path]:
-    return sorted(p.parent for p in EXAMPLES.glob("*/plugin.yaml"))
+    """Every example plugin, the current ones and the legacy ones, by name."""
+    found = (
+        p.parent for folder in (EXAMPLES, LEGACY_EXAMPLES) for p in folder.glob("*/plugin.yaml")
+    )
+    return sorted(found, key=lambda plugin: plugin.name)
+
+
+def _is_legacy(plugin: Path) -> bool:
+    return plugin.parent == LEGACY_EXAMPLES
 
 
 def _blob(path: str, line: int | None = None) -> str:
@@ -152,11 +162,12 @@ DOWNLOADS = "examples/downloads"  # beside the example pages: <id>.py
 BUTTON = '<a class="md-button md-button--primary owpp-built"'
 
 
-def _functions(folder: Path = EXAMPLES) -> dict[str, FunctionFile]:
-    """Every function in the plugins folder by id, bundled as `owpp deploy` would store it. A
-    plugin that takes files from git has them fetched."""
+def _functions(folder: Path | None = None) -> dict[str, FunctionFile]:
+    """Every function in `folder` by id (by default, in the current and the legacy examples),
+    bundled as `owpp deploy` would store it. A plugin that takes files from git has them fetched."""
+    folders = (EXAMPLES, LEGACY_EXAMPLES) if folder is None else (folder,)
     with Sources() as sources:
-        return {f.id: f for f in load_function_files(folder, sources)}
+        return {f.id: f for each in folders for f in load_function_files(each, sources)}
 
 
 def _with_built(readme: str, function: FunctionFile, out: Path) -> str:
@@ -320,10 +331,6 @@ def main(argv: list[str] | None = None) -> int:
 # ---- examples overview -----------------------------------------------------------------
 
 
-# Examples that work and are tested, but that owpp does not adapt to each new Open-WebUI version.
-LEGACY = frozenset({"excalidraw", "theme_designer_pro"})
-
-
 def _upstream_sourced(plugin: Path) -> bool:
     manifest = yaml.safe_load((plugin / "plugin.yaml").read_text()) or {}
     if manifest.get("source"):
@@ -340,17 +347,17 @@ def _example_rows(plugins: list[Path]) -> list[str]:
         function = manifest.get("function", {}) or {}
         tests = sum(_count_tests(f) for f in (plugin / "tests").glob("test_*.py"))
         rows.append(
-            f"| [{function.get('title', plugin.name)}](examples/plugins/{plugin.name}) | "
+            f"| [{function.get('title', plugin.name)}]({plugin.relative_to(ROOT).as_posix()}) | "
             f"{function.get('description', '')} | {tests} |"
         )
     return rows
 
 
 def _examples_index() -> str:
-    current = [p for p in _plugins() if p.name not in LEGACY]
+    current = [p for p in _plugins() if not _is_legacy(p)]
     mine = [p for p in current if not _upstream_sourced(p)]
     upstream = [p for p in current if _upstream_sourced(p)]
-    legacy = [p for p in _plugins() if p.name in LEGACY]
+    legacy = [p for p in _plugins() if _is_legacy(p)]
     header = [
         "# Example plugins",
         "",
@@ -361,8 +368,8 @@ def _examples_index() -> str:
         "",
         "They split into two groups: the ones written here, and the ones sourced from upstream "
         "(adapted or taken whole from another repository, and credited in each plugin's README "
-        "and in [NOTICE.md](NOTICE.md)). A third group, legacy, holds the examples that owpp "
-        "no longer keeps current.",
+        "and in [NOTICE.md](NOTICE.md)). A third group, legacy, holds the examples in "
+        "[`examples/legacy/`](examples/legacy), which owpp no longer keeps current.",
         "",
     ]
     out = list(header)
@@ -387,8 +394,8 @@ def _examples_index() -> str:
             "A legacy example still shows how to write or adapt a plugin with owpp. owpp does "
             "not keep it current with each Open-WebUI version. It changes the example only when "
             "it stops working. The example's README tells why it is legacy, and what to use in "
-            "its place. Its tests, live tests and screenshot script stay in the repository as "
-            "examples, and a run skips them.",
+            "its place. Its tests stay in the repository as examples. No test, check or deploy of "
+            "owpp runs them.",
             "",
             "| Plugin | What it does | Tests |",
             "| --- | --- | --- |",

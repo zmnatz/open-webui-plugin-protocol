@@ -106,7 +106,7 @@ Open-WebUI v0.14.2 keeps a browser session in an HTTP-only cookie. A page has no
 
 The check gives a `note` for a string that does this: a script that builds the header from `localStorage.token`, or from a variable that holds it, with no test for an empty value. A script that sends the header only when it has a token needs no change. It falls back to the cookie.
 
-The [Theme Designer Pro](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/theme_designer_pro) example gives this note. It is a legacy example, and owpp does not update it, so the note stays.
+The [Theme Designer Pro](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/legacy/theme_designer_pro) example gives this note when you run `owpp check --dir examples/legacy`. It is a legacy example, and owpp does not update it, so the note stays.
 
 To change the code by hand, call Open-WebUI's own address with `credentials: 'same-origin'` and no `Authorization` header. The request carries the session cookie. A site on another origin cannot do this. It needs an API key.
 
