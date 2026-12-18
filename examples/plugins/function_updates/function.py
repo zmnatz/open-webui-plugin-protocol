@@ -759,9 +759,9 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             ),
         )
         SHARE_WITH_ADMINS: bool = Field(
-            default=False,
+            default=True,
             description=(
-                "Give each admin read access to the artifact when it is not public, so the "
+                "Give each admin read access to the artifact when it is not public (it is not, by default), so the "
                 "widget shows for them. Read by the plugin runtime at each sync."
             ),
         )
