@@ -18,7 +18,9 @@ from owpp.open_webui_index import Index
 INDEX = Index(
     {
         "open_webui": {"names": ["main"]},
-        "open_webui.config": {"names": ["WEBUI_NAME", "SYSTEM_MODEL"]},
+        "open_webui.config": {"names": ["WEBUI_NAME", "SYSTEM_MODEL", "BROWSER_SESSION_MAX_AGE"]},
+        "open_webui.utils.auth": {"names": ["revoke_session", "get_token_user"]},
+        "open_webui.socket.main": {"names": ["refresh_access"]},
         "open_webui.env": {"names": ["ENABLE_JITER"]},
         "open_webui.runs": {"names": ["stop_run"]},
         "open_webui.routers": {"names": []},
@@ -35,7 +37,7 @@ INDEX = Index(
             },
         },
     },
-    "0.14.1",
+    "0.14.2",
 )
 
 
@@ -60,18 +62,18 @@ class TestMissing:
     def test_a_name_that_is_not_there_says_where_it_is_now(self):
         (line,) = found("from open_webui.routers.tasks import generate_title\n")
         assert line == (
-            "`open_webui.routers.tasks.generate_title` is not in Open-WebUI 0.14.1: it is "
+            "`open_webui.routers.tasks.generate_title` is not in Open-WebUI 0.14.2: it is "
             "`open_webui.routers.system_model.generate_title` now: run `owpp migrate`"
         )
 
     def test_a_name_never_there_has_no_hint(self):
         assert found("from open_webui.config import NOPE\n") == [
-            "`open_webui.config.NOPE` is not in Open-WebUI 0.14.1"
+            "`open_webui.config.NOPE` is not in Open-WebUI 0.14.2"
         ]
 
     def test_a_renamed_module_reports_each_name_with_its_keywords(self):
         assert found("from open_webui.tasks import stop_task\n") == [
-            "`open_webui.tasks.stop_task` is not in Open-WebUI 0.14.1: it is "
+            "`open_webui.tasks.stop_task` is not in Open-WebUI 0.14.2: it is "
             "`open_webui.runs.stop_run` now (task_id= -> run_id=): run `owpp migrate`"
         ]
 
@@ -81,7 +83,7 @@ class TestMissing:
 
     def test_an_attribute_of_a_module_import(self):
         assert found("import open_webui.config\nx = open_webui.config.TASK_MODEL\n") == [
-            "`open_webui.config.TASK_MODEL` is not in Open-WebUI 0.14.1: it is "
+            "`open_webui.config.TASK_MODEL` is not in Open-WebUI 0.14.2: it is "
             "`open_webui.config.SYSTEM_MODEL` now: run `owpp migrate`"
         ]
         assert found("import open_webui.config as c\nx = c.TASK_MODEL\n") == found(
@@ -92,12 +94,12 @@ class TestMissing:
         code = "from open_webui.models.chats import Chats\nChats.get_chat_tasks_by_id('1')\n"
         assert found(code) == [
             "`Chats.get_chat_tasks_by_id` (`open_webui.models.chats`) is not in Open-WebUI "
-            "0.14.1: it is `Chats.get_chat_todos_by_id` now: run `owpp migrate`"
+            "0.14.2: it is `Chats.get_chat_todos_by_id` now: run `owpp migrate`"
         ]
 
     def test_a_name_open_webui_0_14_1_renamed(self):
         assert found("from open_webui.env import ENABLE_ORJSON\n") == [
-            "`open_webui.env.ENABLE_ORJSON` is not in Open-WebUI 0.14.1: it is "
+            "`open_webui.env.ENABLE_ORJSON` is not in Open-WebUI 0.14.2: it is "
             "`open_webui.env.ENABLE_JITER` now: run `owpp migrate`"
         ]
 
@@ -106,6 +108,18 @@ class TestMissing:
         assert "use `open_webui.models.pins.ResourcePin`, by hand" in pin
         (folder,) = found("from open_webui.models.folders import SharedFolderResponse\n")
         assert "by hand" in folder and "`write_access`" in folder
+
+    def test_a_name_open_webui_0_14_2_renamed(self):
+        assert found("from open_webui.config import JWT_EXPIRES_IN\n") == [
+            "`open_webui.config.JWT_EXPIRES_IN` is not in Open-WebUI 0.14.2: it is "
+            "`open_webui.config.BROWSER_SESSION_MAX_AGE` now: run `owpp migrate`"
+        ]
+
+    def test_a_session_name_open_webui_0_14_2_replaced_says_what_to_do_by_hand(self):
+        (token,) = found("from open_webui.utils.auth import invalidate_token\n")
+        assert "use `open_webui.utils.auth.revoke_session`, by hand: it takes a session id" in token
+        (chat,) = found("from open_webui.socket.main import refresh_chat_access\n")
+        assert "use `open_webui.socket.main.refresh_access`, by hand" in chat
 
     def test_an_import_with_a_fallback_is_left_alone(self):
         code = (
@@ -144,7 +158,7 @@ class TestMissing:
 class TestStrings:
     def test_an_old_setting_key(self):
         assert stale_strings("Config.get('task.model.default')\n") == [
-            "setting key 'task.model.default' is not in Open-WebUI 0.14.1: it is "
+            "setting key 'task.model.default' is not in Open-WebUI 0.14.2: it is "
             "'system_model.default' now: run `owpp migrate`"
         ]
 
@@ -164,10 +178,10 @@ class TestStrings:
 
     def test_a_removed_path_says_what_to_do_by_hand(self):
         (line,) = stale_strings("url = base + '/api/v1/folders/shared'\n")
-        assert line.startswith("`/api/v1/folders/shared` is not in Open-WebUI 0.14.1: by hand, ")
+        assert line.startswith("`/api/v1/folders/shared` is not in Open-WebUI 0.14.2: by hand, ")
         assert "`/api/v1/folders/`" in line and "`write_access`" in line
         (line,) = stale_strings("url = f'{base}/api/v1/utils/code/format'\n")
-        assert line.startswith("`/api/v1/utils/code/format` is not in Open-WebUI 0.14.1")
+        assert line.startswith("`/api/v1/utils/code/format` is not in Open-WebUI 0.14.2")
 
     def test_a_folder_path_that_is_still_there_is_fine(self):
         assert stale_strings("url = '/api/v1/folders/sharedabc'\n") == []
@@ -175,14 +189,14 @@ class TestStrings:
 
     def test_a_built_in_tool_open_webui_0_14_1_merged(self):
         assert builtin_tool_names("x = 'create_tool'\n") == [
-            "'create_tool' is not a built-in tool in Open-WebUI 0.14.1: it is 'manage_tool' "
+            "'create_tool' is not a built-in tool in Open-WebUI 0.14.2: it is 'manage_tool' "
             "now, with other arguments"
         ]
         assert "'manage_note'" in builtin_tool_names("x = 'view_note'\n")[0]
 
     def test_a_renamed_built_in_tool_name_is_a_note_unless_the_plugin_defines_it(self):
         assert builtin_tool_names("tools = ['calculate_timestamp']\n") == [
-            "'calculate_timestamp' is not a built-in tool in Open-WebUI 0.14.1: it is "
+            "'calculate_timestamp' is not a built-in tool in Open-WebUI 0.14.2: it is "
             "'get_current_timestamp' now"
         ]
         assert "other arguments" in builtin_tool_names("x = 'add_memory'\n")[0]

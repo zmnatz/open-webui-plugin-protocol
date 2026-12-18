@@ -1,8 +1,8 @@
 """The Open-WebUI that `owpp test` runs. tools/sync_open_webui.py writes this file."""
 
-VERSION = "0.14.1"
-WHEEL_URL = "https://files.pythonhosted.org/packages/13/fb/a371ee6efb1879652590a2795c7ff5cc43411e6519b1d2df9b633d1e200c/open_webui-0.14.1-py3-none-any.whl"
-WHEEL_SHA256 = "02774a29ea343bec88cd7459e752906df5fe7646f4b2c4f38efd25a3203aa3c5"
+VERSION = "0.14.2"
+WHEEL_URL = "https://files.pythonhosted.org/packages/6c/b4/3976ab9a7f24a120ec506c96c876d735b64fa329797e376c18fb839f2c85/open_webui-0.14.2-py3-none-any.whl"
+WHEEL_SHA256 = "c4d699f8e30c640ff74b3977efada0987e52c93eef40511ffd4f561aa45d44c7"
 PYTHON = "3.12"  # the Python of the slim image, which the lock is compiled for
 
 # The full package's own pins, which the harness names when a plugin needs one slim leaves out.
@@ -16,7 +16,7 @@ FULL_REQUIREMENTS = {
     "anthropic": "0.86.0",
     "argon2-cffi": "25.1.0",
     "asyncssh": "2.24.1",
-    "authlib": "1.7.2",
+    "authlib": "1.9.11",
     "av": "14.0.1",
     "azure-ai-documentintelligence": "1.0.2",
     "azure-identity": "1.25.3",
@@ -43,7 +43,7 @@ FULL_REQUIREMENTS = {
     "icalendar": "7.3.0",
     "itsdangerous": "2.2.0",
     "jiter": "0.19.0",
-    "joserfc": "1.7.4",
+    "joserfc": "1.7.7",
     "ldap3": "2.9.1",
     "loguru": "0.7.3",
     "lxml": "6.1.1",
@@ -62,7 +62,7 @@ FULL_REQUIREMENTS = {
     "pycrdt": "0.14.8",
     "pydantic": "2.13.4",
     "pydantic-monty": "1.6.0",
-    "pyjwt": "2.13.0",
+    "pyjwt": "2.15.1",
     "pyotp": "2.9.0",
     "pypdf": "6.21.4",
     "python-calamine": "0.10.0",
@@ -74,7 +74,7 @@ FULL_REQUIREMENTS = {
     "redis": "8.2.1",
     "regex": "2026.5.9",
     "requests": "2.34.2",
-    "sentence-transformers": "5.5.1",
+    "sentence-transformers": "5.7.0",
     "sentencepiece": "0.2.1",
     "snowballstemmer": "3.2.1",
     "soundfile": "0.13.1",

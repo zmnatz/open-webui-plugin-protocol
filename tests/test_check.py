@@ -320,7 +320,7 @@ class TestWhatOpenWebUIRenamed:
         assert (
             Finding(
                 "fail",
-                "p: `open_webui.routers.tasks.generate_title` is not in Open-WebUI 0.14.1: it is "
+                "p: `open_webui.routers.tasks.generate_title` is not in Open-WebUI 0.14.2: it is "
                 "`open_webui.routers.system_model.generate_title` now: run `owpp migrate`",
             )
             in found
@@ -347,4 +347,4 @@ class TestWhatOpenWebUIRenamed:
     def test_the_runtime_in_every_bundle_resolves(self, tmp_path):
         """owpp's runtime and libraries import Open-WebUI too: on the pin, all of it is there."""
         sketch(tmp_path)
-        assert not [f for f in check_plugins(tmp_path) if "Open-WebUI 0.14.1" in f.message]
+        assert not [f for f in check_plugins(tmp_path) if "Open-WebUI 0.14.2" in f.message]

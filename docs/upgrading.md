@@ -27,13 +27,14 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 ## 0.11 -> 0.12
 
 - **Nothing to migrate.** The protocol does not change.
-- **The tests run Open-WebUI v0.14.1.** `owpp test` and `owpp live` use it ([owpp mirrors Open-WebUI](testing/harness.md#owpp-mirrors-open-webui)). The `test` extra installs the packages of its slim image.
+- **The tests run a newer Open-WebUI.** `owpp test` and `owpp live` use it ([owpp mirrors Open-WebUI](testing/harness.md#owpp-mirrors-open-webui)). The `test` extra installs the packages of its slim image.
 - **The slim image has fewer packages.** It no longer has `orjson`, `aiocache`, `pytz`, `black` or the `langchain` packages. If your tests import one of them, add it to your own test dependencies.
 - **Four valve methods raise for a missing row.** `update_function_valves_by_id` and `update_user_valves_by_id_and_user_id` of `Functions`, and the same two methods of `Tools`, raise `ValueError`. In v0.14.0, they returned `None`. If your code checks for `None`, catch the error.
-- **`owpp check` knows the names that Open-WebUI v0.14.1 removed.** It gives a note for the built-in tools `create_tool` and `view_note`. It warns about the paths `/api/v1/folders/shared` and `/api/v1/utils/code/format` ([Open-WebUI names](commands/check.md#open-webui-names)).
+- **`owpp check` knows the names that Open-WebUI removed.** It gives a note for the built-in tools `create_tool` and `view_note`. It warns about the paths `/api/v1/folders/shared` and `/api/v1/utils/code/format` ([Open-WebUI names](commands/check.md#open-webui-names)).
+- **`owpp check` and `owpp migrate` know the session names that Open-WebUI renamed.** Open-WebUI reworked sessions and tokens. `JWT_EXPIRES_IN` is now `BROWSER_SESSION_MAX_AGE`, `SESSION_EXPIRES_IN` is now `SESSION_MAX_AGE`, and `refresh_chat_access` and `refresh_note_access` are now `refresh_access`. A name with no 1:1 replacement, such as `invalidate_token` and `is_valid_token`, gets a line that says what to change by hand ([Open-WebUI names](commands/check.md#open-webui-names)).
 - **Some arguments changed, and `owpp check` does not find this.** Change these calls by hand:
 
-    | Call | In v0.14.1 |
+    | Call | Now |
     | --- | --- |
     | `Notes.get_pinned_notes_by_user_id(user_id, permission)` | The second argument is `filter`, and it is required. |
     | `Notes.get_tag_counts(filter)` | The first argument is `user_id`. |
