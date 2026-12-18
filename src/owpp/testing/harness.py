@@ -200,6 +200,7 @@ class _Runtime:
             with contextlib.suppress(ImportError):
                 importlib.import_module(f"open_webui.models.{name}")
         self._modules = set(sys.modules)
+        self._open_webui = {n: m for n, m in sys.modules.items() if n.split(".")[0] == "open_webui"}
         self._tasks = {t for t in asyncio.all_tasks(self.loop) if not t.done()}  # its own
         self._files = {p for p in self.data_dir.rglob("*") if not p.name.startswith("webui.db")}
 
@@ -297,6 +298,10 @@ class _Runtime:
         for name in [m for m in sys.modules if m not in self._modules]:
             if name.startswith(_PLUGIN_MODULE_PREFIXES):
                 del sys.modules[name]
+        # A test (or a library it ran) can drop an Open-WebUI module from sys.modules; the next
+        # import would define its tables a second time. Put back what the startup imported.
+        for name, module in self._open_webui.items():
+            sys.modules.setdefault(name, module)
         (self.frontend_dir / "index.html").write_bytes(self._index)
         for path in sorted(self.data_dir.rglob("*"), reverse=True):
             if path.name.startswith("webui.db") or path in self._files:

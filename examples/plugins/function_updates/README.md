@@ -1,21 +1,23 @@
 # Function Checker
 
-> ## ⚠️ DANGER: do not run this in production without care
+Checks the functions installed from a git repository and tells you which are out of date. **Checking is safe: out of the box it only reads upstream files and version numbers, and installs nothing.**
+
+> ## ⚠️ DANGER: the `ALLOW_UPDATES` valve
 >
 > ![Jeff Goldblum in Jurassic Park: "Your scientists were so preoccupied with whether or not they could that they didn't stop to think if they should"](https://media.tenor.com/6Yul1dcO4kkAAAAM/ian-malcom-jurassic-park.gif)
 >
-> **With `ALLOW_UPDATES` on, this function installs code from the internet into your Open-WebUI. That code runs on your server with admin rights.** It can read and change your chats, users, keys and files.
+> **`ALLOW_UPDATES` is off by default. Turn it on only if you accept this: the function then installs code from the internet into your Open-WebUI, and that code runs on your server with admin rights.** It can read and change your chats, users, keys and files.
 >
 > - **Anyone who can push to a listed repository can run code on your server** once you install their change. This includes a person who takes over their account.
 > - **The buttons show no diff.** Read the change in the repository before you press **Force update** or **Update**.
-> - **Keep `AUTO_UPDATE` off.** With it on, a single-file function is replaced with no review.
+> - **Keep `AUTO_UPDATE` off.** With `ALLOW_UPDATES` on, it replaces a single-file function with no review.
 > - **There is no test step.** A bad update can break chats for every user. To go back, use the function's version history in Open-WebUI.
 > - **An update replaces your local edits** to the function.
 > - **The first Update installs `owpp` from PyPI** into Open-WebUI's Python environment.
 >
 > For production, deploy from a repository that you control, with review and tests. Use `ALLOW_FUNCTIONS` to limit what this function can touch.
 
-An **event** function that checks every other function on the Open-WebUI instance that names a git repository for updates on a schedule, and serves an admin-only status page at `/function-updates` with **Check now**, a **Force update** button for single-file functions, and an **Update** button for functions `owpp` deployed.
+An **event** function that checks every other function on the Open-WebUI instance that names a git repository for updates on a schedule, and serves an admin-only status page at `/function-updates` with **Check now**. With `ALLOW_UPDATES` on, it also has a **Force update** button for single-file functions and an **Update** button for functions `owpp` deployed.
 
 It shows these patterns together:
 
@@ -57,7 +59,7 @@ When both the installed and upstream headers parse as PEP 440 versions, a higher
 
 **Update** downloads the folder, bundles it with `owpp`, and installs it. A `source:` in `plugin.yaml` is read at its pinned commit.
 
-Warning: **Update** installs code that runs with admin rights. `AUTO_UPDATE` never installs these functions.
+Warning: with `ALLOW_UPDATES` on, **Update** installs code that runs with admin rights. `AUTO_UPDATE` never installs these functions.
 
 The limits are:
 
