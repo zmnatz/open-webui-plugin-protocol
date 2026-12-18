@@ -108,6 +108,7 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 - `litellm_model_sync` (scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway)
 - `mcpo_sync` (scheduled event)
 - `stale_data` (admin dashboard)
+- `tab_middle_close` (middle-click a tab to close it: one script in `assets/` and an `Event` class with nothing in it)
 
 The ones sourced from upstream (adapted or taken whole from another repository, and credited in each plugin's README and in [NOTICE.md](NOTICE.md)):
 
@@ -115,7 +116,6 @@ The ones sourced from upstream (adapted or taken whole from another repository, 
 - `vision_router` (inlet filter, adapted from open-webui's Dynamic Vision Router)
 - `inline_visualizer` (third-party tool and skill from a pinned commit)
 - `page_banners` (a variant of Better Banners: its script and stylesheet are files in `assets/`)
-- `tab_middle_close` (middle-click a tab to close it: one script in `assets/`, no `function.py`)
 - `theme_designer_pro` (a legacy example of adapting G30's Theme Designer Pro, which G30 still maintains: a 1.3 MB event function broken into templates, public and admin routes, `@on` handlers, a tool and a skill)
 
 ## Status

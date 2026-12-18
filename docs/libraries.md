@@ -456,7 +456,7 @@ plugins/page_banners/
     custom.css       this plugin's fragment of /static/custom.css
 ```
 
-An `assets/` folder turns on this library. If the plugin has no `function.py`, owpp generates `class Event(PluginAssets)`. So a plugin that is only a stylesheet is `plugin.yaml` plus `assets/custom.css`. A plugin that also has a tool or skills needs its own `function.py`. [`page_banners`](../examples/plugins/page_banners) is a worked example: a variant of Classic298's Better Banners, with a `function.py` of about sixty lines.
+An `assets/` folder turns on this library. If the plugin has no `function.py`, owpp generates `class Event(PluginAssets)`. So a plugin that is only a stylesheet is `plugin.yaml` plus `assets/custom.css`. A plugin that also has a tool or skills needs its own `function.py`. [`page_banners`](../examples/plugins/page_banners) is a worked example: a variant of Classic298's Better Banners, with a `function.py` of about sixty lines. [`tab_middle_close`](../examples/plugins/tab_middle_close) is the smallest one: a script in `assets/loader.js` that adds a middle-click close to the tab bar, and a `function.py` that is only `class Event(PluginAssets)`.
 
 The library does these things for you:
 
