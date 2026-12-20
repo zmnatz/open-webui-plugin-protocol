@@ -485,6 +485,47 @@ class TestToolAndSkills:
         assert tool.endswith("_plugin_start()\n")
         assert embedded(tool) == {"tools": [{"id": "t"}], "skills": [{"id": "s"}], "artifacts": []}
 
+    OWN_VALVES = (
+        "from pydantic import BaseModel, Field\n\n"
+        "class Filter:\n"
+        "    class Valves(BaseModel):\n"
+        '        ACCESS_GROUPS: str = Field(default="mine", description="mine")\n'
+        "        OTHER: int = 1\n"
+    )
+
+    def test_a_function_with_its_own_valves_gets_the_ones_the_runtime_reads(self, plugin):
+        """Not only a generated parent: the runtime reads INSTALL_* and SHARE_WITH_ADMINS for any
+        function that installs something, so its Valves form must show them. A valve the
+        function declares stays as the author wrote it."""
+        d = plugin(
+            "function:\n  title: T\ntool:\n  id: t\n  title: T\n",
+            {"function.py": self.OWN_VALVES, "tool.py": "class Tools:\n    pass\n"},
+        )
+        code = above_runtime(load_function_files(d)[0].content)
+        for name in ("INSTALL_TOOLS", "TOOL_VALVES", "SHARE_WITH_ADMINS"):
+            assert code.count(f"{name}: ") == 1
+        assert "INSTALL_SKILLS" not in code and "INSTALL_ARTIFACTS" not in code
+        assert code.count("ACCESS_GROUPS: ") == 1 and 'default="mine"' in code
+        assert "OTHER: int = 1" in code
+        compile(code, "function.py", "exec")
+
+    def test_a_function_without_a_valves_class_gets_one(self, plugin):
+        d = plugin(
+            "function:\n  title: T\ntool:\n  id: t\n  title: T\n",
+            {
+                "function.py": "from pydantic import BaseModel, Field\n\nclass Filter:\n    pass\n",
+                "tool.py": "class Tools:\n    pass\n",
+            },
+        )
+        code = above_runtime(load_function_files(d)[0].content)
+        assert "class Valves(BaseModel):" in code and "INSTALL_TOOLS: bool" in code
+        compile(code, "function.py", "exec")
+
+    def test_a_function_that_installs_nothing_keeps_its_valves(self, plugin):
+        d = plugin("function:\n  title: T\n", {"function.py": self.OWN_VALVES})
+        code = load_function_files(d)[0].content
+        assert "INSTALL_" not in code and "SHARE_WITH_ADMINS" not in code
+
     SANDBOX = "function:\n  title: T\ntool:\n  id: t\n  title: T\n  sandbox: true\n"
     MAKES_CALLS = (
         "from owpp.lib import PluginToolCalls\n\nclass Filter(PluginToolCalls):\n    pass\n"

@@ -283,6 +283,21 @@ def test_a_failed_fetch_is_an_error_and_the_rest_are_still_checked(owui, plugin,
     assert got["greeter"]["status"] == "update available"
 
 
+def test_a_failed_fetch_reaches_the_artifact_so_it_does_not_look_up_to_date(owui, plugin, host):
+    """A check that could not read its repository is in the artifact's summary as an error. Before,
+    only updates were, so the page and Home widget said "up to date" when every fetch failed.
+
+    By hand: give a function a git_url that answers 404 and press Check now. The artifact page
+    and the Home widget say "1 check failed" and not "Everything up to date".
+    """
+    install(owui, "gone", with_url(code("1.0.0"), host, "gone.py"))
+    check(owui)
+    summary = owui.artifacts["owpp-function_updates-updates"].state["summary"]
+    assert summary["updates"] == []
+    assert [e["id"] for e in summary["errors"]] == ["gone"]
+    assert "HTTP 404" in summary["errors"][0]["detail"]
+
+
 # ---- allow and block lists --------------------------------------------------------------
 
 
@@ -429,6 +444,34 @@ def test_an_owpp_function_with_newer_commits_says_to_run_owpp_pull(owui, plugin,
 
     host["head"] = PINNED
     assert check(owui, REQUEST_TIMEOUT=10)["bundled"]["status"] == "up to date"
+
+
+def test_a_function_with_a_pin_is_checked_against_the_pinned_source_not_its_origin(
+    owui, plugin, host, tmp_path
+):
+    """When a function deployed from a repository pins a `source:`, the check reads the pinned
+    repository. The repository that deployed it (meta.origin) is not fetched, so one that cannot
+    be read (private, with no REPO_TOKEN) is not an error.
+
+    By hand: deploy a plugin from a private repository whose plugin.yaml pins a public source,
+    with REPO_TOKEN empty. The row compares the pin with the source, and says "up to date".
+    """
+    deployed(
+        owui,
+        host,
+        tmp_path,
+        plugin_files("1.0.0"),
+        sources={f"{host['url']}/repo.git functions": PINNED},
+    )
+    del host["files"]["repo/archive/HEAD.tar.gz"]  # the deploying repository answers 404
+    host["head"] = HEAD
+    got = check(owui)
+    assert got["bundled"]["status"] == "owpp"
+    assert HEAD[:7] in got["bundled"]["upstream"]
+    assert got["bundled"]["repository"] == f"{host['url']}/repo.git"
+
+    host["head"] = PINNED
+    assert check(owui)["bundled"]["status"] == "up to date"
 
 
 def test_an_owpp_function_with_a_non_http_remote_is_an_error(owui, plugin, host):

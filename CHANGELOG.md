@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.4 (2026-12-20)
+
+### Fixes
+
+- **Function Checker checks the pinned source, not the repository that deployed the function.** For a function deployed by `owpp` whose plugin pins a `source:`, the check compares each pinned commit with its repository's default branch, and the Repository column shows that source. It no longer downloads the deploying repository, so a private one with no `REPO_TOKEN` is not an error. A function that pins nothing is still checked against `meta.origin`.
+- **Function Checker no longer reports "up to date" when a check failed.** Failed checks are in the artifact's summary, and its page and Home widget say "N checks failed". A failed push to the artifact state logs its cause.
+- **A plugin with its own `function.py` now has the install valves.** `INSTALL_TOOLS`, `INSTALL_SKILLS`, `INSTALL_ARTIFACTS`, `TOOL_VALVES`, `ACCESS_GROUPS` and `SHARE_WITH_ADMINS` are added to its `Valves` form, for what it installs, except those it declares. Before, only a generated parent had them ([runtime](docs/runtime.md#valves-on-the-parent)).
+
 ## 0.12.3 (2026-12-18)
 
 ### New Features
