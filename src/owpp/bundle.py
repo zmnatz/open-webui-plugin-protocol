@@ -627,52 +627,76 @@ class Event(PluginAssets):
 '''
 
 
+def _valve_fields(res: dict) -> dict[str, tuple[str, str, str]]:
+    """The valves the runtime reads from the parent, for what the plugin installs:
+    {name: (type, default as source, description)}. A generated parent declares them all; a
+    function with its own code gets the ones it does not declare (`_inject_valves`)."""
+    fields: dict[str, tuple[str, str, str]] = {}
+    if res["tools"]:
+        fields["INSTALL_TOOLS"] = (
+            "bool",
+            "True",
+            "Install this plugin's tool. Off removes it, leaving the rest.",
+        )
+    if res["skills"]:
+        fields["INSTALL_SKILLS"] = (
+            "bool",
+            "True",
+            "Install this plugin's skills. Off removes them, leaving the rest.",
+        )
+    if res["artifacts"]:
+        fields["INSTALL_ARTIFACTS"] = (
+            "bool",
+            "True",
+            "Install this plugin's artifacts. Off removes them, leaving the rest.",
+        )
+    if res["tools"]:
+        fields["TOOL_VALVES"] = (
+            "str",
+            '"{}"',
+            'JSON: {"<tool id>": {"<valve>": value}} sets those valves on the tool '
+            "each time it syncs (they win over plugin.yaml and manual edits).",
+        )
+    if res["tools"] or res["skills"] or res["artifacts"]:
+        fields["ACCESS_GROUPS"] = (
+            "str",
+            '""',
+            "Group names that get read access to each item, on top of its access: "
+            'a comma-separated list, or JSON {"<item id or *>": ["group"]}.',
+        )
+        fields["SHARE_WITH_ADMINS"] = (
+            "bool",
+            "False",
+            "Give each admin user read access to every item that is not public "
+            "(Open-WebUI has no admin group). Checked at each sync.",
+        )
+    return fields
+
+
+def _valve_source(name: str, field: tuple[str, str, str], with_field: bool, indent: str) -> str:
+    kind, default, description = field
+    if not with_field:
+        return f"{indent}{name}: {kind} = {default}"
+    quote = "'" if '"' in description else '"'
+    text = f"{quote}{description}{quote}"
+    if name.startswith("INSTALL_"):
+        return (
+            f"{indent}{name}: {kind} = Field(\n"
+            f"{indent}    default={default}, description={text}\n{indent})"
+        )
+    return (
+        f"{indent}{name}: {kind} = Field(\n"
+        f"{indent}    default={default},\n{indent}    description={text},\n{indent})"
+    )
+
+
 def _stub_parent(res: dict, makes_calls: bool = False) -> str:
     """A parent that does nothing itself, for a plugin that is only a tool, skills and artifacts.
     Global, so Open-WebUI loads it at startup and the runtime installs the rest. With
     `makes_calls`, it makes the calls of a `sandbox: true` tool (the tool_calls library)."""
-    valves = []
-    if res["tools"]:
-        valves.append(
-            "        INSTALL_TOOLS: bool = Field(\n"
-            '            default=True, description="Install this plugin\'s tool. Off removes it, leaving the rest."\n'
-            "        )"
-        )
-    if res["skills"]:
-        valves.append(
-            "        INSTALL_SKILLS: bool = Field(\n"
-            '            default=True, description="Install this plugin\'s skills. Off removes them, leaving the rest."\n'
-            "        )"
-        )
-    if res["artifacts"]:
-        valves.append(
-            "        INSTALL_ARTIFACTS: bool = Field(\n"
-            '            default=True, description="Install this plugin\'s artifacts. Off removes them, leaving the rest."\n'
-            "        )"
-        )
-    if res["tools"]:
-        valves.append(
-            "        TOOL_VALVES: str = Field(\n"
-            '            default="{}",\n'
-            '            description=\'JSON: {"<tool id>": {"<valve>": value}} sets those valves on the tool '
-            "each time it syncs (they win over plugin.yaml and manual edits).',\n"
-            "        )"
-        )
-    if res["tools"] or res["skills"] or res["artifacts"]:
-        valves.append(
-            "        ACCESS_GROUPS: str = Field(\n"
-            '            default="",\n'
-            "            description='Group names that get read access to each item, on top of its access: "
-            'a comma-separated list, or JSON {"<item id or *>": ["group"]}.\',\n'
-            "        )"
-        )
-        valves.append(
-            "        SHARE_WITH_ADMINS: bool = Field(\n"
-            "            default=False,\n"
-            '            description="Give each admin user read access to every item that is not public '
-            '(Open-WebUI has no admin group). Checked at each sync.",\n'
-            "        )"
-        )
+    valves = [
+        _valve_source(name, field, True, "        ") for name, field in _valve_fields(res).items()
+    ]
     joined = "\n".join(valves)
     return f'''
 from pydantic import BaseModel, Field
@@ -731,6 +755,62 @@ def _offline(git: str, ref: str, paths: list[str]) -> dict:
         f"{git} at {ref[:7]}: reading a plugin's `source:` needs a Sources; "
         "bundle it with bundle_function(Sources().resolve(folder))"
     )
+
+
+def _inject_valves(code: str, res: dict) -> str:
+    """`code` with the valves the runtime reads (`_valve_fields`) added to the function's own
+    `Valves` class, for each one it does not declare. A function with no `Valves` class gets one.
+    Open-WebUI reads a function's valve form from that class, so without them an admin has no
+    way to set what the runtime reads from the database."""
+    wanted = _valve_fields(res)
+    if not wanted:
+        return code
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code  # reported by what compiles the bundle
+    parent = next(
+        (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in FUNCTION_TYPES), None
+    )
+    if parent is None:
+        return code
+    valves = next(
+        (n for n in parent.body if isinstance(n, ast.ClassDef) and n.name == "Valves"), None
+    )
+    declared = set()
+    if valves is not None:
+        for node in valves.body:
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                declared.add(node.target.id)
+    missing = {name: field for name, field in wanted.items() if name not in declared}
+    if not missing:
+        return code
+    imports_field = any(
+        isinstance(n, ast.ImportFrom)
+        and n.module == "pydantic"
+        and any(a.name == "Field" and a.asname is None for a in n.names)
+        for n in tree.body
+    )
+    lines = code.split("\n")
+    if valves is not None:
+        indent = " " * valves.body[0].col_offset
+        added = [_valve_source(n, f, imports_field, indent) for n, f in missing.items()]
+        at = valves.end_lineno
+    else:
+        if not imports_field or not any(
+            isinstance(n, ast.ImportFrom)
+            and n.module == "pydantic"
+            and any(a.name == "BaseModel" and a.asname is None for a in n.names)
+            for n in tree.body
+        ):
+            return code  # no pydantic to build the class from: leave the function as it is
+        indent = " " * parent.body[0].col_offset
+        added = ["", f"{indent}class Valves(BaseModel):"] + [
+            _valve_source(n, f, True, indent + "    ") for n, f in missing.items()
+        ]
+        at = parent.end_lineno
+    lines[at:at] = added
+    return "\n".join(lines)
 
 
 def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
@@ -801,6 +881,8 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
     if not parts.function:  # an upstream function stays verbatim
         code = _plain_class_line(code)
     if has_resources:
+        if not parts.function:  # an upstream function stays verbatim
+            code = _inject_valves(code, res)
         code = embed_runtime(code, res)
     return code
 

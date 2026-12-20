@@ -82,7 +82,7 @@ Open-WebUI applies a function's valves to its running instance only when a chat 
 | `SHARE_WITH_ADMINS` | off | Gives each admin user a read grant on each item that is not `access: public`. Open-WebUI has no admin group, so the runtime lists the admins at each sync. Admins promoted later get the grant at the next sync. |
 | `TOOL_VALVES` | `{}` | JSON `{"<tool id>": {"<valve>": value}}`. The runtime sets these on the tool's valves. They win over the manifest's `tool.valves`. |
 
-Only the generated parent declares these valves (those for what it installs), so only it shows them in the Admin UI. For a plugin with its own function code, the runtime reads the same stored values, if there are any.
+The bundler declares these valves (those for what the plugin installs) on every parent. A generated parent has them all. For a plugin with its own function code, it adds the ones that the function's `Valves` class does not declare, and a function with no `Valves` class gets one (it needs `from pydantic import BaseModel, Field`). A valve that the function declares keeps its own default and description. A plugin that installs nothing gets none.
 
 On every sync, the runtime sets the tool valves that `tool.valves` or `TOOL_VALVES` declares. All other valves keep the values that the admin set. First, the runtime checks the new values against the tool's `Valves` class. If the class rejects them, the runtime logs a warning and does not change that tool's valves.
 
