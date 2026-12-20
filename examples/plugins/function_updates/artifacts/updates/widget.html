@@ -20,8 +20,10 @@
       const items = (summary && summary.updates) || [];
       document.getElementById('count').textContent = String(items.length);
       const box = document.getElementById('items');
-      if(!items.length){ box.innerHTML = '<div class="ok">Everything up to date</div>'; return; }
-      box.innerHTML = items.slice(0,4).map(f => `<div class="item"><a href="/settings/admin/functions/${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${esc(f.title||f.id)}</a> <span style="opacity:.65">${esc(f.installed||'')} → ${esc(f.upstream||'')}</span></div>`).join('')
+      const errors = (summary && summary.errors) || [];
+      const failed = errors.length ? `<div class="item" style="color:#b91c1c">${errors.length} check${errors.length>1?'s':''} failed</div>` : '';
+      if(!items.length){ box.innerHTML = failed || '<div class="ok">Everything up to date</div>'; return; }
+      box.innerHTML = failed + items.slice(0,4).map(f => `<div class="item"><a href="/settings/admin/functions/${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${esc(f.title||f.id)}</a> <span style="opacity:.65">${esc(f.installed||'')} → ${esc(f.upstream||'')}</span></div>`).join('')
         + (items.length>4 ? `<div class="ok">+${items.length-4} more</div>` : '');
     }
     window.openwebui?.watch('summary', render);

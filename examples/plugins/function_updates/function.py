@@ -365,9 +365,14 @@ async def check_function(
         "active": bool(function.is_active),
         "installed": str(manifest.get("version") or ""),
         "upstream": "",
-        "repository": origin["git"]
+        # The actual source is the repository the plugin's `source:` pins. The repository that
+        # deployed it (meta.origin) is only where the plugin.yaml lives, so it is shown only
+        # when nothing is pinned.
+        "repository": ", ".join(dict.fromkeys(s.split(" ", 1)[0] for s in sources))
+        if sources
+        else origin["git"]
         if origin
-        else repository or ", ".join(s.split(" ", 1)[0] for s in sources),
+        else repository,
         "owpp": bool(sources or origin),
         "origin": bool(origin),
         "status": "",
@@ -383,6 +388,19 @@ async def check_function(
 
     timeout = valves.REQUEST_TIMEOUT
     try:
+        if origin and sources and not force:
+            # The actual source is what the plugin pins: check that, and never the repository
+            # that deployed it (often private, and only where plugin.yaml lives).
+            behind = await behind_pins(sources, timeout)
+            entry["installed"] = ", ".join(sha[:7] for sha in sources.values())
+            if not behind:
+                return {**entry, "status": UP_TO_DATE, "upstream": entry["installed"]}
+            return {
+                **entry,
+                "status": OWPP,
+                "upstream": ", ".join(behind),
+                "detail": "newer upstream than your repository pins: run `owpp pull`",
+            }
         if origin:
             cache = {} if cache is None else cache
             if force:
@@ -504,14 +522,20 @@ def summary_of(state: dict) -> dict:
         for e in state.get("functions", [])
         if e.get("status") in (AVAILABLE, OWPP)
     ]
-    return {"checked_at": state.get("checked_at", 0), "updates": updates}
+    # A check that could not read its repository is not "up to date": say so.
+    errors = [
+        {"id": e["id"], "title": e["name"] or e["id"], "detail": (e.get("detail") or "")[:200]}
+        for e in state.get("functions", [])
+        if e.get("status") == ERROR
+    ]
+    return {"checked_at": state.get("checked_at", 0), "updates": updates, "errors": errors}
 
 
 async def publish_state(state: dict) -> None:
     try:
         await plugin_artifact_state("updates", {"summary": summary_of(state)})
     except Exception:
-        log.warning("Function Checker: could not update its artifact state")
+        log.warning("Function Checker: could not update its artifact state", exc_info=True)
 
 
 async def check_all(owner: str, valves, user=None) -> dict:

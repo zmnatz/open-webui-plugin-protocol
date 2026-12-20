@@ -49,7 +49,7 @@ When both the installed and upstream headers parse as PEP 440 versions, a higher
 
 ## Updating owpp-deployed functions
 
-`owpp deploy` records each plugin folder in the function's `meta.origin`: the repository, the path, and a digest of the files. On each check, this function downloads the repository's default branch as an archive and compares the digest.
+`owpp deploy` records each plugin folder in the function's `meta.origin`: the repository, the path, and a digest of the files. **When the plugin pins a `source:`, the check reads that pinned source and never the repository that deployed the function**: it compares each pinned commit with the default branch of its repository, and a private deploying repository needs no `REPO_TOKEN`. Only a function that pins nothing is checked against `meta.origin`: this function downloads the repository's default branch as an archive and compares the digest.
 
 | Row status | Meaning |
 | --- | --- |

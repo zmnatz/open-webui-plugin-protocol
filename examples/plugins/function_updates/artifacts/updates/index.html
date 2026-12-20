@@ -34,11 +34,17 @@
         ? 'Last check: ' + new Date(summary.checked_at * 1000).toLocaleString()
         : 'Waiting for the function to check…';
       const list = document.getElementById('list');
+      const errors = summary.errors || [];
+      const failed = errors.length
+        ? `<div class="row"><div><div class="name">${errors.length} check${errors.length > 1 ? 's' : ''} failed</div>`
+          + errors.map(f => `<div class="meta">${esc(f.title || f.id)}: ${esc(f.detail)}</div>`).join('')
+          + '</div><div class="pill update">error</div></div>'
+        : '';
       if (!items.length) {
-        list.innerHTML = '<div class="empty">Everything is up to date.</div>';
+        list.innerHTML = failed || '<div class="empty">Everything is up to date.</div>';
         return;
       }
-      list.innerHTML = items.map(f => `
+      list.innerHTML = failed + items.map(f => `
         <div class="row">
           <div>
             <div class="name">${esc(f.title || f.id)}</div>
