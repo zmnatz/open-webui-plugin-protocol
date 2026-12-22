@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixes
+
+- The test harness no longer fails a test's setup with `database is locked` now and then. It waits for Open-WebUI's own background tasks to finish with the database before it puts it back for the next test.
 ### Changes
 
 - The Inline Visualizer example is removed, because Open-WebUI now has this feature built in. An instance that deploys it from this repository's `examples/plugins/` removes the function, its tool and its skill at the next full deploy.
