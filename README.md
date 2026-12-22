@@ -110,6 +110,7 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 - `stale_data` (admin dashboard)
 - `stale_data_artifact` (one artifact, installed by a function with no code of its own)
 - `tab_middle_close` (middle-click a tab to close it: one script in `assets/` and an `Event` class with nothing in it)
+- `theme_gallery` (a Home widget that applies Theme Designer Pro's themes, read from their repository: an artifact page that asks the Open-WebUI page to act)
 
 The ones sourced from upstream (adapted or taken whole from another repository, and credited in each plugin's README and in [NOTICE.md](NOTICE.md)):
 

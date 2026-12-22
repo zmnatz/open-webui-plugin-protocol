@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- Theme Gallery example 0.1.0: a Home widget that lists the themes of Theme Designer Pro and applies one with a click. It holds no themes: it reads them from their repository. It shows how a sandboxed artifact page can ask the Open-WebUI page to act ([Theme Gallery](examples/plugins/theme_gallery/README.md)).
+
 ## 0.12.5 (2026-12-22)
 
 ### New Features

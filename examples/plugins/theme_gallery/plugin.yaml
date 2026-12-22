@@ -1,0 +1,15 @@
+protocol: "0.10"
+include: [routes]
+function:
+  title: Theme Gallery
+  author: zmnatz
+  version: 0.1.0
+  required_open_webui_version: 0.14.1
+  license: MIT
+  description: A Home widget with the themes of Theme Designer Pro, read from its repository. A click sets your own personal theme. Needs the Theme Designer Pro function.
+artifacts:
+  gallery:
+    title: Themes
+    access: public
+jobs:
+  sync_every_minutes: 360
