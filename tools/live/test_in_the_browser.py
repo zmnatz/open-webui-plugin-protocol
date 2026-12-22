@@ -237,7 +237,8 @@ def test_a_sandboxed_artifact_page_reaches_the_plugins_script_in_the_app(user, a
         )
         user.goto(f"{url()}/library/artifacts")
         user.get_by_text("Themes", exact=True).first.click()
-        page = user.frame_locator("iframe").frame_locator("iframe")
+        # By title: while a theme is applied, the page also has the hidden designer's frame.
+        page = user.frame_locator('iframe[title="Themes"]').frame_locator("iframe")
         harbor = page.get_by_role("button", name="Harbor")
         harbor.wait_for(timeout=60_000)
         # Two frames deep and sandboxed, like an artifact's page, but not this plugin's.
