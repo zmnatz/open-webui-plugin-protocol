@@ -127,6 +127,41 @@ def test_an_update_reads_the_themes_again(owui, gallery, repository, plugin_dir,
     assert [t["name"] for t in state(owui)["themes"]] == ["New"]
 
 
+def test_the_themes_can_come_from_a_folder(owui, gallery, repository, tmp_path):
+    """With SOURCE_DIR set, the catalog and the theme of a click are files in that folder, and the
+    repository is not read. Without it, the gallery reads the repository again.
+
+    By hand: put a clone of the repository on the server, set SOURCE_DIR to its path and save. The
+    gallery lists the clone's themes, and a click applies one.
+    """
+    for path, data in {
+        "docs/catalog.json": {"themes": [entry("mine.json", "Mine")]},
+        "themes/mine.json": {"name": "Mine", "dark": {"h": 1}},
+    }.items():
+        (tmp_path / path).parent.mkdir()
+        (tmp_path / path).write_text(json.dumps(data))
+    repository.asked.clear()
+    owui.set_valves("theme_gallery", SOURCE_DIR=str(tmp_path))
+    assert [t["name"] for t in state(owui)["themes"]] == ["Mine"]
+    response = owui.client(owui.admin).get(API + "mine")
+    assert json.loads(response.json()["theme"])["name"] == "Mine"
+    assert repository.asked == []
+
+    owui.set_valves("theme_gallery", SOURCE_DIR="")
+    assert [t["name"] for t in state(owui)["themes"]] == ["Ash", "Tide"]
+
+
+def test_a_folder_without_a_catalog_keeps_the_last_themes(owui, gallery, tmp_path):
+    """A SOURCE_DIR with no docs/catalog.json shows an error, and the last list stays.
+
+    By hand: set SOURCE_DIR to a folder that does not exist. The gallery says that the themes could
+    not be loaded, and still lists them.
+    """
+    owui.set_valves("theme_gallery", SOURCE_DIR=str(tmp_path / "missing"))
+    assert state(owui)["error"]
+    assert len(state(owui)["themes"]) == 2
+
+
 def test_the_ref_valve_chooses_the_version(owui, gallery, repository):
     """SOURCE_REF names the commit, tag or branch that the themes are read from.
 
@@ -212,7 +247,7 @@ def test_a_theme_that_cannot_be_read_is_an_error(owui, gallery, repository):
     """A name that is not an id is 404 and is never requested; a theme the repository does not
     have is 502.
 
-    By hand: open /api/v1/theme-gallery/themes/nope: "The theme could not be downloaded."
+    By hand: open /api/v1/theme-gallery/themes/nope: "The theme could not be read."
     """
     client = owui.client(owui.admin)
     repository.asked.clear()

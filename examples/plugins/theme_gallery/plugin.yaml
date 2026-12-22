@@ -1,5 +1,5 @@
 protocol: "0.10"
-include: [routes]
+include: [files, routes]
 function:
   title: Theme Gallery
   author: zmnatz

@@ -1,7 +1,7 @@
 # Theme Gallery: a Home widget that applies the themes of Theme Designer Pro.
 #
-# The plugin holds no themes. sync() reads the catalog from the themes' repository into the
-# artifact's state, and the route reads one theme when a person picks it.
+# The plugin holds no themes. sync() reads the catalog from the themes' repository, or from a
+# folder on the server, into the artifact's state, and the route reads one theme when a person picks it.
 #
 # The artifact runs in a sandbox with no session, so a click goes:
 #   artifacts/gallery  posts a theme's id to the Open-WebUI page around it
@@ -18,6 +18,7 @@ import hmac
 import json
 import re
 import time
+from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException
@@ -31,6 +32,7 @@ from owpp.lib import (
     on,
     plugin_artifact_id,
     plugin_artifact_state,
+    plugin_load_file,
     plugin_mount,
 )
 
@@ -74,10 +76,9 @@ def listed(catalog: dict) -> list[dict]:
     return sorted(themes, key=lambda t: t["name"].casefold())
 
 
-def prepared(raw: bytes) -> str:
+def prepared(theme: dict) -> str:
     """The theme as the designer's apply takes it. Apply drops manual overrides (a theme from a
     chat has none), so the grays become palette overrides, which it keeps, and the rest CSS."""
-    theme = json.loads(raw)
     for mode in ("dark", "oled", "light", "her"):
         data = theme.get(mode) or {}
         manual = data.get("manualOverrides")
@@ -119,14 +120,21 @@ class Event(PluginAssets, PluginScheduledSync):
             default="22f33974fb7da613f5607f6f122d134c831e3909",
             description="Commit, tag or branch to read the themes from. A theme can hold a script that runs in the page, so a commit you reviewed is the safe choice; main follows the repository.",
         )
+        SOURCE_DIR: str = Field(
+            default="",
+            description="A folder on the server to read the themes from, in place of the repository. It has the repository's layout: docs/catalog.json and themes/. Empty: read the repository.",
+        )
         DESIGNER_URL: str = Field(
             default="/api/v1/theme-designer",
             description="Theme Designer Pro's Designer Url valve, the same value.",
         )
 
-    def source(self, path: str) -> str:
+    async def source(self, path: str) -> dict:
+        """A JSON file of the themes' repository, or of the folder that stands in for it."""
+        if folder := self.valves.SOURCE_DIR.strip():
+            return await plugin_load_file(Path(folder) / path)
         ref = quote(self.valves.SOURCE_REF.strip(), safe="/")
-        return f"{self.valves.SOURCE_URL.rstrip('/')}/{ref}/{path}"
+        return json.loads(await fetch(f"{self.valves.SOURCE_URL.rstrip('/')}/{ref}/{path}"))
 
     def asset_vars(self) -> dict:  # __CONFIG__ in assets/loader.js
         return {"CONFIG": json.dumps({"api": PREFIX, "artifact": plugin_artifact_id("gallery")})}
@@ -134,7 +142,7 @@ class Event(PluginAssets, PluginScheduledSync):
     async def sync(self):
         """Read the catalog into the artifact's state. After an error the last list stays."""
         try:
-            themes = listed(json.loads(await fetch(self.source("docs/catalog.json"))))
+            themes = listed(await self.source("docs/catalog.json"))
         except Exception:
             await plugin_artifact_state("gallery", {"error": "The themes could not be loaded."})
             raise
@@ -162,9 +170,9 @@ class Event(PluginAssets, PluginScheduledSync):
             if not THEME_ID.fullmatch(theme_id):
                 raise HTTPException(404, "There is no such theme.")
             try:
-                text = prepared(await fetch(self.source(f"themes/{theme_id}.json")))
+                text = prepared(await self.source(f"themes/{theme_id}.json"))
             except Exception as error:
-                raise HTTPException(502, "The theme could not be downloaded.") from error
+                raise HTTPException(502, "The theme could not be read.") from error
             sha = hashlib.sha256(text.encode()).hexdigest()
             designer = self.valves.DESIGNER_URL.rstrip("/")
             token = quote(signed(user.id, sha), safe="")
