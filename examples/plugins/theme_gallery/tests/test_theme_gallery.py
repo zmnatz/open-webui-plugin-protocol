@@ -112,6 +112,17 @@ def test_the_themes_are_there_as_soon_as_it_is_enabled(owui, gallery):
     assert len(state(owui)["themes"]) == 2
 
 
+def test_an_update_reads_the_themes_again(owui, gallery, repository, plugin_dir):
+    """Deploying the function again reads the catalog, and does not wait for the next scheduled
+    sync.
+
+    By hand: deploy a changed version of the plugin. The gallery lists the themes.
+    """
+    repository.files["/v1/docs/catalog.json"] = {"themes": [entry("new.json", "New")]}
+    owui.update("theme_gallery", plugin_dir)
+    assert [t["name"] for t in state(owui)["themes"]] == ["New"]
+
+
 def test_the_ref_valve_chooses_the_version(owui, gallery, repository):
     """SOURCE_REF names the commit, tag or branch that the themes are read from.
 

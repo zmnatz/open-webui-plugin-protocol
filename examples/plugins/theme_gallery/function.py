@@ -141,9 +141,10 @@ class Event(PluginAssets, PluginScheduledSync):
         await plugin_artifact_state("gallery", {"themes": themes, "error": None})
 
     # The scheduled sync runs at function.enabling. The function is not active then, so on a first
-    # enable its artifact does not exist yet, and there is nowhere to save the themes.
-    @on("function.enabled", own=True)
-    async def enabled(self):
+    # enable its artifact does not exist yet, and there is nowhere to save the themes. It does not
+    # run at function.updated: a new version, or one that replaces another plugin, has no themes.
+    @on("function.enabled", "function.updated", own=True)
+    async def installed(self):
         await self.sync()
 
     @on(
