@@ -9,9 +9,9 @@
 
 ### Fixes
 
+- **A plugin's artifact opens in Open-WebUI.** Its page said **Not found**, because the UI of Open-WebUI v0.14.3 opens only an id that is a UUID. Open-WebUI added that check in [`18568e0a9`](https://github.com/open-webui/open-webui/commit/18568e0a92b9a7b165eca4ea30203de37a764f4b) ([open-webui#36742](https://github.com/open-webui/open-webui/pull/36742)). The next sync replaces each old artifact, so what its page saved and the grants made in the UI are lost. The new address is different ([runtime](docs/runtime.md#artifacts)).
 - A `PluginScheduledSync` whose first `sync()` raises now starts its schedule, so it tries again at the next interval. Before, it did not run again until a restart, or until the function was enabled or its valves were saved.
 - The test harness no longer fails a test's setup with `database is locked` now and then. It waits for Open-WebUI's own background tasks to finish with the database before it puts it back for the next test.
-- **A plugin's artifact opens in Open-WebUI.** Its page said **Not found**, because the UI of Open-WebUI v0.14.3 opens only an id that is a UUID. Open-WebUI added that check in [`18568e0a9`](https://github.com/open-webui/open-webui/commit/18568e0a92b9a7b165eca4ea30203de37a764f4b) ([open-webui#36742](https://github.com/open-webui/open-webui/pull/36742)). The next sync replaces each old artifact, so what its page saved and the grants made in the UI are lost. The new address is different ([runtime](docs/runtime.md#artifacts)).
 - **Each admin gets a read grant on a plugin's artifact**, with no valve to set ([runtime](docs/runtime.md#artifacts)).
 
 ### Changes
