@@ -59,7 +59,7 @@ def sample_functions(api):
         )
     before = api.valves(
         "function_updates",
-        BLOCK_FUNCTIONS="sample_blocked, inline_visualizer",
+        BLOCK_FUNCTIONS="sample_blocked",
         ALLOW_UPDATES=True,  # off by default; the page shows Force update and Update only with it
     )
     try:

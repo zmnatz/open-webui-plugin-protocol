@@ -169,7 +169,7 @@ artifacts:
     access: public           # default: private (admins only)
 ```
 
-An `artifacts/<id>/` folder is a saved Open-WebUI artifact. It needs a UTF-8 `index.html`. Other files in the folder go with it, such as `widget.html` for a Home widget. The runtime installs it with the id `owpp-<function id>-<artifact id>`, and its page is at `/artifacts/<id>`. The `artifacts:` key is optional; it sets the title and the access of an artifact.
+An `artifacts/<id>/` folder is a saved Open-WebUI artifact. It needs a UTF-8 `index.html`. Other files in the folder go with it, such as `widget.html` for a Home widget. The runtime [installs it](runtime.md#artifacts). The `artifacts:` key is optional; it sets the title and the access of an artifact.
 
 An artifact only reads files in its folder and the state that the function saves in it. To save state, call `plugin_artifact_state(id, changes)` from the function; the page reads it with `openwebui.get(key)` or `openwebui.watch(key, callback)` ([saving artifact state](runtime.md#saving-artifact-state)).
 
@@ -250,7 +250,7 @@ owpp refuses anything else, `skills:` included: it installs the skills as the up
 
 ### `include:`
 
-`include:` lists the libraries that owpp puts into the function bundle. You can ask for `core`, `routes`, `jobs`, `events`, `chat_data`, `pubsub`, `json_fetch`, `origin`, `shared_assets` and `live_reload`, for example `include: [routes, chat_data]`.
+`include:` lists the libraries that owpp puts into the function bundle. You can ask for `core`, `routes`, `jobs`, `events`, `chat_data`, `pubsub`, `json_fetch`, `files`, `origin`, `shared_assets` and `live_reload`, for example `include: [routes, chat_data]`.
 
 Two libraries are in every bundle, and `include:` does not list them: `identity` (the bundle's kind and id) and `managed` (the decision for a collection the plugin owns). See [libraries](libraries.md#identity).
 

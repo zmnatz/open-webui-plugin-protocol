@@ -1,5 +1,5 @@
-"""What the deploy and the plugins' functions put into Open-WebUI: functions, tools, skills, and
-the tool servers mcpo Sync writes."""
+"""What the deploy and the plugins' functions put into Open-WebUI: functions, and the tool
+servers mcpo Sync writes."""
 
 from __future__ import annotations
 
@@ -18,60 +18,6 @@ def test_the_deployed_functions(admin, shot):
         "The example plugins after `owpp deploy`: one function each, switched on, each marked as "
         "controlled by git.",
     )
-
-
-# Open-WebUI v0.14.1 keeps a hidden copy of each name in the page, ahead of the visible one, so
-# each wait takes the visible match.
-
-
-def test_the_tools_the_functions_installed(admin, shot):
-    """By hand: open Workspace > Tools. The Inline Visualizer tool is there,
-    installed by its function, not by hand."""
-    admin.goto(f"{URL}/workspace/tools")
-    admin.get_by_text("Inline Visualizer").filter(visible=True).first.wait_for()
-    shot(
-        admin,
-        "inline_visualizer",
-        "tools",
-        "Workspace > Tools: the tool the Inline Visualizer function installed.",
-        illustrates=[
-            "test_loading_it_installs_the_tool_and_the_skill_for_everyone",
-            "test_loading_the_function_installs_the_tool_for_everyone",
-        ],
-    )
-
-
-def test_the_skill_the_function_installed(admin, shot):
-    """By hand: open Workspace > Skills. The visualize skill is there."""
-    admin.goto(f"{URL}/workspace/skills")
-    admin.get_by_text("visualize").filter(visible=True).first.wait_for()
-    shot(
-        admin,
-        "inline_visualizer",
-        "skills",
-        "Workspace > Skills: the visualize skill, fetched from upstream at the pinned commit.",
-        illustrates=["test_loading_it_installs_the_tool_and_the_skill_for_everyone"],
-    )
-
-
-def test_disabling_the_function_removes_them(admin, api, shot):
-    """By hand: switch Inline Visualizer off under Admin Panel > Functions, then open
-    Workspace > Tools. Its tool is gone; switch the function on again and it is back."""
-    api("POST", "/api/v1/functions/id/inline_visualizer/toggle")  # off
-    try:
-        admin.goto(f"{URL}/workspace/tools")
-        # Open-WebUI keeps a socket open, so the page never goes idle: wait a fixed time.
-        admin.wait_for_timeout(3000)
-        assert admin.get_by_text("Inline Visualizer").filter(visible=True).count() == 0
-        shot(
-            admin,
-            "inline_visualizer",
-            "disabled",
-            "With the function switched off, its tool is gone from Workspace > Tools.",
-            illustrates=["test_disabling_removes_both_and_enabling_reinstalls_them"],
-        )
-    finally:
-        api("POST", "/api/v1/functions/id/inline_visualizer/toggle")  # on again
 
 
 def test_the_tool_servers_mcpo_sync_wrote(admin, shot):

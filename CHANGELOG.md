@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.12.5 (2026-12-22)
+
+### New Features
+
+- A new `files` library reads a file from the container's disk at run time, such as a mounted config file for a sync or a job: `await plugin_load_file(path)` parses JSON and YAML, and raises on a missing or invalid file before the caller writes ([libraries](docs/libraries.md#files)).
+- Stale Data Artifact example 0.1.0: a plugin with no code of its own that installs one artifact ([Stale Data Artifact](examples/plugins/stale_data_artifact/README.md)).
+
+### Fixes
+
+- **A plugin's artifact opens in Open-WebUI.** Its page said **Not found**, because the UI of Open-WebUI v0.14.3 opens only an id that is a UUID. Open-WebUI added that check in [`18568e0a9`](https://github.com/open-webui/open-webui/commit/18568e0a92b9a7b165eca4ea30203de37a764f4b) ([open-webui#36742](https://github.com/open-webui/open-webui/pull/36742)). The next sync replaces each old artifact, so what its page saved and the grants made in the UI are lost. The new address is different ([runtime](docs/runtime.md#artifacts)).
+- A `PluginScheduledSync` whose first `sync()` raises now starts its schedule, so it tries again at the next interval. Before, it did not run again until a restart, or until the function was enabled or its valves were saved.
+- The test harness no longer fails a test's setup with `database is locked` now and then. It waits for Open-WebUI's own background tasks to finish with the database before it puts it back for the next test.
+- **Each admin gets a read grant on a plugin's artifact**, with no valve to set ([runtime](docs/runtime.md#artifacts)).
+
+### Changes
+
+- **owpp runs on Python 3.13 as well as 3.12**, and so does `owpp test`. Open-WebUI's `dev` images now run Python 3.13. The default stays 3.12, the Python of the pinned Open-WebUI v0.14.3 ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)).
+- The Inline Visualizer example is removed, because Open-WebUI now has this feature built in. An instance that deploys it from this repository's `examples/plugins/` removes the function, its tool and its skill at the next full deploy.
+
 ## 0.12.4 (2026-12-20)
 
 ### Fixes

@@ -9,13 +9,12 @@ GitHub `backend/requirements-slim.lock`, the list Open-WebUI builds its slim ima
 Python of that image (the Dockerfile's `FROM python:X.Y`), which the lock is compiled for. It
 writes:
 
-- src/owpp/testing/pin.py: the version, the wheel and its hash, the image's Python;
-- pyproject.toml: `requires-python`, the image's Python (owpp runs on the Python Open-WebUI runs
-  on), and the `test` extra, every pin of the slim lock, with the lock's markers and the image's
-  Python as markers. When the slim lock pins `pydantic-monty` (the tool sandbox), owpp's own
+- src/owpp/testing/pin.py: the version, the wheel and its hash, the image's Python, and PYTHONS;
+- pyproject.toml: `requires-python`, the range of PYTHONS below, and the `test` extra, every pin of
+  the slim lock, with the lock's markers and that range as markers. When the slim lock pins `pydantic-monty` (the tool sandbox), owpp's own
   dependency on it takes that version, so `owpp check` loads tools in the same Monty;
 - src/owpp/live/compose.yaml: the `-slim` image tag;
-- .python-version and ruff's `target-version`: the image's Python, for this repository;
+- .python-version, the image's Python, and ruff's `target-version`, the oldest of PYTHONS;
 - src/owpp/open_webui_index.json: the names each module of the wheel defines, which `owpp check`
   resolves a plugin's `open_webui` imports against (owpp.open_webui_index). `--check` leaves it to
   tests/test_open_webui_index.py, which compares it with the wheel the tests download anyway.
@@ -44,6 +43,10 @@ LOCK_URL = GITHUB + "backend/requirements-slim.lock"
 DOCKERFILE_URL = GITHUB + "Dockerfile"
 PYPI_URL = "https://pypi.org/pypi/open-webui/{version}/json"
 
+# The Pythons owpp and its test harness run on, oldest first, with none left out between them. The
+# image's Python must be one of them. CI runs the tests on each (.github/workflows/ci.yml).
+PYTHONS = ("3.12", "3.13")
+
 # What owpp test needs on top of Open-WebUI's own packages.
 OWN = ['"pytest>=8"', '"pytest-xdist>=3.6"']  # -n auto: each worker starts its own Open-WebUI
 BEGIN = "test = [  # tools/sync_open_webui.py writes this list: do not edit it by hand"
@@ -68,6 +71,16 @@ def image_python(dockerfile: str) -> str:
     if len(found) != 1:
         sys.exit(f"the Dockerfile has no single python base image: {sorted(found)}")
     return found.pop()
+
+
+def next_minor(python: str) -> str:
+    major, minor = python.split(".")
+    return f"{major}.{int(minor) + 1}"
+
+
+def python_marker() -> str:
+    """The marker of every pin of the `test` extra: the Pythons of PYTHONS."""
+    return f"python_version >= '{PYTHONS[0]}' and python_version < '{next_minor(PYTHONS[-1])}'"
 
 
 def lock_pins(lock: str) -> list[tuple[str, str]]:
@@ -124,7 +137,8 @@ def pin_module(version: str, wheel: dict, python: str, full: dict[str, str]) -> 
 VERSION = "{version}"
 WHEEL_URL = "{wheel["url"]}"
 WHEEL_SHA256 = "{wheel["digests"]["sha256"]}"
-PYTHON = "{python}"  # the Python of the slim image, which the lock is compiled for
+PYTHON = "{python}"  # the Python of the slim image
+PYTHONS = ({", ".join(f'"{p}"' for p in PYTHONS)})  # the Pythons the test harness runs on
 
 # The full package's own pins, which the harness names when a plugin needs one slim leaves out.
 FULL_REQUIREMENTS = {{
@@ -138,25 +152,26 @@ def rendered(version: str) -> dict[Path, str]:
     if len(wheels) != 1:
         sys.exit(f"open-webui {version}: expected one py3-none-any wheel on PyPI")
     python = image_python(fetch(DOCKERFILE_URL.format(version=version)).decode())
+    if python not in PYTHONS:
+        sys.exit(f"the image runs Python {python}: add it to PYTHONS in {Path(__file__).name}")
     pins = lock_pins(fetch(LOCK_URL.format(version=version)).decode())
 
     pyproject = PYPROJECT.read_text()
     start, end = pyproject.find(BEGIN), pyproject.find(END)
     if start < 0 or end < start:
         sys.exit(f"{PYPROJECT}: no test extra between the markers")
-    block = extra(pins, f"python_version == '{python}'")
+    block = extra(pins, python_marker())
     pyproject = with_monty(pyproject[:start] + block + pyproject[end + len(END) :], pins)
-    major, minor = python.split(".")
     pyproject = re.sub(
         r'^requires-python = ".*"$',
-        f'requires-python = ">={python},<{major}.{int(minor) + 1}"',
+        f'requires-python = ">={PYTHONS[0]},<{next_minor(PYTHONS[-1])}"',
         pyproject,
         count=1,
         flags=re.M,
     )
     pyproject = re.sub(
         r'^target-version = "py\d+"',
-        f'target-version = "py{major}{minor}"',
+        f'target-version = "py{PYTHONS[0].replace(".", "")}"',
         pyproject,
         count=1,
         flags=re.M,

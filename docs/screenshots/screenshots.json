@@ -75,34 +75,6 @@
       "script": "shots_function_updates.py::test_a_user_is_refused"
     },
     {
-      "file": "inline_visualizer/disabled.png",
-      "plugin": "inline_visualizer",
-      "caption": "With the function switched off, its tool is gone from Workspace > Tools.",
-      "illustrates": [
-        "test_disabling_removes_both_and_enabling_reinstalls_them"
-      ],
-      "script": "shots_installed.py::test_disabling_the_function_removes_them"
-    },
-    {
-      "file": "inline_visualizer/skills.png",
-      "plugin": "inline_visualizer",
-      "caption": "Workspace > Skills: the visualize skill, fetched from upstream at the pinned commit.",
-      "illustrates": [
-        "test_loading_it_installs_the_tool_and_the_skill_for_everyone"
-      ],
-      "script": "shots_installed.py::test_the_skill_the_function_installed"
-    },
-    {
-      "file": "inline_visualizer/tools.png",
-      "plugin": "inline_visualizer",
-      "caption": "Workspace > Tools: the tool the Inline Visualizer function installed.",
-      "illustrates": [
-        "test_loading_it_installs_the_tool_and_the_skill_for_everyone",
-        "test_loading_the_function_installs_the_tool_for_everyone"
-      ],
-      "script": "shots_installed.py::test_the_tools_the_functions_installed"
-    },
-    {
       "file": "litellm_model_sync/admin-models.png",
       "plugin": "litellm_model_sync",
       "caption": "Admin Settings > Models after a sync: display names from the gateway, each readable by every user (Public), and the embedding model greyed out (hidden) but still on.",
@@ -211,6 +183,15 @@
         "test_only_admins_see_it"
       ],
       "script": "shots_stale_data.py::test_a_user_is_refused"
+    },
+    {
+      "file": "stale_data_artifact/artifact.png",
+      "plugin": "stale_data_artifact",
+      "caption": "The plugin's artifact, opened from Library > Artifacts, with its three sample items.",
+      "illustrates": [
+        "test_enabling_the_function_installs_its_artifact"
+      ],
+      "script": "shots_stale_data_artifact.py::test_the_artifact_opens_from_the_library"
     },
     {
       "file": "theme_designer_pro/admin-panel-page.png",

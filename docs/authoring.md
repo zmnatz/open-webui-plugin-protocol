@@ -30,6 +30,7 @@ A **filter** that serves HTTP routes (Excalidraw) mounts them when the filter lo
     - Repeated work: `plugin_every` or `PluginScheduledSync`.
     - Per-chat data: `chat_data`.
     - A JSON read from another service: `plugin_fetch_json` (`json_fetch`).
+    - A file mounted into the container: `plugin_load_file` (`files`).
     - What your sync owns in a collection: `managed_plan` (always on).
     - Your own id, as a constant: `PLUGIN_FUNCTION_ID` (always on).
     - Static files: `static/`.

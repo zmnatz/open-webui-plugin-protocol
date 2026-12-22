@@ -135,16 +135,18 @@ def _plugin_group_names(raw, item_id: str) -> list:
 
 async def _plugin_share(function_id: str, valves: dict) -> None:
     """Add read grants beyond `access:`, each sync, and never remove one: a named group
-    (`ACCESS_GROUPS`) for each item, and each admin user (`SHARE_WITH_ADMINS`) for an item
-    that is not public. Open-WebUI has no admin group, so admins are listed one by one."""
-    if not valves["groups"] and not valves["admins"]:
+    (`ACCESS_GROUPS`) for each item, and each admin user for an item that is not public, on every
+    artifact and, with `SHARE_WITH_ADMINS`, on tools and skills. Never write: a sync replaces an edit.
+    Open-WebUI has no admin group, so admins are listed one by one."""
+    artifacts = _PLUGIN.get("artifacts", []) if valves["artifacts"] else []
+    if not (valves["groups"] or valves["admins"] or artifacts):
         return
     from open_webui.models.access_grants import AccessGrants
     from open_webui.models.groups import Groups
     from open_webui.models.users import Users
 
     admin_ids = []
-    if valves["admins"]:
+    if valves["admins"] or artifacts:
         result = await Users.get_users(filter={"roles": ["admin"]})
         admin_ids = [u.id for u in result.get("users", []) if u.role == "admin"]
     group_ids, missing = {}, set()
@@ -161,7 +163,7 @@ async def _plugin_share(function_id: str, valves: dict) -> None:
     kinds = (
         ("tool", _PLUGIN["tools"], valves["tools"]),
         ("skill", _PLUGIN["skills"], valves["skills"]),
-        ("artifact", _PLUGIN.get("artifacts", []), valves["artifacts"]),
+        ("artifact", artifacts, valves["artifacts"]),
     )
     for kind, items, installed in kinds:
         if not installed:
@@ -178,7 +180,7 @@ async def _plugin_share(function_id: str, valves: dict) -> None:
                 gid = await group_id(name)
                 if gid:
                     principals.append(("group", gid))
-            if item["access"] != "public":
+            if item["access"] != "public" and (valves["admins"] or kind == "artifact"):
                 principals += [("user", uid) for uid in admin_ids]
             for principal_type, principal_id in principals:
                 await AccessGrants.grant_access(kind, resource_id, principal_type, principal_id, "read")
@@ -479,16 +481,19 @@ async def _plugin_remove(
 
 # ---- artifacts -------------------------------------------------------------------
 #
-# An artifact has the id owpp-<function id>-<artifact id>. Open-WebUI gives its own artifacts a
-# UUID, and a function id has no "-", so the id alone says which function's an artifact is.
-# Its meta keeps the SHA-256 of what the runtime installed, as a tool's manifest does.
+# Open-WebUI's UI opens only an artifact whose id is a UUID. So the id is one made from the function
+# id and the artifact's folder name, the same at every sync. The meta says which function's an
+# artifact is, and keeps the SHA-256 of what the runtime installed, as a tool's manifest does.
 _PLUGIN_ARTIFACT_META = "owpp"
 
 
 def plugin_artifact_id(artifact: str, function_id: _Optional[str] = None) -> str:
     """The Open-WebUI id of the plugin's artifact `artifact` (its folder name in artifacts/).
     Its page is at /artifacts/<id>."""
-    return f"owpp-{function_id or PLUGIN_FUNCTION_ID}-{artifact}"
+    name = f"owpp:{function_id or PLUGIN_FUNCTION_ID}:{artifact}"
+    # By hand: the tool sandbox has no uuid module, and the runtime is in a tool too.
+    h = _hashlib.sha256(name.encode()).hexdigest()
+    return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
 
 
 def _plugin_artifact_digest(title: str, files) -> str:
@@ -555,8 +560,10 @@ async def _plugin_install_artifacts(function) -> None:
             function.id,
         )
         return
-    # One the plugin no longer has goes: only this function makes ids that start so.
-    await _plugin_prune_artifacts(function.id, keep={item["id"] for item in artifacts})
+    # One the plugin no longer has goes.
+    await _plugin_prune_artifacts(
+        function.id, keep={plugin_artifact_id(item["id"], function.id) for item in artifacts}
+    )
     from open_webui.models.artifacts import Artifacts
     from open_webui.utils.artifacts import apply_operations, delete_contents, update_artifact
 
@@ -627,35 +634,28 @@ async def _plugin_install_artifacts(function) -> None:
 
 
 async def _plugin_prune_artifacts(function_id: str, keep) -> None:
-    """Delete this function's artifacts that are not in `keep` (artifact ids)."""
+    """Delete this function's artifacts whose ids are not in `keep`."""
     try:
-        from open_webui.models.artifacts import Artifact
+        from open_webui.models.artifacts import Artifact, Artifacts
+        from open_webui.utils.artifacts import delete_artifact
     except ImportError:  # an Open-WebUI before artifacts (v0.14.1)
         return
     from sqlalchemy import select
 
-    prefix = plugin_artifact_id("", function_id)
+    async def rows(db):
+        query = select(Artifact.id, Artifact.meta)
+        return [(row[0], row[1]) for row in (await db.execute(query)).all()]
 
-    async def ids(db):
-        query = select(Artifact.id).where(Artifact.id.startswith(prefix, autoescape=True))
-        return [row[0] for row in (await db.execute(query)).all()]
-
-    stale = [i[len(prefix) :] for i in await _plugin_db(ids) if i[len(prefix) :] not in keep]
-    await _plugin_delete_artifacts(function_id, stale)
-
-
-async def _plugin_delete_artifacts(function_id: str, artifact_ids) -> None:
-    try:
-        from open_webui.models.artifacts import Artifacts
-        from open_webui.utils.artifacts import delete_artifact
-    except ImportError:
-        return
-
-    for artifact_id in artifact_ids:
-        artifact = await Artifacts.get_artifact_by_id(plugin_artifact_id(artifact_id, function_id))
+    # owpp 0.12.4 and before used the id owpp-<function id>-<artifact id>.
+    old = f"owpp-{function_id}-"
+    for artifact_id, meta in await _plugin_db(rows):
+        owner = ((meta or {}).get(_PLUGIN_ARTIFACT_META) or {}).get("parent_function_id")
+        if artifact_id in keep or not (owner == function_id or artifact_id.startswith(old)):
+            continue
+        artifact = await Artifacts.get_artifact_by_id(artifact_id)
         if artifact is not None:
             await delete_artifact(artifact)
-            _plog.info("plugin %s: removed artifact %r", function_id, artifact_id)
+            _plog.info("plugin %s: removed artifact %r", function_id, artifact.title)
 
 
 async def plugin_artifact_state(artifact: str, changes: dict) -> _Optional[dict]:

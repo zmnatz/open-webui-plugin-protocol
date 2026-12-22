@@ -39,7 +39,7 @@ uvx --python 3.12 --from 'owpp[test]' owpp test excalidraw  # just these
 owpp test excalidraw -- -k token -x                         # after --: arguments for pytest
 ```
 
-`owpp test` runs the tests with pytest, on the [test harness](testing/harness.md). It needs the `test` extra, on the Python of Open-WebUI (3.12). The extra has pytest, and the packages of Open-WebUI's slim image at Open-WebUI's versions.
+`owpp test` runs the tests with pytest, on the [test harness](testing/harness.md). It needs the `test` extra, on Python 3.12 or 3.13. The extra has pytest, and the packages of Open-WebUI's slim image at Open-WebUI's versions.
 
 `owpp create` and `owpp init` write a `tests/test_<id>.py` that passes. The bundler ignores `tests/`, so a deploy never includes your tests.
 
