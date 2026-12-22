@@ -38,6 +38,9 @@ from .runtime.lib.plugin_events import (  # events
     PluginEvents,
     on,
 )
+from .runtime.lib.plugin_files import (  # files
+    plugin_load_file,
+)
 from .runtime.lib.plugin_identity import (  # identity
     PLUGIN_FUNCTION_ID,
     PLUGIN_ID,
@@ -205,6 +208,7 @@ __all__ = [
     "plugin_guard",
     "plugin_folder_digest",
     "plugin_is_active",
+    "plugin_load_file",
     "plugin_mount",
     "plugin_publish",
     "plugin_require_active",

@@ -222,7 +222,11 @@ class PluginScheduledSync(PluginEvents):
     @on("system.startup.completed", "function.enabling", "function.valves_updated", own=True)
     async def _sync_on_lifecycle(self):
         """Open-WebUI started, or this function was enabled or had its valves saved."""
-        await self.sync()
+        try:
+            await self.sync()
+        except Exception:  # its source may not be up yet: try again at the next interval
+            self._schedule()
+            raise
         self._schedule()
 
     def _schedule(self):

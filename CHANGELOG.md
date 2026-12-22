@@ -2,9 +2,15 @@
 
 ## Unreleased
 
+### New Features
+
+- A new `files` library reads a file from the container's disk at run time, such as a mounted config file for a sync or a job: `await plugin_load_file(path)` parses JSON and YAML, and raises on a missing or invalid file before the caller writes ([libraries](docs/libraries.md#files)).
+
 ### Fixes
 
+- A `PluginScheduledSync` whose first `sync()` raises now starts its schedule, so it tries again at the next interval. Before, it did not run again until a restart, or until the function was enabled or its valves were saved.
 - The test harness no longer fails a test's setup with `database is locked` now and then. It waits for Open-WebUI's own background tasks to finish with the database before it puts it back for the next test.
+
 ### Changes
 
 - The Inline Visualizer example is removed, because Open-WebUI now has this feature built in. An instance that deploys it from this repository's `examples/plugins/` removes the function, its tool and its skill at the next full deploy.
