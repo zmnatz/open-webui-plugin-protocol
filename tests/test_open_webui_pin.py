@@ -63,18 +63,20 @@ def test_the_live_stack_runs_the_pinned_version():
     assert f"ghcr.io/open-webui/open-webui:v{pin.VERSION}-slim" in compose
 
 
-def test_every_pin_of_the_test_extra_is_for_the_image_python():
+def test_every_pin_of_the_test_extra_is_for_the_supported_pythons():
     extra = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["optional-dependencies"]
     pins = [r for r in extra["test"] if "==" in r]
-    assert pins and all(r.endswith(f"python_version == '{pin.PYTHON}'") for r in pins)
+    assert pins and all(r.endswith(sync.python_marker()) for r in pins)
     assert any(re.match(r"fastapi==", r) for r in pins)
 
 
 def test_this_repository_runs_on_the_pinned_python():
-    """.python-version and ruff's target are the image's Python, as the sync script writes them."""
+    """.python-version is the image's Python and ruff's target the oldest supported one, as the
+    sync script writes them."""
+    assert pin.PYTHON in pin.PYTHONS and pin.PYTHONS == sync.PYTHONS
     assert (ROOT / ".python-version").read_text().strip() == pin.PYTHON
     ruff = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["ruff"]
-    assert ruff["target-version"] == "py" + pin.PYTHON.replace(".", "")
+    assert ruff["target-version"] == "py" + pin.PYTHONS[0].replace(".", "")
 
 
 def test_every_documented_test_command_names_the_pinned_python():
@@ -92,3 +94,15 @@ def test_every_documented_test_command_names_the_pinned_python():
     assert found > 15
     adopting = (ROOT / "docs" / "adopting.md").read_text()
     assert f"uv python pin {pin.PYTHON}" in adopting
+
+
+def test_the_supported_pythons_are_a_range_without_gaps():
+    """`requires-python` and the markers say only where the range starts and ends."""
+    assert all(
+        sync.next_minor(a) == b for a, b in zip(sync.PYTHONS, sync.PYTHONS[1:], strict=False)
+    )
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    end = sync.next_minor(sync.PYTHONS[-1])
+    assert project["requires-python"] == f">={sync.PYTHONS[0]},<{end}"
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert re.findall(r'python: "([\d.]+)"', ci) == list(sync.PYTHONS)

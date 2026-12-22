@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from owpp.lib import plugin_artifact_id
 from owpp.testing import plugin_source
 
 ID = "function_updates"
@@ -165,7 +166,7 @@ def test_the_check_saves_the_summary_in_its_artifact_state(owui, plugin, host):
     """
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "2.0.0"))
     check(owui)
-    art = owui.artifacts["owpp-function_updates-updates"]
+    art = owui.artifacts[plugin_artifact_id("updates", "function_updates")]
     summary = art.state["summary"]
     assert [u["id"] for u in summary["updates"]] == ["greeter"]
     assert summary["updates"][0]["installed"] == "1.0.0"
@@ -292,7 +293,7 @@ def test_a_failed_fetch_reaches_the_artifact_so_it_does_not_look_up_to_date(owui
     """
     install(owui, "gone", with_url(code("1.0.0"), host, "gone.py"))
     check(owui)
-    summary = owui.artifacts["owpp-function_updates-updates"].state["summary"]
+    summary = owui.artifacts[plugin_artifact_id("updates", "function_updates")].state["summary"]
     assert summary["updates"] == []
     assert [e["id"] for e in summary["errors"]] == ["gone"]
     assert "HTTP 404" in summary["errors"][0]["detail"]

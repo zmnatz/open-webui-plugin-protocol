@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stale Data</title>
+  <style>
+    body { margin: 0; padding: 16px; font: 14px/1.45 system-ui, -apple-system, sans-serif; }
+    h1 { margin: 0 0 4px; font-size: 18px; }
+    .muted { opacity: .65; font-size: 12px; margin-bottom: 14px; }
+    .row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+    .name { font-weight: 600; }
+    .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); height: fit-content; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <h1>Stale data</h1>
+  <div class="muted" id="source">Sample data. A function can replace it with plugin_artifact_state.</div>
+  <div id="list"></div>
+  <script>
+    const SAMPLE = [
+      { name: 'Old planning chat', kind: 'chat', age: '14 mo' },
+      { name: 'Meeting notes', kind: 'note', age: '9 mo' },
+      { name: 'budget-2024.xlsx', kind: 'file', age: '7 mo' },
+    ];
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    function render(items) {
+      document.getElementById('source').textContent = items ? 'Data from the function.' : 'Sample data. A function can replace it with plugin_artifact_state.';
+      document.getElementById('list').innerHTML = (items || SAMPLE).map(i => `
+        <div class="row"><div class="name">${esc(i.name)}</div><div class="pill">${esc(i.kind)} · ${esc(i.age)}</div></div>`).join('');
+    }
+    render(null);
+    window.openwebui?.watch('items', render);
+  </script>
+</body>
+</html>

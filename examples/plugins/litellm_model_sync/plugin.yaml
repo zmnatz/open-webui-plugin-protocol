@@ -3,7 +3,7 @@ include: [json_fetch]
 function:
   title: LiteLLM Model Sync
   author: zmnatz
-  version: 0.4.0
+  version: 0.4.1
   required_open_webui_version: 0.14.0
   license: MIT
   description: Open-WebUI Event function that syncs LiteLLM gateway model metadata (display names, hidden non-chat models, allow and deny lists, vision, tags, context compaction thresholds) into Open-WebUI's model configs.

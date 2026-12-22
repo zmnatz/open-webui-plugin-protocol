@@ -56,10 +56,10 @@ SECRET_KEY = "owpp-test-harness-secret-key-not-for-production"
 
 def _check_python() -> None:
     running = f"{sys.version_info.major}.{sys.version_info.minor}"
-    if running != pin.PYTHON:
+    if running not in pin.PYTHONS:
         raise RuntimeError(
-            f"the test harness runs Open-WebUI v{pin.VERSION}, which runs on Python {pin.PYTHON}; "
-            f"this is Python {running}. Run the tests on {pin.PYTHON}, for example "
+            f"the test harness runs Open-WebUI v{pin.VERSION}, on Python "
+            f"{' or '.join(pin.PYTHONS)}; this is Python {running}. Run the tests with "
             f"`uvx --python {pin.PYTHON} --from 'owpp[test]' owpp test`"
         )
 

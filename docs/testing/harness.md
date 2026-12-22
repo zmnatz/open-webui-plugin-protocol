@@ -8,7 +8,7 @@ The `owui` fixture is the harness for one test. This page lists what the harness
 
 owpp follows the Open-WebUI version that it pins, and does not keep a copy of it:
 
-- **The same Python.** owpp runs on the Python of Open-WebUI's image: Python 3.12. Tell uv to use it: `uvx --python 3.12 ...`. Without the flag, uv can pick a newer Python. It then leaves out Open-WebUI's packages, and `owpp test` stops.
+- **The same Python.** The pinned Open-WebUI's image runs Python 3.12, so the commands in this guide use it: `uvx --python 3.12 ...`. owpp and the harness also run on Python 3.13, which Open-WebUI's `dev` images use. To test on it, give `--python 3.13`. Without the flag, uv can pick a newer Python. It then leaves out Open-WebUI's packages, and `owpp test` stops.
 - **The same packages.** The `test` extra installs the packages of Open-WebUI's slim image, at Open-WebUI's versions.
 - **The same code.** The harness runs Open-WebUI's own code, and its model is aimock, as on the stack of `owpp live`.
 - **The same settings.** The harness reads Open-WebUI's settings from the compose file of `owpp live`, so the unit tests and the live tests run the same Open-WebUI. For example, every user may use the models, and Open-WebUI makes no titles, tags or follow-up suggestions.

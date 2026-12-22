@@ -1,0 +1,12 @@
+protocol: "0.10"
+function:
+  title: Stale Data Artifact
+  author: zmnatz
+  version: 0.1.0
+  required_open_webui_version: 0.14.1
+  license: MIT
+  description: Installs one Open-WebUI artifact that lists sample stale data. It exists to test that a function installs its artifacts when you enable it.
+artifacts:
+  stale_data:
+    title: Stale Data
+    access: public
