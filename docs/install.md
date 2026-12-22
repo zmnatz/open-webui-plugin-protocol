@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- **[uv](https://docs.astral.sh/uv/getting-started/installation/)**. It brings its own Python, so you do not need a Python of your own. Without uv, use Python 3.12 with `pip` or `pipx` ([below](#install-it-on-your-path)). owpp runs on the Python of the Open-WebUI that it pins ([owpp mirrors Open-WebUI](testing/harness.md#owpp-mirrors-open-webui)).
+- **[uv](https://docs.astral.sh/uv/getting-started/installation/)**. It brings its own Python, so you do not need a Python of your own. Without uv, use Python 3.12 or 3.13 with `pip` or `pipx` ([below](#install-it-on-your-path)). See [owpp mirrors Open-WebUI](testing/harness.md#owpp-mirrors-open-webui).
 - **`git`**, for plugins that take code from another repository (`source:`), and for `owpp pull` and `owpp check --since`.
 - For a deploy, an **Open-WebUI** instance and a way to sign in as an admin. That is an API key, a user name and password, an OIDC token, or nothing where the instance allows it ([signing in](commands/deploy.md#signing-in)).
 

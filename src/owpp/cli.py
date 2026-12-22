@@ -186,9 +186,9 @@ def _cmd_test(args: argparse.Namespace, directory: Path, env: Mapping[str, str])
 
     running = f"{sys.version_info.major}.{sys.version_info.minor}"
     command = f"uvx --python {pin.PYTHON} --from 'owpp[test]' owpp test"
-    if running != pin.PYTHON:
+    if running not in pin.PYTHONS:
         print(
-            f"error: owpp test runs Open-WebUI v{pin.VERSION}, which runs on Python {pin.PYTHON}, "
+            f"error: owpp test runs Open-WebUI v{pin.VERSION}, on Python {' or '.join(pin.PYTHONS)}, "
             f"not {running}: run it as `{command}`",
             file=sys.stderr,
         )

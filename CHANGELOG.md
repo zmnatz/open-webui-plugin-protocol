@@ -16,6 +16,7 @@
 
 ### Changes
 
+- **owpp runs on Python 3.13 as well as 3.12**, and so does `owpp test`. Open-WebUI's `dev` images now run Python 3.13. The default stays 3.12, the Python of the pinned Open-WebUI v0.14.3 ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)).
 - The Inline Visualizer example is removed, because Open-WebUI now has this feature built in. An instance that deploys it from this repository's `examples/plugins/` removes the function, its tool and its skill at the next full deploy.
 
 ## 0.12.4 (2026-12-20)

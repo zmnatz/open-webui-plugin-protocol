@@ -15,6 +15,7 @@ What this means:
 - **The same pin as `owpp live`.** The unit tests and the live stack use one Open-WebUI version, and an owpp release changes both.
 - **A package outside slim belongs to the plugin's repository.** If a plugin imports a part of Open-WebUI that slim does not install, the harness gives the name of the package and Open-WebUI's pin for it. The repository adds the package to its own test dependencies.
 - **This replaces part of [ADR 0002](0002-plugin-source-is-python.md).** "Open-WebUI is not installed for development" is no longer true for tests. An editor finds `open_webui` through the cached wheel. `owpp test --editor` gives its path.
+- **Amended 2026-12-22: owpp also runs on Python 3.13.** Open-WebUI's `dev` branch moved its images to Python 3.13 ([open-webui#36835](https://github.com/open-webui/open-webui/pull/36835)), and people run those images before a release does. So `PYTHONS` in `tools/sync_open_webui.py` lists each Python that owpp supports. It sets `requires-python`, the markers of the `test` extra and ruff's `target-version`. `.python-version` and the documented commands stay on the pinned image's Python, and CI runs the tests on each.
 
 ## Considered Options
 

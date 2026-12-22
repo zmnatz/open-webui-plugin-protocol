@@ -3,7 +3,8 @@
 VERSION = "0.14.3"
 WHEEL_URL = "https://files.pythonhosted.org/packages/06/c0/fdead379a6be2bb2a9b3af4ac1d6486e58af909b8194a9882960750020e8/open_webui-0.14.3-py3-none-any.whl"
 WHEEL_SHA256 = "3ac23e4b582f73fafa2ad3c91a1798ede29821b1531b893c46ed701b0289a2d6"
-PYTHON = "3.12"  # the Python of the slim image, which the lock is compiled for
+PYTHON = "3.12"  # the Python of the slim image
+PYTHONS = ("3.12", "3.13")  # the Pythons the test harness runs on
 
 # The full package's own pins, which the harness names when a plugin needs one slim leaves out.
 FULL_REQUIREMENTS = {

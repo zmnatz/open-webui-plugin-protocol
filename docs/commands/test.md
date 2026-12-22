@@ -11,7 +11,7 @@ The test fixtures bundle a plugin exactly as [`owpp deploy`](deploy.md) does. Th
 
 The command needs the `test` extra: pytest, pytest-xdist, and the packages of Open-WebUI's slim image ([owpp mirrors Open-WebUI](../testing/harness.md#owpp-mirrors-open-webui)). Run it as `uvx --python 3.12 --from 'owpp[test]' owpp test`. To run the tests in parallel, add `-- -n auto`.
 
-- On a Python other than Open-WebUI's (3.12), the command stops and says so.
+- On a Python other than 3.12 or 3.13, the command stops and says so.
 - If a package is missing, the command stops and names it, for example ``error: owpp test needs pytest: run it as `uvx --python 3.12 --from 'owpp[test]' owpp test`, or `pip install 'owpp[test]'` ``.
 - The first run downloads Open-WebUI's code to [`OWPP_CACHE_DIR`](../environment-variables.md#owpp_cache_dir).
 

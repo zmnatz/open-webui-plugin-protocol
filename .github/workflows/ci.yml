@@ -5,7 +5,19 @@ on:
   pull_request:
 jobs:
   test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each Python of PYTHONS in tools/sync_open_webui.py. `test` is the image's.
+        include:
+          - name: test
+            python: "3.12"
+          - name: test-3.13
+            python: "3.13"
     runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
@@ -19,7 +31,6 @@ jobs:
         with:
           path: examples/.owpp/store
           key: owpp-store-${{ hashFiles('examples/plugins/**/plugin.yaml') }}
-      # The Python the pinned Open-WebUI runs on (.python-version, ADR 0004).
       - run: uv sync
       - name: The Open-WebUI pin matches upstream's slim lock
         run: python3 tools/sync_open_webui.py --check
