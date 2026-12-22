@@ -69,6 +69,7 @@ nav = [
       { "LiteLLM Model Sync" = "examples/litellm_model_sync.md" },
       { "mcpo Sync" = "examples/mcpo_sync.md" },
       { "Stale Data Dashboard" = "examples/stale_data.md" },
+      { "Stale Data Artifact" = "examples/stale_data_artifact.md" },
       { "Tab Middle Close" = "examples/tab_middle_close.md" },
     ] },
     { "Upstream sourced" = [

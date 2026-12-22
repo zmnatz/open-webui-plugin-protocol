@@ -213,6 +213,15 @@
       "script": "shots_stale_data.py::test_a_user_is_refused"
     },
     {
+      "file": "stale_data_artifact/artifact.png",
+      "plugin": "stale_data_artifact",
+      "caption": "The plugin's artifact, opened from Library > Artifacts, with its three sample items.",
+      "illustrates": [
+        "test_enabling_the_function_installs_its_artifact"
+      ],
+      "script": "shots_stale_data_artifact.py::test_the_artifact_opens_from_the_library"
+    },
+    {
       "file": "theme_designer_pro/admin-panel-page.png",
       "plugin": "theme_designer_pro",
       "caption": "Show In Admin Panel on: a Themes page in the Admin Panel's top bar, with the designer in it.",

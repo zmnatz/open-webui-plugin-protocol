@@ -2,6 +2,10 @@
 
 ## 0.12.5 (2026-12-22)
 
+### New Features
+
+- Stale Data Artifact example 0.1.0: a plugin with no code of its own that installs one artifact ([Stale Data Artifact](examples/plugins/stale_data_artifact/README.md)).
+
 ### Fixes
 
 - **A plugin's artifact opens in Open-WebUI.** Its page said **Not found**, because the UI of Open-WebUI v0.14.3 opens only an id that is a UUID. Open-WebUI added that check in [`18568e0a9`](https://github.com/open-webui/open-webui/commit/18568e0a92b9a7b165eca4ea30203de37a764f4b) ([open-webui#36742](https://github.com/open-webui/open-webui/pull/36742)). The next sync replaces each old artifact, so what its page saved and the grants made in the UI are lost. The new address is different ([runtime](docs/runtime.md#artifacts)).
