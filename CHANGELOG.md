@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- A new `files` library reads a file from the container's disk at run time, such as a mounted config file for a sync or a job: `await plugin_load_file(path)` parses JSON and YAML, and raises on a missing or invalid file before the caller writes ([libraries](docs/libraries.md#files)).
+
+### Fixes
+
+- A `PluginScheduledSync` whose first `sync()` raises now starts its schedule, so it tries again at the next interval. Before, it did not run again until a restart, or until the function was enabled or its valves were saved.
+
 ## 0.12.4 (2026-12-20)
 
 ### Fixes

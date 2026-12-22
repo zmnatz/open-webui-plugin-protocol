@@ -21,6 +21,7 @@ The libraries import each other relatively (`from .plugin_core import plugin_app
 | [`identity`](#identity) | the bundle's kind and id as constants |
 | [`managed`](#managed) | the keep/add/replace/remove decision for a managed collection |
 | [`json_fetch`](#json_fetch) | read a JSON document over HTTP |
+| [`files`](#files) | read a file from the container's disk, such as a mounted config file |
 | [`origin`](#origin) | the digest of a plugin folder |
 | [`core`](#core) | app, is-enabled, stored valves, environment templates |
 | [`routes`](#routes) | mount a FastAPI router that survives reloads |
@@ -74,6 +75,49 @@ With no `owned` id the plan is a no-op: it keeps every existing entry and adds n
 
 - `await plugin_fetch_json(url, key=None, timeout=15, trust_env=True)`: returns the JSON document at `url`. It sends `Authorization: Bearer <key>` only when `key` is set, and applies `timeout` seconds to the session. `trust_env` lets the container's proxy environment variables apply.
 - A non-ok answer is logged with its status, and raises `RuntimeError` with the status and the start of the body. Read and parse the document only after it returns, so a refused or failed request writes nothing.
+
+## files
+
+This library reads a file from the container's disk at run time. Use it for a config file that is mounted into the Open-WebUI container, and that a sync or a job works from. For a file that ships with the plugin, use [`config`](#config) or [`templates`](#templates).
+
+- `await plugin_load_file(path)`: returns the parsed content of a `.json`, `.yaml` or `.yml` file. For any other extension, it returns the text.
+- Each call reads the file again, so the next run of a job uses the current file.
+- A missing file raises `FileNotFoundError`. `plugin_load_file(path, default)` returns `default` instead.
+- A file that is not valid raises `ValueError`, also with a `default`. An empty YAML file is not valid. The message names the file and does not quote it.
+- The library does not resolve `${NAME}` in the file. To resolve it, also include `core` and call [`plugin_env`](#core) on the result.
+
+**Caution: in a sync that removes entries, do not give a `default`.** With an empty default, a missing mount looks like a file with no entries, and the sync removes everything it owns. Load the file before the first write.
+
+**Caution: do not make the path from a request or from chat text.** The function can read every file that Open-WebUI can read, secrets included. Take the path from a valve or a constant.
+
+A [scheduled sync](#scheduled-sync) does not have to catch the error. owpp logs it, and the sync runs again at the next interval.
+
+```python
+from pydantic import BaseModel
+
+from owpp.lib import PluginScheduledSync, plugin_load_file
+
+
+class Event(PluginScheduledSync):
+    class Valves(BaseModel):
+        CONFIG_FILE: str = "/app/config/servers.yaml"
+
+    def __init__(self):
+        self.valves = self.Valves()
+
+    async def sync(self):
+        servers = await plugin_load_file(self.valves.CONFIG_FILE)
+        ...  # the file is loaded: write from here
+```
+
+Mount the folder, not the single file. Many editors and `git pull` replace a file, and a mount of a single file then keeps the old content until the container restarts:
+
+```yaml
+services:
+  open-webui:
+    volumes:
+      - ./config:/app/config:ro
+```
 
 ## origin
 
@@ -263,7 +307,7 @@ Open-WebUI reloads functions. A new load replaces the old load's loops and does 
 
 ### Scheduled sync
 
-Define `async def sync(self)` in your `class Event(PluginScheduledSync)`. The class runs `sync()` at these events: `system.startup.completed`, `function.enabling` and `function.valves_updated` (the last two for this function only). It then repeats `sync()` every `SYNC_INTERVAL_MINUTES` minutes. With `0`, `sync()` runs only at those events.
+Define `async def sync(self)` in your `class Event(PluginScheduledSync)`. The class runs `sync()` at these events: `system.startup.completed`, `function.enabling` and `function.valves_updated` (the last two for this function only). It then repeats `sync()` every `SYNC_INTERVAL_MINUTES` minutes. With `0`, `sync()` runs only at those events. If `sync()` raises, owpp logs the error, and the repeats continue.
 
 The class adds the `SYNC_INTERVAL_MINUTES` (int) valve to your `Valves`. To show the valve in your code, define it with `default=plugin_sync_minutes()`. This function returns the default from [`jobs:`](plugin-format.md#jobs). [`jobs:`](plugin-format.md#jobs) in `plugin.yaml` sets the default interval. To change its description or default, define the valve yourself.
 
