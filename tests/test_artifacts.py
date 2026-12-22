@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import base64
 import logging
+import re
 import textwrap
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from conftest import embedded
 from owpp.bundle import bundle_function
 from owpp.errors import OwppError
 from owpp.importer import import_code
+from owpp.lib import plugin_artifact_id
 from owpp.manifest import read_manifest
 from owpp.sources import Sources
 from owpp.testing import Harness
@@ -59,7 +61,7 @@ def plugin(root: Path, manifest: str = "", files: dict | None = None) -> Path:
     return folder
 
 
-ID = "owpp-demo-updates"
+ID = plugin_artifact_id("updates", "demo")
 
 
 def files_of(artifact) -> dict[str, str]:
@@ -130,14 +132,16 @@ def test_owpp_import_brings_artifacts_back(tmp_path):
 
 
 def test_the_function_installs_its_artifact_for_admins_only(tmp_path):
-    """Its id is owpp-<function id>-<artifact id>, its owner the admin who deployed the
-    function, and it has no access grants: only admins can open it."""
+    """Its id is plugin_artifact_id's, its owner the admin who deployed the
+    function. Each admin has a read grant, with no valve set, and nobody has another grant."""
     with Harness() as owui:
         owui.load(plugin(tmp_path))
         art = owui.artifacts[ID]
         assert art.title == "Updates" and art.user_id == owui.admin.id
         assert sorted(files_of(art)) == ["index.html", "widget.html"]
-        assert art.access_grants == [] and art.data["tools"] == []
+        (grant,) = art.access_grants
+        assert (grant.principal_id, grant.permission) == (owui.admin.id, "read")
+        assert art.data["tools"] == []
         assert art.meta["owpp"]["parent_function_id"] == "demo"
 
 
@@ -229,9 +233,9 @@ def test_install_artifacts_off_removes_only_the_artifacts(tmp_path):
 def test_an_artifact_the_plugin_no_longer_has_is_removed(tmp_path):
     with Harness() as owui:
         owui.load(plugin(tmp_path, files={"artifacts/old/index.html": PAGE}))
-        assert {ID, "owpp-demo-old"} <= set(owui.artifacts)
+        assert {ID, plugin_artifact_id("old", "demo")} <= set(owui.artifacts)
         owui.update("demo", plugin(tmp_path / "v2"))
-        assert ID in owui.artifacts and "owpp-demo-old" not in owui.artifacts
+        assert ID in owui.artifacts and plugin_artifact_id("old", "demo") not in owui.artifacts
 
 
 def test_another_functions_artifacts_are_left_alone(tmp_path):
@@ -240,4 +244,47 @@ def test_another_functions_artifacts_are_left_alone(tmp_path):
         other = plugin(tmp_path / "other")
         owui.load(other, id="demo_two").inlet({"messages": []})
         owui.disable("demo_two")
-        assert ID in owui.artifacts and "owpp-demo_two-updates" not in owui.artifacts
+        assert (
+            ID in owui.artifacts and plugin_artifact_id("updates", "demo_two") not in owui.artifacts
+        )
+
+
+def test_each_admin_may_read_the_artifact_and_none_gets_write(tmp_path):
+    """Each admin gets a read grant on an artifact that is not public, with `SHARE_WITH_ADMINS`
+    off or on, and no write grant. A user who is not an admin gets none."""
+    with Harness() as owui:
+        other = owui.add_user("Ada", role="admin")
+        owui.add_user("Bob")
+        owui.load(plugin(tmp_path))
+        for shared in (False, True):
+            owui.set_valves("demo", SHARE_WITH_ADMINS=shared)
+            grants = {(g.principal_id, g.permission) for g in owui.artifacts[ID].access_grants}
+            assert grants == {(owui.admin.id, "read"), (other.id, "read")}
+
+
+# Open-WebUI's frontend asks the server only for an id of this form, and shows "Not found" for
+# any other (the artifacts client in its build).
+UI_ID = re.compile(r"^[a-f0-9-]{36}$", re.IGNORECASE)
+
+
+def test_open_webuis_ui_can_open_the_artifact(tmp_path):
+    with Harness() as owui:
+        owui.load(plugin(tmp_path))
+        (artifact_id,) = owui.artifacts
+        assert UI_ID.match(artifact_id)
+
+
+def test_an_artifact_with_an_old_id_is_replaced(tmp_path):
+    """owpp 0.12.4 and before installed `owpp-<function id>-<artifact id>`, which the UI
+    cannot open. The next sync deletes it and installs the artifact under its UUID."""
+    from open_webui.models.artifacts import Artifacts
+
+    with Harness() as owui:
+        owui.load(plugin(tmp_path))
+        old = "owpp-demo-updates"
+        owui.run(
+            Artifacts.insert_new_artifact(old, owui.admin.id, "Old", {"files": [], "tools": []})
+        )
+        v2 = {"artifacts/updates/index.html": "<p>v2</p>"}
+        owui.update("demo", plugin(tmp_path / "v2", files=v2))
+        assert set(owui.artifacts) == {ID}
