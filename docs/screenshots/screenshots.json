@@ -1,7 +1,7 @@
 {
-  "open_webui": "0.14.2",
-  "taken": "2026-12-18",
-  "commit": "75daf62",
+  "open_webui": "0.14.3",
+  "taken": "2026-12-22",
+  "commit": "f8839cf",
   "shots": [
     {
       "file": "clear_thinking_tags/with.png",
@@ -277,6 +277,16 @@
         "test_someone_signed_out_is_sent_to_sign_in_first"
       ],
       "script": "shots_theme_designer_pro.py::test_signed_out_the_designer_sends_you_to_sign_in"
+    },
+    {
+      "file": "theme_gallery/gallery.png",
+      "plugin": "theme_gallery",
+      "caption": "The gallery, with six sample themes that the function read from a repository.",
+      "illustrates": [
+        "test_every_user_can_open_the_gallery_and_add_its_widget",
+        "test_the_themes_come_from_the_repository"
+      ],
+      "script": "shots_theme_gallery.py::test_the_gallery_lists_the_repositorys_themes"
     },
     {
       "file": "vision_router/routed.png",
