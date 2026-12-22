@@ -1,0 +1,13 @@
+protocol: "0.10"
+function:
+  title: Live Tool
+  author: zmnatz
+  version: 0.1.0
+  license: MIT
+  global: true
+  description: Installs a public tool for the live suite (tools/live). It is not an example.
+tool:
+  id: live_tool
+  title: Live Tool
+  description: A tool for the live suite.
+  access: public

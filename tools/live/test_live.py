@@ -5,13 +5,18 @@ from __future__ import annotations
 
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
+from owpp.deploy import Choices, Instance, run_deploy
 from owpp.live import Aimock, url
+from owpp.sources import Sources
 
 MODEL = "screenshot-model"
 PLAIN = "Hello! I am the screenshot model"
+# Plugins only this suite uses, for what no example does.
+PLUGINS = Path(__file__).parent / "plugins"
 
 
 def _requests() -> list[dict]:
@@ -19,11 +24,22 @@ def _requests() -> list[dict]:
     return Aimock().requests()
 
 
+@pytest.fixture(scope="module")
+def live_tool(api):
+    """The live_tool plugin (plugins/live_tool), deployed: a function that installs a public tool."""
+    instance = Instance(base_url=url(), api_key=api.token)
+    with Sources() as sources:
+        # `only`: a full deploy of this folder would prune the examples.
+        assert run_deploy(instance, Choices(PLUGINS, only=["live_tool"], sources=sources), {}) == 0
+    yield "live_tool"
+    api("DELETE", "/api/v1/functions/id/live_tool/delete")
+
+
 def test_the_deployed_functions_are_installed_and_active(api):
     status, functions = api("GET", "/api/v1/functions/")
     assert status == 200
     by_id = {f["id"]: f for f in functions}
-    for plugin in ("inline_visualizer", "stale_data", "page_banners", "function_updates"):
+    for plugin in ("stale_data", "page_banners", "function_updates"):
         assert plugin in by_id, f"{plugin} was not deployed"
         assert by_id[plugin]["is_active"], f"{plugin} is not active"
 
@@ -38,11 +54,11 @@ def test_function_updates_is_admin_only(api, user_api):
     assert status == 200 and "<title>Function Checker</title>" in body
 
 
-def test_a_public_tool_is_readable_by_a_user_who_is_not_the_owner(user_api):
+def test_a_public_tool_is_readable_by_a_user_who_is_not_the_owner(user_api, live_tool):
     """`access: public` once used a grant Open-WebUI ignores for tools (the old mock agreed)."""
     status, tools = user_api("GET", "/api/v1/tools/")
     assert status == 200
-    assert "inline_visualizer" in {t["id"] for t in tools}
+    assert live_tool in {t["id"] for t in tools}
 
 
 def test_the_scripted_model_answers_a_chat(user_api):
@@ -58,12 +74,13 @@ def test_the_scripted_model_answers_a_chat(user_api):
     assert PLAIN in reply["choices"][0]["message"]["content"]
 
 
-def test_a_deployed_tool_is_offered_to_the_model_and_the_model_calls_it(user_api):
+def test_a_deployed_tool_is_offered_to_the_model_and_the_model_calls_it(user_api, live_tool):
     """With `tool_ids`, Open-WebUI offers the deployed tool's functions to the model (the scripted
     model records the request) and hands back the call the model makes. It does not run the tool:
     for an API call with no saved chat, the client does that.
 
-    By hand: in a chat with the Inline Visualizer tool on, ask for a visualization.
+    By hand: deploy tools/live/plugins, and in a chat with the Live Tool on, ask the model to
+    call live_echo.
     """
     status, reply = user_api(
         "POST",
@@ -71,20 +88,20 @@ def test_a_deployed_tool_is_offered_to_the_model_and_the_model_calls_it(user_api
         {
             "model": MODEL,
             "stream": False,
-            "tool_ids": ["inline_visualizer"],
+            "tool_ids": [live_tool],
             "messages": [{"role": "user", "content": "tool-offer-check-2d5c"}],
         },
     )
     assert status == 200, reply
     choice = reply["choices"][0]
     assert choice["finish_reason"] == "tool_calls", reply
-    assert choice["message"]["tool_calls"][0]["function"]["name"] == "visualize", reply
+    assert choice["message"]["tool_calls"][0]["function"]["name"] == "live_echo", reply
     offered = [
         [t["function"]["name"] for t in r.get("tools") or []]
         for r in _requests()
         if "tool-offer-check-2d5c" in str(r["messages"])
     ]
-    assert any("visualize" in names for names in offered), offered
+    assert any("live_echo" in names for names in offered), offered
 
 
 def test_an_outlet_turns_unfinished_reasoning_into_the_answer(user_api):

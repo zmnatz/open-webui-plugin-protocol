@@ -21,7 +21,7 @@ services:
       # owpp live lets every user use every model; here a user who is not an admin needs the read
       # grant litellm_model_sync gives each model, as on a real instance (docs/testing/live.md).
       BYPASS_MODEL_ACCESS_CONTROL: "false"
-      # excalidraw and inline_visualizer show pages in the Preview panel, which need this on
+      # excalidraw (a legacy example) shows a page in the Preview panel, which needs this on
       # (`requires: iframe_sandbox_allow_same_origin` in their plugin.yaml; owpp deploy warns
       # without it). shots_excalidraw.py turns it off and on again for its "without" shot.
       DEFAULT_INTERFACE_SETTINGS: '{"iframeSandboxAllowSameOrigin": true}'

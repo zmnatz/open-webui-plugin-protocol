@@ -238,7 +238,7 @@ The mock that the unit tests used then showed none of these:
 | the same, with a result that holds `"elements"`, `Updated`, `Replaced` or `Deleted` | the next call: upsert, replace, delete, then "All four drawing calls worked: ..." | `excalidraw`: each call follows the real result of the call before it. |
 | `show_excalidraw` offered, and its result in the request | "Here is the diagram: ..." | [`excalidraw`](../examples/excalidraw.md): the answer after the tool runs. |
 | `show_excalidraw` offered | a call to it, with a fixed drawing | `excalidraw`: "draw something" gives the same drawing every time. |
-| `visualize` offered, and the message `tool-offer-check-2d5c` | a call to it, with the title "Tool offer check" | [`inline_visualizer`](../examples/inline_visualizer.md): a deployed tool is offered to the model, which calls it. |
+| `live_echo` offered, and the message `tool-offer-check-2d5c` | a call to it, with the text "Tool offer check" | `live_tool`, a plugin in `tools/live/plugins/` that only this suite uses: a deployed tool is offered to the model, which calls it. |
 | `create_theme` offered, and its result in the request | "Here is Teal Lagoon: ..." | [`theme_designer_pro`](../examples/theme_designer_pro.md): the answer under the Launcher's card. |
 | `create_theme` offered | a call to it: Teal Lagoon, hue 195 | `theme_designer_pro`: the same theme card every time. |
 | all other requests for `screenshot-model` | "Hello! I am the screenshot model: ..." | all other chats |
