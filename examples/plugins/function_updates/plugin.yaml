@@ -3,7 +3,7 @@ include: [routes, origin]
 function:
   title: Function Checker
   author: zmnatz
-  version: 0.3.0
+  version: 0.3.1
   required_open_webui_version: 0.14.1
   license: MIT
   description: Open-WebUI Event function that checks the functions installed from a git repository for updates, and shows them on an admin page. It only reports by default; installing updates is behind the ALLOW_UPDATES valve, and an update runs code from the internet with admin rights, so read its README first.
