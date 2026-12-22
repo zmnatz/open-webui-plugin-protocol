@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- The test harness no longer fails a test's setup with `database is locked` now and then. It waits for Open-WebUI's own background tasks to finish with the database before it puts it back for the next test.
+
 ## 0.12.4 (2026-12-20)
 
 ### Fixes
