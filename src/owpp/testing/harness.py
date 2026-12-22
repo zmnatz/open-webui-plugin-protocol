@@ -270,14 +270,27 @@ class _Runtime:
         if pending:
             self.loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
 
+    async def _background_asleep(self, budget: float = 10.0) -> None:
+        """Wait until Open-WebUI's own tasks sleep between two polls. One in the middle of a
+        transaction (the scheduler reads the calendar) holds the database's lock, and cannot
+        release it while reset() writes: that blocks the loop the task runs on."""
+        end = self.loop.time() + budget
+        while self.loop.time() < end and any(
+            not t.done() and _awaiting(t) is not _SLEEPING for t in self._tasks
+        ):
+            await asyncio.sleep(0.001)
+
     def reset(self) -> None:
         """Put Open-WebUI back as it was just after its startup."""
         self.stop_tasks()
         from open_webui.internal.db import async_engine
 
+        self.loop.run_until_complete(self._background_asleep())
         # A cancelled task can leave a connection in the middle of a transaction.
         self.loop.run_until_complete(self._roll_back_held())
         self.loop.run_until_complete(async_engine.dispose())
+        # Again, as one may have woken since. The loop does not run while the tables are put back.
+        self.loop.run_until_complete(self._background_asleep())
         engine, tables = self._tables()
         with engine.begin() as conn:
             for table in reversed(tables):

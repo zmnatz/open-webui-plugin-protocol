@@ -484,3 +484,42 @@ def test_an_event_sink_a_plugin_added_is_gone_in_the_next_harness():
         assert owui is not None
     with Harness():
         assert EVENT_SINKS == before  # noqa: SIM300
+
+
+def test_a_reset_waits_for_open_webuis_own_tasks_to_leave_the_database():
+    """Open-WebUI's scheduler polls the database, and a reset that starts in the middle of its
+    transaction would wait for a lock that only the event loop, stopped meanwhile, can release."""
+    import asyncio
+    import time
+
+    from sqlalchemy import text
+
+    from owpp.testing.harness import runtime
+
+    with Harness():
+        rt = runtime()
+    from open_webui.internal.db import async_engine
+
+    async def started_poll():
+        writing = asyncio.Event()
+
+        async def poll():
+            async with async_engine.begin() as db:
+                await db.execute(text("DELETE FROM knowledge_file"))
+                writing.set()
+                await asyncio.to_thread(time.sleep, 0.2)
+            await asyncio.sleep(3600)
+
+        task = asyncio.create_task(poll())
+        await writing.wait()
+        return task
+
+    task = rt.loop.run_until_complete(started_poll())
+    rt._tasks.add(task)  # one of Open-WebUI's own, which a reset leaves running
+    rt._held.clear()  # opened during the startup, before the harness watched the connections
+    try:
+        rt.reset()
+        assert not task.done()
+    finally:
+        rt._tasks.discard(task)
+        rt.stop_tasks()

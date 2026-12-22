@@ -172,7 +172,7 @@ def plugin(owui, plugin_dir):
     return owui.load(plugin_dir, sources={"tool.py": TOOL, "SKILL.md": SKILL})
 ```
 
-For a [plugin taken whole from git](../plugin-format.md#a-whole-plugin-from-git), `owpp test --upstream` also runs the tests of the upstream plugin. Example: [`inline_visualizer`](../examples/inline_visualizer.md).
+For a [plugin taken whole from git](../plugin-format.md#a-whole-plugin-from-git), `owpp test --upstream` also runs the tests of the upstream plugin.
 
 ## Plugins that ask a model
 

@@ -226,15 +226,15 @@
     {
       "match": {
         "model": "screenshot-model",
-        "toolName": "visualize",
+        "toolName": "live_echo",
         "userMessage": "tool-offer-check-2d5c"
       },
       "response": {
         "toolCalls": [
           {
-            "name": "visualize",
+            "name": "live_echo",
             "arguments": {
-              "title": "Tool offer check"
+              "text": "Tool offer check"
             }
           }
         ]
