@@ -217,3 +217,50 @@ def test_function_updates_check_and_force_update_in_browser(admin, api):
     finally:
         api("DELETE", f"/api/v1/functions/id/{fid}/delete")
         api("POST", "/api/v1/functions/id/function_updates/valves/update", before)
+
+
+def test_a_sandboxed_artifact_page_reaches_the_plugins_script_in_the_app(user, api):
+    """theme_gallery: a click in the gallery's sandboxed page reaches assets/loader.js in
+    Open-WebUI's page, which asks the plugin's route for the theme as the signed-in user, and the
+    page shows the answer. This stack has no Theme Designer Pro, so that answer is an error. The
+    same message from another sandboxed page is ignored."""
+    path = "/api/v1/functions/id/theme_gallery/valves"
+    _, before = api("GET", path)
+    sample = {"SOURCE_URL": "http://git/themes", "SOURCE_REF": "v1"}
+    status, body = api("POST", f"{path}/update", {**(before or {}), **sample})
+    assert status == 200, body
+    try:
+        asked = []
+        user.on(
+            "response",
+            lambda r: asked.append(r.status) if "/theme-gallery/themes/harbor" in r.url else None,
+        )
+        user.goto(f"{url()}/library/artifacts")
+        user.get_by_text("Themes", exact=True).first.click()
+        # By title: while a theme is applied, the page also has the hidden designer's frame.
+        page = user.frame_locator('iframe[title="Themes"]').frame_locator("iframe")
+        harbor = page.get_by_role("button", name="Harbor")
+        harbor.wait_for(timeout=60_000)
+        # Two frames deep and sandboxed, like an artifact's page, but not this plugin's.
+        user.evaluate(
+            """() => new Promise((done) => {
+              addEventListener('message', (e) => e.data === 'sent' && done());
+              const frame = document.createElement('iframe');
+              frame.id = 'stranger';
+              frame.setAttribute('sandbox', 'allow-scripts');
+              const message = "{themeGallery:{id:1,action:'apply',theme:'harbor'}}";
+              frame.srcdoc = `<iframe sandbox="allow-scripts" srcdoc="<script>parent.parent.postMessage(${message},'*');parent.parent.postMessage('sent','*')</script>"></iframe>`;
+              document.body.append(frame);
+            })"""
+        )
+        user.wait_for_timeout(1000)
+        assert asked == []
+        user.evaluate("document.getElementById('stranger').remove()")
+        harbor.click()
+        page.locator("#status").filter(has_not_text="Applying").filter(
+            has_text=re.compile(".")
+        ).wait_for(timeout=60_000)
+        assert asked == [200]
+        assert page.locator(".card[aria-current]").count() == 0
+    finally:
+        api("POST", f"{path}/update", before or {})
