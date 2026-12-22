@@ -1,0 +1,190 @@
+{
+  "themes": [
+    {
+      "file": "harbor.json",
+      "name": "Harbor",
+      "description": "Cold blue water at dusk.",
+      "modes": {
+        "dark": {
+          "h": 235,
+          "c": 34,
+          "l": 18,
+          "hasFX": true
+        },
+        "light": {
+          "h": 235,
+          "c": 34,
+          "l": 20,
+          "hasFX": true
+        },
+        "oled": {
+          "h": 235,
+          "c": 34,
+          "l": 0,
+          "hasFX": true
+        },
+        "her": {
+          "h": 235,
+          "c": 34,
+          "l": 20,
+          "hasFX": true
+        }
+      }
+    },
+    {
+      "file": "moss.json",
+      "name": "Moss",
+      "description": "Quiet greens.",
+      "modes": {
+        "dark": {
+          "h": 145,
+          "c": 30,
+          "l": 18,
+          "hasFX": false
+        },
+        "light": {
+          "h": 145,
+          "c": 30,
+          "l": 20,
+          "hasFX": false
+        },
+        "oled": {
+          "h": 145,
+          "c": 30,
+          "l": 0,
+          "hasFX": false
+        },
+        "her": {
+          "h": 145,
+          "c": 30,
+          "l": 20,
+          "hasFX": false
+        }
+      }
+    },
+    {
+      "file": "clay.json",
+      "name": "Clay",
+      "description": "Warm terracotta.",
+      "modes": {
+        "dark": {
+          "h": 40,
+          "c": 32,
+          "l": 18,
+          "hasFX": false
+        },
+        "light": {
+          "h": 40,
+          "c": 32,
+          "l": 20,
+          "hasFX": false
+        },
+        "oled": {
+          "h": 40,
+          "c": 32,
+          "l": 0,
+          "hasFX": false
+        },
+        "her": {
+          "h": 40,
+          "c": 32,
+          "l": 20,
+          "hasFX": false
+        }
+      }
+    },
+    {
+      "file": "plum.json",
+      "name": "Plum",
+      "description": "Deep violet.",
+      "modes": {
+        "dark": {
+          "h": 310,
+          "c": 38,
+          "l": 18,
+          "hasFX": true
+        },
+        "light": {
+          "h": 310,
+          "c": 38,
+          "l": 20,
+          "hasFX": true
+        },
+        "oled": {
+          "h": 310,
+          "c": 38,
+          "l": 0,
+          "hasFX": true
+        },
+        "her": {
+          "h": 310,
+          "c": 38,
+          "l": 20,
+          "hasFX": true
+        }
+      }
+    },
+    {
+      "file": "slate.json",
+      "name": "Slate",
+      "description": "Nearly gray.",
+      "modes": {
+        "dark": {
+          "h": 250,
+          "c": 6,
+          "l": 18,
+          "hasFX": false
+        },
+        "light": {
+          "h": 250,
+          "c": 6,
+          "l": 20,
+          "hasFX": false
+        },
+        "oled": {
+          "h": 250,
+          "c": 6,
+          "l": 0,
+          "hasFX": false
+        },
+        "her": {
+          "h": 250,
+          "c": 6,
+          "l": 20,
+          "hasFX": false
+        }
+      }
+    },
+    {
+      "file": "lagoon.json",
+      "name": "Lagoon",
+      "description": "Bright teal shallows.",
+      "modes": {
+        "dark": {
+          "h": 190,
+          "c": 40,
+          "l": 18,
+          "hasFX": true
+        },
+        "light": {
+          "h": 190,
+          "c": 40,
+          "l": 20,
+          "hasFX": true
+        },
+        "oled": {
+          "h": 190,
+          "c": 40,
+          "l": 0,
+          "hasFX": true
+        },
+        "her": {
+          "h": 190,
+          "c": 40,
+          "l": 20,
+          "hasFX": true
+        }
+      }
+    }
+  ]
+}

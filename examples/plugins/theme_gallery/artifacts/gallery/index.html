@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Themes</title>
+<style>
+  body { margin: 0 auto; max-width: 70rem; padding: 0 1.25rem 2rem; }
+  header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: .75rem; padding: 1rem 0 .75rem; background: var(--owui-background); }
+  h1 { margin: 0; }
+  #search { flex: 1; }
+  #status { color: var(--owui-muted); }
+  #gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1.25rem 1rem; }
+  .card { min-width: 0; padding: 0; text-align: start; }
+  .card .preview { width: 100%; aspect-ratio: 16 / 10; border-radius: .75rem; margin-bottom: .375rem; }
+  .card:focus-visible { outline: 0; }
+  .card:focus-visible .preview, .card[aria-current] .preview { outline: 2px solid var(--owui-accent); outline-offset: 2px; }
+  .card[aria-busy] .preview { opacity: .5; }
+  .preview { position: relative; display: block; overflow: hidden; background: var(--page); }
+  .preview.animated { background: radial-gradient(circle at 85% 80%, color-mix(in oklab, var(--accent) 55%, transparent), transparent 55%), radial-gradient(circle at 40% 0, color-mix(in oklab, var(--accent2) 35%, transparent), transparent 50%), var(--page); }
+  .preview i { position: absolute; border-radius: 99px; background: var(--line); }
+  .preview .side { inset: 0 auto 0 0; width: 20%; border-radius: 0; background: var(--side); }
+  .preview .bubble { top: 14%; right: 8%; width: 30%; height: 12%; background: var(--accent); }
+  .preview .text { top: 36%; left: 28%; width: 52%; height: 5%; }
+  .preview .text + .text { top: 47%; width: 38%; }
+  .preview .input { bottom: 12%; left: 28%; right: 8%; height: 15%; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Themes</h1>
+  <input id="search" type="search" placeholder="Search" aria-label="Search themes">
+  <span id="status" role="status"></span>
+  <button id="undo" type="button" hidden>Undo</button>
+</header>
+<div id="gallery"></div>
+<script src="gallery.js"></script>
+<script>
+  const search = document.getElementById('search');
+  const filter = () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    gallery.filter((theme) => {
+      const text = `${theme.name} ${theme.description} ${theme.animated ? 'animated' : 'still'}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+  };
+  search.addEventListener('input', filter);
+  addEventListener('gallery:shown', filter);
+</script>
+</body>
+</html>
