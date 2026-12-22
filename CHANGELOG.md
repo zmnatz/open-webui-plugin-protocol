@@ -5,6 +5,7 @@
 ### New Features
 
 - A new `files` library reads a file from the container's disk at run time, such as a mounted config file for a sync or a job: `await plugin_load_file(path)` parses JSON and YAML, and raises on a missing or invalid file before the caller writes ([libraries](docs/libraries.md#files)).
+- Stale Data Artifact example 0.1.0: a plugin with no code of its own that installs one artifact ([Stale Data Artifact](examples/plugins/stale_data_artifact/README.md)).
 
 ### Fixes
 
