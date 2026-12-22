@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- The Inline Visualizer example is removed, because Open-WebUI now has this feature built in. An instance that deploys it from this repository's `examples/plugins/` removes the function, its tool and its skill at the next full deploy.
+
 ## 0.12.4 (2026-12-20)
 
 ### Fixes

@@ -35,8 +35,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 `examples/plugins/page_banners/` is a variant of [Better Banners](https://github.com/Classic298/open-webui-plugins/tree/main/better-banners) by Classic298, under the same licence and copyright notice as above: `assets/loader.js`, `assets/custom.css` and `function.py` are derived from it, with the changes listed in that plugin's README.
 
-Plugins referenced by `source:` in the examples (such as `inline_visualizer`) are fetched from their own repositories at deploy time, under their own licences, and are not redistributed here.
-
 `examples/plugins/clear_thinking_tags/function.py` is adapted from [Clear thinking tags](https://github.com/Haervwe/open-webui-tools/blob/main/filters/clean_thinking_tags_filter.py) 0.2.1 by Haervwe, from [open-webui-tools](https://github.com/Haervwe/open-webui-tools), with the same behaviour (the changes are listed at the top of the file), under its MIT licence:
 
 ```

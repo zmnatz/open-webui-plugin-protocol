@@ -173,7 +173,7 @@ skills:
 
 The README gives the origin of the code, the pinned commit and how to upgrade it ([upgrade a plugin](commands/pull.md#upgrade-a-plugin)).
 
-The tests read the pinned files. For where owpp keeps them, see [the `.owpp/` folder](bundling.md#the-owpp-folder). The test file tells how to load the plugin with [stand-ins](testing/kinds.md#code-from-git): `owui.load(plugin_dir, sources={...})`. [`inline_visualizer`](../examples/plugins/inline_visualizer) does this.
+The tests read the pinned files. For where owpp keeps them, see [the `.owpp/` folder](bundling.md#the-owpp-folder). The test file tells how to load the plugin with [stand-ins](testing/kinds.md#code-from-git): `owui.load(plugin_dir, sources={...})`.
 
 ## What it writes, in every case
 
