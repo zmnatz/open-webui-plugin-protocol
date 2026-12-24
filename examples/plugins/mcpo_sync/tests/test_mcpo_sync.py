@@ -594,6 +594,150 @@ def test_an_admins_grants_stay_and_an_entry_without_grants_gets_the_default(owui
     assert got == {"mcpo-time": group, "mcpo-other": [], "mcpo-old": PUBLIC, "mcpo-new": PUBLIC}
 
 
+GROUP = [{"principal_type": "group", "principal_id": "g1", "permission": "read"}]
+
+
+def saved_grants(owui):
+    return {id_: c["config"]["access_grants"] for id_, c in synced(owui).items()}
+
+
+@pytest.mark.parametrize("declared", [[], GROUP], ids=["admin-only", "group"])
+def test_a_servers_own_grants_replace_the_saved_ones_on_every_sync(
+    owui, copy, mcpo, caplog, declared
+):
+    """A server's own access_grants: in config.yaml replaces its saved grants on every sync: an
+    empty list makes a public server admin-only, and a group limits it to that group. The log names
+    the server, and only when its grants change.
+
+    By hand: sync, so that `other` is public. Declare `access_grants: []` for `other` in config.yaml,
+    deploy and sync. `other` is admin-only in Connectors, and the log names it. Make it public in
+    Connectors and sync: it is admin-only again. Do the same with a group's grant.
+    """
+    (copy / "config.yaml").write_text("")
+    owui.load(copy)
+    configure(owui, mcpo)
+    assert saved_grants(owui)["mcpo-other"] == PUBLIC
+
+    (copy / "config.yaml").write_text(
+        json.dumps({"servers": {"other": {"access_grants": declared}}})
+    )
+    instance = owui.load(copy).instance
+    for _ in range(2):  # the second time, over a change made in Connectors
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            configure(owui, mcpo)
+        assert saved_grants(owui) == {
+            "mcpo-other": declared,
+            "mcpo-time": PUBLIC,
+            "mcpo-filesystem": PUBLIC,
+        }
+        assert "changed the saved access grants of other" in caplog.text
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            owui.run(instance.sync())
+        assert "changed the saved access grants" not in caplog.text  # nothing changed
+        changed = owui.config["tool_server.connections"]
+        for c in changed:
+            if c["info"]["id"] == "mcpo-other":
+                c["config"]["access_grants"] = PUBLIC
+        owui.config["tool_server.connections"] = changed
+
+
+def test_the_defaults_for_all_servers_do_not_replace_saved_grants(owui, copy, mcpo):
+    """The top-level access_grants: and the PUBLIC_READ valve are for new servers. A server with no
+    access_grants: of its own keeps its saved grants when they change.
+
+    By hand: sync, so that every server is public. Put a top-level `access_grants: []` in
+    config.yaml, deploy, turn PUBLIC_READ off and sync. Every server is still public.
+    """
+    (copy / "config.yaml").write_text("servers:\n  time: {name: Clock}\n")
+    owui.load(copy)
+    configure(owui, mcpo)
+    before = saved_grants(owui)
+    assert before["mcpo-time"] == PUBLIC
+
+    (copy / "config.yaml").write_text("access_grants: []\nservers:\n  time: {name: Clock}\n")
+    owui.load(copy)
+    configure(owui, mcpo, PUBLIC_READ=False)
+    assert saved_grants(owui) == before
+
+
+def test_deny_public_servers_takes_the_public_grant_off_a_synced_server(owui, plugin, mcpo, caplog):
+    """DENY_PUBLIC_SERVERS also applies to servers that are already synced. Each sync removes the
+    public grant of a server that it matches, and keeps its other grants, such as a group's. The
+    log names the server.
+
+    By hand: sync, so that every server is public. In Connectors, add a group to `time`. Set
+    DENY_PUBLIC_SERVERS to `time|other` and save. `other` is admin-only, `time` is limited to the
+    group, and `filesystem` is still public. Make `other` public in Connectors and sync: it is
+    admin-only again.
+    """
+    configure(owui, mcpo)
+    want = {"mcpo-other": [], "mcpo-time": GROUP, "mcpo-filesystem": PUBLIC}
+    for _ in range(2):  # the second time, over a change made in Connectors
+        saved = owui.config["tool_server.connections"]
+        for c in saved:
+            extra = GROUP if c["info"]["id"] == "mcpo-time" else []
+            c["config"]["access_grants"] = PUBLIC + extra
+        owui.config["tool_server.connections"] = saved
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            configure(owui, mcpo, DENY_PUBLIC_SERVERS="time|other")
+        assert saved_grants(owui) == want
+        line = next(m for m in caplog.messages if "changed the saved access grants" in m)
+        assert "time" in line and "other" in line and "filesystem" not in line
+
+
+def test_config_grants_win_over_deny_public_servers_on_a_synced_server(owui, copy, mcpo):
+    """access_grants: in config.yaml, a server's own or the top-level one, replaces the valves, so
+    DENY_PUBLIC_SERVERS does not remove a public grant then.
+
+    By hand: put a public grant for `other` in config.yaml, deploy, set DENY_PUBLIC_SERVERS to
+    `other` and sync twice. `other` is public both times.
+    """
+    for config in ({"servers": {"other": {"access_grants": PUBLIC}}}, {"access_grants": PUBLIC}):
+        (copy / "config.yaml").write_text(json.dumps(config))
+        owui.load(copy)
+        for _ in range(2):
+            configure(owui, mcpo, DENY_PUBLIC_SERVERS="other")
+            assert saved_grants(owui)["mcpo-other"] == PUBLIC
+
+
+def test_grants_without_persistent_config_come_back_after_a_restart(owui, copy, mcpo, monkeypatch):
+    """With ENABLE_PERSISTENT_CONFIG=false a restart forgets the connections, and the grants set in
+    Connectors. The sync writes them again: a server that DENY_PUBLIC_SERVERS matches is admin-only,
+    and a server with its own access_grants: in config.yaml has those.
+
+    By hand: set ENABLE_PERSISTENT_CONFIG=false, declare a group for `time` in config.yaml, deploy,
+    and set DENY_PUBLIC_SERVERS to `other`. Add a group to `other` in Connectors. Restart. `time` is
+    limited to its group, and `other` is admin-only: its group is gone.
+    """
+    from open_webui.models.config import Config
+
+    monkeypatch.setattr(Config, "PERSISTENT_ENABLED", False)
+    monkeypatch.setattr(Config, "DEFAULTS", {**Config.DEFAULTS, "tool_server.connections": []})
+
+    def grants_now():
+        saved = Config.DEFAULTS["tool_server.connections"]
+        return {c["info"]["id"]: c["config"]["access_grants"] for c in saved}
+
+    (copy / "config.yaml").write_text(json.dumps({"servers": {"time": {"access_grants": GROUP}}}))
+    owui.load(copy)
+    configure(owui, mcpo, DENY_PUBLIC_SERVERS="other")
+    want = {"mcpo-time": GROUP, "mcpo-other": [], "mcpo-filesystem": PUBLIC}
+    assert grants_now() == want
+
+    for c in Config.DEFAULTS["tool_server.connections"]:
+        if c["info"]["id"] == "mcpo-other":
+            c["config"]["access_grants"] = GROUP
+    owui.startup()
+    assert grants_now() == {**want, "mcpo-other": GROUP}  # kept while the process runs
+
+    Config.DEFAULTS["tool_server.connections"] = []  # what a restart leaves
+    owui.startup()
+    assert grants_now() == want
+
+
 def test_it_prunes_only_what_it_wrote(owui, plugin):
     """When it writes the synced servers, it removes only its own (managed_by: mcpo_sync) that mcpo
     no longer has, replaces its current ones, and keeps hand-made ones and other functions'

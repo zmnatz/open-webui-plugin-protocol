@@ -1,5 +1,10 @@
 # mcpo Sync changelog
 
+## 0.5.2 (2026-12-24)
+
+- **`DENY_PUBLIC_SERVERS` applies to servers that are already synced.** Before, it applied only when a server was new. Now each sync removes the public grant of a server that it matches, and keeps the grants of groups and users ([who may use a server](README.md#who-may-use-a-server)).
+- **A server's own `access_grants` in `config.yaml` apply on every sync.** Before, a server that was already public stayed public after you declared it admin-only (`access_grants: []`) or limited it to a group. If you changed the grants of such a server in Connectors, the next sync replaces them.
+
 ## 0.5.1 (2026-12-22)
 
 - A sync whose first run fails now starts its schedule, so it tries again at the next interval.

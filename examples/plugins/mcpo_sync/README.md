@@ -4,7 +4,7 @@ An **event** function that writes the servers an [mcpo](https://github.com/open-
 
 It shows the scheduled-sync pattern: `class Event(PluginScheduledSync)` from the `jobs` library (the `jobs:` section of `plugin.yaml`) runs `sync()` at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 60, on one worker; 0 turns the repeat off). It only touches tool-server entries it created (marked `managed_by` with this function's own id) and removes stale ones when `PRUNE_MANAGED` is on. An mcpo that lists no servers, as it can while it reloads, is asked again after `EMPTY_RETRY_SECONDS` (default 30). If it still lists none, nothing changes: to remove every synced server, delete them in the admin UI.
 
-Per-server overrides ship in `config.yaml`, read with `plugin_config()` (the `config` library, added automatically by the file): a display `name`, a `description`, or `enable: false` for each server, and a global `enable`. `access_grants` sets who may use the servers, for all of them or for one, and beats the valves below, for a server that is new. They are structured data, so they are a file rather than valves; change them and redeploy.
+Per-server overrides ship in `config.yaml`, read with `plugin_config()` (the `config` library, added automatically by the file): a display `name`, a `description`, or `enable: false` for each server, and a global `enable`. `access_grants` sets [who may use the servers](#who-may-use-a-server), for all of them or for one. They are structured data, so they are a file rather than valves; change them and redeploy.
 
 Two settings can come from the Open-WebUI container's environment, written as templates in the files: `MCPO_SYNC_MINUTES` (the interval valve's default, `jobs:` in `plugin.yaml`, default 60) and `MCPO_SERVERS_ENABLED` (`enable:` in `config.yaml`, default `true`). They are read when the plugin loads inside the container, never when it is deployed. `owpp check mcpo_sync` lists them.
 
@@ -12,12 +12,39 @@ Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses
 
 **Names.** The tool list shows each server as `<server> (mcpo)`. `NAME_SUFFIX` sets the text after the name, and an empty value adds none. A `name` in `config.yaml` is used as it is. A change applies to all synced servers at the next sync.
 
-**Who may use a server.** Open-WebUI 0.14.0 keeps a connection with no grants admin-only. With `PUBLIC_READ` on (the default), each synced server gets a public read grant, so users who are not admins can use it. Two valves narrow this, as `ALLOW_MODELS` and `DENY_MODELS` do in [LiteLLM Model Sync](../litellm_model_sync/README.md#allow-and-deny-lists):
+### Who may use a server
 
-- `DENY_PUBLIC_SERVERS` keeps each server that it matches admin-only.
+Open-WebUI 0.14.0 keeps a connection with no grants admin-only. With `PUBLIC_READ` on (the default), each synced server gets a public read grant, so users who are not admins can use it. Two valves narrow this, as `ALLOW_MODELS` and `DENY_MODELS` do in [LiteLLM Model Sync](../litellm_model_sync/README.md#allow-and-deny-lists):
+
+- `DENY_PUBLIC_SERVERS` lists the servers that are never public. A server that it matches is admin-only, unless you give it to a group or a user in Connectors.
 - `ALLOW_PUBLIC_SERVERS` keeps each server that it does not match admin-only. An empty value matches all.
 
-Each valve is one regular expression, searched for anywhere in the mcpo server name, ignoring case, such as `filesystem|^test-`. An `access_grants` entry in `config.yaml` replaces the valves for that server or for all. The grants apply when a server is first synced. After that, the sync keeps the grants that an admin set in Connectors, even an empty list.
+Each valve is one regular expression, searched for anywhere in the mcpo server name, ignoring case, such as `filesystem|^test-`.
+
+To make a server admin-only, add its name to `DENY_PUBLIC_SERVERS`. To limit it to a group, also add the group to its connection in Connectors.
+
+With `ENABLE_PERSISTENT_CONFIG=false`, Open-WebUI forgets a group that you set in Connectors when it restarts. Then declare the grants in `config.yaml`, which also works with persistent config:
+
+```yaml
+servers:
+  filesystem:
+    access_grants: []   # admin-only
+  fetch:
+    access_grants:      # only the members of this group, and admins
+      - {principal_type: group, principal_id: <group id>, permission: read}
+```
+
+Where the grants are set decides when the sync applies them:
+
+- **A server's own `access_grants`** apply on every sync. They replace the saved grants, so a change in Connectors lasts until the next sync.
+- **`DENY_PUBLIC_SERVERS`** applies on every sync. It removes the public grant, and keeps the grants of groups and users.
+- **The top-level `access_grants`, `PUBLIC_READ` and `ALLOW_PUBLIC_SERVERS`** apply only when a server is new. After that, the sync keeps the saved grants, even an empty list.
+
+Both kinds of `access_grants` replace the valves, also `DENY_PUBLIC_SERVERS`. The log names each server whose saved grants the sync changed.
+
+If you remove a server from `DENY_PUBLIC_SERVERS`, or remove its own `access_grants`, its saved grants stay. Change them in Connectors.
+
+### Headers and other settings
 
 **Headers for each user.** `HEADERS` is a JSON object of headers that the sync puts on every synced server. Open-WebUI fills in its templates each time a user calls a tool:
 
@@ -34,7 +61,7 @@ A header that an admin adds in Connectors stays at each sync. A header that the 
 
 - A new or removed server reaches all replicas within one sync interval.
 - If you enable the function after startup, restart the other replicas.
-- Set grants with the valves or `config.yaml`. A grant set in Connectors stays on one replica, until it restarts.
+- Set grants with the valves or `config.yaml`, and a group only with `config.yaml`. A grant set in Connectors stays on one replica, until it restarts.
 
 **Moving from another sync.** Entries an earlier sync wrote carry its marker, not this function's id, so they are never pruned (only one whose id collides with a synced server is replaced). Name that marker in `plugin.yaml` and deploy, and they are treated as this function's own from the next sync on:
 
