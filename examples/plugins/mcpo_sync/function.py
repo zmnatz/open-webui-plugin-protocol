@@ -77,9 +77,10 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         DENY_PUBLIC_SERVERS: str = Field(
             default="",
             description=(
-                "Regular expression for server names to keep admin-only, such as "
+                "Regular expression for server names that are never public, such as "
                 "filesystem|^test-. It is searched for anywhere in the name, ignoring case. "
-                "Empty keeps none."
+                "Every sync removes their public grant. A server with no other grant is "
+                "admin-only. Empty matches none."
             ),
         )
         HEADERS: str = Field(
@@ -175,8 +176,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         deny = self._names(self.valves.EXCLUDE_SERVERS)
 
         config = plugin_config()
-        servers = config.get("servers")
-        servers = servers if isinstance(servers, dict) else {}
+        servers = self._servers()
 
         suffix = self.valves.NAME_SUFFIX.strip()
         headers = self._headers()
@@ -187,8 +187,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 continue
             if route in deny:
                 continue
-            override = servers.get(route)
-            override = override if isinstance(override, dict) else {}
+            override = servers.get(route, {})
             grants = override.get("access_grants", config.get("access_grants"))
             if not isinstance(grants, list):
                 grants = PUBLIC_READ if self._is_public(route) else []
@@ -219,6 +218,18 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             )
         return connections
 
+    @staticmethod
+    def _servers() -> dict[str, dict]:
+        """config.yaml's overrides by mcpo server name, without the malformed ones."""
+        servers = plugin_config().get("servers")
+        if not isinstance(servers, dict):
+            return {}
+        return {
+            name: override
+            for name, override in servers.items()
+            if isinstance(name, str) and isinstance(override, dict)
+        }
+
     def _headers(self) -> dict[str, str]:
         """The HEADERS valve as a dict. Raises ValueError if it is not a JSON object of text."""
         raw = self.valves.HEADERS.strip()
@@ -241,9 +252,22 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             return False
         if v.ALLOW_PUBLIC_SERVERS and not re.search(v.ALLOW_PUBLIC_SERVERS, route, re.IGNORECASE):
             return False
-        return not (
-            v.DENY_PUBLIC_SERVERS and re.search(v.DENY_PUBLIC_SERVERS, route, re.IGNORECASE)
-        )
+        return not self._is_denied(route)
+
+    def _is_denied(self, route: str) -> bool:
+        """Whether DENY_PUBLIC_SERVERS matches this server."""
+        deny = self.valves.DENY_PUBLIC_SERVERS
+        return bool(deny and re.search(deny, route, re.IGNORECASE))
+
+    def _keep_grants(self, route: str, saved: list, built: list) -> list:
+        """The grants for a server that has saved ones: config.yaml's own for the server, or the
+        saved ones, without the public grant if DENY_PUBLIC_SERVERS matches."""
+        if isinstance(self._servers().get(route, {}).get("access_grants"), list):
+            return built
+        # A top-level access_grants replaces the valves.
+        if isinstance(plugin_config().get("access_grants"), list) or not self._is_denied(route):
+            return saved
+        return [g for g in saved if not (isinstance(g, dict) and g.get("principal_id") == "*")]
 
     @staticmethod
     def _names(value: str) -> set[str]:
@@ -279,9 +303,9 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             if (connection.get("info") or {}).get("id") in decision.keep
         ]
         written_ids = set(decision.add) | set(decision.replace)
-        # An admin's grants stay as they are, even an empty list (admin-only). Only an entry
+        # Saved grants stay, even an empty list (admin-only), except as _keep_grants says. An entry
         # without the key, such as one an earlier version wrote, gets the grants computed here.
-        admin_grants = {
+        saved_grants = {
             (connection.get("info") or {}).get("id"): connection["config"]["access_grants"]
             for connection in existing
             if isinstance(connection.get("config"), dict)
@@ -297,17 +321,30 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 synced = set(synced) if isinstance(synced, list) else set()
                 hand_headers[info.get("id")] = {k: v for k, v in headers.items() if k not in synced}
         written = []
+        changed = []
         for connection in connections:
             id_ = connection["info"]["id"]
             if id_ in written_ids:
-                if id_ in admin_grants:
-                    connection.setdefault("config", {})["access_grants"] = admin_grants[id_]
+                if id_ in saved_grants:
+                    config = connection.setdefault("config", {})
+                    route = id_.removeprefix("mcpo-")
+                    saved = saved_grants[id_]
+                    grants = self._keep_grants(route, saved, config.get("access_grants", []))
+                    config["access_grants"] = grants
+                    if grants != saved:
+                        changed.append(route)
                 headers = {**hand_headers.get(id_, {}), **(connection.get("headers") or {})}
                 if headers:
                     connection["headers"] = headers
                 written.append(connection)
         await Config.upsert({"tool_server.connections": kept + written})
         await self.refresh_tool_list()
+        if changed:
+            log.info(
+                "mcpo Sync: changed the saved access grants of %s "
+                "(from config.yaml or DENY_PUBLIC_SERVERS)",
+                ", ".join(changed),
+            )
         log.info("mcpo Sync: %d server(s) synced", len(written))
 
     async def refresh_tool_list(self):
