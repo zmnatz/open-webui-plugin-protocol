@@ -167,6 +167,49 @@ If the merge-back cannot merge (usually a conflict in `CHANGELOG.md`, when `deve
 
 In step 1, the workflow creates the branch from `main`, adds an empty dated changelog section, and opens a draft pull request. The steps after the merge are those of a release.
 
+### Release an example
+
+An example plugin has its own version, and you can release it without a release of owpp. First, choose how the change ships:
+
+| The change | How it ships |
+| --- | --- |
+| A fix or a feature in an existing example only | On its own, with the steps below |
+| An example that needs a change in `src/owpp/` | With the next release of owpp. Do not change its `version` before that. |
+| A new example | With the next release of owpp, at `0.1.0` |
+| Docs or tests of an example only | No release. Do not change its `version`. |
+
+Then choose the new version:
+
+- **Patch** (`0.5.1` to `0.5.2`): a setting that did not work as its docs say now works.
+- **Minor** (`0.5.1` to `0.6.0`): a new valve, key or behaviour, or a change that users must act on.
+
+Do this in the pull request that changes the plugin:
+
+1. Set the new `version` in the plugin's `plugin.yaml`.
+2. Add a `## <version> (<date>)` section to the plugin's own `CHANGELOG.md`, not to the root one. If a user can lose a setting, say so.
+3. Read the notes as the release will show them: `python3 tools/example_release.py notes <id>`.
+4. Make sure that only the examples to release are listed: `python3 tools/example_release.py changed origin/develop`.
+
+    **Caution: the merge publishes the release.** Each example whose `version` changed gets one.
+
+5. Merge the pull request into `develop`.
+6. Make sure that the **example-release** run is green, and that the release is on the repository's **Releases** page.
+
+`.github/workflows/example-release.yml` tests the plugin with the owpp that is on PyPI. Then it makes the tag `examples/<id>/v<version>` and a GitHub release, with the changelog section and the built function. Let the workflow make the tag: a tag that starts with `v` publishes owpp.
+
+If the run fails, it tags nothing:
+
+- **The plugin's tests or check fail:** it needs owpp code that is not on PyPI. Release owpp, then run **Actions > example-release > Run workflow** with the plugin's id.
+- **There is no dated section, or the tag exists:** correct the changelog or the version in a new pull request. If that does not change `version`, run the workflow by hand after the merge.
+
+To use the release in another repository:
+
+1. Set `tag: examples/<id>/v<version>` in the plugin's [`source:`](plugin-format.md#what-owpp-pull-follows).
+2. Run [`owpp pull <id>`](commands/pull.md).
+3. Deploy.
+
+The docs site shows the change after the next release of owpp.
+
 ## This site
 
 [Zensical](https://zensical.org/) builds the site, as `zensical.toml` configures it. The pages are the Markdown files in `docs/`, except `docs/agents/`.

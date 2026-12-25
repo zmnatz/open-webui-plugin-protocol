@@ -18,7 +18,8 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 - **`documentation` label:** review the docs the change touches, and the pages around them, for redundancy (a page other than a fact's home page says what it does: apply the home page rule in [Writing docs](#writing-docs)) and stale information (anything that no longer matches the code). Do it without being asked. Write the changed prose in the style below.
 - **owpp's unit tests never read `examples/`.** They write a small plugin, or use `sketch()` in `tests/conftest.py`. Checks over every example go in `tests/integration/` ([what a change includes](docs/contributing.md#what-a-change-includes)).
 - **Branches:** start from `develop` and open the pull request into `develop`, not `main`. Releases and hotfixes follow `docs/contributing.md#branches`.
-- **Versioning:** only version things during a release (`docs/contributing.md#releasing`). On feature and fix branches, leave `src/owpp/__init__.py`, `CHANGELOG.md`'s `## Unreleased` heading, and any unreleased plugin's `version:` alone (a new example starts at `0.1.0` and stays `0.1.0` until a release ships it).
+- **Releasing an example:** a fix or feature that changes only an existing example ships in its own pull request, without an owpp release. Bump and changelog it as `docs/contributing.md#release-an-example` says.
+- **Versioning:** version everything else only during a release (`docs/contributing.md#releasing`). On those feature and fix branches, leave `src/owpp/__init__.py`, `CHANGELOG.md`'s `## Unreleased` heading, and any unreleased plugin's `version:` alone (a new example starts at `0.1.0` and stays `0.1.0` until a release ships it).
 - **Commit messages** start with a conventional-commit type chosen from the issue's labels. The mapping is in `docs/agents/triage-labels.md`.
 
 ## Writing docs
