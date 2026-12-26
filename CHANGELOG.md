@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+**Prompts and workspace models.** A plugin can now install every kind of workspace item, except knowledge bases, which it can refer to. The protocol stays at 0.10, so there is nothing to migrate ([upgrading](docs/upgrading.md#012-013)).
+
+### New Features
+
+- **Workspace models.** `models:` in `plugin.yaml`, with each model's system prompt in `models/<id>.md`. A plugin does not name a base model, because each instance has other models. It says what it prefers and needs, and the runtime picks one there. An admin can choose another with a valve that lists the instance's models, or in the model editor. A base once picked stays ([models](docs/plugin-format.md#models)).
+- **A model can use other plugins.** `uses:` names plugins, and the model gets their tools, skills, filters and actions. The references follow the other plugin when it comes, goes or changes, in any order of installation. A model can wait for a plugin that is `required` ([uses](docs/plugin-format.md#uses)).
+- **A model can use knowledge bases by ID**, from `plugin.yaml`, a valve or an environment variable, which can be the one that [oikb](https://github.com/open-webui/oikb)'s config uses ([knowledge](docs/plugin-format.md#knowledge)).
+- **Prompts.** Each `prompts/<command>.md` is installed as a prompt ([prompts](docs/plugin-format.md#prompts-the-prompts-folder)).
+- `owpp check` gives a note when a public model uses a tool or skill that is not public. `owpp deploy` warns when a model requires a plugin that the instance does not have.
+- `owpp import` brings a function's prompts and models back as files.
+
+### Changes
+
+- A plugin's `prompts/*.md` files are now installed, and a `models/*.md` file without an entry in `models:` is an error. owpp ignored both folders before.
+
 ## 0.12.7 (2026-12-26)
 
 ### Fixes

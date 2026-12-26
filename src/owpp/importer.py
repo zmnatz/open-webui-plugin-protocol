@@ -39,6 +39,7 @@ from .imports import add_lib_imports
 from .libraries import BY_NAME, LIBRARIES, VENDORED
 from .manifest import Value, files_of, read_text
 from .meta import FunctionMeta
+from .models import model_settings, prompt_text
 from .openwebui import field_of
 from .sources import GIT_URL, SHA40, Sources
 from .unbundle import Unbundled, unbundle
@@ -194,6 +195,19 @@ def _taken_out(
     if artifacts:
         entries.append(Section("artifacts", artifacts))
         notes.append(f"artifacts that came with it: {', '.join(a['id'] for a in own.artifacts)}")
+    files |= {f"prompts/{p['id']}.md": prompt_text(p) for p in own.prompts}
+    if own.prompts:
+        notes.append(f"prompts that came with it: {', '.join(p['id'] for p in own.prompts)}")
+    if own.models:
+        entries.append(
+            Section("models", [Key(m["id"], flow(model_settings(m))) for m in own.models])
+        )
+        files |= {
+            f"models/{m['id']}.md": m["params"]["system"]
+            for m in own.models
+            if m["params"].get("system")
+        }
+        notes.append(f"models that came with it: {', '.join(m['id'] for m in own.models)}")
     return entries, files, notes
 
 

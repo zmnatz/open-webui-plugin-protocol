@@ -24,6 +24,14 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
 
+## 0.12 -> 0.13
+
+- **Nothing to migrate.** The protocol does not change.
+- **New `prompts/` folder and `models:` key.** A plugin can install prompts and workspace models. The runtime picks each model's base model on the instance ([prompts](plugin-format.md#prompts-the-prompts-folder), [models](plugin-format.md#models)).
+- **`owpp check` refuses a folder that it ignored before in one case.** If your plugin has a `models/` folder with `.md` files, each file needs an entry in `models:`. If your plugin has a `prompts/` folder with `.md` files, owpp now installs them as prompts. Rename the folder if you use it for something else.
+- **Deploy all plugins once.** A model finds a plugin that an older owpp built only every 5 minutes. After a deploy with 0.13, it finds the plugin at once.
+- **Each tool gets a new version in its history**, because the runtime in it changed.
+
 ## 0.11 -> 0.12
 
 - **Nothing to migrate.** The protocol does not change.

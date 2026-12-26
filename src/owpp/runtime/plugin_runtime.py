@@ -1,8 +1,8 @@
 # =============================================================== plugin runtime
 # Appended to a plugin's function by the bundler (src/owpp/bundle.py) when the
-# plugin also declares a tool, skills or artifacts (docs/runtime.md). The function is the
-# parent: while it is enabled this installs (and keeps current) the plugin's tool, skills
-# and artifacts, and when it is disabled or deleted it removes them again. Edit this
+# plugin also declares a tool, skills, artifacts, prompts or models (docs/runtime.md). The
+# function is the parent: while it is enabled this installs (and keeps current) what the plugin
+# declares, and when it is disabled or deleted it removes it again. Edit this
 # file in src/owpp/runtime/, not in a deployed copy.
 import asyncio as _asyncio
 import hashlib as _hashlib
@@ -25,16 +25,27 @@ except ImportError:
 
 _plog = _logging.getLogger(__name__ + ".plugin") if _logging else None
 # {"tools": [{id, name, access, self, valves, content, stub?}], "skills": [{id, name, description, access, files: [{path, content, encoding?}]}],
-#  "artifacts": [{id, title, access, files: [{path, content, encoding?}]}]}
+#  "artifacts": [{id, title, access, files: [{path, content, encoding?}]}],
+#  "prompts": [{id, name, tags, access, content}],
+#  "models": [{id, name, access, params, meta, capabilities, tags, base: {prefer, needs, required},
+#              uses: [{plugin, required, tools?, skills?, function?}], knowledge: [id | {env, default}]}]}
 __PLUGIN_DATA__ = '{"tools": [], "skills": [], "artifacts": []}'  # for imports; the bundler drops it
 _PLUGIN = _json.loads(__PLUGIN_DATA__)
+_PLUGIN_KINDS = ("tools", "skills", "artifacts", "prompts", "models")  # in the order they install
 _PLUGIN_TAG = "plugin:"  # skills carry plugin:<function id> in their tags
 _PLUGIN_EVENTS = {
     "function.enabled",
     "function.disabled",
     "function.updated",
-    "function.valves_updated",  # INSTALL_TOOLS, INSTALL_SKILLS, INSTALL_ARTIFACTS, TOOL_VALVES
+    "function.valves_updated",  # INSTALL_..., TOOL_VALVES, MODEL_...
     "function.deleted",
+}
+# What else can change what a model of this plugin refers to, or is based on.
+_PLUGIN_MODEL_EVENTS = {
+    "knowledge.created",
+    "knowledge.deleted",
+    "model.available",
+    "model.unavailable",
 }
 
 
@@ -88,8 +99,9 @@ async def _plugin_repair_public(resource_type: str, item: dict, grants) -> None:
 
 
 async def _plugin_valves(function_id: str) -> dict:
-    """The function's stored valves that steer this runtime: INSTALL_TOOLS, INSTALL_SKILLS
-    and INSTALL_ARTIFACTS (default on) and TOOL_VALVES, a JSON {tool id: {valve: value}}.
+    """The function's stored valves that steer this runtime: INSTALL_TOOLS and the like, one
+    for each kind (default on), TOOL_VALVES, a JSON {tool id: {valve: value}}, and each model's
+    MODEL_BASE_... and MODEL_KNOWLEDGE_....
     Read from the database because a function's own valves are only applied to
     its instance when a chat runs it."""
     from open_webui.models.functions import Functions
@@ -105,13 +117,14 @@ async def _plugin_valves(function_id: str) -> dict:
         except ValueError:
             _plog.warning("plugin %s: TOOL_VALVES is not a JSON object; ignored", function_id)
             overrides = {}
+    models = [item["id"] for item in _PLUGIN.get("models") or []]
     return {
         "groups": stored.get("ACCESS_GROUPS") or "",
         "admins": stored.get("SHARE_WITH_ADMINS") is True,
-        "tools": stored.get("INSTALL_TOOLS", True) is not False,
-        "skills": stored.get("INSTALL_SKILLS", True) is not False,
-        "artifacts": stored.get("INSTALL_ARTIFACTS", True) is not False,
+        **{k: stored.get(f"INSTALL_{k.upper()}", True) is not False for k in _PLUGIN_KINDS},
         "tool_valves": overrides,
+        "bases": {m: stored.get(_plugin_base_valve(m)) for m in models},
+        "knowledge": {m: stored.get(_plugin_knowledge_valve(m)) for m in models},
     }
 
 
@@ -136,7 +149,7 @@ def _plugin_group_names(raw, item_id: str) -> list:
 async def _plugin_share(function_id: str, valves: dict) -> None:
     """Add read grants beyond `access:`, each sync, and never remove one: a named group
     (`ACCESS_GROUPS`) for each item, and each admin user for an item that is not public, on every
-    artifact and, with `SHARE_WITH_ADMINS`, on tools and skills. Never write: a sync replaces an edit.
+    artifact and, with `SHARE_WITH_ADMINS`, on the rest. Never write: a sync replaces an edit.
     Open-WebUI has no admin group, so admins are listed one by one."""
     artifacts = _PLUGIN.get("artifacts", []) if valves["artifacts"] else []
     if not (valves["groups"] or valves["admins"] or artifacts):
@@ -164,6 +177,8 @@ async def _plugin_share(function_id: str, valves: dict) -> None:
         ("tool", _PLUGIN["tools"], valves["tools"]),
         ("skill", _PLUGIN["skills"], valves["skills"]),
         ("artifact", artifacts, valves["artifacts"]),
+        ("prompt", _PLUGIN.get("prompts") or [], valves["prompts"]),
+        ("model", _PLUGIN.get("models") or [], valves["models"]),
     )
     for kind, items, installed in kinds:
         if not installed:
@@ -174,6 +189,10 @@ async def _plugin_share(function_id: str, valves: dict) -> None:
                 from open_webui.models.artifacts import Artifacts
 
                 if await Artifacts.get_artifact_by_id(resource_id) is None:
+                    continue
+            elif kind in ("prompt", "model"):
+                resource_id = await _plugin_own_id(kind, item["id"], function_id)
+                if resource_id is None:
                     continue
             principals = []
             for name in _plugin_group_names(valves["groups"], item["id"]):
@@ -186,8 +205,34 @@ async def _plugin_share(function_id: str, valves: dict) -> None:
                 await AccessGrants.grant_access(kind, resource_id, principal_type, principal_id, "read")
 
 
+async def _plugin_own_id(kind: str, item_id: str, function_id: str) -> _Optional[str]:
+    """The Open-WebUI id of the plugin's prompt or model, or None when it is not installed (or a
+    person has one of that name)."""
+    if kind == "prompt":
+        from open_webui.models.prompts import Prompts
+
+        row = await Prompts.get_prompt_by_command(item_id)
+        meta = (row.meta or {}) if row else {}
+    else:
+        from open_webui.models.models import Models
+
+        row = await Models.get_model_by_id(item_id)
+        meta = row.meta.model_dump() if row else {}
+    own = meta.get(_PLUGIN_ARTIFACT_META) or {}
+    return row.id if own.get("parent_function_id") == function_id else None
+
+
 async def _plugin_sync(function_id: str) -> None:
-    """Make Open-WebUI match the function's state. Never raises."""
+    """Make Open-WebUI match the function's state, then tell the other plugins. Never raises."""
+
+    async def work():
+        await _plugin_sync_now(function_id)
+
+    await _plugin_locked(function_id, work)
+    _plugin_announce(function_id)
+
+
+async def _plugin_sync_now(function_id: str) -> None:
     try:
         from open_webui.models.functions import Functions
 
@@ -196,21 +241,20 @@ async def _plugin_sync(function_id: str) -> None:
             await _plugin_remove(function_id)
             return
         valves = await _plugin_valves(function_id)
+        await _plugin_remove(function_id, [k for k in _PLUGIN_KINDS if not valves[k]])
         if valves["tools"]:
             await _plugin_install_tools(function, valves["tool_valves"])
-        else:
-            await _plugin_remove(function_id, skills=False, artifacts=False)
         if valves["skills"]:
             await _plugin_install_skills(function)
-        else:
-            await _plugin_remove(function_id, tools=False, artifacts=False)
         if valves["artifacts"]:
             await _plugin_install_artifacts(function)
-        else:
-            await _plugin_remove(function_id, tools=False, skills=False)
+        if valves["prompts"]:
+            await _plugin_install_prompts(function)
+        if valves["models"]:  # last: a model refers to the rest
+            await _plugin_install_models(function, valves)
         await _plugin_share(function_id, valves)
     except Exception:
-        _plog.exception("plugin %s: could not sync its tool, skills and artifacts", function_id)
+        _plog.exception("plugin %s: could not sync what it installs", function_id)
 
 
 async def _plugin_apply_valves(item: dict, overrides: dict) -> None:
@@ -438,16 +482,18 @@ async def _plugin_install_skills(function) -> None:
             )
 
 
-async def _plugin_remove(
-    function_id: str, tools: bool = True, skills: bool = True, artifacts: bool = True
-) -> None:
-    """Remove what this plugin installed (its tools, skills or artifacts). Safe to
-    call repeatedly; only things marked as this function's are touched."""
+async def _plugin_remove(function_id: str, kinds=_PLUGIN_KINDS) -> None:
+    """Remove what this plugin installed, of these kinds. Safe to call repeatedly; only
+    things marked as this function's are touched."""
+    if "models" in kinds:
+        await _plugin_prune_models(function_id, keep=set())
+    if "prompts" in kinds:
+        await _plugin_prune_prompts(function_id, keep=set())
     from open_webui.models.skills import Skills
     from open_webui.models.tools import Tools
 
     found_tools = {}
-    for item in _PLUGIN["tools"] if tools else []:
+    for item in _PLUGIN["tools"] if "tools" in kinds else []:
         tool = await Tools.get_tool_by_id(item["id"])
         if tool is not None:
             found_tools[item["id"]] = tool
@@ -461,7 +507,7 @@ async def _plugin_remove(
         _plog.info("plugin %s: removed tool %r (function disabled or gone)", function_id, tool_id)
 
     found_skills = {}
-    for item in _PLUGIN["skills"] if skills else []:
+    for item in _PLUGIN["skills"] if "skills" in kinds else []:
         skill = await Skills.get_skill_by_id(item["id"])
         if skill is not None:
             found_skills[item["id"]] = skill
@@ -474,7 +520,7 @@ async def _plugin_remove(
         await Skills.delete_skill_by_id(skill_id)
         _plog.info("plugin %s: removed skill %r (function disabled or gone)", function_id, skill_id)
 
-    if artifacts:
+    if "artifacts" in kinds:
         # Every artifact this function installed goes, including one its manifest no longer names.
         await _plugin_prune_artifacts(function_id, keep=set())
 
@@ -682,6 +728,591 @@ async def plugin_artifact_state(artifact: str, changes: dict) -> _Optional[dict]
     return None
 
 
+# ---- prompts and models -----------------------------------------------------------
+#
+# A prompt and a model say whose they are in their meta, as an artifact does. The plugin owns a
+# prompt whole. It owns a model's name, instructions, parameters and what it refers to; the admin
+# owns its base model, its access and its on/off switch, and anything they add to it.
+
+
+def _plugin_hash(value) -> str:
+    return _plugin_digest(_json.dumps(value, sort_keys=True))
+
+
+async def _plugin_owned_rows(function_id: str, table) -> dict:
+    """{id: this runtime's meta} of the rows of `table` that this function installed."""
+    from sqlalchemy import select
+
+    async def rows(db):
+        return [(row[0], row[1]) for row in (await db.execute(select(table.id, table.meta))).all()]
+
+    found = {}
+    for row_id, meta in await _plugin_db(rows):
+        own = (meta or {}).get(_PLUGIN_ARTIFACT_META)
+        if isinstance(own, dict) and own.get("parent_function_id") == function_id:
+            found[row_id] = own
+    return found
+
+
+async def _plugin_prune_prompts(function_id: str, keep) -> None:
+    """Delete this function's prompts whose commands are not in `keep`."""
+    try:
+        from open_webui.models.prompts import Prompt, Prompts
+    except ImportError:
+        return
+    for prompt_id in await _plugin_owned_rows(function_id, Prompt):
+        prompt = await Prompts.get_prompt_by_id(prompt_id)
+        if prompt is not None and prompt.command not in keep:
+            await Prompts.delete_prompt_by_id(prompt_id)
+            _plog.info("plugin %s: removed prompt /%s", function_id, prompt.command)
+
+
+async def _plugin_install_prompts(function) -> None:
+    prompts = _PLUGIN.get("prompts") or []
+    await _plugin_prune_prompts(function.id, keep={item["id"] for item in prompts})
+    if not prompts:
+        return
+    from open_webui.models.prompts import PromptForm, Prompts
+
+    for item in prompts:
+        prompt = await Prompts.get_prompt_by_command(item["id"])
+        own = ((prompt.meta or {}).get(_PLUGIN_ARTIFACT_META) or {}) if prompt else {}
+        if prompt is not None and own.get("parent_function_id") != function.id:
+            _plog.warning(
+                "plugin %s: prompt /%s exists and is not this plugin's; left alone",
+                function.id,
+                item["id"],
+            )
+            continue
+        wanted = _plugin_hash([item["name"], item["content"], item["tags"]])
+        if prompt is not None:
+            current = _plugin_hash([prompt.name, prompt.content, prompt.tags or []])
+            if current == wanted:
+                continue
+            if current != own.get(_PLUGIN_DIGEST):
+                _plog.warning(
+                    "plugin %s: prompt /%s was changed in Open-WebUI since the function installed "
+                    "it; replaced with the plugin's text. The change is in the prompt's history",
+                    function.id,
+                    item["id"],
+                )
+        mark = {"parent_function_id": function.id, _PLUGIN_DIGEST: wanted}
+        form = PromptForm(
+            command=item["id"],
+            name=item["name"],
+            content=item["content"],
+            tags=item["tags"],
+            meta={**((prompt.meta or {}) if prompt else {}), _PLUGIN_ARTIFACT_META: mark},
+            access_grants=_plugin_public_read() if item["access"] == "public" else [],
+            commit_message=f"owpp: installed by the function {function.id}",
+        )
+        if prompt is None:
+            done = await Prompts.insert_new_prompt(function.user_id, form)
+        else:  # an update leaves the access grants as they are
+            done = await Prompts.update_prompt_by_id(prompt.id, form, function.user_id)
+        if done is None:
+            _plog.warning("plugin %s: could not write prompt /%s", function.id, item["id"])
+        else:
+            _plog.info("plugin %s: wrote prompt /%s", function.id, item["id"])
+
+
+def _plugin_app_state():
+    """The state of Open-WebUI's app, or None before it has started."""
+    return getattr(getattr(_sys.modules.get("open_webui.main"), "app", None), "state", None)
+
+
+def _plugin_known_bases() -> dict:
+    """{id: model} of the models Open-WebUI last listed that a model can be based on: not
+    another workspace model, nor a router model."""
+    known = getattr(_plugin_app_state(), "MODELS", None) or {}
+    return {
+        m["id"]: m for m in list(known.values()) if not (m.get("preset") or m.get("router"))
+    }
+
+
+def _plugin_base_options() -> list:
+    """The choices of a MODEL_BASE_... valve."""
+    bases = _plugin_known_bases()
+    return [{"value": "", "label": "Automatic"}] + [
+        {"value": i, "label": f"{bases[i].get('name') or i} ({i})"} for i in sorted(bases)
+    ]
+
+
+async def _plugin_bases() -> dict:
+    """The models a model can be based on. Open-WebUI lists its models when a page first asks, so
+    after a restart this asks the providers. Empty when they give none (yet)."""
+    known = _plugin_known_bases()
+    app = getattr(_sys.modules.get("open_webui.main"), "app", None)
+    if known or app is None:
+        return known
+    from fastapi import Request
+    from open_webui.utils.models import get_all_base_models
+
+    scope = {
+        "type": "http",
+        "asgi.version": "3.0",
+        "asgi.spec_version": "2.0",
+        "method": "GET",
+        "path": "/internal",
+        "query_string": b"",
+        "headers": [],
+        "client": ("127.0.0.1", 0),
+        "server": ("127.0.0.1", 80),
+        "scheme": "http",
+        "app": app,
+    }
+    return {m["id"]: m for m in await get_all_base_models(Request(scope))}
+
+
+def _plugin_model_matches(pattern: str, model_id: str) -> bool:
+    """Whether `prefer` pattern matches the id, or what follows a provider's prefix in it
+    (`openrouter.anthropic/claude-x` matches `claude-*`)."""
+    import fnmatch
+
+    names = [model_id] + [model_id[i + 1 :] for i, c in enumerate(model_id) if c in "./"]
+    return any(fnmatch.fnmatchcase(n.lower(), pattern.lower()) for n in names)
+
+
+async def _plugin_pick_base(item: dict, chosen: str, current, notes: list):
+    """The base model for `item`: the admin's choice (a valve), else the one it has, else the
+    first of `prefer` the instance has, else the instance's default model. None while there is
+    none. A base once picked stays: another would change cost and answers without a word."""
+    bases = await _plugin_bases()
+
+    def has(model_id):
+        # Ollama lists `llama3` as `llama3:latest`.
+        return model_id in bases or f"{model_id}:latest" in bases
+
+    if chosen:
+        if has(chosen):
+            return chosen
+        if bases:
+            notes.append(f"its valve names the base model {chosen!r}, which this instance has not")
+        return current
+    if current:
+        if bases and not has(current):
+            notes.append(f"its base model {current!r} is not available now; kept")
+        return current
+    from open_webui.models.config import Config
+    from open_webui.models.models import Models
+
+    rows = {m.id: m for m in await Models.get_all_models() if not m.base_model_id}
+    default_meta = await Config.get("models.default_metadata", {}) or {}
+    default_caps = default_meta.get("capabilities") or {}
+    base = item["base"]
+
+    def usable(model_id):
+        row = rows.get(model_id)
+        meta = row.meta.model_dump() if row else {}
+        if row and (not row.is_active or meta.get("hidden")):
+            return False
+        # Open-WebUI takes a capability nobody set as present, so only a "no" rules a model out.
+        caps = {**default_caps, **(meta.get("capabilities") or {})}
+        return all(caps.get(need) is not False for need in base["needs"])
+
+    usable_ids = [i for i in bases if usable(i)]
+    for pattern in base["prefer"]:
+        for model_id in usable_ids:
+            if _plugin_model_matches(pattern, model_id):
+                return model_id
+    if not base["required"]:
+        for model_id in str(await Config.get("ui.default_models") or "").split(","):
+            if model_id.strip() in usable_ids:
+                return model_id.strip()
+    notes.append(
+        "not installed yet: "
+        + (
+            "no base model fits. Choose one in the function's valves "
+            f"({_plugin_base_valve(item['id'])})"
+            if bases
+            else "Open-WebUI lists no models yet"
+        )
+    )
+    return None
+
+
+def _plugin_base_valve(model_id: str) -> str:
+    return "MODEL_BASE_" + model_id.upper().replace("-", "_")
+
+
+def _plugin_knowledge_valve(model_id: str) -> str:
+    return "MODEL_KNOWLEDGE_" + model_id.upper().replace("-", "_")
+
+
+def _plugin_uses(function_id: str, item: dict) -> dict:
+    """{function id: its `uses:` entry}, with `self` as this function."""
+    return {function_id if u["plugin"] == "self" else u["plugin"]: u for u in item["uses"]}
+
+
+async def _plugin_model_refs(function_id: str, item: dict, valve: str, notes: list):
+    """What the model refers to on this instance now: ({meta key: [ids]}, {knowledge id: entry},
+    [what a `required:` plugin lacks]). Found by the marks each plugin's runtime leaves, so what
+    a plugin has not installed (yet) is not there."""
+    import os
+
+    from open_webui.models.functions import Functions
+    from open_webui.models.knowledge import Knowledges
+    from open_webui.models.skills import Skill
+    from open_webui.models.tools import Tool
+    from sqlalchemy import select
+
+    async def read(db):
+        tools = (await db.execute(select(Tool.id, Tool.meta))).all()
+        skills = (await db.execute(select(Skill.id, Skill.meta))).all()
+        return [(r[0], r[1] or {}) for r in tools], [(r[0], r[1] or {}) for r in skills]
+
+    tools, skills = await _plugin_db(read)
+    refs = {"toolIds": [], "skillIds": [], "filterIds": [], "actionIds": []}
+    lacking = []
+    for plugin, use in _plugin_uses(function_id, item).items():
+        function = await Functions.get_function_by_id(plugin)
+        active = function is not None and function.is_active
+        has = {
+            "tools": [
+                i
+                for i, meta in tools
+                if active and (meta.get("manifest") or {}).get("parent_function_id") == plugin
+            ],
+            "skills": [
+                i for i, meta in skills if active and _PLUGIN_TAG + plugin in (meta.get("tags") or [])
+            ],
+        }
+        attachable = active and function.type in ("filter", "action")
+        named = any(use.get(kind) is not None for kind in ("tools", "skills", "function"))
+        found = attachable and (use.get("function") is True or not named)
+        if use.get("function") is True and not attachable:
+            lacking.append((plugin, use, "its filter or action"))
+        for kind, key in (("tools", "toolIds"), ("skills", "skillIds")):
+            wanted = use.get(kind) if named else has[kind]
+            for i in sorted(wanted or []):
+                if i in has[kind]:
+                    refs[key].append(i)
+                    found = True
+                else:
+                    lacking.append((plugin, use, f"{kind[:-1]} {i!r}"))
+        if not found and not named:
+            lacking.append((plugin, use, "anything to use"))
+        if attachable and (use.get("function") is True or not named) and not function.is_global:
+            refs["filterIds" if function.type == "filter" else "actionIds"].append(plugin)
+    knowledge = {}
+    ids = [
+        k if isinstance(k, str) else (os.environ.get(k["env"]) or k["default"] or "")
+        for k in item["knowledge"]
+    ]
+    unset = [k["env"] for k, i in zip(item["knowledge"], ids) if not i]
+    if unset:
+        notes.append(f"no knowledge base: the environment does not set {', '.join(unset)}")
+    for i in [i.strip() for i in ids + str(valve or "").split(",") if i.strip()]:
+        row = await Knowledges.get_knowledge_by_id(i)
+        if row is None:
+            notes.append(f"knowledge base {i!r} is not on this instance; left out until it is")
+            continue
+        knowledge[i] = {
+            "id": i,
+            "name": row.name,
+            "description": row.description,
+            "type": "collection",
+        }
+    return refs, knowledge, [f"{p}: {what}" for p, use, what in lacking if use["required"]]
+
+
+def _plugin_merge_ids(current, recorded, wanted) -> tuple:
+    """(the ids to store, those of them that are the plugin's). What the plugin wrote before and
+    no longer wants goes; what a person added stays, and stays theirs."""
+    kept = [i for i in current if i in wanted or i not in recorded]
+    added = [i for i in wanted if i not in current]
+    return kept + added, [i for i in wanted if i in recorded or i in added]
+
+
+def _plugin_merge_map(current: dict, recorded, wanted: dict) -> dict:
+    kept = {k: v for k, v in current.items() if k in wanted or k not in recorded}
+    return {**kept, **wanted}
+
+
+def _plugin_model_digest(name, params, meta, own: dict) -> str:
+    """The SHA-256 of what the plugin owns of a model as it is stored: the values of the keys
+    that `own` (its mark) lists."""
+    caps = meta.get("capabilities") or {}
+    return _plugin_hash(
+        [
+            name,
+            {k: params.get(k) for k in own.get("params") or []},
+            {k: meta.get(k) for k in own.get("meta") or []},
+            {k: caps.get(k) for k in own.get("capabilities") or []},
+        ]
+    )
+
+
+def _plugin_model_content(function_id: str, item: dict, model, refs: dict, knowledge: dict):
+    """(params, meta) to store: the plugin's part laid over what the model has, with its mark."""
+    params = model.params.model_dump() if model else {}
+    meta = model.meta.model_dump() if model else {}
+    before = meta.get(_PLUGIN_ARTIFACT_META) or {}
+    own = {"parent_function_id": function_id, "refs": {}}
+    if before.get("paused"):
+        own["paused"] = True
+    recorded = before.get("refs") or {}
+
+    params = _plugin_merge_map(params, before.get("params") or [], item["params"])
+    own["params"] = sorted(item["params"])
+    meta = _plugin_merge_map(meta, before.get("meta") or [], item["meta"])
+    own["meta"] = sorted(item["meta"])
+    caps = _plugin_merge_map(
+        meta.get("capabilities") or {}, before.get("capabilities") or [], item["capabilities"]
+    )
+    own["capabilities"] = sorted(item["capabilities"])
+    if caps or meta.get("capabilities"):
+        meta["capabilities"] = caps
+
+    tags = [t["name"] for t in meta.get("tags") or []]
+    tags, own["tags"] = _plugin_merge_ids(tags, before.get("tags") or [], item["tags"])
+    if tags or meta.get("tags"):
+        meta["tags"] = [{"name": t} for t in tags]
+    for key, wanted in refs.items():
+        ids, own["refs"][key] = _plugin_merge_ids(
+            meta.get(key) or [], recorded.get(key) or [], wanted
+        )
+        if ids or meta.get(key):
+            meta[key] = ids
+
+    entries = meta.get("knowledge") or []
+    by_id = {e["id"]: e for e in entries if isinstance(e, dict) and e.get("id")}
+    ids, mine = _plugin_merge_ids(list(by_id), recorded.get("knowledge") or [], list(knowledge))
+    own["refs"]["knowledge"] = mine
+    other = [e for e in entries if not (isinstance(e, dict) and e.get("id"))]
+    if ids or entries:
+        meta["knowledge"] = other + [knowledge[i] if i in mine else by_id[i] for i in ids]
+    own[_PLUGIN_DIGEST] = _plugin_model_digest(item["name"], params, meta, own)
+    meta[_PLUGIN_ARTIFACT_META] = own
+    return params, meta
+
+
+async def _plugin_model_access(model, notes: list) -> None:
+    """Note what a user of a public model cannot reach: Open-WebUI refuses a model whose base the
+    user may not use, and leaves out a tool or skill. This never widens anyone's access."""
+    from open_webui.models.models import Models
+    from open_webui.models.skills import Skills
+    from open_webui.models.tools import Tools
+
+    def public(row):
+        return any(_plugin_grant(g) == ("user", "*", "read") for g in row.access_grants or [])
+
+    if not public(model):
+        return
+    try:
+        from open_webui.env import BYPASS_MODEL_ACCESS_CONTROL as open_to_all
+    except ImportError:
+        open_to_all = False
+    base = await Models.get_model_by_id(model.base_model_id)
+    if not open_to_all and (base is None or not public(base)):
+        notes.append(
+            f"every user may read it, but not its base model {model.base_model_id!r}: only those "
+            "who may use the base can use it"
+        )
+    refs = model.meta.model_dump()[_PLUGIN_ARTIFACT_META]["refs"]
+    for kind, key, get in (
+        ("tool", "toolIds", Tools.get_tool_by_id),
+        ("skill", "skillIds", Skills.get_skill_by_id),
+    ):
+        for i in refs.get(key) or []:
+            row = await get(i)
+            if row is not None and not public(row):
+                notes.append(f"every user may read it, but not its {kind} {i!r}")
+
+
+async def _plugin_install_model(function, item: dict, valves: dict, notes: list) -> None:
+    from open_webui.models.models import ModelForm, ModelMeta, ModelParams, Models
+
+    model = await Models.get_model_by_id(item["id"])
+    before = (model.meta.model_dump().get(_PLUGIN_ARTIFACT_META) or {}) if model else {}
+    if model is not None and before.get("parent_function_id") != function.id:
+        notes.append("a model with this id exists and is not this plugin's; left alone")
+        return
+    refs, knowledge, lacking = await _plugin_model_refs(
+        function.id, item, valves["knowledge"].get(item["id"]), notes
+    )
+    if lacking:
+        notes.append(
+            f"{'switched off' if model else 'not installed'} until what it requires is there "
+            f"({'; '.join(lacking)})"
+        )
+        if model is None:
+            return
+    if model is None and item["id"] in await _plugin_bases():
+        notes.append("a provider has a model with this id; not installed")
+        return
+    base = await _plugin_pick_base(
+        item, valves["bases"].get(item["id"]) or "", model and model.base_model_id, notes
+    )
+    if base is None:
+        return
+    params, meta = _plugin_model_content(function.id, item, model, refs, knowledge)
+    own = meta[_PLUGIN_ARTIFACT_META]
+    switch = {}
+    if model is not None:
+        # Off while something required is missing. Only a model this switched off comes back on:
+        # one the admin switched off stays off.
+        if lacking and model.is_active:
+            own["paused"], switch = True, {"is_active": False}
+        elif not lacking and own.pop("paused", False):
+            switch = {"is_active": True}
+    form = ModelForm(
+        id=item["id"],
+        name=item["name"],
+        base_model_id=base,
+        params=ModelParams(**params),
+        meta=ModelMeta(**meta),
+        commit_message=f"owpp: installed by the function {function.id}",
+        access_grants=_plugin_public_read() if item["access"] == "public" else [],
+        **switch,
+    )
+    if model is None:
+        try:
+            model = await Models.insert_new_model(form, function.user_id)
+        except Exception:
+            # Another worker of this server may have installed it at the same moment.
+            if await Models.get_model_by_id(item["id"]) is None:
+                raise
+            return
+        _plog.info("plugin %s: installed model %r on %r", function.id, item["id"], base)
+    elif (model.name, model.base_model_id, model.params, model.meta) != (
+        form.name,
+        form.base_model_id,
+        form.params,
+        form.meta,
+    ) or switch:
+        edited = _plugin_model_digest(
+            model.name, model.params.model_dump(), model.meta.model_dump(), before
+        )
+        if edited != before.get(_PLUGIN_DIGEST) and edited != own[_PLUGIN_DIGEST]:
+            _plog.warning(
+                "plugin %s: model %r was changed in Open-WebUI since the function installed it; "
+                "what the plugin sets is put back. The change is in the model's history",
+                function.id,
+                item["id"],
+            )
+        # An update leaves the access grants as they are.
+        model = await Models.update_model_by_id(item["id"], form, user_id=function.user_id)
+        _plog.info("plugin %s: updated model %r", function.id, item["id"])
+    if model is not None:
+        await _plugin_model_access(model, notes)
+
+
+async def _plugin_prune_models(function_id: str, keep) -> None:
+    """Delete this function's models whose ids are not in `keep`."""
+    try:
+        from open_webui.models.models import Model, Models
+    except ImportError:
+        return
+    for model_id in await _plugin_owned_rows(function_id, Model):
+        if model_id not in keep:
+            await Models.delete_model_by_id(model_id)
+            _plog.info("plugin %s: removed model %r", function_id, model_id)
+
+
+async def _plugin_install_models(function, valves: dict) -> None:
+    """Install and update the plugin's models. What is wrong with one is logged once, when it
+    starts, since this also runs when another plugin changes and every few minutes."""
+    models = _PLUGIN.get("models") or []
+    await _plugin_prune_models(function.id, keep={item["id"] for item in models})
+    state = _plugin_state(function.id)
+    told = getattr(state, "told", {})
+    state.told = {}
+    for item in models:
+        notes = []
+        try:
+            await _plugin_install_model(function, item, valves, notes)
+        except Exception as error:  # the plugin's other models still get their turn
+            notes.append(f"could not be written: {error!r}")
+        state.told[item["id"]] = notes
+        for note in notes:
+            if note not in told.get(item["id"], []):
+                _plog.warning("plugin %s: model %r: %s", function.id, item["id"], note)
+
+
+async def _plugin_refresh_models() -> None:
+    """Bring only the models up to date: another plugin, a base model or a knowledge base came
+    or went. Never raises."""
+    function_id = PLUGIN_FUNCTION_ID
+    try:
+        from open_webui.models.functions import Functions
+
+        function = await Functions.get_function_by_id(function_id)
+        if function is None or not function.is_active:
+            return
+        valves = await _plugin_valves(function_id)
+        if valves["models"]:
+            await _plugin_install_models(function, valves)
+            await _plugin_share(function_id, valves)
+    except Exception:
+        _plog.exception("plugin %s: could not update its models", function_id)
+
+
+def _plugin_uses_plugin(other: str) -> bool:
+    return any(u["plugin"] == other for m in _PLUGIN.get("models") or [] for u in m["uses"])
+
+
+async def _plugin_peer_synced(other: str) -> None:
+    if _plugin_uses_plugin(other):
+        await _plugin_locked(PLUGIN_FUNCTION_ID, _plugin_refresh_models)
+
+
+async def _plugin_locked(function_id: str, work) -> None:
+    """One sync of a function at a time: one can start while another waits for a provider."""
+    state = _plugin_state(function_id)
+    if getattr(state, "lock", None) is None:
+        state.lock = _asyncio.Lock()
+    lock = state.lock
+    await lock.acquire()
+    try:
+        await work()
+    finally:
+        lock.release()
+
+
+def _plugin_announce(function_id: str) -> None:
+    """Tell the other plugins in this process that this one's tools and skills are installed (or
+    gone), so a model that uses them follows. Open-WebUI has no event for it, and its events
+    about a function come before the function's runtime has acted."""
+    for key, state in list(_sys.modules.items()):
+        told = getattr(state, "peer_synced", None) if key.startswith("_plugin_runtime_") else None
+        if told is not None and key != f"_plugin_runtime_{function_id}":
+            _plugin_task(told(function_id))
+
+
+_plugin_tasks = set()  # asyncio keeps no strong reference to a task
+
+
+def _plugin_task(work) -> None:
+    task = _asyncio.get_running_loop().create_task(work)
+    _plugin_tasks.add(task)
+    task.add_done_callback(_plugin_tasks.discard)
+
+
+_PLUGIN_MODELS_EVERY = 300  # seconds
+_PLUGIN_MODELS_RETRY = 30  # while a model waits for something
+
+
+async def _plugin_watch_models(function_id: str, token) -> None:
+    """Look again now and then, for what sends no event here: another worker's change, a plugin
+    built by an older owpp, a provider that was down at startup. Ends when a newer copy of this
+    module took over, or the function is deleted."""
+    from open_webui.models.functions import Functions
+
+    state = _plugin_state(function_id)
+    while True:
+        waiting = any(getattr(state, "told", {}).values())
+        await _asyncio.sleep(_PLUGIN_MODELS_RETRY if waiting else _PLUGIN_MODELS_EVERY)
+        if state.watch is not token:
+            return
+        try:
+            if await Functions.get_function_by_id(function_id) is None:
+                return
+        except Exception:
+            continue  # the database is busy: next time
+        await _plugin_locked(function_id, _plugin_refresh_models)
+
+
 async def plugin_ensure() -> None:
     """Sync now unless a sync ran in the last few seconds. Cheap enough to call
     from a Filter's inlet, which retries a sync that failed at startup."""
@@ -709,9 +1340,14 @@ class _PluginSink:
         if not self.function_id:
             return
         get = event.get if isinstance(event, dict) else lambda key: getattr(event, key, None)
-        if (get("subject") or {}).get("id") != self.function_id:
+        subject, name = (get("subject") or {}).get("id"), get("event")
+        if subject != self.function_id:
+            if _PLUGIN.get("models") and (
+                name in _PLUGIN_MODEL_EVENTS or name in _PLUGIN_EVENTS and _plugin_uses_plugin(subject)
+            ):
+                await _plugin_locked(self.function_id, _plugin_refresh_models)
             return
-        if get("event") not in _PLUGIN_EVENTS:
+        if name not in _PLUGIN_EVENTS:
             return
         if (get("data") or {}).get("scope") == "user":
             return
@@ -762,6 +1398,11 @@ def _plugin_start() -> None:
         if state.sink is not None:
             state.sink.function_id = function_id
         loop.create_task(plugin_ensure())
+        state.peer_synced = state.watch = None
+        if _PLUGIN.get("models"):
+            state.peer_synced = _plugin_peer_synced
+            state.watch = token = object()
+            _plugin_task(_plugin_watch_models(function_id, token))
     elif PLUGIN_TOOL_ID:
         loop.create_task(_plugin_check_parent())
 

@@ -483,7 +483,13 @@ class TestToolAndSkills:
         )
         tool = embedded(load_function_files(d)[0].content)["tools"][0]["content"]
         assert tool.endswith("_plugin_start()\n")
-        assert embedded(tool) == {"tools": [{"id": "t"}], "skills": [{"id": "s"}], "artifacts": []}
+        assert embedded(tool) == {
+            "tools": [{"id": "t"}],
+            "skills": [{"id": "s"}],
+            "artifacts": [],
+            "prompts": [],
+            "models": [],
+        }
 
     OWN_VALVES = (
         "from pydantic import BaseModel, Field\n\n"
@@ -1517,6 +1523,7 @@ class TestUnknownManifestKeys:
             "tool",
             "skills",
             "artifacts",
+            "models",
             "source",
             "include",
             "static",
