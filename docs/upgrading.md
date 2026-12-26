@@ -24,6 +24,11 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
 
+## 0.13.0 -> 0.13.1
+
+- **Nothing to migrate.** The protocol does not change.
+- **Stale Data Dashboard 1.5.0 shows each user only their own data.** The page with the data of all users is gone, and so is its list of archived users. The `STALE_THRESHOLD_HOURS` valve is now `STALE_AFTER_DAYS` ([Stale Data Dashboard](../examples/plugins/stale_data/README.md)).
+
 ## 0.12 -> 0.13
 
 - **Nothing to migrate.** The protocol does not change.

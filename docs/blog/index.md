@@ -2,6 +2,7 @@
 
 Posts about owpp releases, and about Open-WebUI changes that affect plugins.
 
+- [Think out loud on a canvas](canvas-helper.md)
 - [Change your Open-WebUI theme with one click](theme-gallery.md)
 - [Give your model a whiteboard](excalidraw.md)
 - [Stop typing tool servers into Open-WebUI](mcpo-sync.md)
