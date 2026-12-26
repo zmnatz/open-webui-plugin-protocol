@@ -20,6 +20,7 @@ from ..manifest import (
     read_text,
     text_of,
 )
+from ..models import model_files
 from . import _git
 from ._follow import DEFAULT_BRANCH, NOTHING, Follow, follow_of, named
 from ._git import GIT_URL, MAX_SOURCE_BYTES, SHA40, Fetcher, KindOf, Lookup
@@ -366,13 +367,14 @@ class Sources:
     ) -> tuple[Path, bool]:
         """A whole plugin's upstream folder with the local overrides, and whether it is a
         scratch copy: with `keep`, the project's module for it, else (or when the project cannot
-        keep one) a scratch copy, made once per Sources for the same local manifest, config.yaml
-        and files."""
+        keep one) a scratch copy, made once per Sources for the same local manifest, config.yaml,
+        models/<id>.md files and upstream files."""
         local_text = read_text(folder / "plugin.yaml")
         config = folder / "config.yaml"
         config_text = read_text(config) if config.is_file() else None
+        prompts = [(model_id, read_text(path)) for model_id, path in model_files(folder).items()]
         where = _key(folder.name, manifest["source"], "", True)
-        made_from = (__version__, where, local_text, config_text, sorted(files.items()))
+        made_from = (__version__, where, local_text, config_text, prompts, sorted(files.items()))
         inputs = hashlib.sha256(repr(made_from).encode()).hexdigest()
 
         def write(root: Path) -> None:

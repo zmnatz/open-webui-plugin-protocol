@@ -20,6 +20,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 - **Branches:** start from `develop` and open the pull request into `develop`, not `main`. Releases and hotfixes follow `docs/contributing.md#branches`.
 - **Releasing an example:** a fix or feature that changes only an existing example ships in its own pull request, without an owpp release. Bump and changelog it as `docs/contributing.md#release-an-example` says.
 - **Versioning:** version everything else only during a release (`docs/contributing.md#releasing`). On those feature and fix branches, leave `src/owpp/__init__.py`, `CHANGELOG.md`'s `## Unreleased` heading, and any unreleased plugin's `version:` alone (a new example starts at `0.1.0` and stays `0.1.0` until a release ships it).
+- **Merging a release is a person's step, in GitHub.** For any pull request that cuts a version (`release/*`, `hotfix/*`, or an example's `version` bump), stop when it is open and green, and give its link. Never merge it or turn on auto-merge, and never push a release tag. "Release it" means prepare that pull request (`docs/contributing.md#releasing`).
 - **Commit messages** start with a conventional-commit type chosen from the issue's labels. The mapping is in `docs/agents/triage-labels.md`.
 
 ## Writing docs

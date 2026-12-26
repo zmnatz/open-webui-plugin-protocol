@@ -214,11 +214,16 @@ def _knowledge(where: str, value: Any) -> list:
     return ids
 
 
+def model_files(folder: Path) -> dict[str, Path]:
+    """{model id: file} of the plugin's models/<id>.md files, which hold the system prompts."""
+    return _markdown(folder, "models")
+
+
 def plugin_models(folder: Path, manifest: dict) -> list[dict]:
     """The models of `models:`, as the runtime installs them (plugin_runtime.py)."""
     where = f"{folder.name}/plugin.yaml: models"
     declared = _mapping(f"{folder.name}/plugin.yaml: `models:`", manifest.get("models"))
-    texts = _markdown(folder, "models")
+    texts = model_files(folder)
     for model_id in texts:
         if model_id not in declared:
             raise OwppError(
