@@ -61,7 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
-      - run: uvx owpp@0.12.6 check --strict && uvx owpp@0.12.6 build --out dist
+      - run: uvx owpp@0.12.7 check --strict && uvx owpp@0.12.7 build --out dist
       - uses: actions/upload-artifact@v4
         with: { name: plugins, path: dist }
   deploy:
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: plugins, path: dist }
-      - uses: zmnatz/open-webui-plugin-protocol@v0.12.6
+      - uses: zmnatz/open-webui-plugin-protocol@v0.12.7
         with:
           url: https://chat.example.com
           api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
