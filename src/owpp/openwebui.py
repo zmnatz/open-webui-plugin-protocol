@@ -19,6 +19,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
+from urllib.parse import quote
 
 from .errors import OwppError
 from .meta import FunctionMeta
@@ -296,6 +297,13 @@ class OpenWebUI:
         """One workspace tool, with its code and meta, or None when it is not there."""
         status, body = self.request("GET", f"/api/v1/tools/id/{tool_id}")
         return body if 200 <= status < 300 and isinstance(body, dict) else None
+
+    def model(self, model_id: str) -> tuple[bool, dict]:
+        """(Whether the workspace model is there, its fields.) Only a 404 says that it is not:
+        any other failure counts as there, with no fields."""
+        status, body = self.request("GET", f"/api/v1/models/model?id={quote(model_id, safe='')}")
+        found = 200 <= status < 300 and isinstance(body, dict)
+        return status != 404, body if found else {}
 
     def create_function(self, function_id: str, name: str, content: str, meta: FunctionMeta) -> Any:
         return self.call("POST", f"{FUNCTIONS}/create", _form(function_id, name, content, meta))

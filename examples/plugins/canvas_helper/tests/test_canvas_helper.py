@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-MODEL = "canvas-helper"
+MODEL = "claude-sonnet-5"
 SKILL = "svelte-flow"
 PLUGIN = Path(__file__).resolve().parents[1]
 PROMPTS = {
@@ -21,9 +21,9 @@ PROMPTS = {
 
 
 @pytest.fixture(autouse=True)
-def a_base_model(owui):
-    """The instance has a model before the plugin loads: the helper is built on it."""
-    owui.add_model("claude-sonnet-5")
+def a_model(owui):
+    """The instance has a model to chat with."""
+    owui.add_model(MODEL)
 
 
 @pytest.fixture
@@ -43,34 +43,21 @@ def draw(owui, user, **call) -> dict:
     return owui.run(Canvases.get_canvas_by_id(result["id"])).data
 
 
-def test_the_model_is_there_for_everyone(owui, plugin):
-    """The function installs the model Canvas Helper, public, with suggested prompts and the
-    skill `svelte-flow`.
+def test_any_model_can_draw_and_read_the_skill(owui, plugin, ada):
+    """A user's chat with an ordinary model offers it Open-WebUI's canvas tools, the tool that
+    reads a skill, and the skill `svelte-flow` to read. The plugin installs no model of its own.
 
-    By hand: as a user, choose Canvas Helper in a new chat. Four suggestions are below the
-    message box.
+    By hand: as a user, ask any model that can call tools for a flowchart. A canvas opens beside
+    the chat.
     """
-    model = owui.models[MODEL]
-    meta = model.meta.model_dump()
-    assert meta["skillIds"] == [SKILL] and len(meta["suggestion_prompts"]) == 4
-    assert model.access_grants[0].principal_id == "*"
     assert owui.skills[SKILL].access_grants[0].principal_id == "*"
-
-
-def test_the_model_can_draw_and_read_the_skill(owui, plugin, ada):
-    """A user's chat with Canvas Helper gives the model Open-WebUI's canvas tools, the tool that
-    reads a skill, and its instructions.
-
-    By hand: ask Canvas Helper to draw a flowchart. A canvas opens beside the chat.
-    """
     owui.run(owui._rt.refresh_models())
     owui.send(ada, "Draw something", model=MODEL, session_id="browser")
     request = owui.completions[-1]
     request = request.get("body", request)
     tools = {tool["function"]["name"] for tool in request.get("tools", [])}
     assert {"manage_canvas", "search_canvases", "view_skill"} <= tools
-    system = request["messages"][0]["content"]
-    assert "manage_canvas" in system and SKILL in system
+    assert f"<id>{SKILL}</id>" in json.dumps(request["messages"])
 
 
 def test_the_prompts_are_there_for_everyone(owui, plugin):
@@ -91,7 +78,7 @@ def test_the_skills_example_draws_on_a_canvas(owui, plugin, ada):
     """The example call in the skill works with Open-WebUI's own `manage_canvas`: three boxes and
     two arrows are on the new canvas.
 
-    By hand: ask Canvas Helper for "a web app, an API and an orders database". The three boxes
+    By hand: ask for a canvas of "a web app, an API and an orders database". The three boxes
     are on the canvas, joined by arrows, and the database is a cylinder.
     """
     text = (PLUGIN / "skills" / SKILL / "SKILL.md").read_text()

@@ -5,19 +5,4 @@ function:
   version: 0.1.0
   required_open_webui_version: 0.14.1
   license: MIT
-  description: A model, a Svelte Flow skill and ready-made prompts for drawing on Open-WebUI's canvases.
-models:
-  canvas-helper:
-    name: Canvas Helper
-    description: Draws and tidies diagrams on a canvas beside the chat.
-    access: public
-    base:
-      prefer: ["claude-sonnet-*", "gpt-5*"]
-    # Open-WebUI's own canvas tools (search_canvases, manage_canvas) come with this capability.
-    capabilities: {builtin_tools: true}
-    tags: [canvas, diagrams]
-    suggestions:
-      - Draw a flowchart of a customer returning an order
-      - Map the architecture of a web app with a queue and a cache
-      - Show the sequence of signing in with OAuth
-      - Turn this canvas into a Svelte Flow component
+  description: A Svelte Flow skill and ready-made prompts for drawing on Open-WebUI's canvases.

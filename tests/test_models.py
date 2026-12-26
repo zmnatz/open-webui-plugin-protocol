@@ -4,8 +4,10 @@ and installed, updated and removed by its runtime on the real Open-WebUI (the te
 from __future__ import annotations
 
 import ast
+import functools
 import logging
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,10 +17,18 @@ from owpp import envtemplate, models
 from owpp.build import Build
 from owpp.bundle import bundle_function, env_references, function_file
 from owpp.check import check_bundle, check_plugins
-from owpp.deploy import Instance, required_plugins_warning
+from owpp.deploy import (
+    Choices,
+    Instance,
+    Result,
+    missing_models_warning,
+    required_plugins_warning,
+    run_deploy,
+)
 from owpp.errors import OwppError
 from owpp.importer import import_code
 from owpp.manifest import read_manifest
+from owpp.openwebui import HttpResponse
 from owpp.runtime import plugin_runtime
 from owpp.sources import Sources
 from owpp.testing import Harness
@@ -152,7 +162,7 @@ class TestBundle:
             ("uses: [Not-an-id]", "is not a plugin id"),
             ("uses: [drawing, drawing]", "names drawing twice"),
             ("uses: [{plugin: drawing, tool: x}]", "unknown key tool"),
-            ("knowledge: ['kb-${ID}']", "must be the whole id"),
+            ("knowledge: ['kb-${ID}']", "must be the whole entry"),
             ("knowledge: ['${1}']", "is not a template"),
             ("params: {system: Hi}", "goes in models/diagrams.md"),
             ("access: everyone", "access must be public or private"),
@@ -624,6 +634,76 @@ def test_deploy_warns_about_a_required_plugin_that_is_not_there(tmp_path, owui):
     assert required_plugins_warning(instance, build) is None
 
 
+def deployed(owui, folder) -> tuple[Instance, Build, list[Result]]:
+    """What `run_deploy` gives the warning about missing models, for a loaded plugin."""
+    instance = Instance(base_url=BASE_URL, fetch=owui._fetch, api_key=owui.admin.token)
+    with Sources() as sources:
+        build = Build([function_file(folder, sources)], complete=False)
+    return instance, build, [Result("helper", "helper/", "created")]
+
+
+def test_deploy_warns_about_a_model_that_was_not_installed(tmp_path, owui):
+    """No base model fits. The warning names the model and its valve, and goes when an admin
+    chooses a base there. It also stays away when the admin turned the models off, and for a
+    plugin that the deploy left at its live version."""
+    folder = helper(tmp_path, "base: {prefer: nothing-*}")
+    owui.load(folder)
+    instance, build, results = deployed(owui, folder)
+    text = missing_models_warning(instance, build, results, seconds=0)
+    assert "model `diagrams` (plugin `helper`, valve `MODEL_BASE_DIAGRAMS`)" in text
+    kept = [Result("helper", "helper/", "kept", kept=True)]
+    assert missing_models_warning(instance, build, kept, seconds=0) is None
+    owui.set_valves("helper", INSTALL_MODELS=False)
+    assert missing_models_warning(instance, build, results, seconds=0) is None
+    owui.set_valves("helper", INSTALL_MODELS=True, MODEL_BASE_DIAGRAMS="gpt-5")
+    assert missing_models_warning(instance, build, results, seconds=0) is None
+
+
+def test_deploy_waits_for_a_model_that_is_still_being_installed(tmp_path, owui):
+    folder = helper(tmp_path, "base: {prefer: nothing-*}")
+    owui.load(folder)
+    slept = []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        owui.set_valves("helper", MODEL_BASE_DIAGRAMS="gpt-5")
+
+    assert missing_models_warning(*deployed(owui, folder), sleep=sleep) is None
+    assert len(slept) == 1
+
+
+def test_an_instance_that_cannot_be_read_gives_no_warning(tmp_path, owui):
+    """The plugins are deployed by then: a server error must not fail the deploy, or say that a
+    model is missing."""
+    folder = helper(tmp_path, "base: {prefer: nothing-*}")
+    owui.load(folder)
+    instance, build, results = deployed(owui, folder)
+
+    def failing(part):
+        def fetch(method, url, headers=None, body=None):
+            if part in url:
+                return HttpResponse(500, "")
+            return owui._fetch(method, url, headers, body)
+
+        return replace(instance, fetch=fetch)
+
+    for part in ("/models/model", "/functions/list"):
+        assert missing_models_warning(failing(part), build, results, seconds=0) is None
+
+
+def test_the_deploy_report_has_the_warning(tmp_path, owui, capsys, monkeypatch):
+    """A deploy says it, and still succeeds. A dry run installs nothing, so it does not."""
+    at_once = functools.partial(missing_models_warning, seconds=0)
+    monkeypatch.setattr("owpp.deploy.missing_models_warning", at_once)
+    helper(tmp_path, "base: {prefer: nothing-*}")
+    instance = Instance(base_url=BASE_URL, fetch=owui._fetch, api_key=owui.admin.token)
+    for dry_run in (True, False):
+        with Sources() as sources:
+            choices = Choices(dir=tmp_path, sources=sources, dry_run=dry_run)
+            assert run_deploy(instance, choices, env={}) == 0
+        assert ("Warning: not installed: model `diagrams`" in capsys.readouterr().out) != dry_run
+
+
 # ---- models: knowledge ------------------------------------------------------------------------------
 
 
@@ -655,6 +735,65 @@ def test_knowledge_bases_are_added_by_id(tmp_path, owui, monkeypatch, caplog):
     edit(owui, "diagrams", meta={"knowledge": entries})
     owui.set_valves("helper", MODEL_KNOWLEDGE_DIAGRAMS="")
     assert [k["id"] for k in meta(owui, "knowledge")] == [docs, wiki, own]
+
+
+def publish(owui: Harness, knowledge_id: str) -> None:
+    path = f"/api/v1/knowledge/{knowledge_id}/access/update"
+    status, body = owui.api.request("POST", path, {"access_grants": PUBLIC})
+    assert status == 200, body
+
+
+def attached(owui) -> list[str]:
+    return [k["id"] for k in meta(owui, "knowledge") or []]
+
+
+def test_a_knowledge_base_can_be_given_by_name(tmp_path, owui, monkeypatch):
+    """In plugin.yaml, in the environment and in the valve. An id still works beside it."""
+    docs, wiki, extra = (knowledge_base(owui, n) for n in ("Our Docs", "Wiki", "Extra"))
+    monkeypatch.setenv("KB_WIKI", "Wiki")
+    owui.load(helper(tmp_path, "base: {prefer: gpt-*}\nknowledge: [Our Docs, '${KB_WIKI}']"))
+    assert attached(owui) == [docs, wiki]
+    owui.set_valves("helper", MODEL_KNOWLEDGE_DIAGRAMS=f"Extra, {docs}")
+    assert attached(owui) == [docs, wiki, extra]
+
+
+def test_of_knowledge_bases_with_one_name_the_public_one_wins(tmp_path, owui, caplog):
+    """With several and no single public one, none is attached, and the log names their ids."""
+    first, second = knowledge_base(owui, "Docs"), knowledge_base(owui, "Docs")
+    with caplog.at_level(logging.WARNING):
+        owui.load(helper(tmp_path, "base: {prefer: gpt-*}\nknowledge: [Docs]"))
+    assert attached(owui) == []
+    assert "2 knowledge bases have the name 'Docs'" in caplog.text
+    assert first in caplog.text and second in caplog.text
+    publish(owui, second)
+    assert attached(owui) == [second]
+    publish(owui, first)
+    assert attached(owui) == []
+
+
+def test_a_users_private_knowledge_base_is_not_found_by_name(tmp_path, owui, caplog):
+    """Else a public model would show it to everyone."""
+    from open_webui.models.knowledge import KnowledgeForm, Knowledges
+
+    ada = owui.add_user("Ada Lovelace")
+    form = KnowledgeForm(name="Diary", description="Mine")
+    diary = owui.run(Knowledges.insert_new_knowledge(ada.id, form)).id
+    with caplog.at_level(logging.WARNING):
+        owui.load(helper(tmp_path, "base: {prefer: gpt-*}\nknowledge: [Diary]"))
+    assert attached(owui) == []
+    assert "private to a user who is not an admin" in caplog.text
+    publish(owui, diary)
+    assert attached(owui) == [diary]
+
+
+def test_a_renamed_knowledge_base_is_found_or_dropped(tmp_path, owui):
+    docs = knowledge_base(owui, "Old name")
+    owui.load(helper(tmp_path, "base: {prefer: gpt-*}\nknowledge: [Docs]"))
+    assert attached(owui) == []
+    for name, expected in (("Docs", [docs]), ("Other", [])):
+        form = {"name": name, "description": ""}
+        assert owui.api.request("POST", f"/api/v1/knowledge/{docs}/update", form)[0] == 200
+        assert attached(owui) == expected
 
 
 def test_a_knowledge_base_that_is_gone_is_left_out(tmp_path, owui, caplog):

@@ -15,12 +15,6 @@ def ago(days: float) -> int:
     return int(time.time() - days * DAY)
 
 
-@pytest.fixture(autouse=True)
-def a_base_model(owui):
-    """The instance has a model before the plugin loads: the helper is built on it."""
-    owui.add_model("claude-sonnet-5")
-
-
 @pytest.fixture
 def started(owui, plugin):
     owui.startup()
@@ -306,14 +300,14 @@ def test_archive_is_only_for_chats_that_are_not_archived(owui, started, ada):
     assert owui.chat(chat).archived
 
 
-# ---- the tool, the model and the prompts --------------------------------------------------
+# ---- the tool and the prompts ------------------------------------------------------------
 
 
 def test_the_tool_finds_the_users_own_stale_data(owui, started, ada, bob):
     """`find_stale_data` gives the user's own items by kind, the oldest first, with totals that
     also count what `limit` leaves out, and the space that the files take.
 
-    By hand: in a chat with Stale Data Helper, ask "What have I not touched in the last three
+    By hand: in a chat with the Stale Data tool on, ask "What have I not touched in the last three
     months?". It sums up your own items, and links them.
     """
     owui.add_chat(ada, title="Older", updated_at=ago(200))
@@ -333,7 +327,7 @@ def test_the_tool_archives_only_the_users_own_chats(owui, started, ada, bob):
     """`archive_stale_chats` archives the chats it is given. It skips another user's chat, a
     pinned one, and one that is archived already, and says why.
 
-    By hand: ask Stale Data Helper to archive a chat by name, and agree. The chat moves to
+    By hand: with the tool on, ask to archive a chat by name, and agree. The chat moves to
     Settings > Archived Chats. Ask again for the same chat: it stays there.
     """
     mine = owui.add_chat(ada, title="Old plans", updated_at=ago(60))
@@ -358,23 +352,21 @@ def test_the_tool_archives_only_the_users_own_chats(owui, started, ada, bob):
 def test_the_tool_cannot_delete(owui, started):
     """The model can find items and archive chats. It has no call that deletes.
 
-    By hand: ask Stale Data Helper to delete a chat. It sends you to the page.
+    By hand: with the tool on, ask to delete a chat. The model sends you to the page.
     """
     names = {spec["name"] for spec in owui.tool(ID).specs}
     assert names == {"find_stale_data", "archive_stale_chats"}
 
 
-def test_the_helper_comes_with_its_tool_and_prompts(owui, plugin):
-    """The function installs the model Stale Data Helper with the tool attached, and three
-    prompts. Every user can use them.
+def test_everyone_can_use_the_tool_and_the_prompts(owui, plugin):
+    """The function installs the Stale Data tool and three prompts. Every user can use them.
 
-    By hand: as a user, choose Stale Data Helper in a new chat: it has the Stale Data tool. Type
-    /stale in the message box: the three prompts are listed.
+    By hand: as a user, the tools of a new chat include Stale Data. Type /stale in the message
+    box: the three prompts are listed.
     """
     from open_webui.models.prompts import Prompts
 
-    model = owui.models["stale-data-helper"]
-    assert model.meta.model_dump()["toolIds"] == [ID]
-    assert model.access_grants[0].principal_id == "*"
+    assert owui.tools[ID].access_grants[0].principal_id == "*"
     prompts = {p.command.lstrip("/"): p for p in owui.run(Prompts.get_prompts())}
-    assert {"stale-review", "stale-chats", "stale-files"} <= set(prompts)
+    for command in ("stale-review", "stale-chats", "stale-files"):
+        assert prompts[command].access_grants[0].principal_id == "*", command

@@ -210,7 +210,7 @@ models:
       - plugin: web_research
         tools: [search]
         required: true
-    knowledge: [8f3a2b1c-5d6e-4f70-8a9b-0c1d2e3f4a5b, "${KB_DOCS_ID}"]
+    knowledge: [Product docs, "${KB_DOCS}"]
     params: {temperature: 0.2}
     capabilities: {web_search: false}
     tags: [diagrams]
@@ -223,7 +223,7 @@ Each entry is a workspace model. All its keys are optional. Its system prompt is
 | --- | --- |
 | `base` | What the model prefers and needs of its base model (below). |
 | `uses` | The plugins whose items the model has (below). Default: `[self]`. |
-| `knowledge` | The IDs of knowledge bases (below). |
+| `knowledge` | The names or IDs of knowledge bases (below). |
 | `params` | Open-WebUI's model parameters, such as `temperature`. The system prompt is not one of them. |
 | `capabilities` | `{name: true or false}`, by Open-WebUI's names. |
 | `suggestions` | The prompt suggestions of a new chat. |
@@ -255,9 +255,87 @@ A map with `tools`, `skills` or `function` takes only what it names. An entry ne
 
 #### `knowledge:`
 
-Each entry is the ID of a knowledge base that is already in Open-WebUI. owpp does not create knowledge bases or load files into them. [oikb](https://github.com/open-webui/oikb) does that.
+Each entry is the name or the ID of a knowledge base that is already in Open-WebUI. A name must match exactly. owpp does not create knowledge bases or load files into them. [oikb](https://github.com/open-webui/oikb) does that.
 
-An ID is different on each instance. Thus an entry can be `${NAME}` or `${NAME:-default}`, which the plugin reads from the environment of the Open-WebUI container. An oikb config accepts the same form in `kb-id: ${KB_DOCS_ID}`. Give both containers the same variable, and set the ID in one place. An admin can add more IDs with a [valve](runtime.md#valves-on-the-parent).
+An ID is different on each instance, so a name is usually the better choice. Names are not unique in Open-WebUI. The runtime finds the knowledge base in this order:
+
+1. The one with this ID.
+2. The public one with this name.
+3. The private one with this name that an admin owns.
+
+If a step finds more than one, the runtime adds none of them. It logs a warning with their IDs. A private knowledge base of a user who is not an admin is never found by name, because each user of the model could then read from it.
+
+**Caution:** If users can make public knowledge bases on your instance, one of them can use your name. Use the ID there.
+
+An entry can also be `${NAME}` or `${NAME:-default}`, which the plugin reads from the environment of the Open-WebUI container. An oikb config accepts the same form in `kb-id: ${KB_DOCS_ID}`. Give both containers the same variable, and set the ID in one place. `kb-id` takes only an ID. An admin can add more knowledge bases with a [valve](runtime.md#valves-on-the-parent).
+
+#### When to make a model
+
+Make a model for a job that needs its own instructions, knowledge or limits. Users choose it for that job. If the instructions help in each chat, use a [skill](#skills) or a tool. Then users keep the model that they have.
+
+#### A complete example
+
+This example is a support assistant. It answers from a team's own documents. It is not one of owpp's example plugins, so change the names and the text for your use. The plugin has three files:
+
+```text
+plugins/support_assistant/
+  plugin.yaml
+  models/support-assistant.md
+  prompts/support-reply.md
+```
+
+`plugin.yaml` describes the model:
+
+```yaml
+protocol: "0.10"
+function:
+  title: Support Assistant
+  author: you
+  version: 0.1.0
+  description: A model that answers support questions from our documents.
+models:
+  support-assistant:
+    name: Support Assistant
+    description: Answers from our help pages, and says when they have no answer.
+    access: public
+    base:
+      prefer: ["claude-haiku-*", "gemini-*-flash", "gpt-*-mini"]
+    knowledge: [Support docs]
+    params: {temperature: 0.2}
+    capabilities: {web_search: false}
+    suggestions:
+      - How do I reset my password?
+      - What does the Team plan include?
+```
+
+`models/support-assistant.md` is the system prompt:
+
+```markdown
+You answer support questions from the attached documents only.
+
+- Name the page that each answer comes from.
+- If the documents have no answer, say so. Do not guess.
+```
+
+`prompts/support-reply.md` is a prompt that users start with `/support-reply`:
+
+```markdown
+---
+name: Write a support reply
+access: public
+---
+
+Write a short, friendly reply to this message: {{message | textarea:required}}
+```
+
+To install it:
+
+1. Make a knowledge base with the name `Support docs` in Open-WebUI.
+2. Run `owpp check support_assistant --strict`.
+3. Run `owpp deploy --only support_assistant`.
+4. Choose **Support Assistant** in a new chat. The suggestions are below the message box.
+
+If the report of the deploy says that the model is not installed, [choose a base model](runtime.md#the-base-model).
 
 ### `source:`
 
@@ -334,7 +412,7 @@ owpp refuses anything else, `skills:` included: it installs the skills as the up
 - The upstream plugin can take files from git itself, and owpp fetches them too. It cannot take a whole plugin.
 - When owpp bundles the plugin, it runs nothing in the folder: no build script and no `package.json` script. The upstream `tests/` run only with [`owpp test --upstream`](commands/test.md).
 
-**The settings of a model.** Put what belongs to your instance here, such as the IDs of your knowledge bases:
+**The settings of a model.** Put what belongs to your instance here, such as your knowledge bases:
 
 ```yaml
 protocol: "0.10"
@@ -344,13 +422,13 @@ source:
   plugin: true
 models:
   diagram-helper:
-    knowledge: [8f3a2b1c-5d6e-4f70-8a9b-0c1d2e3f4a5b]
+    knowledge: [Product docs]
     base: {prefer: ["claude-sonnet-*"]}
     params: {temperature: 0.5}
 ```
 
 - owpp merges `base`, `params` and `capabilities` into the upstream values, key by key.
-- Each other setting replaces the upstream value. Thus `knowledge: []` removes the upstream IDs.
+- Each other setting replaces the upstream value. Thus `knowledge: []` removes the upstream ones.
 - owpp refuses a model that the upstream plugin does not have.
 - `access` and `base` apply when the runtime installs the model. After that, [the admin owns them](runtime.md#models). To change the base of an installed model, set its [`MODEL_BASE_<ID>` valve](runtime.md#the-base-model) in `function: {valves}`.
 

@@ -1,5 +1,7 @@
 """compare(): what changed between two copies of a function's code, as Open-WebUI stores them."""
 
+import pytest
+
 from owpp.compare import Part, compare
 from owpp.embedding import embed_runtime
 
@@ -65,6 +67,18 @@ def test_a_changed_tool_keeps_its_versions_and_the_function_is_unchanged():
 def test_a_changed_function_code():
     c = compare(bundle(), bundle(code=FUNCTION.replace("pass", "x = 1")))
     assert part(c, "function") == Part("function", "", "changed", "1.0.0", "1.0.0")
+
+
+@pytest.mark.parametrize("kind", ["artifact", "prompt", "model"])
+def test_an_item_without_a_version_is_a_part_of_its_own(kind):
+    def with_item(**item):
+        return embed_runtime(FUNCTION, {f"{kind}s": [{"id": "x", **item}]})
+
+    new = compare(bundle(), with_item(name="A"))
+    assert part(new, kind) == Part(kind, "x", "new")
+    assert part(new, "function").status == "unchanged" and not new.unchanged
+    assert part(compare(with_item(name="A"), with_item(name="B")), kind).status == "changed"
+    assert part(compare(with_item(name="A"), bundle()), kind).status == "removed"
 
 
 def test_a_skill_whose_version_goes_back_is_a_downgrade():

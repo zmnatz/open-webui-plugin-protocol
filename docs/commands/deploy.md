@@ -87,6 +87,7 @@ A deploy does these steps in this order:
 10. It creates or updates each function. It activates a new function. If necessary, it makes a function global or not global.
 11. It sets the valves that the manifest declares. All other valves keep their values.
 12. It deletes each managed function that has no plugin.
+13. If a plugin has [models](../plugin-format.md#models), it looks for each one on the instance (`GET /api/v1/models/model`). It waits up to 10 seconds for them. If a model is not there, the report gets a **warning** that names its [base model valve](../runtime.md#the-base-model). The deploy does not fail.
 
 A dry run also stops at step 8, but not at step 9.
 
@@ -145,6 +146,7 @@ Dry run at the latest commits: Open-WebUI functions
 
 - **function**: the `version:` in its header, as `1.0.0 -> 1.1.0` or `new (1.0.0)`. `code changed, still 1.0.0` means that its own code changed and its version did not. Give it a new version with [`owpp version`](version.md).
 - **tool** and **skill**: one line for each that is new, removed or changed. The report reads them from the code that the function embeds. Thus it shows what the runtime installs after the deploy. A tool's version comes from its header. A skill's version is the `version` in its `SKILL.md`, if it has one.
+- **artifact**, **prompt** and **model**: one line for each that is new, removed or changed. They have no version of their own: give the function a new version.
 - **source**: the commit of a git repository that a plugin takes code from. The deploy records it in `meta.sources`, so the next report can show the old commit. If a git-sourced function has no record yet, the deploy updates it once to add the record.
 
 `owpp deploy --dry-run --latest` gives the same report at the commits that `owpp pull` moves to. For a plugin with `follow: false`, see [what `owpp pull` follows](../plugin-format.md#what-owpp-pull-follows). The report shows which versions an upgrade brings to the live instance, before anything changes. Without `--dry-run`, the command refuses `--latest`: ``error: --latest only goes with --dry-run: to deploy the latest commits, run `owpp pull`, review and commit the change, then deploy``.
@@ -152,7 +154,7 @@ Dry run at the latest commits: Open-WebUI functions
 To get this report in CI on a schedule:
 
 ```yaml
-- uses: zmnatz/open-webui-plugin-protocol@v0.13.0
+- uses: zmnatz/open-webui-plugin-protocol@v0.13.1
   with:
     url: https://chat.example.com
     api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}

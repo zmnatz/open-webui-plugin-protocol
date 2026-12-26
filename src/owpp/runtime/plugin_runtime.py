@@ -28,7 +28,7 @@ _plog = _logging.getLogger(__name__ + ".plugin") if _logging else None
 #  "artifacts": [{id, title, access, files: [{path, content, encoding?}]}],
 #  "prompts": [{id, name, tags, access, content}],
 #  "models": [{id, name, access, params, meta, capabilities, tags, base: {prefer, needs, required},
-#              uses: [{plugin, required, tools?, skills?, function?}], knowledge: [id | {env, default}]}]}
+#              uses: [{plugin, required, tools?, skills?, function?}], knowledge: [id or name | {env, default}]}]}
 __PLUGIN_DATA__ = '{"tools": [], "skills": [], "artifacts": []}'  # for imports; the bundler drops it
 _PLUGIN = _json.loads(__PLUGIN_DATA__)
 _PLUGIN_KINDS = ("tools", "skills", "artifacts", "prompts", "models")  # in the order they install
@@ -43,6 +43,8 @@ _PLUGIN_EVENTS = {
 # What else can change what a model of this plugin refers to, or is based on.
 _PLUGIN_MODEL_EVENTS = {
     "knowledge.created",
+    "knowledge.updated",  # its name
+    "knowledge.access_updated",  # which of two with one name is public
     "knowledge.deleted",
     "model.available",
     "model.unavailable",
@@ -944,6 +946,50 @@ def _plugin_uses(function_id: str, item: dict) -> dict:
     return {function_id if u["plugin"] == "self" else u["plugin"]: u for u in item["uses"]}
 
 
+async def _plugin_find_knowledge(wanted: str, notes: list):
+    """The knowledge base with this id, else the one with this name. Names are not unique: a
+    public one wins. A private one counts only when an admin owns it, since a model shows what it
+    has to everyone who may use the model. None, with a note, when none or several are left."""
+    from open_webui.models.knowledge import Knowledge, Knowledges
+    from open_webui.models.users import Users
+    from sqlalchemy import select
+
+    row = await Knowledges.get_knowledge_by_id(wanted)
+    if row is not None:
+        return row
+
+    async def read(db):
+        return (await db.execute(select(Knowledge.id).where(Knowledge.name == wanted))).all()
+
+    rows = [await Knowledges.get_knowledge_by_id(r[0]) for r in await _plugin_db(read)]
+    rows = [r for r in rows if r is not None]
+    found = [
+        r
+        for r in rows
+        if any(_plugin_grant(g) == ("user", "*", "read") for g in r.access_grants or [])
+    ]
+    if not found:
+        for r in rows:
+            owner = await Users.get_user_by_id(r.user_id)
+            if owner is not None and owner.role == "admin":
+                found.append(r)
+    if len(found) == 1:
+        return found[0]
+    if found:
+        notes.append(
+            f"{len(found)} knowledge bases have the name {wanted!r}; left out. Use the id of one: "
+            + ", ".join(sorted(r.id for r in found))
+        )
+    elif rows:
+        notes.append(
+            f"the knowledge base {wanted!r} is private to a user who is not an admin; left out. "
+            "Make it public, or use its id"
+        )
+    else:
+        notes.append(f"knowledge base {wanted!r} is not on this instance; left out until it is")
+    return None
+
+
 async def _plugin_model_refs(function_id: str, item: dict, valve: str, notes: list):
     """What the model refers to on this instance now: ({meta key: [ids]}, {knowledge id: entry},
     [what a `required:` plugin lacks]). Found by the marks each plugin's runtime leaves, so what
@@ -951,7 +997,6 @@ async def _plugin_model_refs(function_id: str, item: dict, valve: str, notes: li
     import os
 
     from open_webui.models.functions import Functions
-    from open_webui.models.knowledge import Knowledges
     from open_webui.models.skills import Skill
     from open_webui.models.tools import Tool
     from sqlalchemy import select
@@ -1003,12 +1048,11 @@ async def _plugin_model_refs(function_id: str, item: dict, valve: str, notes: li
     if unset:
         notes.append(f"no knowledge base: the environment does not set {', '.join(unset)}")
     for i in [i.strip() for i in ids + str(valve or "").split(",") if i.strip()]:
-        row = await Knowledges.get_knowledge_by_id(i)
+        row = await _plugin_find_knowledge(i, notes)
         if row is None:
-            notes.append(f"knowledge base {i!r} is not on this instance; left out until it is")
             continue
-        knowledge[i] = {
-            "id": i,
+        knowledge[row.id] = {
+            "id": row.id,
             "name": row.name,
             "description": row.description,
             "type": "collection",

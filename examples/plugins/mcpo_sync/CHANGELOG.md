@@ -1,5 +1,9 @@
 # mcpo Sync changelog
 
+## 0.6.0 (2026-12-26)
+
+- **Each server gets its own description.** The sync reads the instructions of the MCP server from mcpo. Before, each description was "`<server>` MCP server via mcpo (OpenAPI)". A `description` in `config.yaml` still replaces it ([names and descriptions](README.md#names-and-descriptions)).
+
 ## 0.5.3 (2026-12-26)
 
 - **A server that fails to start keeps its connection, with its grants.** Before, the sync removed the connection, and added it again as new when the server was back. So a server that an admin had restricted in Connectors could come back public. Now a sync removes a connection only when mcpo answers that it does not have the server ([when a sync removes a connection](README.md#when-a-sync-removes-a-connection)).

@@ -1,14 +1,14 @@
 {
   "open_webui": "0.14.3",
   "taken": "2026-12-26",
-  "commit": "f67ecb7",
+  "commit": "d6af623",
   "shots": [
     {
       "file": "canvas_helper/flowchart.png",
       "plugin": "canvas_helper",
-      "caption": "Canvas Helper draws a flowchart on a canvas that opens beside the chat.",
+      "caption": "A model draws a flowchart on a canvas that opens beside the chat.",
       "illustrates": [
-        "test_the_model_can_draw_and_read_the_skill",
+        "test_any_model_can_draw_and_read_the_skill",
         "test_the_mermaid_patterns_become_boxes_groups_and_messages"
       ],
       "script": "shots_canvas_helper.py::test_it_draws_on_a_canvas_beside_the_chat"

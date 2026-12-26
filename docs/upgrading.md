@@ -6,16 +6,16 @@ owpp copies the runtime and the libraries into each bundle, so a new owpp change
 
 Caution: move all the pins before you migrate (CI, the action, your own computer). An older owpp refuses a manifest with a newer protocol.
 
-1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.13.0`, `uv tool install owpp==0.13.0`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.13.0`.
-2. **See what the migration changes:** run `uvx owpp@0.13.0 migrate --dry-run`.
-3. **Migrate the manifests:** run `uvx owpp@0.13.0 migrate`. To migrate only some plugins, give their ids.
+1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.13.1`, `uv tool install owpp==0.13.1`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.13.1`.
+2. **See what the migration changes:** run `uvx owpp@0.13.1 migrate --dry-run`.
+3. **Migrate the manifests:** run `uvx owpp@0.13.1 migrate`. To migrate only some plugins, give their ids.
 
     ```sh
-    uvx owpp@0.13.0 migrate --dry-run
-    uvx owpp@0.13.0 migrate
+    uvx owpp@0.13.1 migrate --dry-run
+    uvx owpp@0.13.1 migrate
     ```
 
-4. **Check:** run `uvx owpp@0.13.0 check --strict`. It bundles each plugin as the deploy does.
+4. **Check:** run `uvx owpp@0.13.1 check --strict`. It bundles each plugin as the deploy does.
 5. **Do a dry run:** run `owpp deploy --dry-run` against your instance. It shows the functions, tools and skills that the new bundles will update.
 6. **Commit** the pin and the manifest changes together.
 7. **Deploy.**
@@ -27,6 +27,9 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 ## 0.13.0 -> 0.13.1
 
 - **Nothing to migrate.** The protocol does not change.
+- **A plugin taken whole from git can have a local `models:` key.** owpp 0.13.0 refused it ([a whole plugin from git](plugin-format.md#a-whole-plugin-from-git)).
+- **`knowledge:` takes names.** An entry that is no ID on the instance is now looked up as a name. Your IDs work as before ([knowledge](plugin-format.md#knowledge)).
+- **The deploy report warns about a model that was not installed.** Set the valve that it names ([the base model](runtime.md#the-base-model)).
 - **Stale Data Dashboard 1.5.0 shows each user only their own data.** The page with the data of all users is gone, and so is its list of archived users. The `STALE_THRESHOLD_HOURS` valve is now `STALE_AFTER_DAYS` ([Stale Data Dashboard](../examples/plugins/stale_data/README.md)).
 
 ## 0.12 -> 0.13
