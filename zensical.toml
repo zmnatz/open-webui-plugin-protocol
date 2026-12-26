@@ -91,6 +91,7 @@ nav = [
   ] },
   { "Blog" = [
     { "Overview" = "blog/index.md" },
+    { "Theme Gallery" = "blog/theme-gallery.md" },
     { "LiteLLM Model Sync" = "blog/litellm-model-sync.md" },
     { "mcpo Sync" = "blog/mcpo-sync.md" },
     { "Excalidraw" = "blog/excalidraw.md" },

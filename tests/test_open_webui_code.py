@@ -132,6 +132,18 @@ class TestMissing:
         )
         assert found(code) == []
 
+    def test_an_import_that_is_the_fallback_is_left_alone(self):
+        code = (
+            "try:\n    from open_webui.runs import stop_run\n"
+            "except ImportError:\n    from open_webui.tasks import stop_task as stop_run\n"
+            "stop_run()\n"
+        )
+        assert found(code) == []
+
+    def test_an_import_after_a_failure_that_no_import_caused_is_reported(self):
+        code = "try:\n    work()\nexcept Exception:\n    from open_webui.tasks import stop_task\n"
+        assert found(code) != []
+
     def test_an_attribute_read_in_a_try_that_catches_its_error_is_left_alone(self):
         code = (
             "from open_webui.models.chats import Chats\n"

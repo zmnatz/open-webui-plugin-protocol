@@ -26,19 +26,25 @@ def package_version(root: Path = ROOT) -> str:
 def notes(tag: str, changelog: str, version: str) -> str:
     if tag != f"v{version}":
         raise SystemExit(f"tag {tag} is not v{version}, the package's version")
+    return section(changelog, version, tag)
+
+
+def section(changelog: str, version: str, base: str, name: str = "CHANGELOG.md") -> str:
+    """The entries of the changelog's dated section for `version`. Its relative links become links
+    to the repository at `base`, a tag and the folder that the changelog is in."""
     m = re.search(
         rf"^## {re.escape(version)} \(\d{{4}}-\d{{2}}-\d{{2}}\)\n(.*?)(?=^## |\Z)",
         changelog,
         re.M | re.S,
     )
     if not m or not m.group(1).strip():
-        raise SystemExit(f"CHANGELOG.md has no dated `## {version} (YYYY-MM-DD)` section")
+        raise SystemExit(f"{name} has no dated `## {version} (YYYY-MM-DD)` section")
 
     def absolute(link: re.Match) -> str:
         target = link.group(2)
         if re.match(r"[a-z]+:|#", target):
             return link.group(0)
-        return f"{link.group(1)}{REPO}/blob/{tag}/{target}{link.group(3)}"
+        return f"{link.group(1)}{REPO}/blob/{base}/{target}{link.group(3)}"
 
     return re.sub(r"(\]\()([^)\s]+)(\))", absolute, m.group(1).strip()) + "\n"
 

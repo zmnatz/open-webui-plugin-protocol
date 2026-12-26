@@ -22,7 +22,8 @@ The triage labels are `needs-triage`, `needs-info`, `ready-for-agent`, `ready-fo
 | Unit tests with their own plugins | `tests/`: a small plugin that the test writes, or `sketch()` in `tests/conftest.py`. Only `tests/integration/` reads `examples/`. | A change to an example then changes no unit test of owpp. |
 | A docstring on each plugin test | In the test: what it checks, then `By hand:` steps ([describe every test](testing/writing.md#describe-every-test)) | A reviewer repeats the steps on a live Open-WebUI. The [test catalogue](reference/test-catalogue.md) is built from them. |
 | The guide | `docs/` | Change it when behaviour or a command changes. Write it in [Simplified Technical English](#writing-the-guide). |
-| A changelog entry | `CHANGELOG.md`, in the section of the next version (`## Unreleased` until the release) | It says in one sentence what users will notice. The details belong in the docs. |
+| A blog post, for a new example plugin. For a changed one, an update of its post | `docs/blog/` ([writing a blog post](#writing-a-blog-post)) | It tells people that the example exists, and why they want it. |
+| A changelog entry | For [an example released on its own](#release-an-example), its own `CHANGELOG.md`. Otherwise the root `CHANGELOG.md`, in the section of the next version (`## Unreleased` until the release) | It says in one sentence what users will notice. The details belong in the docs. |
 | A review of the docs around it | The pages that the change touches, and the ones next to them | For an issue labelled `documentation`: apply the [home page rule](#writing-the-guide). Fix what no longer matches the code. |
 | A commit message that says why | git, with a [conventional-commit prefix](#commit-messages) | A reviewer reads it with the diff. |
 
@@ -165,6 +166,50 @@ If the merge-back cannot merge (usually a conflict in `CHANGELOG.md`, when `deve
 4. Merge it into `main` with a merge commit.
 
 In step 1, the workflow creates the branch from `main`, adds an empty dated changelog section, and opens a draft pull request. The steps after the merge are those of a release.
+
+### Release an example
+
+An example plugin has its own version, and you can release it without a release of owpp. First, choose how the change ships:
+
+| The change | How it ships |
+| --- | --- |
+| A fix or a feature in an existing example only | On its own, with the steps below |
+| An example that needs a change in `src/owpp/` | With the next release of owpp. Do not change its `version` before that. |
+| A new example | With the next release of owpp, at `0.1.0` |
+| Docs or tests of an example only | No release. Do not change its `version`. |
+
+Then choose the new version:
+
+- **Patch** (`0.5.1` to `0.5.2`): a setting that did not work as its docs say now works.
+- **Minor** (`0.5.1` to `0.6.0`): a new valve, key or behaviour, or a change that users must act on.
+
+Do this in the pull request that changes the plugin:
+
+1. Set the new `version` in the plugin's `plugin.yaml`.
+2. Add a `## <version> (<date>)` section to the plugin's own `CHANGELOG.md`, not to the root one. If a user can lose a setting, say so.
+3. Update the plugin's README, and its blog post if it has one.
+4. Read the notes as the release will show them: `python3 tools/example_release.py notes <id>`.
+5. Make sure that only the examples to release are listed: `python3 tools/example_release.py changed origin/develop`.
+
+    **Caution: the merge publishes the release.** Each example whose `version` changed gets one.
+
+6. Merge the pull request into `develop`.
+7. Make sure that the **example-release** run is green, and that the release is on the repository's **Releases** page.
+
+`.github/workflows/example-release.yml` tests the plugin with the owpp that is on PyPI. Then it makes the tag `examples/<id>/v<version>` and a GitHub release, with the changelog section and the built function. Let the workflow make the tag: a tag that starts with `v` publishes owpp.
+
+If the run fails, it tags nothing:
+
+- **The plugin's tests or check fail:** it needs owpp code that is not on PyPI. Release owpp, then run **Actions > example-release > Run workflow** with the plugin's id.
+- **There is no dated section, or the tag exists:** correct the changelog or the version in a new pull request. If that does not change `version`, run the workflow by hand after the merge.
+
+To use the release in another repository:
+
+1. Set `tag: examples/<id>/v<version>` in the plugin's [`source:`](plugin-format.md#what-owpp-pull-follows).
+2. Run [`owpp pull <id>`](commands/pull.md).
+3. Deploy.
+
+The docs site shows the change after the next release of owpp.
 
 ## This site
 

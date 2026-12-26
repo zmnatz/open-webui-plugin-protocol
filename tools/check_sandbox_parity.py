@@ -113,6 +113,7 @@ def stub_open_webui(checkout: Path):
         "open_webui.retrieval.web.utils",
         assert_identity_encoding=None,
         get_ssrf_safe_session=None,
+        get_text_encoding=None,
         validate_url=None,
     )
     module(

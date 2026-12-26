@@ -1,0 +1,78 @@
+name: example-release
+# Releases an example plugin without owpp (docs/contributing.md#release-an-example): when a merge
+# into develop changes the version in its plugin.yaml, or by hand to try again. Tests it on the owpp
+# that is on PyPI, then makes the tag examples/<id>/v<version> and its GitHub release.
+on:
+  push:
+    branches: [develop]
+    paths: ["examples/plugins/*/plugin.yaml"]
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: "the example's id, such as mcpo_sync"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: example-release
+jobs:
+  changed:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    outputs:
+      ids: ${{ steps.ids.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - id: ids
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$PLUGIN" ]; then
+            ids=$(jq -cn --arg id "$PLUGIN" '[$id]')
+          else
+            ids=$(python3 tools/example_release.py changed "$BEFORE")
+          fi
+          echo "ids=$ids" | tee -a "$GITHUB_OUTPUT"
+  release:
+    needs: changed
+    if: needs.changed.outputs.ids != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(needs.changed.outputs.ids) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag and the GitHub release
+    env:
+      ID: ${{ matrix.id }}
+      UV_PYTHON: "3.12" # the Python of the pinned Open-WebUI; uvx does not read .python-version
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v6
+      - name: The tag, title and notes
+        id: about
+        run: |
+          python3 tools/example_release.py notes "$ID" > notes.md
+          echo "tag=$(python3 tools/example_release.py tag "$ID")" >> "$GITHUB_OUTPUT"
+          echo "title=$(python3 tools/example_release.py title "$ID")" >> "$GITHUB_OUTPUT"
+      # develop can have owpp code that is not released, and the people who take the example don't.
+      - name: It works with the released owpp
+        run: |
+          uvx --from 'owpp[test]' owpp check --strict --dir examples/plugins "$ID"
+          uvx --from 'owpp[test]' owpp test --dir examples/plugins "$ID"
+          uvx --from 'owpp[test]' owpp bundle --dir examples/plugins "$ID" "$RUNNER_TEMP/$ID.py"
+      # Not --latest: that stays owpp's own release. An existing tag fails here.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.about.outputs.tag }}
+          TITLE: ${{ steps.about.outputs.title }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            echo "::error::$TAG exists already: bump the version in $ID's plugin.yaml"
+            exit 1
+          fi
+          gh release create "$TAG" "$RUNNER_TEMP/$ID.py" --target "$GITHUB_SHA" --latest=false \
+            --title "$TITLE" --notes-file notes.md

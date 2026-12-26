@@ -1,76 +1,153 @@
-"""mcpo Sync on the test harness and a stand-in mcpo proxy on localhost.
+"""mcpo Sync on the test harness and a real mcpo, which `uvx` runs.
 Run with `owpp test mcpo_sync`."""
 
 import asyncio
 import json
 import logging
+import os
 import shutil
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
 
 import pytest
 
-ROUTES = ["time", "filesystem", "other"]
+MCPO = "mcpo==0.0.23"
+KEY = "mcpo-key"
+SERVERS = ("time", "filesystem", "other")
+
+# The MCP server behind each name: what mcpo Sync does never depends on the tools.
+MCP_SERVER = """
+from mcp.server.fastmcp import FastMCP
+app = FastMCP("test")
+@app.tool()
+def ping() -> str:
+    return "pong"
+app.run()
+"""
 
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
-    # What the plugin reads from the container; the stand-in mcpo is on localhost, never proxied.
+    # What the plugin reads from the container. mcpo is on localhost, never proxied.
     for name in ("MCPO_SYNC_MINUTES", "MCPO_SERVERS_ENABLED", "MCPO_API_KEY"):
         monkeypatch.delenv(name, raising=False)
-    for name in (
-        "http_proxy",
-        "https_proxy",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ):
+    for name in ("http_proxy", "https_proxy", "all_proxy"):
         monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
 
 
-@pytest.fixture
-def mcpo():
-    """An mcpo proxy serving ROUTES, which wants the key "mcpo-key"."""
-    state = {"routes": list(ROUTES), "requests": 0, "empty_first": 0}
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
 
-        def do_GET(self):
-            # "requests" counts the server list, not the specs Open-WebUI reads afterwards.
-            state["requests"] += self.path == "/openapi.json"
-            if self.headers.get("Authorization") != "Bearer mcpo-key":
-                self.send_response(401)
-                self.end_headers()
-                self.wfile.write(b'{"detail": "bad key"}')
-                return
-            routes = [] if state["requests"] <= state["empty_first"] else state["routes"]
-            links = "\n".join(f"- [{r}](/{r}/docs)" for r in routes)
-            info = {"title": "mcpo", "description": f"Servers:\n{links}"}
-            body = json.dumps({"info": info, "paths": {}})
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(body.encode())
+class Mcpo:
+    """Starts mcpo with the given servers and returns its URL. To change mcpo's config is to point the
+    sync at another mcpo, so one that runs already is used again."""
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-    ).start()
-    state["url"] = f"http://127.0.0.1:{server.server_address[1]}"
-    yield state
-    server.shutdown()
-    server.server_close()
+    def __init__(self, folder: Path):
+        uvx = shutil.which("uvx")
+        if not uvx:
+            pytest.fail("these tests run mcpo with uvx: install uv (https://docs.astral.sh/uv/)")
+        self.python = subprocess.run(
+            [uvx, "--python", sys.executable, "--from", MCPO]
+            + ["python", "-c", "import sys; print(sys.executable)"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        self.folder = folder
+        (folder / "server.py").write_text(MCP_SERVER)
+        self.running = {}
+
+    def __call__(
+        self, *servers: str, failed: tuple = (), args: tuple = (), port: int | None = None
+    ) -> str:
+        servers = servers or (() if failed else SERVERS)
+        wanted = (servers, failed, args, port)
+        if wanted not in self.running:
+            self.running[wanted] = self._start(*wanted)
+        return self.running[wanted][0]
+
+    def _start(self, servers, failed, args, port):
+        works = {"command": self.python, "args": [str(self.folder / "server.py")]}
+        fails = {"command": self.python, "args": ["-c", "raise SystemExit(1)"]}
+        config = self.folder / f"mcpo-{len(self.running)}.json"
+        config.write_text(
+            json.dumps({"mcpServers": dict.fromkeys(servers, works) | dict.fromkeys(failed, fails)})
+        )
+        port = port or free_port()
+        log = config.with_suffix(".log")
+        with log.open("w") as out:
+            process = subprocess.Popen(
+                [self.python, "-c", "from mcpo import app; app()", "--host", "127.0.0.1"]
+                + ["--port", str(port), "--api-key", KEY, "--config", str(config), *args],
+                stdout=out,
+                stderr=out,
+                env={k: v for k, v in os.environ.items() if not k.startswith("PYTHON")},
+            )
+        url = f"http://127.0.0.1:{port}"
+        request = urllib.request.Request(
+            f"{url}/openapi.json", headers={"Authorization": f"Bearer {KEY}"}
+        )
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                direct.open(request, timeout=5).close()
+                return url, process
+            except OSError:
+                if process.poll() is not None or time.monotonic() > deadline:
+                    process.kill()
+                    pytest.fail(f"mcpo did not start:\n{log.read_text()[-3000:]}")
+                time.sleep(0.05)
+
+    def stop(self):
+        for _, process in self.running.values():
+            process.terminate()
+        for _, process in self.running.values():
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+
+@pytest.fixture(scope="session")
+def mcpo(tmp_path_factory):
+    running = Mcpo(tmp_path_factory.mktemp("mcpo"))
+    yield running
+    running.stop()
 
 
 def synced(owui):
     return {c["info"]["id"]: c for c in owui.config.get("tool_server.connections", [])}
 
 
-def configure(owui, mcpo, **valves):
-    owui.set_valves("mcpo_sync", MCPO_BASE_URL=mcpo["url"], MCPO_API_KEY="mcpo-key", **valves)
+def configure(owui, url, **valves):
+    """Save the valves, which syncs."""
+    owui.set_valves("mcpo_sync", **{"MCPO_BASE_URL": url, "MCPO_API_KEY": KEY, **valves})
+
+
+def edit(owui, server, **config):
+    """Change a synced connection's config, as an admin does in Connectors."""
+    saved = owui.config["tool_server.connections"]
+    for c in saved:
+        if c["info"]["id"] == f"mcpo-{server}":
+            c["config"].update(config)
+    owui.config["tool_server.connections"] = saved
+
+
+def saved_grants(owui):
+    return {id_: c["config"]["access_grants"] for id_, c in synced(owui).items()}
+
+
+PUBLIC = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
+GROUP = [{"principal_type": "group", "principal_id": "g1", "permission": "read"}]
 
 
 # ---- a sync end to end ------------------------------------------------------------------
@@ -85,26 +162,121 @@ def test_saving_the_valves_syncs_every_mcpo_server_as_a_tool_server(owui, plugin
     Integrations > External Tool Servers lists one connection per mcpo server, each at <base>/<server> with
     bearer auth, and the log says `mcpo Sync: N server(s) synced`.
     """
-    configure(owui, mcpo)
+    configure(owui, mcpo())
     got = synced(owui)
     assert sorted(got) == ["mcpo-filesystem", "mcpo-other", "mcpo-time"]
-    time = got["mcpo-time"]
-    assert time["url"] == f"{mcpo['url']}/time" and time["path"] == "openapi.json"
-    assert time["auth_type"] == "bearer" and time["key"] == "mcpo-key"
-    assert time["info"]["managed_by"] == "mcpo_sync"
+    server = got["mcpo-time"]
+    assert server["url"] == f"{mcpo()}/time" and server["path"] == "openapi.json"
+    assert server["auth_type"] == "bearer" and server["key"] == KEY
+    assert server["info"]["managed_by"] == "mcpo_sync"
 
 
-def test_startup_syncs_too_and_a_server_gone_from_mcpo_is_pruned(owui, plugin, mcpo):
-    """It also syncs when Open-WebUI starts, and removes the connection of a server that mcpo no
-    longer has.
+def test_startup_syncs_too(owui, plugin, mcpo):
+    """It also syncs when Open-WebUI starts.
 
-    By hand: take a server out of mcpo's config, restart mcpo, then restart Open-WebUI. That
-    server's connection is gone from External Tool Servers and the rest are still there.
+    By hand: remove a synced connection in External Tool Servers and restart Open-WebUI. The
+    connection is back.
     """
-    configure(owui, mcpo)
-    mcpo["routes"] = ["time"]
+    configure(owui, mcpo())
+    owui.config["tool_server.connections"] = []
     owui.startup()
-    assert list(synced(owui)) == ["mcpo-time"]
+    assert len(synced(owui)) == 3
+
+
+def test_a_path_prefix_and_a_name_with_a_slash_or_a_space(owui, plugin, mcpo):
+    """With mcpo's --path-prefix, each connection's URL has the prefix, which MCPO_BASE_URL does not
+    have. A server whose name has a slash or a space keeps that name, and the valves match it.
+    Open-WebUI can call the tools of each one, and one that failed to start stays.
+
+    By hand: name a server `org/x` in mcpo's config, run mcpo with `--path-prefix /mcp/` and sync. It
+    is listed as `org/x (mcpo)`, at <base>/mcp/org/x, and its tools work in a chat.
+    """
+    prefix = ("--path-prefix", "/mcp/")
+    configure(
+        owui, mcpo("org/x", "my #1 tools", "time", args=prefix), DENY_PUBLIC_SERVERS="^org/x$"
+    )
+    got = synced(owui)
+    assert sorted(got) == ["mcpo-my #1 tools", "mcpo-org/x", "mcpo-time"]
+    assert got["mcpo-org/x"]["info"]["name"] == "org/x (mcpo)"
+    assert (
+        saved_grants(owui)["mcpo-org/x"] == [] and saved_grants(owui)["mcpo-my #1 tools"] == PUBLIC
+    )
+    assert call_ping(owui, "mcpo-org/x") == call_ping(owui, "mcpo-my #1 tools") == "pong"
+
+    configure(owui, mcpo("time", failed=("org/x",), args=prefix))
+    assert sorted(synced(owui)) == ["mcpo-org/x", "mcpo-time"]
+
+
+def call_ping(owui, id_):
+    """Call the tool as Open-WebUI does for a chat."""
+    from open_webui.utils.tools import execute_tool_server
+
+    (server,) = [s for s in owui.app.state.TOOL_SERVERS if s["id"] == id_]
+    (tool,) = [spec["name"] for spec in server["specs"]]
+    headers = sent_headers(owui, synced(owui)[id_])
+    result, _ = owui.run(execute_tool_server(server["url"], headers, {}, tool, {}, server))
+    return result
+
+
+def test_a_server_gone_from_mcpo_is_pruned_and_one_that_failed_to_start_stays(
+    owui, plugin, mcpo, caplog
+):
+    """The connection of a server that is not in mcpo's config any more is removed, if PRUNE_MANAGED
+    is on. mcpo does not list a server that failed to start either: its connection stays as it is,
+    with what an admin set, and the log names it. When it is back, it has the same grants. A server
+    that EXCLUDE_SERVERS leaves out is removed, also when it failed.
+
+    By hand: sync, and limit `other` to a group in Connectors. In mcpo's config, take `filesystem` out
+    and give `other` a command that fails. Restart mcpo and sync: `filesystem` is gone, `other` is
+    still there, and the log has a warning. Repair `other`, restart mcpo and sync: `other` is still
+    limited to the group.
+    """
+    configure(owui, mcpo())
+    edit(owui, "other", access_grants=GROUP)
+    before = synced(owui)["mcpo-other"]
+    configure(owui, mcpo("time", failed=("other",)), PRUNE_MANAGED=False)
+    assert len(synced(owui)) == 3
+
+    with caplog.at_level(logging.WARNING):
+        configure(owui, mcpo("time", failed=("other",)), PRUNE_MANAGED=True)
+    assert sorted(synced(owui)) == ["mcpo-other", "mcpo-time"]
+    assert synced(owui)["mcpo-other"] == before
+    assert "Their connections stay: other" in caplog.text
+
+    configure(owui, mcpo())
+    assert saved_grants(owui)["mcpo-other"] == GROUP
+    configure(owui, mcpo("time", failed=("other",)), EXCLUDE_SERVERS="other")
+    assert sorted(synced(owui)) == ["mcpo-time"]
+
+
+@pytest.mark.parametrize(
+    "answer", [b"HTTP/1.1 503 Down\r\nContent-Length: 0\r\n\r\n", None], ids=["503", "none"]
+)
+def test_an_error_or_no_answer_does_not_say_that_a_server_is_gone(owui, plugin, answer):
+    """Only a 404 removes a connection. A 503, or no answer in REQUEST_TIMEOUT seconds, does not say
+    that mcpo has no such server. (A real mcpo does not do either on request.)
+
+    By hand: needs an mcpo that lists its servers and then fails; run this test instead.
+    """
+
+    async def ask():
+        async def handle(reader, writer):
+            await reader.readuntil(b"\r\n\r\n")
+            if answer:
+                writer.write(answer)
+                await writer.drain()
+            else:
+                await reader.read()  # until the client hangs up
+            writer.close()
+
+        server = await asyncio.start_server(handle, "127.0.0.1", 0)
+        async with server:
+            base = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            return await instance.gone_from_mcpo(base, KEY, "other")
+
+    instance = plugin.instance
+    instance.valves.REQUEST_TIMEOUT = 1
+    assert owui.run(ask()) is False
 
 
 def test_include_and_exclude_pick_the_servers(owui, plugin, mcpo):
@@ -114,7 +286,7 @@ def test_include_and_exclude_pick_the_servers(owui, plugin, mcpo):
     By hand: set INCLUDE_SERVERS to "time, other" and EXCLUDE_SERVERS to "other", and save. Only
     mcpo-time is synced.
     """
-    configure(owui, mcpo, INCLUDE_SERVERS="time, other", EXCLUDE_SERVERS="other")
+    configure(owui, mcpo(), INCLUDE_SERVERS="time, other", EXCLUDE_SERVERS="other")
     assert list(synced(owui)) == ["mcpo-time"]
 
 
@@ -125,80 +297,101 @@ def test_the_key_can_come_from_the_container(owui, plugin, mcpo, monkeypatch):
     By hand: leave the valve empty, set MCPO_API_KEY in Open-WebUI's environment, restart and
     save the valves. The servers are synced.
     """
-    monkeypatch.setenv("MCPO_API_KEY", "mcpo-key")
-    owui.set_valves("mcpo_sync", MCPO_BASE_URL=mcpo["url"])
-    assert "mcpo-time" in synced(owui)
+    monkeypatch.setenv("MCPO_API_KEY", KEY)
+    configure(owui, mcpo(), MCPO_API_KEY="")
+    assert synced(owui)["mcpo-time"]["key"] == KEY
 
 
-def test_without_a_key_it_does_not_call_mcpo(owui, plugin, mcpo, caplog):
-    """With no key anywhere, it does not call mcpo, writes nothing, and logs "MCPO_API_KEY not
-    set".
+def test_without_a_key_it_writes_nothing(owui, plugin, mcpo, caplog):
+    """With no key anywhere, it writes nothing, and logs "MCPO_API_KEY not set". mcpo lists its
+    servers without a key, but their tools would not work.
 
     By hand: clear the valve and the variable, and save the valves. Nothing is added to External
-    Tools, the log has the warning, and mcpo's log shows no request.
+    Tools, and the log has the warning.
     """
     with caplog.at_level(logging.WARNING):
-        owui.set_valves("mcpo_sync", MCPO_BASE_URL=mcpo["url"])
-    assert mcpo["requests"] == 0 and synced(owui) == {}
-    assert "MCPO_API_KEY not set" in caplog.text
+        configure(owui, mcpo(), MCPO_API_KEY="")
+    assert synced(owui) == {} and "MCPO_API_KEY not set" in caplog.text
 
 
 def test_a_refused_key_is_logged_and_nothing_is_written(owui, plugin, mcpo, caplog):
-    """If mcpo refuses the key, the error (HTTP 401) is logged and the tool servers, including
-    hand-made ones, are left as they were.
+    """If mcpo refuses the key, the error is logged and the tool servers, including hand-made ones,
+    are left as they were. mcpo checks the key for its list only with --strict-auth.
 
-    By hand: add a connection by hand under External Tool Servers, set a wrong MCPO_API_KEY and save.
-    The log shows HTTP 401 and your connection is untouched.
+    By hand: run mcpo with `--strict-auth`, add a connection by hand under External Tool Servers, set a
+    wrong MCPO_API_KEY and save. The log shows HTTP 403 and your connection is untouched.
     """
     owui.config["tool_server.connections"] = [{"url": "x", "info": {"id": "manual"}}]
     with caplog.at_level(logging.ERROR):
-        owui.set_valves("mcpo_sync", MCPO_BASE_URL=mcpo["url"], MCPO_API_KEY="wrong")
-    assert "HTTP 401" in caplog.text
+        configure(owui, mcpo(args=("--strict-auth",)), MCPO_API_KEY="wrong")
+    assert "HTTP 403" in caplog.text
     assert list(synced(owui)) == ["manual"]
 
 
-def test_an_mcpo_that_lists_no_servers_leaves_the_tool_servers_alone(owui, plugin, mcpo, caplog):
-    """If mcpo still lists no servers when it is asked again (it can while it starts or reloads its
-    config), nothing is pruned: the servers synced before stay, and the log says mcpo lists no
-    servers.
+@pytest.mark.parametrize("retry", [0, 1])
+def test_an_mcpo_that_lists_no_servers_leaves_the_tool_servers_alone(
+    owui, plugin, mcpo, caplog, retry
+):
+    """An mcpo whose servers all failed lists none. Nothing is pruned then: the servers synced before
+    stay, and the log says so. It asks again first, after EMPTY_RETRY_SECONDS, unless that is 0.
 
-    By hand: point mcpo at an empty config, restart mcpo and wait for the next sync. External Tool
-    Servers still lists the earlier connections, and the log has the warning.
+    By hand: give each server in mcpo's config a command that fails, restart mcpo and save the valves.
+    External Tool Servers still lists the earlier connections, and the log has the warning.
     """
-    configure(owui, mcpo, EMPTY_RETRY_SECONDS=1)
-    before = mcpo["requests"]
-    mcpo["routes"] = []
+    configure(owui, mcpo())
     with caplog.at_level(logging.WARNING):
-        owui.startup()
-        owui.run(asyncio.sleep(1.5))  # the harness does not wait for a sleeping sync
-    assert mcpo["requests"] == before + 2  # it asked again
-    assert sorted(synced(owui)) == ["mcpo-filesystem", "mcpo-other", "mcpo-time"]
+        configure(owui, mcpo(failed=SERVERS), EMPTY_RETRY_SECONDS=retry)
+        owui.run(asyncio.sleep(retry * 1.5))  # the harness does not wait for a sleeping sync
+    assert len(synced(owui)) == 3
     assert "lists no servers; leaving" in caplog.text
+    assert ("asking again in 1s" in caplog.text) is bool(retry)
 
 
-def test_it_asks_again_when_mcpo_lists_no_servers_and_syncs_the_answer(owui, plugin, mcpo):
-    """When mcpo lists no servers, it asks again after EMPTY_RETRY_SECONDS and syncs what the second
-    answer lists.
+def test_it_waits_for_an_mcpo_that_is_starting(owui, plugin, mcpo, caplog):
+    """mcpo refuses connections until all its servers have started or failed. The sync asks again every
+    EMPTY_RETRY_SECONDS, and syncs when mcpo answers. With 0, it does not ask again.
 
-    By hand: restart mcpo and save the valves while it starts. The log says `asking again`, then
+    By hand: stop mcpo and save the valves. The log says `asking again`. Start mcpo: the log says
     `N server(s) synced`.
     """
-    mcpo["empty_first"] = 1
-    configure(owui, mcpo, EMPTY_RETRY_SECONDS=1)
+    port = free_port()
+    with caplog.at_level(logging.WARNING):
+        configure(owui, f"http://127.0.0.1:{port}", EMPTY_RETRY_SECONDS=0)
+        assert "failed to list servers" in caplog.text and "asking again" not in caplog.text
+        configure(owui, f"http://127.0.0.1:{port}", EMPTY_RETRY_SECONDS=1)
+    assert "does not answer" in caplog.text and synced(owui) == {}
+    mcpo("time", port=port)
     owui.run(asyncio.sleep(1.5))  # the harness does not wait for a sleeping sync
-    assert mcpo["requests"] == 2
-    assert sorted(synced(owui)) == ["mcpo-filesystem", "mcpo-other", "mcpo-time"]
+    assert list(synced(owui)) == ["mcpo-time"]
 
 
-def test_with_no_retry_an_empty_list_is_asked_once(owui, plugin, mcpo):
-    """With EMPTY_RETRY_SECONDS at 0, it asks mcpo once and writes nothing for an empty list.
+def test_a_newer_sync_ends_one_that_waits(owui, plugin, mcpo, caplog):
+    """A sync that waits for mcpo stops when another sync starts, so it does not write an old URL or
+    key over the new ones.
 
-    By hand: set EMPTY_RETRY_SECONDS to 0, point mcpo at an empty config and save. The log has no
-    `asking again`.
+    By hand: stop mcpo and save the valves. Correct MCPO_BASE_URL to an mcpo that runs, and save. The
+    log has no more `asking again`.
     """
-    mcpo["empty_first"] = 1
-    configure(owui, mcpo, EMPTY_RETRY_SECONDS=0)
-    assert mcpo["requests"] == 1 and synced(owui) == {}
+    configure(owui, f"http://127.0.0.1:{free_port()}", EMPTY_RETRY_SECONDS=1)
+    configure(owui, mcpo())
+    with caplog.at_level(logging.WARNING):
+        caplog.clear()
+        owui.run(asyncio.sleep(1.5))
+    assert "asking again" not in caplog.text
+    assert synced(owui)["mcpo-time"]["url"] == f"{mcpo()}/time"
+
+
+@pytest.mark.parametrize("name", ["a:b", "a|b"])
+def test_a_name_that_open_webui_cannot_use_is_logged(owui, plugin, mcpo, caplog, name):
+    """Open-WebUI splits a tool server's id at ":" and "|", so it cannot use a server with one in its
+    name. The sync leaves it out and says so.
+
+    By hand: name a server `a:b` in mcpo's config, restart mcpo and sync. The log names it.
+    """
+    with caplog.at_level(logging.WARNING):
+        configure(owui, mcpo("time", name))
+    assert list(synced(owui)) == ["mcpo-time"]
+    assert f"skipping {name}" in caplog.text
 
 
 def listed(owui):
@@ -228,11 +421,9 @@ def test_a_sync_rebuilds_the_tool_list(owui, plugin, mcpo):
     By hand: add a server to mcpo, restart mcpo and save the valves. The new server is in the
     chat's Tools menu.
     """
-    mcpo["routes"] = ["time"]
-    configure(owui, mcpo)
+    configure(owui, mcpo("time"))
     assert listed(owui) == ["mcpo-time"]
-    mcpo["routes"] = ["time", "other"]
-    owui.startup()
+    configure(owui, mcpo("time", "other"))
     assert listed(owui) == ["mcpo-other", "mcpo-time"]
 
 
@@ -244,7 +435,7 @@ def test_a_sync_rewrites_the_tool_list_that_replicas_share(owui, plugin, mcpo, m
     """
     redis = FakeRedis()
     monkeypatch.setattr(owui.app.state, "redis", redis, raising=False)
-    configure(owui, mcpo)
+    configure(owui, mcpo())
     (value,) = [v for k, v in redis.data.items() if k.endswith(":tool_servers")]
     assert sorted(s["id"] for s in json.loads(value)) == ["mcpo-other", "mcpo-time"]
 
@@ -274,18 +465,18 @@ def test_name_suffix_sets_or_removes_the_text_after_each_name(owui, plugin, mcpo
     def names():
         return {s["id"]: synced(owui)[s["id"]]["info"]["name"] for s in owui.app.state.TOOL_SERVERS}
 
-    configure(owui, mcpo)
+    configure(owui, mcpo())
     assert names() == {"mcpo-time": "Clock", "mcpo-other": "other (mcpo)"}
-    configure(owui, mcpo, NAME_SUFFIX="")
+    configure(owui, mcpo(), NAME_SUFFIX="")
     assert names() == {"mcpo-time": "Clock", "mcpo-other": "other"}
-    configure(owui, mcpo, NAME_SUFFIX="[home]")
+    configure(owui, mcpo(), NAME_SUFFIX="[home]")
     assert names() == {"mcpo-time": "Clock", "mcpo-other": "other [home]"}
 
 
 # ---- what it writes -------------------------------------------------------------------
 
 
-def connections(plugin, routes=ROUTES):
+def connections(plugin, routes=SERVERS):
     built = plugin.instance.build_connections("http://mcpo:8000", "key", routes)
     return {c["info"]["id"]: c for c in built}
 
@@ -311,17 +502,6 @@ def test_it_applies_the_config_it_ships(plugin):
     assert got["mcpo-other"]["config"]["enable"] is True
 
 
-def test_the_default_enable_comes_from_the_container(plugin, monkeypatch):
-    """MCPO_SERVERS_ENABLED=false makes the servers config.yaml does not mention start switched
-    off.
-
-    By hand: set MCPO_SERVERS_ENABLED=false in Open-WebUI's environment, restart and sync. The
-    servers config.yaml does not mention are listed, switched off.
-    """
-    monkeypatch.setenv("MCPO_SERVERS_ENABLED", "false")
-    assert connections(plugin)["mcpo-other"]["config"]["enable"] is False
-
-
 @pytest.fixture
 def copy(tmp_path, plugin_dir):
     folder = tmp_path / "mcpo_sync"
@@ -329,58 +509,20 @@ def copy(tmp_path, plugin_dir):
     return folder
 
 
-def test_a_changed_config_changes_what_is_synced(owui, copy):
-    """Editing config.yaml changes the sync: a top-level enable: false switches every server off by
-    default, and a server's own entry can switch it on and rename it.
-
-    By hand: change config.yaml to the text above, deploy, and save the valves. mcpo-time is
-    off, and mcpo-other is on and named Other.
-    """
-    (copy / "config.yaml").write_text(
-        "enable: false\nservers:\n  other: {enable: true, name: Other}\n"
-    )
-    got = connections(owui.load(copy))
-    assert got["mcpo-time"]["config"]["enable"] is False  # the global default flipped
-    assert got["mcpo-other"]["config"]["enable"] is True
-    assert got["mcpo-other"]["info"]["name"] == "Other"
-
-
 @pytest.mark.parametrize(
-    "config", ["servers: [time, filesystem]\n", "servers:\n  time: just-a-string\n"]
+    "config", ["", "servers: [time, filesystem]\n", "servers:\n  time: just-a-string\n"]
 )
-def test_a_malformed_servers_entry_is_ignored_not_fatal(owui, copy, config):
-    """A servers: that is a list, or a server given as a plain string, is ignored rather than
-    breaking the sync, and the defaults apply.
+def test_an_empty_or_malformed_config_leaves_the_defaults(owui, copy, config):
+    """With an empty config.yaml, a servers: that is a list, or a server given as a plain string, the
+    sync works and the defaults apply: the default name, on, and public.
 
     By hand: put `servers: [time, filesystem]` in config.yaml, deploy and save the valves. The
     sync works and the names are the defaults ("time (mcpo)").
     """
     (copy / "config.yaml").write_text(config)
-    assert connections(owui.load(copy))["mcpo-time"]["info"]["name"] == "time (mcpo)"
-
-
-def test_an_empty_config_leaves_the_defaults(owui, copy):
-    """With an empty config.yaml, every server is enabled with the default name.
-
-    By hand: empty config.yaml, deploy and sync. Every server is on, named "<server> (mcpo)".
-    """
-    (copy / "config.yaml").write_text("")
-    got = connections(owui.load(copy))
-    assert all(c["config"]["enable"] is True for c in got.values())
-    assert got["mcpo-time"]["info"]["name"] == "time (mcpo)"
-
-
-PUBLIC = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
-
-
-def test_every_user_may_use_a_synced_server_by_default(plugin):
-    """Each synced connection grants read to every user. Open-WebUI 0.14.0 keeps a connection
-    with no grants admin-only, so users would not see the server in a chat.
-
-    By hand: sync, then sign in as a user who is not an admin. The mcpo servers are in the chat's
-    Tools menu.
-    """
-    assert all(c["config"]["access_grants"] == PUBLIC for c in connections(plugin).values())
+    server = connections(owui.load(copy))["mcpo-time"]
+    assert server["info"]["name"] == "time (mcpo)"
+    assert server["config"] == {"enable": True, "access_grants": PUBLIC}
 
 
 def test_config_sets_the_grants_for_all_servers_and_for_one(owui, copy):
@@ -390,14 +532,13 @@ def test_config_sets_the_grants_for_all_servers_and_for_one(owui, copy):
     By hand: put the text above in config.yaml, deploy and save the valves. time is limited to
     the group, other is admin-only, and filesystem has the group's grant.
     """
-    group = [{"principal_type": "group", "principal_id": "g1", "permission": "read"}]
     (copy / "config.yaml").write_text(
         "access_grants: [{principal_type: group, principal_id: g1, permission: read}]\n"
         "servers:\n  other: {access_grants: []}\n"
         "  time: {access_grants: [{principal_type: user, principal_id: '*', permission: read}]}\n"
     )
     got = connections(owui.load(copy))
-    assert got["mcpo-filesystem"]["config"]["access_grants"] == group
+    assert got["mcpo-filesystem"]["config"]["access_grants"] == GROUP
     assert got["mcpo-other"]["config"]["access_grants"] == []
     assert got["mcpo-time"]["config"]["access_grants"] == PUBLIC
 
@@ -429,7 +570,7 @@ def test_a_bad_public_expression_is_logged_and_nothing_is_written(owui, plugin, 
     servers stay as they were.
     """
     with caplog.at_level(logging.ERROR):
-        configure(owui, mcpo, DENY_PUBLIC_SERVERS="(")
+        configure(owui, mcpo(), DENY_PUBLIC_SERVERS="(")
     assert synced(owui) == {} and "DENY_PUBLIC_SERVERS is not a regular expression" in caplog.text
 
 
@@ -445,12 +586,12 @@ def test_headers_go_on_every_synced_server(owui, plugin, mcpo):
     By hand: set HEADERS to {"X-User": "{{USER_EMAIL}}"} and save. In External Tool Servers, each
     mcpo server shows the header. mcpo receives each user's email in X-User.
     """
-    configure(owui, mcpo)
+    configure(owui, mcpo())
     assert "headers" not in synced(owui)["mcpo-time"]
-    configure(owui, mcpo, HEADERS=json.dumps(PER_USER))
+    configure(owui, mcpo(), HEADERS=json.dumps(PER_USER))
     for server in synced(owui).values():
         assert server["headers"] == PER_USER
-        assert server["auth_type"] == "bearer" and server["key"] == "mcpo-key"
+        assert server["auth_type"] == "bearer" and server["key"] == KEY
 
 
 def sent_headers(owui, connection, **variables):
@@ -473,12 +614,12 @@ def test_open_webui_sends_each_user_their_own_values(owui, plugin, mcpo):
     By hand: set HEADERS to {"Authorization": "Bearer {{user.variables.mcpo_key}}"}, and in
     Settings > Profile set the variable mcpo_key. Call a tool: mcpo receives your key.
     """
-    configure(owui, mcpo, HEADERS=json.dumps(PER_USER))
+    configure(owui, mcpo(), HEADERS=json.dumps(PER_USER))
     sent = sent_headers(owui, synced(owui)["mcpo-time"], mcpo_key="ada-key")
     assert sent["Authorization"] == "Bearer mcpo-key"
     assert sent["X-Mcpo-Key"] == "ada-key" and sent["X-User"] == "ada@example.com"
     own_key = {"Authorization": "Bearer {{user.variables.mcpo_key}}"}
-    configure(owui, mcpo, HEADERS=json.dumps(own_key))
+    configure(owui, mcpo(), HEADERS=json.dumps(own_key))
     sent = sent_headers(owui, synced(owui)["mcpo-time"], mcpo_key="ada-key")
     assert sent["Authorization"] == "Bearer ada-key"
 
@@ -490,17 +631,17 @@ def test_headers_added_by_hand_stay_and_a_header_taken_out_of_the_valve_goes(owu
     By hand: add the header X-Team to mcpo-time in Connectors and sync: it stays. Take X-User out
     of HEADERS and save: X-User goes from each server, and X-Team stays.
     """
-    configure(owui, mcpo, HEADERS=json.dumps(PER_USER))
+    configure(owui, mcpo(), HEADERS=json.dumps(PER_USER))
     saved = owui.config["tool_server.connections"]
     for c in saved:
         if c["info"]["id"] == "mcpo-time":
             c["headers"] = {**c["headers"], "X-Team": "blue"}
     owui.config["tool_server.connections"] = saved
-    configure(owui, mcpo, HEADERS=json.dumps({"X-Mcpo-Key": "{{user.variables.key}}"}))
+    configure(owui, mcpo(), HEADERS=json.dumps({"X-Mcpo-Key": "{{user.variables.key}}"}))
     got = synced(owui)
     assert got["mcpo-time"]["headers"] == {"X-Team": "blue", "X-Mcpo-Key": "{{user.variables.key}}"}
     assert got["mcpo-other"]["headers"] == {"X-Mcpo-Key": "{{user.variables.key}}"}
-    configure(owui, mcpo, HEADERS="")
+    configure(owui, mcpo(), HEADERS="")
     got = synced(owui)
     assert got["mcpo-time"]["headers"] == {"X-Team": "blue"}
     assert "headers" not in got["mcpo-other"]
@@ -534,7 +675,7 @@ def test_bad_headers_are_logged_and_nothing_is_written(owui, plugin, mcpo, caplo
     they were.
     """
     with caplog.at_level(logging.ERROR):
-        configure(owui, mcpo, HEADERS=value)
+        configure(owui, mcpo(), HEADERS=value)
     assert synced(owui) == {} and error in caplog.text
 
 
@@ -561,10 +702,9 @@ def connection(entry_id, managed_by=None):
     return {"url": f"http://x/{entry_id}", "info": info}
 
 
-def persisted(owui, plugin, existing, prune=True, synced_ids=("mcpo-time",)):
+def persisted(owui, plugin, existing):
     owui.config["tool_server.connections"] = existing
-    plugin.instance.valves.PRUNE_MANAGED = prune
-    owui.run(plugin.instance.persist([connection(i, "mcpo_sync") for i in synced_ids]))
+    owui.run(plugin.instance.persist([connection("mcpo-time", "mcpo_sync")]))
     return [c["info"]["id"] for c in owui.config["tool_server.connections"]]
 
 
@@ -576,9 +716,8 @@ def test_an_admins_grants_stay_and_an_entry_without_grants_gets_the_default(owui
     By hand: in Connectors, limit mcpo-time to one group and save. Sync again: the group stays.
     Clear the grants of mcpo-other and sync: it stays admin-only.
     """
-    group = [{"principal_type": "group", "principal_id": "g1", "permission": "read"}]
     owui.config["tool_server.connections"] = [
-        {**connection("mcpo-time", "mcpo_sync"), "config": {"access_grants": group}},
+        {**connection("mcpo-time", "mcpo_sync"), "config": {"access_grants": GROUP}},
         {**connection("mcpo-other", "mcpo_sync"), "config": {"access_grants": []}},
         {**connection("mcpo-old", "mcpo_sync"), "config": {"enable": True}},
     ]
@@ -591,13 +730,182 @@ def test_an_admins_grants_stay_and_an_entry_without_grants_gets_the_default(owui
         c["info"]["id"]: c["config"]["access_grants"]
         for c in owui.config["tool_server.connections"]
     }
-    assert got == {"mcpo-time": group, "mcpo-other": [], "mcpo-old": PUBLIC, "mcpo-new": PUBLIC}
+    assert got == {"mcpo-time": GROUP, "mcpo-other": [], "mcpo-old": PUBLIC, "mcpo-new": PUBLIC}
+
+
+@pytest.mark.parametrize("declared", [[], GROUP], ids=["admin-only", "group"])
+def test_a_servers_own_grants_replace_the_saved_ones_on_every_sync(
+    owui, copy, mcpo, caplog, declared
+):
+    """A server's own access_grants: in config.yaml replaces its saved grants on every sync: an
+    empty list makes a public server admin-only, and a group limits it to that group. The log names
+    the server, and only when its grants change.
+
+    By hand: sync, so that `other` is public. Declare `access_grants: []` for `other` in config.yaml,
+    deploy and sync. `other` is admin-only in Connectors, and the log names it. Make it public in
+    Connectors and sync: it is admin-only again. Do the same with a group's grant.
+    """
+    (copy / "config.yaml").write_text("")
+    owui.load(copy)
+    configure(owui, mcpo())
+    assert saved_grants(owui)["mcpo-other"] == PUBLIC
+
+    (copy / "config.yaml").write_text(
+        json.dumps({"servers": {"other": {"access_grants": declared}}})
+    )
+    instance = owui.load(copy).instance
+    for _ in range(2):  # the second time, over a change made in Connectors
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            owui.run(instance.sync())
+        assert saved_grants(owui) == {
+            "mcpo-other": declared,
+            "mcpo-time": PUBLIC,
+            "mcpo-filesystem": PUBLIC,
+        }
+        assert "changed the saved access grants of other" in caplog.text
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            owui.run(instance.sync())
+        assert "changed the saved access grants" not in caplog.text  # nothing changed
+        edit(owui, "other", access_grants=PUBLIC)
+
+
+def test_the_defaults_for_all_servers_do_not_replace_saved_grants(owui, copy, mcpo):
+    """The top-level access_grants: and the PUBLIC_READ valve are for new servers. A server with no
+    access_grants: of its own keeps its saved grants when they change.
+
+    By hand: sync, so that every server is public. Put a top-level `access_grants: []` in
+    config.yaml, deploy, turn PUBLIC_READ off and sync. Every server is still public.
+    """
+    (copy / "config.yaml").write_text("servers:\n  time: {name: Clock}\n")
+    owui.load(copy)
+    configure(owui, mcpo())
+    before = saved_grants(owui)
+    assert before["mcpo-time"] == PUBLIC
+
+    (copy / "config.yaml").write_text("access_grants: []\nservers:\n  time: {name: Clock}\n")
+    owui.load(copy)
+    configure(owui, mcpo(), PUBLIC_READ=False)
+    assert saved_grants(owui) == before
+
+
+def test_deny_public_servers_takes_the_public_grant_off_a_synced_server(owui, plugin, mcpo, caplog):
+    """DENY_PUBLIC_SERVERS also applies to servers that are already synced. Each sync removes the
+    public grant of a server that it matches, and keeps its other grants, such as a group's. The
+    log names the server.
+
+    By hand: sync, so that every server is public. In Connectors, add a group to `time`. Set
+    DENY_PUBLIC_SERVERS to `time|other` and save. `other` is admin-only, `time` is limited to the
+    group, and `filesystem` is still public. Make `other` public in Connectors and sync: it is
+    admin-only again.
+    """
+    configure(owui, mcpo())
+    want = {"mcpo-other": [], "mcpo-time": GROUP, "mcpo-filesystem": PUBLIC}
+    for _ in range(2):  # the second time, over a change made in Connectors
+        edit(owui, "other", access_grants=PUBLIC)
+        edit(owui, "time", access_grants=PUBLIC + GROUP)
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            configure(owui, mcpo(), DENY_PUBLIC_SERVERS="time|other")
+        assert saved_grants(owui) == want
+        line = next(m for m in caplog.messages if "changed the saved access grants" in m)
+        assert "time" in line and "other" in line and "filesystem" not in line
+
+
+def test_config_grants_win_over_deny_public_servers_on_a_synced_server(owui, copy, mcpo):
+    """access_grants: in config.yaml, a server's own or the top-level one, replaces the valves, so
+    DENY_PUBLIC_SERVERS does not remove a public grant then.
+
+    By hand: put a public grant for `other` in config.yaml, deploy, set DENY_PUBLIC_SERVERS to
+    `other` and sync twice. `other` is public both times.
+    """
+    for config in ({"servers": {"other": {"access_grants": PUBLIC}}}, {"access_grants": PUBLIC}):
+        (copy / "config.yaml").write_text(json.dumps(config))
+        owui.load(copy)
+        for _ in range(2):
+            configure(owui, mcpo(), DENY_PUBLIC_SERVERS="other")
+            assert saved_grants(owui)["mcpo-other"] == PUBLIC
+
+
+def test_what_an_admin_set_on_a_connection_stays(owui, plugin, mcpo, monkeypatch):
+    """A sync keeps the off switch, the function filter list and any other config that an admin set
+    on a synced connection. MCPO_SERVERS_ENABLED is only for a server that is new.
+
+    By hand: sync. In Connectors, set the function filter list of `time` to `ping`, turn it off and
+    save. Sync again: the list is there and `time` is off. Turn it on, set MCPO_SERVERS_ENABLED=false
+    in the container, restart, and add a server to mcpo: the new server is off, and `time` is on.
+    """
+    configure(owui, mcpo("time"))
+    mine = {"enable": False, "function_name_filter_list": "ping", "a_later_key": 1}
+    edit(owui, "time", **mine)
+    configure(owui, mcpo("time"))
+    assert synced(owui)["mcpo-time"]["config"] == {**mine, "access_grants": PUBLIC}
+
+    edit(owui, "time", enable=True)
+    monkeypatch.setenv("MCPO_SERVERS_ENABLED", "false")
+    configure(owui, mcpo("time", "other"))
+    assert synced(owui)["mcpo-time"]["config"]["enable"] is True
+    assert synced(owui)["mcpo-other"]["config"]["enable"] is False
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_a_servers_own_enable_is_set_on_every_sync(owui, copy, mcpo, declared):
+    """A server's own enable: in config.yaml replaces the switch in Connectors on every sync, and
+    the other settings of the connection stay.
+
+    By hand: put `enable: false` for `other` in config.yaml, deploy and sync. Turn it on in
+    Connectors and sync: it is off again. Do the same with `enable: true`.
+    """
+    (copy / "config.yaml").write_text(json.dumps({"servers": {"other": {"enable": declared}}}))
+    owui.load(copy)
+    configure(owui, mcpo())
+    edit(owui, "other", enable=not declared, function_name_filter_list="read_file")
+    configure(owui, mcpo())
+    config = synced(owui)["mcpo-other"]["config"]
+    assert config["enable"] is declared
+    assert config["function_name_filter_list"] == "read_file"
+
+
+def test_grants_without_persistent_config_come_back_after_a_restart(owui, copy, mcpo, monkeypatch):
+    """With ENABLE_PERSISTENT_CONFIG=false a restart forgets the connections, and the grants set in
+    Connectors. The sync writes them again: a server that DENY_PUBLIC_SERVERS matches is admin-only,
+    and a server with its own access_grants: in config.yaml has those.
+
+    By hand: set ENABLE_PERSISTENT_CONFIG=false, declare a group for `time` in config.yaml, deploy,
+    and set DENY_PUBLIC_SERVERS to `other`. Add a group to `other` in Connectors. Restart. `time` is
+    limited to its group, and `other` is admin-only: its group is gone.
+    """
+    from open_webui.models.config import Config
+
+    monkeypatch.setattr(Config, "PERSISTENT_ENABLED", False)
+    monkeypatch.setattr(Config, "DEFAULTS", {**Config.DEFAULTS, "tool_server.connections": []})
+
+    def grants_now():
+        saved = Config.DEFAULTS["tool_server.connections"]
+        return {c["info"]["id"]: c["config"]["access_grants"] for c in saved}
+
+    (copy / "config.yaml").write_text(json.dumps({"servers": {"time": {"access_grants": GROUP}}}))
+    owui.load(copy)
+    configure(owui, mcpo(), DENY_PUBLIC_SERVERS="other")
+    want = {"mcpo-time": GROUP, "mcpo-other": [], "mcpo-filesystem": PUBLIC}
+    assert grants_now() == want
+
+    for c in Config.DEFAULTS["tool_server.connections"]:
+        if c["info"]["id"] == "mcpo-other":
+            c["config"]["access_grants"] = GROUP
+    owui.startup()
+    assert grants_now() == {**want, "mcpo-other": GROUP}  # kept while the process runs
+
+    Config.DEFAULTS["tool_server.connections"] = []  # what a restart leaves
+    owui.startup()
+    assert grants_now() == want
 
 
 def test_it_prunes_only_what_it_wrote(owui, plugin):
     """When it writes the synced servers, it removes only its own (managed_by: mcpo_sync) that mcpo
     no longer has, replaces its current ones, and keeps hand-made ones and other functions'
-    ones.
+    ones. It takes over an entry of another function that has the id of a synced server.
 
     By hand: add a connection by hand under External Tool Servers and sync. Then take a server out of
     mcpo and sync again: that server's connection is gone, yours is still there.
@@ -609,6 +917,9 @@ def test_it_prunes_only_what_it_wrote(owui, plugin):
         connection("theirs", "some_other_function"),
     ]
     assert persisted(owui, plugin, existing) == ["manual", "theirs", "mcpo-time"]
+    collides = [connection("mcpo-time", "some_other_function")]
+    assert persisted(owui, plugin, collides) == ["mcpo-time"]
+    assert synced(owui)["mcpo-time"]["info"]["managed_by"] == "mcpo_sync"
 
 
 def test_it_will_not_sync_when_it_cannot_tell_which_function_it_is(owui, plugin_dir, caplog):
@@ -659,14 +970,3 @@ def test_adopted_markers_are_pruned_and_replaced_like_its_own(owui, copy):
         connection("theirs", "some_other_function"),
     ]
     assert persisted(owui, owui.load(copy), existing) == ["manual", "theirs", "mcpo-time"]
-
-
-def test_without_adopt_markers_another_syncs_entries_are_kept(owui, plugin):
-    """By default nothing is adopted: an earlier sync's entries stay unless their id collides
-    with a synced server.
-
-    By hand: with no `adopt_markers` in plugin.yaml, sync. Entries another sync wrote are still listed,
-    except one with the same id as a synced server, which is replaced.
-    """
-    existing = [connection("old-gone", "mcpo-sync"), connection("mcpo-time", "mcpo-sync")]
-    assert persisted(owui, plugin, existing) == ["old-gone", "mcpo-time"]
