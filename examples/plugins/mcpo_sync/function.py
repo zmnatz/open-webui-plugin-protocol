@@ -7,9 +7,11 @@ import json
 import logging
 import os
 import re
+from collections.abc import Collection
 from types import SimpleNamespace
 from urllib.parse import quote
 
+import aiohttp
 from pydantic import BaseModel, Field
 
 from owpp.lib import (
@@ -93,7 +95,10 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         )
         PRUNE_MANAGED: bool = Field(
             default=True,
-            description="Remove previously synced servers that no longer exist in mcpo.",
+            description=(
+                "Remove previously synced servers that no longer exist in mcpo. A server that "
+                "mcpo has but could not start stays."
+            ),
         )
         EMPTY_RETRY_SECONDS: int = Field(
             default=30,
@@ -159,7 +164,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
 
         connections = self.build_connections(base, key, routes)
         try:
-            await self.persist(connections)
+            await self.persist(connections, await self.failed_servers(base, key, routes))
         except Exception as e:
             log.error("mcpo Sync: failed to persist tool servers: %s", e)
 
@@ -171,10 +176,60 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         description = (data.get("info") or {}).get("description") or ""
         return [route for _label, route in MCPO_SERVER_LINK.findall(description)]
 
-    def build_connections(self, base: str, key: str, routes: list[str]) -> list[dict]:
-        allow = self._names(self.valves.INCLUDE_SERVERS)
-        deny = self._names(self.valves.EXCLUDE_SERVERS)
+    async def failed_servers(self, base: str, key: str, routes: list[str]) -> set[str]:
+        """The synced servers that mcpo does not list but has, or may have. mcpo leaves a server
+        that failed to start out of its list, and still answers for it."""
+        from open_webui.models.config import Config
 
+        if not self.valves.PRUNE_MANAGED:
+            return set()
+        mine = plugin_sync_markers()
+        infos = [
+            connection.get("info") or {}
+            for connection in await Config.get("tool_server.connections", []) or []
+        ]
+        ids = [str(info.get("id")) for info in infos if info.get("managed_by") in mine]
+        missing = sorted(
+            {
+                id_.removeprefix("mcpo-")
+                for id_ in ids
+                if id_.startswith("mcpo-") and self._is_included(id_.removeprefix("mcpo-"))
+            }
+            - set(routes)
+        )
+        gone = await asyncio.gather(*(self.gone_from_mcpo(base, key, route) for route in missing))
+        failed = {route for route, is_gone in zip(missing, gone, strict=True) if not is_gone}
+        if failed:
+            log.warning(
+                "mcpo Sync: mcpo does not list these servers, but did not say that they are gone. "
+                "They may have failed to start. Their connections stay: %s",
+                ", ".join(sorted(failed)),
+            )
+        return failed
+
+    async def gone_from_mcpo(self, base: str, key: str, route: str) -> bool:
+        """Whether mcpo says that it does not have this server. Only a 404 says so."""
+        try:
+            timeout = aiohttp.ClientTimeout(total=self.valves.REQUEST_TIMEOUT)
+            async with (
+                aiohttp.ClientSession(timeout=timeout, trust_env=True) as session,
+                session.get(
+                    f"{base}/{quote(route, safe='')}/openapi.json",
+                    headers={"Authorization": f"Bearer {key}"},
+                ) as response,
+            ):
+                return response.status == 404
+        except (aiohttp.ClientError, TimeoutError):
+            return False
+
+    def _is_included(self, route: str) -> bool:
+        """Whether INCLUDE_SERVERS and EXCLUDE_SERVERS let this server be synced."""
+        allow = self._names(self.valves.INCLUDE_SERVERS)
+        return (not allow or route in allow) and route not in self._names(
+            self.valves.EXCLUDE_SERVERS
+        )
+
+    def build_connections(self, base: str, key: str, routes: list[str]) -> list[dict]:
         config = plugin_config()
         servers = self._servers()
 
@@ -183,9 +238,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
 
         connections = []
         for route in routes:
-            if allow and route not in allow:
-                continue
-            if route in deny:
+            if not self._is_included(route):
                 continue
             override = servers.get(route, {})
             grants = override.get("access_grants", config.get("access_grants"))
@@ -290,7 +343,8 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
     def _names(value: str) -> set[str]:
         return {name.strip() for name in value.split(",") if name.strip()}
 
-    async def persist(self, connections: list[dict]):
+    async def persist(self, connections: list[dict], failed: Collection[str] = ()):
+        """Write the connections, and prune the others of this sync, except the `failed` servers."""
         from open_webui.models.config import Config
 
         existing = await Config.get("tool_server.connections", []) or []
@@ -304,6 +358,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         }
         if mine:
             owned |= set(synced_ids)  # what it is about to write is its own too
+        owned -= {f"mcpo-{route}" for route in failed}  # kept as they are
         decision = managed_plan(
             [(connection.get("info") or {}).get("id") for connection in existing],
             synced_ids,

@@ -31,8 +31,11 @@ def _clean_env(monkeypatch):
 
 @pytest.fixture
 def mcpo():
-    """An mcpo proxy serving ROUTES, which wants the key "mcpo-key"."""
+    """An mcpo proxy serving ROUTES, which wants the key "mcpo-key". As mcpo does, it does not list a
+    server in "failed" but answers for it, and answers 404 for one that it does not have. "spec_status"
+    is the answer for the servers that are not in the list, when it is set."""
     state = {"routes": list(ROUTES), "requests": 0, "empty_first": 0}
+    state |= {"failed": [], "spec_status": None}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -45,6 +48,13 @@ def mcpo():
                 self.send_response(401)
                 self.end_headers()
                 self.wfile.write(b'{"detail": "bad key"}')
+                return
+            server = self.path.strip("/").removesuffix("openapi.json").strip("/")
+            if server and server not in state["routes"]:
+                status = state["spec_status"] or (200 if server in state["failed"] else 404)
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(b'{"info": {}, "paths": {}}')
                 return
             routes = [] if state["requests"] <= state["empty_first"] else state["routes"]
             links = "\n".join(f"- [{r}](/{r}/docs)" for r in routes)
@@ -105,6 +115,75 @@ def test_startup_syncs_too_and_a_server_gone_from_mcpo_is_pruned(owui, plugin, m
     mcpo["routes"] = ["time"]
     owui.startup()
     assert list(synced(owui)) == ["mcpo-time"]
+
+
+def test_a_server_that_failed_to_start_keeps_its_connection(owui, plugin, mcpo, caplog):
+    """mcpo does not list a server that failed to start, but still answers for it. Its connection
+    stays as it is, with what an admin set, and the log names it. When it is back, it has the same
+    grants.
+
+    By hand: sync, and limit `other` to a group in Connectors. Give `other` a command that fails in
+    mcpo's config, restart mcpo and sync: the connection is still there, and the log has a warning.
+    Repair it, restart mcpo and sync: `other` is still limited to the group.
+    """
+    configure(owui, mcpo)
+    edit(owui, "other", access_grants=GROUP)
+    before = synced(owui)["mcpo-other"]
+    mcpo.update(routes=["time"], failed=["other"])
+    with caplog.at_level(logging.WARNING):
+        owui.startup()
+    assert sorted(synced(owui)) == ["mcpo-other", "mcpo-time"]  # filesystem answers 404
+    assert synced(owui)["mcpo-other"] == before
+    assert "Their connections stay: other" in caplog.text
+
+    mcpo.update(routes=["time", "other"], failed=[])
+    owui.startup()
+    assert saved_grants(owui)["mcpo-other"] == GROUP
+
+
+def test_no_clear_answer_prunes_nothing(owui, plugin, mcpo):
+    """Only a 404 from mcpo removes a connection. When mcpo has an error, the connection stays.
+
+    By hand: needs an mcpo that lists its servers and then fails; run this test instead.
+    """
+    configure(owui, mcpo)
+    mcpo.update(routes=["time"], spec_status=503)
+    owui.startup()
+    assert len(synced(owui)) == 3
+
+
+def test_a_timeout_prunes_nothing(owui, plugin, mcpo, monkeypatch):
+    """When mcpo does not answer for a server in REQUEST_TIMEOUT seconds, its connection stays.
+
+    By hand: needs an mcpo that lists its servers and then hangs; run this test instead.
+    """
+    configure(owui, mcpo)
+    mcpo["routes"] = ["time"]
+
+    def no_answer(*args, **kwargs):
+        raise TimeoutError
+
+    import aiohttp
+
+    real = aiohttp.ClientSession.get
+    monkeypatch.setattr(
+        aiohttp.ClientSession,
+        "get",
+        lambda self, url, **kw: no_answer() if "/other/" in str(url) else real(self, url, **kw),
+    )
+    owui.startup()
+    assert sorted(synced(owui)) == ["mcpo-other", "mcpo-time"]
+
+
+def test_a_server_that_a_valve_leaves_out_is_pruned_also_when_it_failed(owui, plugin, mcpo):
+    """A server that EXCLUDE_SERVERS leaves out loses its connection, also when it failed to start.
+
+    By hand: sync, then set EXCLUDE_SERVERS to `other` and save: its connection is gone.
+    """
+    configure(owui, mcpo)
+    mcpo.update(routes=["time"], failed=["other"])
+    configure(owui, mcpo, EXCLUDE_SERVERS="other")
+    assert sorted(synced(owui)) == ["mcpo-time"]
 
 
 def test_include_and_exclude_pick_the_servers(owui, plugin, mcpo):

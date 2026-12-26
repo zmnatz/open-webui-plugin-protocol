@@ -2,6 +2,7 @@
 
 ## 0.5.3 (2026-12-26)
 
+- **A server that fails to start keeps its connection, with its grants.** Before, the sync removed the connection, and added it again as new when the server was back. So a server that an admin had restricted in Connectors could come back public. Now a sync removes a connection only when mcpo answers that it does not have the server ([when a sync removes a connection](README.md#when-a-sync-removes-a-connection)).
 - **A sync keeps what an admin set on a connection in Connectors.** Before, each sync removed the function filter list, and turned on a server that an admin had turned off.
 - **The top-level `enable` (`MCPO_SERVERS_ENABLED`) is only for a server that is new**, as its comment says. If you change it, the servers that are already synced stay as they are. To set one on every sync, use its own `enable` ([what a sync sets](README.md#what-a-sync-sets-and-keeps)).
 

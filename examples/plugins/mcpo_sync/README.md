@@ -2,7 +2,7 @@
 
 An **event** function that writes the servers an [mcpo](https://github.com/open-webui/mcpo) proxy serves into Open-WebUI as OpenAPI tool servers, so the tool list follows mcpo's config instead of being typed into the admin UI.
 
-It shows the scheduled-sync pattern: `class Event(PluginScheduledSync)` from the `jobs` library (the `jobs:` section of `plugin.yaml`) runs `sync()` at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 60, on one worker; 0 turns the repeat off). It only touches tool-server entries it created (marked `managed_by` with this function's own id) and removes stale ones when `PRUNE_MANAGED` is on. An mcpo that lists no servers, as it can while it reloads, is asked again after `EMPTY_RETRY_SECONDS` (default 30). If it still lists none, nothing changes: to remove every synced server, delete them in the admin UI.
+It shows the scheduled-sync pattern: `class Event(PluginScheduledSync)` from the `jobs` library (the `jobs:` section of `plugin.yaml`) runs `sync()` at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 60, on one worker; 0 turns the repeat off). It only touches tool-server entries it created (marked `managed_by` with this function's own id) and [removes stale ones](#when-a-sync-removes-a-connection) when `PRUNE_MANAGED` is on. An mcpo that lists no servers, as it can while it reloads, is asked again after `EMPTY_RETRY_SECONDS` (default 30). If it still lists none, nothing changes: to remove every synced server, delete them in the admin UI.
 
 Per-server overrides ship in `config.yaml`, read with `plugin_config()` (the `config` library, added automatically by the file): a display `name`, a `description`, or `enable` for each server, and a global `enable` for new servers. `access_grants` sets [who may use the servers](#who-may-use-a-server), for all of them or for one. They are structured data, so they are a file rather than valves; change them and redeploy.
 
@@ -74,7 +74,11 @@ The function filter list of a connection in Connectors hides tools only in Open-
 | Headers | See [headers](#headers-and-other-settings). |
 | The function filter list, and all other `config` settings | Keeps them. |
 
-**Limit:** mcpo does not list a server that failed to start. With `PRUNE_MANAGED` on, the next sync then removes its connection, with everything that you set in Connectors. When the server is back, the sync adds it as new ([#296](https://github.com/zmnatz/open-webui-plugin-protocol/issues/296)). Put each server that must not become public in `DENY_PUBLIC_SERVERS`, which also applies to a new server. If you added a group in Connectors, add it again.
+### When a sync removes a connection
+
+With `PRUNE_MANAGED` on, a sync removes the connections of servers that are not in mcpo's config, or that `INCLUDE_SERVERS` or `EXCLUDE_SERVERS` leaves out.
+
+mcpo does not list a server that failed to start, for example because its service is down. Before a sync removes a connection, it asks mcpo for that server. Only a 404 answer removes it. If mcpo gives any other answer, or none, the connection stays with all its settings, and the log names the server. Its tools are back after you repair the server, restart mcpo and sync.
 
 ### Headers and other settings
 
