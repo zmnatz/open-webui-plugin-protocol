@@ -60,7 +60,7 @@ To hide a tool, use `disabledTools` in mcpo's own config, not this plugin. Then 
 
 - It applies to all users, also to admins. To give more tools to some users, put the server in mcpo's config two times, with two names and different `disabledTools`. Then set [who may use](#who-may-use-a-server) each one.
 - It hides only the names in the list. When an upgrade of the server adds a tool, mcpo serves it. To make a server read-only, also limit its own credentials, such as its API key.
-- mcpo reads its config when it starts. Restart it after a change, or run it with `--hot-reload`.
+- Restart mcpo after each change to its config, also with `--hot-reload`. mcpo makes its list of servers only when it starts, so a sync does not see a server that a hot reload added. In some versions, a hot reload also keeps a tool that you disabled.
 
 The function filter list of a connection in Connectors hides tools only in Open-WebUI.
 
