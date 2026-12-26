@@ -4,7 +4,7 @@ An **event** function that writes the servers an [mcpo](https://github.com/open-
 
 It shows the scheduled-sync pattern: `class Event(PluginScheduledSync)` from the `jobs` library (the `jobs:` section of `plugin.yaml`) runs `sync()` at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 60, on one worker; 0 turns the repeat off). It only touches tool-server entries it created (marked `managed_by` with this function's own id) and removes stale ones when `PRUNE_MANAGED` is on. An mcpo that lists no servers, as it can while it reloads, is asked again after `EMPTY_RETRY_SECONDS` (default 30). If it still lists none, nothing changes: to remove every synced server, delete them in the admin UI.
 
-Per-server overrides ship in `config.yaml`, read with `plugin_config()` (the `config` library, added automatically by the file): a display `name`, a `description`, or `enable: false` for each server, and a global `enable`. `access_grants` sets [who may use the servers](#who-may-use-a-server), for all of them or for one. They are structured data, so they are a file rather than valves; change them and redeploy.
+Per-server overrides ship in `config.yaml`, read with `plugin_config()` (the `config` library, added automatically by the file): a display `name`, a `description`, or `enable` for each server, and a global `enable` for new servers. `access_grants` sets [who may use the servers](#who-may-use-a-server), for all of them or for one. They are structured data, so they are a file rather than valves; change them and redeploy.
 
 Two settings can come from the Open-WebUI container's environment, written as templates in the files: `MCPO_SYNC_MINUTES` (the interval valve's default, `jobs:` in `plugin.yaml`, default 60) and `MCPO_SERVERS_ENABLED` (`enable:` in `config.yaml`, default `true`). They are read when the plugin loads inside the container, never when it is deployed. `owpp check mcpo_sync` lists them.
 
@@ -43,6 +43,38 @@ Where the grants are set decides when the sync applies them:
 Both kinds of `access_grants` replace the valves, also `DENY_PUBLIC_SERVERS`. The log names each server whose saved grants the sync changed.
 
 If you remove a server from `DENY_PUBLIC_SERVERS`, or remove its own `access_grants`, its saved grants stay. Change them in Connectors.
+
+### Which tools a server has
+
+To hide a tool, use `disabledTools` in mcpo's own config, not this plugin. Then mcpo does not serve the tool to any client:
+
+```json
+"mcpServers": {
+  "time": {
+    "command": "uvx",
+    "args": ["mcp-server-time"],
+    "disabledTools": ["convert_time"]
+  }
+}
+```
+
+- It applies to all users, also to admins. To give more tools to some users, put the server in mcpo's config two times, with two names and different `disabledTools`. Then set [who may use](#who-may-use-a-server) each one.
+- It hides only the names in the list. When an upgrade of the server adds a tool, mcpo serves it. To make a server read-only, also limit its own credentials, such as its API key.
+- mcpo reads its config when it starts. Restart it after a change, or run it with `--hot-reload`.
+
+The function filter list of a connection in Connectors hides tools only in Open-WebUI.
+
+### What a sync sets and keeps
+
+| On each synced connection | What a sync does |
+| --- | --- |
+| URL, key, name and description | Sets them on every sync. |
+| On or off | Sets a server's own `enable` in `config.yaml` on every sync. If it has none, the switch in Connectors stays. |
+| Access grants | See [who may use a server](#who-may-use-a-server). |
+| Headers | See [headers](#headers-and-other-settings). |
+| The function filter list, and all other `config` settings | Keeps them. |
+
+**Limit:** mcpo does not list a server that failed to start. With `PRUNE_MANAGED` on, the next sync then removes its connection, with everything that you set in Connectors. When the server is back, the sync adds it as new ([#296](https://github.com/zmnatz/open-webui-plugin-protocol/issues/296)). Put each server that must not become public in `DENY_PUBLIC_SERVERS`, which also applies to a new server. If you added a group in Connectors, add it again.
 
 ### Headers and other settings
 

@@ -703,6 +703,58 @@ def test_config_grants_win_over_deny_public_servers_on_a_synced_server(owui, cop
             assert saved_grants(owui)["mcpo-other"] == PUBLIC
 
 
+def edit(owui, server, **config):
+    """Change a synced connection's config, as an admin does in Connectors."""
+    saved = owui.config["tool_server.connections"]
+    for c in saved:
+        if c["info"]["id"] == f"mcpo-{server}":
+            c["config"].update(config)
+    owui.config["tool_server.connections"] = saved
+
+
+def test_what_an_admin_set_on_a_connection_stays(owui, copy, mcpo, monkeypatch):
+    """A sync keeps the off switch, the function filter list and any other config that an admin set
+    on a synced connection. The top-level enable: is only for a server that is new.
+
+    By hand: sync, so that `other` is on. In Connectors, set its function filter list to `read_file`,
+    turn it off and save. Sync again: the list is there and `other` is off. Set
+    MCPO_SERVERS_ENABLED=false in the container, restart, and add a server to mcpo: the new server is
+    off, and `time` is still on.
+    """
+    (copy / "config.yaml").write_text("enable: ${MCPO_SERVERS_ENABLED:-true}\n")
+    owui.load(copy)
+    mcpo["routes"] = ["time", "other"]
+    configure(owui, mcpo)
+    mine = {"enable": False, "function_name_filter_list": "read_file", "a_later_key": 1}
+    edit(owui, "other", **mine)
+
+    monkeypatch.setenv("MCPO_SERVERS_ENABLED", "false")
+    mcpo["routes"] = ["time", "other", "new"]
+    configure(owui, mcpo)
+    got = {id_: c["config"] for id_, c in synced(owui).items()}
+    assert got["mcpo-other"] == {**mine, "access_grants": PUBLIC}
+    assert got["mcpo-time"]["enable"] is True
+    assert got["mcpo-new"]["enable"] is False
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_a_servers_own_enable_is_set_on_every_sync(owui, copy, mcpo, declared):
+    """A server's own enable: in config.yaml replaces the switch in Connectors on every sync, and
+    the other settings of the connection stay.
+
+    By hand: put `enable: false` for `other` in config.yaml, deploy and sync. Turn it on in
+    Connectors and sync: it is off again. Do the same with `enable: true`.
+    """
+    (copy / "config.yaml").write_text(json.dumps({"servers": {"other": {"enable": declared}}}))
+    owui.load(copy)
+    configure(owui, mcpo)
+    edit(owui, "other", enable=not declared, function_name_filter_list="read_file")
+    configure(owui, mcpo)
+    config = synced(owui)["mcpo-other"]["config"]
+    assert config["enable"] is declared
+    assert config["function_name_filter_list"] == "read_file"
+
+
 def test_grants_without_persistent_config_come_back_after_a_restart(owui, copy, mcpo, monkeypatch):
     """With ENABLE_PERSISTENT_CONFIG=false a restart forgets the connections, and the grants set in
     Connectors. The sync writes them again: a server that DENY_PUBLIC_SERVERS matches is admin-only,

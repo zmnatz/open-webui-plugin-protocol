@@ -1,5 +1,10 @@
 # mcpo Sync changelog
 
+## 0.5.3 (2026-12-26)
+
+- **A sync keeps what an admin set on a connection in Connectors.** Before, each sync removed the function filter list, and turned on a server that an admin had turned off.
+- **The top-level `enable` (`MCPO_SERVERS_ENABLED`) is only for a server that is new**, as its comment says. If you change it, the servers that are already synced stay as they are. To set one on every sync, use its own `enable` ([what a sync sets](README.md#what-a-sync-sets-and-keeps)).
+
 ## 0.5.2 (2026-12-24)
 
 - **`DENY_PUBLIC_SERVERS` applies to servers that are already synced.** Before, it applied only when a server was new. Now each sync removes the public grant of a server that it matches, and keeps the grants of groups and users ([who may use a server](README.md#who-may-use-a-server)).

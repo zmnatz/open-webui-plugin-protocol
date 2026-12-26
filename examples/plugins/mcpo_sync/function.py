@@ -259,6 +259,23 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         deny = self.valves.DENY_PUBLIC_SERVERS
         return bool(deny and re.search(deny, route, re.IGNORECASE))
 
+    def _keep_config(self, route: str, saved: dict, built: dict) -> dict:
+        """The config for a server that has a saved one: the saved one, with what config.yaml
+        declares for this server. A key the saved one lacks, such as the grants of an entry that an
+        earlier version wrote, comes from this sync."""
+        config = {**built, **saved}
+        if "enable" in self._servers().get(route, {}):
+            config["enable"] = built.get("enable", True)
+        if "access_grants" in built:
+            grants = saved.get("access_grants")
+            config["access_grants"] = (
+                # Even an empty list (admin-only) is a choice.
+                self._keep_grants(route, grants, built["access_grants"])
+                if isinstance(grants, list)
+                else built["access_grants"]
+            )
+        return config
+
     def _keep_grants(self, route: str, saved: list, built: list) -> list:
         """The grants for a server that has saved ones: config.yaml's own for the server, or the
         saved ones, without the public grant if DENY_PUBLIC_SERVERS matches."""
@@ -303,13 +320,11 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             if (connection.get("info") or {}).get("id") in decision.keep
         ]
         written_ids = set(decision.add) | set(decision.replace)
-        # Saved grants stay, even an empty list (admin-only), except as _keep_grants says. An entry
-        # without the key, such as one an earlier version wrote, gets the grants computed here.
-        saved_grants = {
-            (connection.get("info") or {}).get("id"): connection["config"]["access_grants"]
+        # What an admin set in a connection's config stays, also keys this sync does not know.
+        saved_configs = {
+            (connection.get("info") or {}).get("id"): connection["config"]
             for connection in existing
             if isinstance(connection.get("config"), dict)
-            and isinstance(connection["config"].get("access_grants"), list)
         }
         # Headers an admin added by hand stay. A header this sync wrote before follows HEADERS.
         hand_headers = {}
@@ -325,13 +340,17 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         for connection in connections:
             id_ = connection["info"]["id"]
             if id_ in written_ids:
-                if id_ in saved_grants:
-                    config = connection.setdefault("config", {})
+                if id_ in saved_configs:
                     route = id_.removeprefix("mcpo-")
-                    saved = saved_grants[id_]
-                    grants = self._keep_grants(route, saved, config.get("access_grants", []))
-                    config["access_grants"] = grants
-                    if grants != saved:
+                    saved = saved_configs[id_]
+                    connection["config"] = self._keep_config(
+                        route, saved, connection.get("config") or {}
+                    )
+                    grants = saved.get("access_grants")
+                    if (
+                        isinstance(grants, list)
+                        and connection["config"].get("access_grants") != grants
+                    ):
                         changed.append(route)
                 headers = {**hand_headers.get(id_, {}), **(connection.get("headers") or {})}
                 if headers:
