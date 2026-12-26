@@ -228,7 +228,7 @@ async def export(chat_id: ReadableChat):  # signed in, and can read this chat
 - `plugin_chat_guard(permission, param="chat_id")` builds the same dependency for a path parameter with another name.
 - A route that does not have the path parameter fails with a 500 error.
 
-For example, `stale_data` marks its one route `user: PluginAdmin`, and Excalidraw's page takes `chat_id: WritableChat`.
+For example, `function_updates` marks its page `user: PluginAdmin`, `stale_data` marks its page `user: PluginUser`, and Excalidraw's page takes `chat_id: WritableChat`.
 
 ### Other functions
 
@@ -464,7 +464,7 @@ Use `public` only for files that are meant for anyone, because anyone who can re
 
 **A plugin with a single page puts it at `static/index.html`.** The library serves it at `<prefix>/`, and `<prefix>` redirects there (307), so that relative links such as `app.js` resolve. Put other pages and files beside it.
 
-A page that needs data for each request, or a check for each resource, is a [template](#templates). The function renders it at a route that it chooses. `stale_data` does this at its `DASHBOARD_PATH`, behind `user: PluginAdmin`. Excalidraw has one editor page per chat, at `/excalidraw/view/<chat_id>`.
+A page that needs data for each request, or a check for each resource, is a [template](#templates). The function renders it at a route that it chooses. `stale_data` does this at its `DASHBOARD_PATH`, behind `user: PluginUser`. Excalidraw has one editor page per chat, at `/excalidraw/view/<chat_id>`.
 
 - `plugin_static_files()`: returns the paths that are served, sorted.
 - `plugin_static_serve(router, prefix=None)`: adds the file routes to a router.

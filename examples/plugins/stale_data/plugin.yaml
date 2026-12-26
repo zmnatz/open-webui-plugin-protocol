@@ -5,5 +5,21 @@ function:
   version: 1.4.0
   required_open_webui_version: 0.14.1
   license: MIT
-  description: A read-only admin page listing chats, notes, files, canvases and artifacts older than a threshold, and archived users with what they still own.
+  description: Helps each user find and clear out their own old chats, notes, files, canvases and artifacts, on a page and in a chat.
 include: [routes, events]
+tool:
+  title: Stale Data
+  description: Find your own old chats, notes, files, canvases and artifacts, and archive old chats.
+  access: public
+models:
+  stale-data-helper:
+    name: Stale Data Helper
+    description: Finds what you have not touched in a while, and helps you decide what to keep.
+    access: public
+    base:
+      prefer: ["claude-haiku-*", "claude-sonnet-*", "gpt-5*"]
+    tags: [cleanup]
+    suggestions:
+      - What have I not touched in the last three months?
+      - Which of my old files take up the most space?
+      - Help me archive chats I no longer need

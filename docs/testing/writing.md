@@ -3,19 +3,19 @@
 ## A first test
 
 ```python
-# plugins/stale_data/tests/test_stale_data.py
+# plugins/function_updates/tests/test_function_updates.py
 def test_only_admins_see_it(owui, plugin):
     """Signed out, a client gets 401; a user who is not an admin gets 403; an admin gets the
     dashboard.
 
-    By hand: open /stale-data in a private window (the sign-in page), as a user (403), and as
+    By hand: open /function-updates in a private window (the sign-in page), as a user (403), and as
     an admin (the dashboard).
     """
     # `plugin` is deployed and switched on: function.enabling mounted its page
     ada = owui.add_user("Ada")
-    assert owui.client().get("/stale-data").status_code == 401
-    assert owui.client(ada).get("/stale-data").status_code == 403
-    assert owui.client(owui.admin).get("/stale-data").status_code == 200
+    assert owui.client().get("/function-updates").status_code == 401
+    assert owui.client(ada).get("/function-updates").status_code == 403
+    assert owui.client(owui.admin).get("/function-updates").status_code == 200
 ```
 
 The pytest fixtures come with owpp. They are in a pytest plugin that is active wherever owpp is installed:

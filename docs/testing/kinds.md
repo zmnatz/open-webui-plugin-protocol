@@ -121,10 +121,10 @@ The app serves a page, so request it through `owui.client(user)`. The request go
 
 ```python
 def test_only_admins_see_it(owui, plugin):
-    """By hand: open /stale-data in a private window, as a user (403), and as an admin."""
-    assert owui.client().get("/stale-data").status_code == 401
-    assert owui.client(owui.add_user("Ada")).get("/stale-data").status_code == 403
-    assert owui.client(owui.admin).get("/stale-data").status_code == 200
+    """By hand: open /function-updates in a private window, as a user (403), and as an admin."""
+    assert owui.client().get("/function-updates").status_code == 401
+    assert owui.client(owui.add_user("Ada")).get("/function-updates").status_code == 403
+    assert owui.client(owui.admin).get("/function-updates").status_code == 200
 ```
 
 - For each route, test each access level that it allows and the level below it: signed out, user, admin.
@@ -132,7 +132,7 @@ def test_only_admins_see_it(owui, plugin):
 - Disable the function (`owui.disable(id)`), and make sure that the page answers 404.
 - To see a redirect to the sign-in page, use `owui.client(user, follow_redirects=False)`.
 
-Example: [`stale_data`](../examples/stale_data.md).
+Examples: [`stale_data`](../examples/stale_data.md) (each user's own data) and [`function_updates`](../examples/function_updates.md) (admins only).
 
 ## Installers and skills
 

@@ -272,6 +272,40 @@
     },
     {
       "match": {
+        "model": "screenshot-model",
+        "userMessage": "Draw a flowchart of a customer returning an order",
+        "toolResultContains": "Returning an order"
+      },
+      "response": {
+        "content": "Here is the return process, from the request to the refund. I assumed a 30 day window, and that a person decides when an item comes back damaged. What should I change?"
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
+        "toolName": "manage_canvas",
+        "userMessage": "Draw a flowchart of a customer returning an order"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "manage_canvas",
+            "arguments": {
+              "method": "create",
+              "title": "Returning an order",
+              "operations": [
+                {
+                  "action": "mermaid",
+                  "source": "flowchart TD\n start([Customer asks for a return]) --> window{Within 30 days?}\n window -- no --> refuse([Explain the policy])\n window -- yes --> label[Send a return label]\n label --> arrives[Parcel arrives]\n arrives --> ok{Item as sold?}\n ok -- yes --> refund([Refund the customer])\n ok -- no --> person[A person decides]\n person --> refund"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
         "model": "screenshot-model"
       },
       "response": {
