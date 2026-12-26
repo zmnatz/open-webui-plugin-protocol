@@ -21,6 +21,7 @@ from .errors import OwppError
 from .flatten import undefined
 from .lint import NOT_ASYNC, lint_notes, lint_plugin, sync_entry_points
 from .manifest import read_manifest, require_plugins_folder
+from .models import model_notes
 from .open_webui_code import builtin_tool_names, local_token_notes, missing, stale_strings
 from .open_webui_index import shipped
 from .protocol import report as protocol_report
@@ -102,8 +103,11 @@ def check_plugins(
         if missing:
             raise UnknownPlugin(f"no plugin {', '.join(missing)} in {directory}")
         chosen = [fn for fn in functions if not ids or fn.id in ids]
+        installed = {fn.id: runtime_data(fn.content) for fn in functions}
         for fn in chosen:
             yield from _check_function(directory, fn, sources)
+            for note in model_notes(fn.id, installed):
+                yield Finding("note", f"{fn.id}: {note}")
         if since:
             for found in check_since(directory, since, list(ids), sources, new_files=chosen):
                 yield Finding("fail", str(found))

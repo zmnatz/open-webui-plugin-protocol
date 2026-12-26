@@ -18,6 +18,9 @@ from .manifest import read_text
 
 _PLACEHOLDER = "__PLUGIN_DATA__"
 
+# What a plugin can install beside its function, in the order the runtime does.
+RESOURCE_KINDS = ("tools", "skills", "artifacts", "prompts", "models")
+
 
 @cache
 def _source() -> str:
@@ -46,7 +49,8 @@ def _find_data(content: str) -> re.Match | None:
 
 
 def embed_runtime(code: str, data: dict) -> str:
-    """`code` with the runtime appended, carrying `data`: {"tools", "skills", "artifacts"}.
+    """`code` with the runtime appended, carrying `data`: {kind: [...]} for each of
+    RESOURCE_KINDS.
     The runtime also gets the always-on libraries, even code bundled without any."""
     base = always_text()
     if base and "# end plugin identity library" not in code:
@@ -55,11 +59,11 @@ def embed_runtime(code: str, data: dict) -> str:
 
 
 def runtime_data(content: str | None) -> dict:
-    """The tool, skills and artifacts a bundle's runtime holds: {"tools": [...], "skills": [...],
-    "artifacts": [...]}, empty for code with no runtime."""
+    """What a bundle's runtime holds: {kind: [...]} for each of RESOURCE_KINDS, empty for code
+    with no runtime."""
     m = _find_data(content or "")
     data = read_data(m) if m else {}
-    return {kind: data.get(kind, []) for kind in ("tools", "skills", "artifacts")}
+    return {kind: data.get(kind, []) for kind in RESOURCE_KINDS}
 
 
 def without_runtime_data(content: str) -> str:

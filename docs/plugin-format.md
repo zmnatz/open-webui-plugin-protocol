@@ -10,6 +10,8 @@ plugins/<id>/
   shared.py        code that both use: each does `from shared import NAME`
   skills/<id>/     SKILL.md plus any supporting files, installed as a whole folder
   artifacts/<id>/  a page and files installed as an Open-WebUI artifact; index.html is required
+  prompts/<command>.md   a prompt, which a user starts with /<command>
+  models/<id>.md   the instructions of a workspace model in `models:`
   static/          files served as they are; index.html is the plugin's page
   templates/       files that the plugin renders itself; embedded, never served
   assets/          loader.js and custom.css: this plugin's fragments of the shared /static files
@@ -23,7 +25,7 @@ The **function id** is the name of the folder, or the name of the file without `
 
 ## `plugin.yaml`
 
-A tool, skills or artifacts need a `function:` section, because the function is their parent. All other sections are optional. The current protocol version is `0.10`.
+A tool, skills, artifacts, prompts or models need a `function:` section, because the function is their parent. All other sections are optional. The current protocol version is `0.10`.
 
 At the top level of `plugin.yaml`, owpp accepts only the keys that this page describes. Any other key is an error, so a typing mistake cannot hide a setting. If the key is close to a known one, the error suggests it. owpp ignores keys that start with `x-`.
 
@@ -175,6 +177,88 @@ An artifact only reads files in its folder and the state that the function saves
 
 Artifacts need Open-WebUI v0.14.1 or newer. On an older version the runtime logs a warning and does not install them. See [artifacts in the runtime](runtime.md#artifacts).
 
+### Prompts: the `prompts/` folder
+
+Each `prompts/<command>.md` file is an Open-WebUI prompt. The name of the file is the command. It can have `a-z`, `0-9`, `_` and `-`. The text of the file is the prompt, with Open-WebUI's variables such as `{{CLIPBOARD}}`. Prompts have no key in `plugin.yaml`. The front matter is optional:
+
+```markdown
+---
+name: Review a diagram   # default: the command
+tags: [diagrams]
+access: public           # default: private (admins only)
+---
+
+Review this diagram: {{CLIPBOARD}}
+```
+
+The runtime [installs it](runtime.md#prompts).
+
+### `models:`
+
+```yaml
+models:
+  diagram-helper:                 # the model id in Open-WebUI
+    name: Diagram Helper          # default: the id
+    description: Draws diagrams with you
+    access: public                # default: private (admins only)
+    base:
+      prefer: ["claude-sonnet-*", "gpt-*"]
+      needs: [vision]
+    uses:
+      - self
+      - excalidraw
+      - plugin: web_research
+        tools: [search]
+        required: true
+    knowledge: [8f3a2b1c-5d6e-4f70-8a9b-0c1d2e3f4a5b, "${KB_DOCS_ID}"]
+    params: {temperature: 0.2}
+    capabilities: {web_search: false}
+    tags: [diagrams]
+    suggestions: [Draw our login flow]
+```
+
+Each entry is a workspace model. All its keys are optional. Its system prompt is the file `models/<id>.md`.
+
+| Key | Meaning |
+| --- | --- |
+| `base` | What the model prefers and needs of its base model (below). |
+| `uses` | The plugins whose items the model has (below). Default: `[self]`. |
+| `knowledge` | The IDs of knowledge bases (below). |
+| `params` | Open-WebUI's model parameters, such as `temperature`. The system prompt is not one of them. |
+| `capabilities` | `{name: true or false}`, by Open-WebUI's names. |
+| `suggestions` | The prompt suggestions of a new chat. |
+
+#### `base:`
+
+A plugin cannot name its base model, because its author does not know the models of each instance. owpp refuses `base_model_id:`. [The runtime picks a base](runtime.md#the-base-model) from these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `prefer` | Patterns for model ids, the best one first. `*` matches any text, and case does not count. A pattern also matches the part after a provider's prefix: `claude-*` matches `openrouter.anthropic/claude-sonnet-5`. |
+| `needs` | Capabilities that the base must have, such as `vision`. Open-WebUI takes a capability that nobody set as present. Thus this key rules out only a model where it is set to off. |
+| `required` | `true`: if no pattern matches, wait for an admin to choose. Default: use the instance's default model. |
+
+#### `uses:`
+
+Each entry is a plugin id, or `self` for this plugin. The model gets the plugin's tools and skills. It also gets the plugin's function, if that is a filter or an action that is not global. To take only some items, write a map:
+
+| Key | Meaning |
+| --- | --- |
+| `plugin` | The plugin id. |
+| `tools`, `skills` | The ids to take. |
+| `function` | `true` takes the filter or action. |
+| `required` | `true`: the model needs this plugin. Default: the model works without it. |
+
+A map with `tools`, `skills` or `function` takes only what it names. An entry never installs the other plugin or switches it on. `uses: []` gives the model nothing. [The runtime keeps the references current](runtime.md#what-a-model-uses).
+
+`owpp check` gives a note when a public model uses a tool or skill that is not public. `owpp deploy` warns when a required plugin is not on the instance.
+
+#### `knowledge:`
+
+Each entry is the ID of a knowledge base that is already in Open-WebUI. owpp does not create knowledge bases or load files into them. [oikb](https://github.com/open-webui/oikb) does that.
+
+An ID is different on each instance. Thus an entry can be `${NAME}` or `${NAME:-default}`, which the plugin reads from the environment of the Open-WebUI container. An oikb config accepts the same form in `kb-id: ${KB_DOCS_ID}`. Give both containers the same variable, and set the ID in one place. An admin can add more IDs with a [valve](runtime.md#valves-on-the-parent).
+
 ### `source:`
 
 ```yaml
@@ -289,7 +373,7 @@ The key is in `plugin.yaml`, not in a valve, because the deployment decides in g
 
 ### Environment templates
 
-Some values are data that the plugin reads: `jobs.sync_every_minutes`, and any value in `config.yaml`. Such a value can be `${NAME}` or `${NAME:-default}` instead of a literal. Write it in block style (`key: ${NAME:-60}`), because a `}` ends an inline `{...}` mapping.
+Some values are data that the plugin reads: `jobs.sync_every_minutes`, the `knowledge` of a model, and any value in `config.yaml`. Such a value can be `${NAME}` or `${NAME:-default}` instead of a literal. Write it in block style (`key: ${NAME:-60}`), because a `}` ends an inline `{...}` mapping.
 
 - **The plugin reads the variable inside Open-WebUI**, from the container's environment, never when `owpp` bundles or deploys. Set the variable on the Open-WebUI container.
 - owpp embeds the template as written. Thus a bundle depends only on the plugin folder. Each machine makes the same bundle, and no variable from CI gets into the code that Open-WebUI stores.

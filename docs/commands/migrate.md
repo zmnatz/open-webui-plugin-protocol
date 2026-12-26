@@ -57,9 +57,9 @@ A name with no 1:1 replacement does not change. The command lists it under the p
 ## Examples
 
 ```sh
-uvx owpp@0.12.7 migrate --dry-run
-uvx owpp@0.12.7 migrate
-uvx owpp@0.12.7 migrate hello
+uvx owpp@0.13.0 migrate --dry-run
+uvx owpp@0.13.0 migrate
+uvx owpp@0.13.0 migrate hello
 ```
 
 ## Related

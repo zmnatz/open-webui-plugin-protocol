@@ -2,7 +2,7 @@
 
 Write, test and deploy [Open-WebUI](https://github.com/open-webui/open-webui) plugins from a git repository.
 
-A **plugin** is a folder: a function (the parent), plus an optional tool and skills that are installed when the function is enabled and removed when it is disabled. Shared libraries cover what every plugin ends up re-implementing: HTTP routes that survive reloads, scheduled jobs that run on one worker, data stored with a chat, static files. A CLI (`owpp`) checks, bundles and deploys them, from a laptop or a GitHub Action.
+A **plugin** is a folder: a function (the parent), plus an optional tool, skills, artifacts, prompts and models that are installed when the function is enabled and removed when it is disabled. Shared libraries cover what every plugin ends up re-implementing: HTTP routes that survive reloads, scheduled jobs that run on one worker, data stored with a chat, static files. A CLI (`owpp`) checks, bundles and deploys them, from a laptop or a GitHub Action.
 
 ```
 plugins/excalidraw/
@@ -47,7 +47,7 @@ uvx owpp deploy --dry-run --latest               # what that would change on the
 Open-WebUI stores each function and tool as **one code blob**, edited in the admin UI. That makes it hard to review changes, share code between plugins, keep a tool in step with the function it belongs to, or pin third-party code. This project:
 
 - **bundles a folder into the single file Open-WebUI stores**, in a fixed order, with vendored libraries and code pulled from any git repo at a pinned commit;
-- **makes the function the parent**: its tool and skills come and go with it;
+- **makes the function the parent**: its tool, skills, artifacts, prompts and models come and go with it;
 - **deploys from git**, updating only what it created (an ownership marker), never hand-made functions.
 
 When it is worth it over pasting functions into the admin UI, and when it is not: [why this](docs/README.md#why-this).
@@ -70,7 +70,7 @@ The deploy reads the instance and the credentials from the environment: [`OPEN_W
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: zmnatz/open-webui-plugin-protocol@v0.12.7
+- uses: zmnatz/open-webui-plugin-protocol@v0.13.0
   with:
     url: https://chat.example.com
     api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
@@ -121,7 +121,7 @@ The ones sourced from upstream (adapted or taken whole from another repository, 
 
 ## Status
 
-0.12.7, written against the one Open-WebUI version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
+0.13.0, written against the one Open-WebUI version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
 
 ## Development
 

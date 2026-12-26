@@ -44,6 +44,7 @@ from .errors import OwppError
 from .events import LEGACY_EVENTS, RENAMED_IN
 from .manifest import plugin_folders, read_manifest, text_of
 from .meta import FunctionMeta
+from .models import missing_plugins
 from .openwebui import (
     MANAGED_BY,
     Fetch,
@@ -747,6 +748,26 @@ def edited_tools_warning(instance: Instance, plugins: Build) -> str | None:
     )
 
 
+def required_plugins_warning(instance: Instance, plugins: Build) -> str | None:
+    """Warn when a model requires a plugin that is neither deployed here nor switched on in the
+    instance: the model waits for it. Never stops a deploy."""
+    models = {f.id: runtime_data(f.content)["models"] for f in plugins.files}
+    if not any(models.values()):
+        return None
+    present = set(models) | {f["id"] for f in instance.open_webui.functions() if f.get("is_active")}
+    missing = [
+        f"`{i}` requires {', '.join(f'`{m}`' for m in needs)}"
+        for i, own in models.items()
+        if (needs := missing_plugins(i, own, present))
+    ]
+    if not missing:
+        return None
+    return (
+        f"Warning: {'; '.join(missing)}, which this instance does not have switched on. The models "
+        "that require it are not installed (or are switched off) until it is. Deploying anyway."
+    )
+
+
 def iframe_sandbox_warning(instance: Instance, plugins: Build) -> str | None:
     """Warn when a plugin needs Open-WebUI's iframe Sandbox Allow Same Origin but the instance's
     default interface settings do not turn it on. Never changes the instance or stops a deploy:
@@ -854,9 +875,10 @@ def run_deploy(instance: Instance, choices: Choices, env: Mapping[str, str] | No
         events_version_problem(instance, plugins)  # before writing: a refusal
         warning = iframe_sandbox_warning(instance, plugins)  # before writing, never a refusal
         edited = edited_tools_warning(instance, plugins)  # before the deploy replaces them
+        required = required_plugins_warning(instance, plugins)
         latest = choices.latest or bool(plugins.latest)
         results = deploy(instance, choices, plugins)
-        report = render_report(results, choices.dry_run, latest, [warning, edited])
+        report = render_report(results, choices.dry_run, latest, [warning, edited, required])
     except OwppError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

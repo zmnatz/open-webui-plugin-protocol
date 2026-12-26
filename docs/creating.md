@@ -93,7 +93,7 @@ The wizard lets you make a public page, but it gives a warning. `owpp check` lis
 
 ## Installers
 
-An **installer** is a plugin with no code of its own: it has only a tool, skills or artifacts, or a combination of them. This protocol uses installers to deploy tools, skills and artifacts. An installer has no `function.py`. The bundler generates its parent function: a global filter that installs the tool, skills and artifacts when it is enabled. The filter removes them when it is disabled or deleted. [Runtime](runtime.md#valves-on-the-parent) describes the filter's valves (`INSTALL_TOOLS`, `INSTALL_SKILLS`, `INSTALL_ARTIFACTS` and `TOOL_VALVES`).
+An **installer** is a plugin with no code of its own: it has only a tool, skills, artifacts, prompts or models, or a combination of them. This protocol uses installers to deploy them. An installer has no `function.py`. The bundler generates its parent function: a global filter that installs the tool, skills and artifacts when it is enabled. The filter removes them when it is disabled or deleted. [Runtime](runtime.md#valves-on-the-parent) describes the filter's valves (`INSTALL_TOOLS`, `INSTALL_SKILLS`, `INSTALL_ARTIFACTS` and `TOOL_VALVES`).
 
 ```
 plugins/my_kit/

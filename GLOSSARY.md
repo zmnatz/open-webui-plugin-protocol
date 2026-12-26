@@ -32,6 +32,10 @@ _Avoid_: cache, vendor folder, owpp_modules
 A folder `owpp build` writes: each plugin's bundle and what the deploy needs besides the code, made by one owpp version, deployed elsewhere with `owpp deploy --from`. Generated, never committed.
 _Avoid_: artifact, package, dist
 
+**Base model**:
+The provider's model that a workspace model runs on. A plugin says what it prefers and needs; the instance's runtime or an admin picks it.
+_Avoid_: preset (that is the workspace model), upstream model
+
 **Library**:
 Built-in code owpp links into a plugin's bundle, asked for with `include:` or turned on by what the plugin holds (a `static/` folder, a `config.yaml`). A plugin imports its names from `owpp.lib`.
 _Avoid_: lib, mixin, include
