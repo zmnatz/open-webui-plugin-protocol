@@ -44,6 +44,13 @@ Both kinds of `access_grants` replace the valves, also `DENY_PUBLIC_SERVERS`. Th
 
 If you remove a server from `DENY_PUBLIC_SERVERS`, or remove its own `access_grants`, its saved grants stay. Change them in Connectors.
 
+### What mcpo must have
+
+- **A config file** (`--config`). An mcpo that runs one server from its command line publishes no list of servers, so there is nothing to sync.
+- **An API key** (`--api-key`). Without one, anyone who can reach mcpo can use each server, whatever its grants are. The sync does not run without a key.
+
+`MCPO_BASE_URL` is mcpo's address without its `--path-prefix`. The sync reads the prefix from mcpo's list.
+
 ### Which tools a server has
 
 To hide a tool, use `disabledTools` in mcpo's own config, not this plugin. Then mcpo does not serve the tool to any client:

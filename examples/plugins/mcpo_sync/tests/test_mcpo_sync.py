@@ -7,6 +7,7 @@ import logging
 import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 
 import pytest
 
@@ -33,9 +34,10 @@ def _clean_env(monkeypatch):
 def mcpo():
     """An mcpo proxy serving ROUTES, which wants the key "mcpo-key". As mcpo does, it does not list a
     server in "failed" but answers for it, and answers 404 for one that it does not have. "spec_status"
-    is the answer for the servers that are not in the list, when it is set."""
+    is the answer for the servers that are not in the list, when it is set. "prefix" is mcpo's
+    --path-prefix."""
     state = {"routes": list(ROUTES), "requests": 0, "empty_first": 0}
-    state |= {"failed": [], "spec_status": None}
+    state |= {"failed": [], "spec_status": None, "prefix": "/"}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -49,7 +51,8 @@ def mcpo():
                 self.end_headers()
                 self.wfile.write(b'{"detail": "bad key"}')
                 return
-            server = self.path.strip("/").removesuffix("openapi.json").strip("/")
+            path = unquote(self.path)
+            server = path.removeprefix(state["prefix"]).removesuffix("openapi.json").strip("/")
             if server and server not in state["routes"]:
                 status = state["spec_status"] or (200 if server in state["failed"] else 404)
                 self.send_response(status)
@@ -57,8 +60,8 @@ def mcpo():
                 self.wfile.write(b'{"info": {}, "paths": {}}')
                 return
             routes = [] if state["requests"] <= state["empty_first"] else state["routes"]
-            links = "\n".join(f"- [{r}](/{r}/docs)" for r in routes)
-            info = {"title": "mcpo", "description": f"Servers:\n{links}"}
+            links = "".join(f"\n    - [{r}]({state['prefix']}{r}/docs)" for r in routes)
+            info = {"title": "mcpo", "description": f"API\n\n- **available tools**：{links}"}
             body = json.dumps({"info": info, "paths": {}})
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -115,6 +118,39 @@ def test_startup_syncs_too_and_a_server_gone_from_mcpo_is_pruned(owui, plugin, m
     mcpo["routes"] = ["time"]
     owui.startup()
     assert list(synced(owui)) == ["mcpo-time"]
+
+
+def test_mcpo_can_serve_under_a_path_prefix(owui, plugin, mcpo):
+    """With mcpo's --path-prefix, each connection's URL has the prefix. MCPO_BASE_URL does not have
+    it. A server that is gone is pruned, and one that failed to start stays.
+
+    By hand: run mcpo with `--path-prefix /mcp/` and sync. The servers are listed, each at
+    <base>/mcp/<server>, and their tools work in a chat.
+    """
+    mcpo["prefix"] = "/mcp/"
+    configure(owui, mcpo)
+    assert synced(owui)["mcpo-time"]["url"] == f"{mcpo['url']}/mcp/time"
+    mcpo.update(routes=["time"], failed=["other"])
+    owui.startup()
+    assert sorted(synced(owui)) == ["mcpo-other", "mcpo-time"]
+
+
+@pytest.mark.parametrize("prefix", ["/", "/mcp/"])
+def test_a_server_name_can_have_a_slash_or_a_space(owui, plugin, mcpo, prefix):
+    """A server whose name in mcpo's config has a slash or a space is synced under that name, and
+    the valves match the name.
+
+    By hand: name a server `org/x` in mcpo's config, restart mcpo and sync. It is listed as
+    `org/x (mcpo)`, and its tools work in a chat.
+    """
+    mcpo.update(routes=["org/x", "my time", "time"], prefix=prefix)
+    configure(owui, mcpo, DENY_PUBLIC_SERVERS="^org/x$", EXCLUDE_SERVERS="time")
+    got = synced(owui)
+    assert sorted(got) == ["mcpo-my time", "mcpo-org/x"]
+    assert got["mcpo-org/x"]["url"] == f"{mcpo['url']}{prefix}org/x"
+    assert got["mcpo-org/x"]["info"]["name"] == "org/x (mcpo)"
+    assert got["mcpo-my time"]["url"] == f"{mcpo['url']}{prefix}my%20time"
+    assert saved_grants(owui) == {"mcpo-org/x": [], "mcpo-my time": PUBLIC}
 
 
 def test_a_server_that_failed_to_start_keeps_its_connection(owui, plugin, mcpo, caplog):

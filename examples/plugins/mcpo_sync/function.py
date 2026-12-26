@@ -26,8 +26,9 @@ from owpp.lib import (
 
 log = logging.getLogger(__name__)
 
-# mcpo's root description lists servers as "- [name](/name/docs)".
-MCPO_SERVER_LINK = re.compile(r"\[([^\]]+)\]\(/([^)/]+)/docs\)")
+# mcpo's root description lists servers as "- [name](/name/docs)", or "- [name](/prefix/name/docs)"
+# with --path-prefix. A name can have a slash or a space.
+MCPO_SERVER_LINK = re.compile(r"^\s*- \[(.+)\]\((/.*)/docs\)\s*$", re.MULTILINE)
 
 # Every user may use the server. Open-WebUI 0.14.0 keeps a connection without grants admin-only.
 PUBLIC_READ = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
@@ -145,13 +146,13 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             return
 
         try:
-            routes = await self.fetch_servers(base, key)
+            prefix, routes = await self.fetch_servers(base, key)
             wait = self.valves.EMPTY_RETRY_SECONDS
             if not routes and wait > 0:
                 # mcpo that is starting or reloading its config answers with no server list.
                 log.warning("mcpo Sync: %s lists no servers; asking again in %ds", base, wait)
                 await asyncio.sleep(wait)
-                routes = await self.fetch_servers(base, key)
+                prefix, routes = await self.fetch_servers(base, key)
         except Exception as e:
             log.error("mcpo Sync: failed to list servers from %s: %s", base, e)
             return
@@ -162,19 +163,30 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             )
             return
 
+        base += prefix
         connections = self.build_connections(base, key, routes)
         try:
             await self.persist(connections, await self.failed_servers(base, key, routes))
         except Exception as e:
             log.error("mcpo Sync: failed to persist tool servers: %s", e)
 
-    async def fetch_servers(self, base: str, key: str) -> list[str]:
+    async def fetch_servers(self, base: str, key: str) -> tuple[str, list[str]]:
+        """mcpo's --path-prefix, such as "/mcp" or "", and the names of the servers it lists."""
         # The server list is in the root OpenAPI document's description.
         data = await plugin_fetch_json(
             f"{base}/openapi.json", key=key, timeout=self.valves.REQUEST_TIMEOUT
         )
         description = (data.get("info") or {}).get("description") or ""
-        return [route for _label, route in MCPO_SERVER_LINK.findall(description)]
+        prefix, routes = "", []
+        for name, path in MCPO_SERVER_LINK.findall(description):
+            if path.endswith(f"/{name}"):
+                prefix = path.removesuffix(f"/{name}")  # the same for every server
+                routes.append(name)
+            else:
+                log.warning(
+                    "mcpo Sync: cannot read mcpo's link to %s (%s); skipping it", name, path
+                )
+        return prefix, routes
 
     async def failed_servers(self, base: str, key: str, routes: list[str]) -> set[str]:
         """The synced servers that mcpo does not list but has, or may have. mcpo leaves a server
@@ -214,7 +226,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             async with (
                 aiohttp.ClientSession(timeout=timeout, trust_env=True) as session,
                 session.get(
-                    f"{base}/{quote(route, safe='')}/openapi.json",
+                    f"{base}/{quote(route)}/openapi.json",
                     headers={"Authorization": f"Bearer {key}"},
                 ) as response,
             ):
@@ -246,7 +258,7 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                 grants = PUBLIC_READ if self._is_public(route) else []
             connections.append(
                 {
-                    "url": f"{base}/{quote(route, safe='')}",
+                    "url": f"{base}/{quote(route)}",
                     "path": "openapi.json",
                     "type": "openapi",
                     "auth_type": "bearer",
