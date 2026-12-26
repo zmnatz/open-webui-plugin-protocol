@@ -22,8 +22,8 @@ The triage labels are `needs-triage`, `needs-info`, `ready-for-agent`, `ready-fo
 | Unit tests with their own plugins | `tests/`: a small plugin that the test writes, or `sketch()` in `tests/conftest.py`. Only `tests/integration/` reads `examples/`. | A change to an example then changes no unit test of owpp. |
 | A docstring on each plugin test | In the test: what it checks, then `By hand:` steps ([describe every test](testing/writing.md#describe-every-test)) | A reviewer repeats the steps on a live Open-WebUI. The [test catalogue](reference/test-catalogue.md) is built from them. |
 | The guide | `docs/` | Change it when behaviour or a command changes. Write it in [Simplified Technical English](#writing-the-guide). |
-| A blog post, for a new example plugin | `docs/blog/` ([writing a blog post](#writing-a-blog-post)) | It tells people that the example exists, and why they want it. |
-| A changelog entry | `CHANGELOG.md`, in the section of the next version (`## Unreleased` until the release) | It says in one sentence what users will notice. The details belong in the docs. |
+| A blog post, for a new example plugin. For a changed one, an update of its post | `docs/blog/` ([writing a blog post](#writing-a-blog-post)) | It tells people that the example exists, and why they want it. |
+| A changelog entry | For [an example released on its own](#release-an-example), its own `CHANGELOG.md`. Otherwise the root `CHANGELOG.md`, in the section of the next version (`## Unreleased` until the release) | It says in one sentence what users will notice. The details belong in the docs. |
 | A review of the docs around it | The pages that the change touches, and the ones next to them | For an issue labelled `documentation`: apply the [home page rule](#writing-the-guide). Fix what no longer matches the code. |
 | A commit message that says why | git, with a [conventional-commit prefix](#commit-messages) | A reviewer reads it with the diff. |
 
@@ -187,13 +187,14 @@ Do this in the pull request that changes the plugin:
 
 1. Set the new `version` in the plugin's `plugin.yaml`.
 2. Add a `## <version> (<date>)` section to the plugin's own `CHANGELOG.md`, not to the root one. If a user can lose a setting, say so.
-3. Read the notes as the release will show them: `python3 tools/example_release.py notes <id>`.
-4. Make sure that only the examples to release are listed: `python3 tools/example_release.py changed origin/develop`.
+3. Update the plugin's README, and its blog post if it has one.
+4. Read the notes as the release will show them: `python3 tools/example_release.py notes <id>`.
+5. Make sure that only the examples to release are listed: `python3 tools/example_release.py changed origin/develop`.
 
     **Caution: the merge publishes the release.** Each example whose `version` changed gets one.
 
-5. Merge the pull request into `develop`.
-6. Make sure that the **example-release** run is green, and that the release is on the repository's **Releases** page.
+6. Merge the pull request into `develop`.
+7. Make sure that the **example-release** run is green, and that the release is on the repository's **Releases** page.
 
 `.github/workflows/example-release.yml` tests the plugin with the owpp that is on PyPI. Then it makes the tag `examples/<id>/v<version>` and a GitHub release, with the changelog section and the built function. Let the workflow make the tag: a tag that starts with `v` publishes owpp.
 

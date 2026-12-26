@@ -15,11 +15,19 @@ It syncs when Open-WebUI starts, when you turn it on, and when you save its valv
 - **No retyping.** Servers you add to mcpo show up on their own.
 - **No dead entries.** Servers you remove from mcpo get cleaned up.
 - **One place for the key.** Set it once and every server gets it.
+- **You pick who gets what.** Everyone can use a synced server by default. List the ones that shouldn't be public, like `portainer|homeassistant`, in one valve and they're admin-only. Want to share one with a group? Add the group to it in Open-WebUI's connection settings and it sticks.
+- **Per-user headers.** Send mcpo, or a proxy in front of it, the email or a personal key of whoever is calling.
 - **Nicer names.** You can give each server its own name and description, or switch it off, in the plugin's `config.yaml` (redeploy after you change it).
 
 ## It won't trample your stuff
 
-It only cleans up entries it created, so tool servers you added by hand stay put. (One exception: if yours has the same id as a synced one, `mcpo-<server>`, it gets replaced.) And if mcpo is restarting and returns an empty list, it waits, asks again, and leaves everything alone if there's still nothing.
+It only cleans up entries it created, so tool servers you added by hand stay put. (One exception: if yours has the same id as a synced one, `mcpo-<server>`, it gets replaced.)
+
+Same goes for the settings on the entries it did create. Turn a server off, filter its tools, add a header or a group, and the next sync leaves that alone. (Unless you've set the same thing in the plugin. Then the plugin wins.)
+
+It doesn't panic when mcpo has a bad day, either. If mcpo is still starting, it waits and asks again. If one server fails to start, it keeps that server's entry and settings until it's back. If mcpo lists nothing at all, it leaves everything as it is.
+
+One thing to know: these rules live in Open-WebUI. mcpo itself has one key for everything, so anyone who has that key and can reach mcpo can use every server. Want a tool gone for everybody? Put it in `disabledTools` in mcpo's own config and restart mcpo.
 
 ## Scheduled sync is standard in owpp
 
@@ -61,9 +69,13 @@ Out of the box, you mostly just need the API key.
 | `INCLUDE_SERVERS` | empty | Only sync these servers (comma-separated). |
 | `EXCLUDE_SERVERS` | empty | Skip these servers (comma-separated). |
 | `NAME_SUFFIX` | `(mcpo)` | Text after each server name in the tool list. Empty adds none. |
+| `PUBLIC_READ` | `True` | Let every user use a newly synced server. Off means admin-only. |
+| `ALLOW_PUBLIC_SERVERS` | empty | Only make new servers public if their name matches this regular expression. |
+| `DENY_PUBLIC_SERVERS` | empty | Never make servers public if their name matches this regular expression, even ones synced before. |
+| `HEADERS` | empty | A JSON object of headers for every server. Can use Open-WebUI's per-user templates, like `{{USER_EMAIL}}`. |
 | `PRUNE_MANAGED` | `True` | Remove synced servers that are gone from mcpo. |
 | `SYNC_INTERVAL_MINUTES` | `60` | How often to sync. `0` means only at startup, on enable and on save. |
-| `EMPTY_RETRY_SECONDS` | `30` | How long to wait before asking again after an empty list. `0` skips the retry. |
+| `EMPTY_RETRY_SECONDS` | `30` | How long to wait before asking again when mcpo isn't up yet or lists nothing. `0` skips the retry. |
 | `REQUEST_TIMEOUT` | `15` | HTTP timeout, in seconds. |
 
 You can also change the default interval with an `MCPO_SYNC_MINUTES` environment variable on the Open-WebUI container.
