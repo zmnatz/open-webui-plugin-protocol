@@ -87,7 +87,7 @@ The runtime picks the base model in this order:
 
 Steps 3 and 4 skip a model that is off or hidden, or that does not have what `base.needs` lists. They also skip other workspace models and router models.
 
-If no step gives a model, the runtime does not install the workspace model. It logs a warning that names the valve.
+If no step gives a model, the runtime does not install the workspace model. It logs a warning that names the valve. The [report of the deploy](commands/deploy.md#what-a-deploy-does) also has a warning.
 
 The runtime never replaces a base by itself, because another base changes the cost and the answers. If the base is not available, it logs a warning and keeps it: the provider can be down.
 

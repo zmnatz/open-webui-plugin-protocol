@@ -31,6 +31,7 @@ import re
 import ssl
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -44,7 +45,7 @@ from .errors import OwppError
 from .events import LEGACY_EVENTS, RENAMED_IN
 from .manifest import plugin_folders, read_manifest, text_of
 from .meta import FunctionMeta
-from .models import missing_plugins
+from .models import base_valve, missing_plugins
 from .openwebui import (
     MANAGED_BY,
     Fetch,
@@ -768,6 +769,52 @@ def required_plugins_warning(instance: Instance, plugins: Build) -> str | None:
     )
 
 
+def missing_models_warning(
+    instance: Instance,
+    plugins: Build,
+    results: list[Result],
+    seconds: float = 10,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str | None:
+    """Warn, after a deploy, about each model that its plugin did not install: Open-WebUI's log
+    says why, and the deploy looks fine without this. The function installs its models just after
+    it is saved, so a missing one gets `seconds` to appear. The plugins are written by now, so a
+    failure to read the instance is no reason to fail."""
+    kept = {r.id for r in results if r.kept}
+    models = {
+        f.id: [m["id"] for m in own]
+        for f in plugins.files
+        if f.id not in kept and (own := runtime_data(f.content)["models"])
+    }
+    if not models:
+        return None
+    api = instance.open_webui
+    try:
+        active = {f["id"] for f in api.functions() if f.get("is_active")}
+        waiting = [
+            (i, model)
+            for i, own in models.items()
+            if i in active and api.valves(i).get("INSTALL_MODELS") is not False
+            for model in own
+        ]
+        deadline = time.monotonic() + seconds
+        while waiting := [(i, m) for i, m in waiting if not api.model(m)[0]]:
+            if time.monotonic() >= deadline:
+                break
+            sleep(0.5)
+    except (OwppError, OSError):
+        return None
+    if not waiting:
+        return None
+    names = ", ".join(f"`{m}` (plugin `{i}`, valve `{base_valve(m)}`)" for i, m in waiting)
+    return (
+        f"Warning: not installed: model {names}. The usual reason is that no model on this "
+        "instance fits its `base:` settings. Choose a base model in that valve of the function, or "
+        "change `base:` in plugin.yaml. Open-WebUI's log gives the exact reason. The plugin "
+        "installs the model when it can."
+    )
+
+
 def iframe_sandbox_warning(instance: Instance, plugins: Build) -> str | None:
     """Warn when a plugin needs Open-WebUI's iframe Sandbox Allow Same Origin but the instance's
     default interface settings do not turn it on. Never changes the instance or stops a deploy:
@@ -878,7 +925,9 @@ def run_deploy(instance: Instance, choices: Choices, env: Mapping[str, str] | No
         required = required_plugins_warning(instance, plugins)
         latest = choices.latest or bool(plugins.latest)
         results = deploy(instance, choices, plugins)
-        report = render_report(results, choices.dry_run, latest, [warning, edited, required])
+        absent = None if choices.dry_run else missing_models_warning(instance, plugins, results)
+        warnings = [warning, edited, required, absent]
+        report = render_report(results, choices.dry_run, latest, warnings)
     except OwppError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

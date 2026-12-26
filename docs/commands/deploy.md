@@ -87,6 +87,7 @@ A deploy does these steps in this order:
 10. It creates or updates each function. It activates a new function. If necessary, it makes a function global or not global.
 11. It sets the valves that the manifest declares. All other valves keep their values.
 12. It deletes each managed function that has no plugin.
+13. If a plugin has [models](../plugin-format.md#models), it looks for each one on the instance (`GET /api/v1/models/model`). It waits up to 10 seconds for them. If a model is not there, the report gets a **warning** that names its [base model valve](../runtime.md#the-base-model). The deploy does not fail.
 
 A dry run also stops at step 8, but not at step 9.
 

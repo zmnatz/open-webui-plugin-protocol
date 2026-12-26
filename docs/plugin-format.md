@@ -325,7 +325,7 @@ To install it:
 3. Run `owpp deploy --only support_assistant`.
 4. Choose **Support Assistant** in a new chat. The suggestions are below the message box.
 
-If no model is there, look at the server log. [The runtime needs a base model](runtime.md#the-base-model) before it installs the model.
+If the report of the deploy says that the model is not installed, [choose a base model](runtime.md#the-base-model).
 
 ### `source:`
 

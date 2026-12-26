@@ -2,9 +2,13 @@
 
 ## 0.13.1 (2026-12-26)
 
+### Fixes
+
+- **You could not change the models of a plugin taken whole from git.** With `source: {plugin: true}`, owpp 0.13.0 refused a local `models:` key, so you could not add your own knowledge bases or choose a base model. Now the local `plugin.yaml` can override every setting in `models:`, and a local `models/<id>.md` replaces the system prompt ([a whole plugin from git](docs/plugin-format.md#a-whole-plugin-from-git)).
+- **A deploy did not say when a model was not installed.** If no base model on the instance fits, the plugin does not install its model. Only Open-WebUI's log said so. Now the report of `owpp deploy` has a warning that names the model and the valve to set ([what a deploy does](docs/commands/deploy.md#what-a-deploy-does)).
+
 ### New Features
 
-- **Change the models of a plugin taken whole from git.** With `source: {plugin: true}`, the local `plugin.yaml` can override every setting in `models:`, such as `knowledge` with the IDs of your own knowledge bases. A local `models/<id>.md` replaces the upstream system prompt ([a whole plugin from git](docs/plugin-format.md#a-whole-plugin-from-git)).
 - Canvas Helper example 0.1.0: a Svelte Flow skill and seven prompts that help any model draw on Open-WebUI's canvases. It has no code ([Canvas Helper](examples/plugins/canvas_helper/README.md)).
 - Stale Data Dashboard example 1.5.0: a tool that finds the user's stale data and archives chats, and three prompts. The page can now archive and delete ([Stale Data Dashboard](examples/plugins/stale_data/README.md)).
 
