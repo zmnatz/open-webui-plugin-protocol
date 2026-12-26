@@ -10,6 +10,8 @@ header and the code is function.py. A plugin may also have
   skills/<id>/   a skill folder: SKILL.md plus any supporting files
   artifacts/<id>/   an artifact (a page in Open-WebUI): index.html, an optional widget.html for
             Home, and the files they load; `artifacts: {<id>: {title, access}}` names it
+  prompts/<command>.md   a prompt (/<command> in a chat): its text, with optional front matter
+  models:   workspace models, each with its instructions in models/<id>.md (models.py)
   static/   files served as they are, to signed-in users unless `static:` says otherwise
   templates/   files the function renders itself, embedded and never served (plugin_template_text())
   assets/   loader.js and custom.css: this plugin's fragments of the Shared Assets Protocol's
@@ -38,7 +40,7 @@ from typing import Any
 import yaml
 
 from . import envtemplate
-from .embedding import embed_runtime
+from .embedding import RESOURCE_KINDS, embed_runtime
 from .errors import OwppError
 from .events import problem_with
 from .flatten import FILE_TOKEN, flatten
@@ -64,6 +66,13 @@ from .manifest import (
     text_of,
 )
 from .meta import FunctionMeta, function_meta
+from .models import (
+    base_valve,
+    knowledge_templates,
+    knowledge_valve,
+    plugin_models,
+    plugin_prompts,
+)
 from .openwebui import MANAGED_BY
 from .sources import ResolvedPlugin, Sources, upstream_parts
 from .stubtool import stub_tool
@@ -386,19 +395,23 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
     # after a restart it can notice its function was disabled in the meantime and remove
     # the plugin. The function's own runtime data lists the full content, which a tool
     # must not embed in itself.
-    ids = _resource_ids({"tools": tools, "skills": skills, "artifacts": artifacts})
+    res = {
+        "tools": tools,
+        "skills": skills,
+        "artifacts": artifacts,
+        "prompts": plugin_prompts(folder),
+        "models": plugin_models(folder, manifest),
+    }
+    ids = _resource_ids(res)
     for t in tools:
         if not t["self"] and sandbox is not True:
             t["content"] = embed_runtime(t["content"], ids)
-    return {"tools": tools, "skills": skills, "artifacts": artifacts}
+    return res
 
 
 def _resource_ids(res: dict) -> dict:
     """Only the ids of what a plugin installs: the runtime data a tool carries."""
     return {kind: [{"id": item["id"]} for item in res.get(kind, [])] for kind in RESOURCE_KINDS}
-
-
-RESOURCE_KINDS = ("tools", "skills", "artifacts")
 
 
 def _plugin_artifacts(folder: Path, manifest: dict) -> list[dict]:
@@ -453,12 +466,12 @@ def _plugin_artifacts(folder: Path, manifest: dict) -> list[dict]:
 
 
 def env_references(folder: Path | str) -> list[tuple[str, str | None]]:
-    """The environment variables a plugin's `jobs:` and config.yaml refer to, with their defaults:
-    what the Open-WebUI container may set. Nothing here reads the environment."""
+    """The environment variables a plugin's `jobs:`, config.yaml and models' `knowledge:` refer to,
+    with their defaults: what the Open-WebUI container may set. Nothing here reads the environment."""
     folder = Path(folder)
     manifest = read_manifest(folder)
     config = BY_NAME["config"].read(folder, manifest)
-    return envtemplate.references([manifest.get("jobs"), config])
+    return envtemplate.references([manifest.get("jobs"), config, knowledge_templates(manifest)])
 
 
 # The library mixins that are PluginEvents classes themselves.
@@ -650,6 +663,30 @@ def _valve_fields(res: dict) -> dict[str, tuple[str, str, str]]:
             "True",
             "Install this plugin's artifacts. Off removes them, leaving the rest.",
         )
+    if res["prompts"]:
+        fields["INSTALL_PROMPTS"] = (
+            "bool",
+            "True",
+            "Install this plugin's prompts. Off removes them, leaving the rest.",
+        )
+    if res["models"]:
+        fields["INSTALL_MODELS"] = (
+            "bool",
+            "True",
+            "Install this plugin's models. Off removes them, leaving the rest.",
+        )
+    for model in res["models"]:
+        fields[base_valve(model["id"])] = (
+            "str",
+            '""',
+            f"The base model of {model['name']}. Empty: the one it has, or for a new one the "
+            "first that fits.",
+        )
+        fields[knowledge_valve(model["id"])] = (
+            "str",
+            '""',
+            f"IDs of knowledge bases to add to {model['name']}, separated by commas.",
+        )
     if res["tools"]:
         fields["TOOL_VALVES"] = (
             "str",
@@ -657,7 +694,7 @@ def _valve_fields(res: dict) -> dict[str, tuple[str, str, str]]:
             'JSON: {"<tool id>": {"<valve>": value}} sets those valves on the tool '
             "each time it syncs (they win over plugin.yaml and manual edits).",
         )
-    if res["tools"] or res["skills"] or res["artifacts"]:
+    if any(res[kind] for kind in RESOURCE_KINDS):
         fields["ACCESS_GROUPS"] = (
             "str",
             '""',
@@ -673,16 +710,36 @@ def _valve_fields(res: dict) -> dict[str, tuple[str, str, str]]:
     return fields
 
 
+# The method of a Valves class that lists the base models a MODEL_BASE_... valve offers.
+_BASE_OPTIONS = "plugin_base_options"
+
+
+def _base_options_source(names, indent: str) -> list[str]:
+    if not any(name.startswith("MODEL_BASE_") for name in names):
+        return []
+    return [
+        f"\n{indent}@staticmethod\n{indent}def {_BASE_OPTIONS}() -> list:\n"
+        f"{indent}    return _plugin_base_options()"
+    ]
+
+
 def _valve_source(name: str, field: tuple[str, str, str], with_field: bool, indent: str) -> str:
     kind, default, description = field
     if not with_field:
         return f"{indent}{name}: {kind} = {default}"
     quote = "'" if '"' in description else '"'
-    text = f"{quote}{description}{quote}"
+    text = f"{quote}{description}{quote}" if quote not in description else repr(description)
     if name.startswith("INSTALL_"):
         return (
             f"{indent}{name}: {kind} = Field(\n"
             f"{indent}    default={default}, description={text}\n{indent})"
+        )
+    if name.startswith("MODEL_BASE_"):  # a list of the instance's models
+        return (
+            f"{indent}{name}: {kind} = Field(\n"
+            f"{indent}    default={default},\n{indent}    description={text},\n"
+            f'{indent}    json_schema_extra={{"input": {{"type": "select", '
+            f'"options": "{_BASE_OPTIONS}"}}}},\n{indent})'
         )
     return (
         f"{indent}{name}: {kind} = Field(\n"
@@ -691,19 +748,19 @@ def _valve_source(name: str, field: tuple[str, str, str], with_field: bool, inde
 
 
 def _stub_parent(res: dict, makes_calls: bool = False) -> str:
-    """A parent that does nothing itself, for a plugin that is only a tool, skills and artifacts.
+    """A parent that does nothing itself, for a plugin that only installs things.
     Global, so Open-WebUI loads it at startup and the runtime installs the rest. With
     `makes_calls`, it makes the calls of a `sandbox: true` tool (the tool_calls library)."""
     valves = [
         _valve_source(name, field, True, "        ") for name, field in _valve_fields(res).items()
     ]
-    joined = "\n".join(valves)
+    joined = "\n".join(valves + _base_options_source(_valve_fields(res), "        "))
     return f'''
 from pydantic import BaseModel, Field
 
 
 class Filter{"(PluginToolCalls)" if makes_calls else ""}:
-    """{"Makes the calls of the plugin's tool, and installs" if makes_calls else "Does nothing itself: this function installs"} and removes the plugin's tool, skills and artifacts."""
+    """{"Makes the calls of the plugin's tool, and installs" if makes_calls else "Does nothing itself: this function installs"} and removes what the plugin comes with."""
 
     class Valves(BaseModel):
 {joined}
@@ -795,6 +852,8 @@ def _inject_valves(code: str, res: dict) -> str:
     if valves is not None:
         indent = " " * valves.body[0].col_offset
         added = [_valve_source(n, f, imports_field, indent) for n, f in missing.items()]
+        if imports_field:
+            added += _base_options_source(missing, indent)
         at = valves.end_lineno
     else:
         if not imports_field or not any(
@@ -808,6 +867,7 @@ def _inject_valves(code: str, res: dict) -> str:
         added = ["", f"{indent}class Valves(BaseModel):"] + [
             _valve_source(n, f, True, indent + "    ") for n, f in missing.items()
         ]
+        added += _base_options_source(missing, indent + "    ")
         at = parent.end_lineno
     lines[at:at] = added
     return "\n".join(lines)
@@ -831,7 +891,8 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
     if not isinstance(fn, dict):
         if has_resources:
             raise OwppError(
-                f"{folder}/plugin.yaml: a tool, skills or artifacts need a `function:` section; the "
+                f"{folder}/plugin.yaml: a tool, skills, artifacts, prompts or models need a "
+                "`function:` section; the "
                 "function is the parent that installs and removes them"
             )
         return None
@@ -855,7 +916,8 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
     elif not _has_code(folder, "function") and assets is not None:
         if has_resources:
             raise OwppError(
-                f"{folder}: assets/ together with a tool, skills or artifacts needs a function.py "
+                f"{folder}: assets/ together with a tool, skills, artifacts, prompts or models needs a "
+                "function.py "
                 "(an Event class); the generated parent can only be one of them"
             )
         code = render_header(folder, keys) + _ASSETS_ONLY_EVENT

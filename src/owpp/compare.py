@@ -82,8 +82,14 @@ def _norm(s: str) -> str:
 
 def _own_code(content: str) -> tuple[str, list]:
     """A function's code without the tool and skills it embeds, which are versioned apart. Its
-    artifacts are not versioned apart: they are part of the function."""
-    return without_runtime_data(content), runtime_data(content)["artifacts"]
+    artifacts, prompts and models are not versioned apart: they are part of the function."""
+    data = runtime_data(content)
+    return without_runtime_data(content), [
+        # A kind with nothing in it is the same as one an older owpp did not write.
+        [kind, data[kind]]
+        for kind in ("artifacts", "prompts", "models")
+        if data[kind]
+    ]
 
 
 def _tools_of(content: str | None) -> dict[str, dict]:

@@ -9,15 +9,21 @@ import random
 
 import pytest
 
-from owpp.embedding import embed_runtime, runtime_data, runtime_start, without_runtime_data
+from owpp.embedding import (
+    RESOURCE_KINDS,
+    embed_runtime,
+    runtime_data,
+    runtime_start,
+    without_runtime_data,
+)
 from owpp.layout import add_blocks
 from owpp.libraries import always_text
 from owpp.unbundle import unbundle
 
 CODE = '"""\ntitle: T\n"""\n\n\nclass Filter:\n    pass\n'
 IDENTIFIED = add_blocks(CODE, [always_text()])
-EMPTY = {"tools": [], "skills": [], "artifacts": []}
-EMPTY_REST = {"skills": [], "artifacts": []}
+EMPTY = {kind: [] for kind in RESOURCE_KINDS}
+EMPTY_REST = {kind: [] for kind in RESOURCE_KINDS if kind != "tools"}
 
 # What could end the data early, or be taken for the format around it.
 AWKWARD = (
@@ -67,7 +73,7 @@ def _plugin_data(rng: random.Random) -> dict:
             for _ in range(rng.randrange(4))
         ]
 
-    return {"tools": items(), "skills": items(), "artifacts": items()}
+    return {kind: items() for kind in RESOURCE_KINDS}
 
 
 def _loaded_by_python(bundle: str):
@@ -99,6 +105,8 @@ def test_awkward_text_round_trips_and_is_what_the_runtime_loads(text):
         "tools": [{"id": "t", "content": f"x = {text}{text}"}],
         "skills": [{"id": text, "files": [{"path": "SKILL.md", "content": text}]}],
         "artifacts": [{"id": text, "files": [{"path": "index.html", "content": text}]}],
+        "prompts": [{"id": text, "content": text}],
+        "models": [{"id": text, "params": {"system": text}}],
     }
     bundle = embed_runtime(CODE, data)
     assert runtime_data(bundle) == data
@@ -109,7 +117,7 @@ def test_awkward_text_round_trips_and_is_what_the_runtime_loads(text):
 
 def test_a_tools_content_may_embed_a_runtime_of_its_own():
     """A tool carries the runtime too, so the function's data holds a whole embedded runtime."""
-    ids = {"tools": [{"id": "t"}], "skills": [], "artifacts": []}
+    ids = {**EMPTY, "tools": [{"id": "t"}]}
     data = {"tools": [{"id": "t", "content": embed_runtime(CODE, ids)}], **EMPTY_REST}
     bundle = embed_runtime(CODE, data)
     assert runtime_data(bundle) == data

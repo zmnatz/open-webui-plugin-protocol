@@ -5,7 +5,7 @@ description: Open-WebUI plugins kept in git with owpp, the Open-WebUI plugin pro
 
 # Open-WebUI plugins with owpp
 
-A **plugin** is a folder, `plugins/<id>/`, with a `plugin.yaml`: a function (the parent) and, optionally, a tool and skills that the function installs when it is enabled and removes when it is disabled. `owpp` bundles the folder into the single file Open-WebUI stores, tests it against the real Open-WebUI in the test process, and deploys it.
+A **plugin** is a folder, `plugins/<id>/`, with a `plugin.yaml`: a function (the parent) and, optionally, a tool, skills, artifacts, prompts and workspace models that the function installs when it is enabled and removes when it is disabled. `owpp` bundles the folder into the single file Open-WebUI stores, tests it against the real Open-WebUI in the test process, and deploys it.
 
 Run it as `uvx owpp <command>` (in scripts and CI, pinned: `uvx owpp@0.12.7`). `uvx owpp <command> --help` is the reference for every flag, and each command has a page at https://zmnatz.github.io/open-webui-plugin-protocol/commands/<command>/. The full documentation is at https://zmnatz.github.io/open-webui-plugin-protocol/, and its whole text, for reading in one go, at https://zmnatz.github.io/open-webui-plugin-protocol/llms-full.txt.
 
@@ -34,6 +34,11 @@ Every command takes `--dir`: the plugins folder, default [`$OWPP_PLUGINS_DIR`](h
    - Code from another repository: [from git](#from-git).
 2. **Describe it in a spec and create it**: write the spec ([references/spec.md](references/spec.md)) to a file, then `uvx owpp create --spec <file>`. It writes the folder, with stubs, tests, a README and a CHANGELOG, and runs `owpp check --strict` on it. (`owpp create` with no `--spec` is a wizard for a person at a terminal: it waits for typed answers.)
 3. **Fill in the stubs**: the work goes in `function.py`, `tool.py`, `skills/<name>/SKILL.md` and the pages, following [the rules](#the-rules-owpp-and-open-webui-hold-the-code-to). Test every behaviour, in the plugin's `tests/`: [references/testing.md](references/testing.md).
+
+**Prompts and workspace models** are added by hand; `create` does not write them:
+
+- `prompts/<command>.md`: a prompt. Optional front matter: `name`, `tags`, `access: public`.
+- `models: {<id>: {...}}` in `plugin.yaml`, with the system prompt in `models/<id>.md`. Never name a base model: use `base: {prefer: ["claude-sonnet-*"], needs: [vision]}`, and the instance picks. `uses: [self, other_plugin]` gives the model those plugins' tools, skills, filters and actions. `knowledge: ["<id>", "${KB_DOCS_ID}"]` refers to knowledge bases that exist. All keys: https://zmnatz.github.io/open-webui-plugin-protocol/plugin-format/#models
 
 Done when `uvx owpp check <id> --strict` reports no `FAIL` and no `warn`, and `uvx --python 3.12 --from 'owpp[test]' owpp test <id>` passes.
 
