@@ -4,6 +4,7 @@ and installed, updated and removed by its runtime on the real Open-WebUI (the te
 from __future__ import annotations
 
 import ast
+import functools
 import logging
 import sys
 from dataclasses import replace
@@ -692,7 +693,8 @@ def test_an_instance_that_cannot_be_read_gives_no_warning(tmp_path, owui):
 
 def test_the_deploy_report_has_the_warning(tmp_path, owui, capsys, monkeypatch):
     """A deploy says it, and still succeeds. A dry run installs nothing, so it does not."""
-    monkeypatch.setattr("owpp.deploy.time.monotonic", iter(range(0, 10**6, 100)).__next__)
+    at_once = functools.partial(missing_models_warning, seconds=0)
+    monkeypatch.setattr("owpp.deploy.missing_models_warning", at_once)
     helper(tmp_path, "base: {prefer: nothing-*}")
     instance = Instance(base_url=BASE_URL, fetch=owui._fetch, api_key=owui.admin.token)
     for dry_run in (True, False):
