@@ -28,7 +28,10 @@ log = logging.getLogger(__name__)
 
 # mcpo's root description lists servers as "- [name](/name/docs)", or "- [name](/prefix/name/docs)"
 # with --path-prefix. A name can have a slash or a space.
-MCPO_SERVER_LINK = re.compile(r"^\s*- \[(.+)\]\((/.*)/docs\)\s*$", re.MULTILINE)
+MCPO_SERVER_LINK = re.compile(r"^\s*- \[(.+)\]\((.*)/docs\)\s*$", re.MULTILINE)
+
+# How often to ask an mcpo that does not answer: it refuses connections until its servers started.
+START_TRIES = 10
 
 # Every user may use the server. Open-WebUI 0.14.0 keeps a connection without grants admin-only.
 PUBLIC_READ = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
@@ -103,7 +106,10 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         )
         EMPTY_RETRY_SECONDS: int = Field(
             default=30,
-            description="Seconds to wait before asking mcpo again when it lists no servers. 0 does not ask again.",
+            description=(
+                "Seconds to wait before asking mcpo again when it does not answer yet (up to 9 "
+                "times) or lists no servers (once). 0 does not ask again."
+            ),
         )
         REQUEST_TIMEOUT: int = Field(
             default=15,
@@ -145,17 +151,14 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             log.warning("mcpo Sync: MCPO_BASE_URL / MCPO_API_KEY not set; skipping")
             return
 
+        self.latest = this_sync = object()
         try:
-            prefix, routes = await self.fetch_servers(base, key)
-            wait = self.valves.EMPTY_RETRY_SECONDS
-            if not routes and wait > 0:
-                # mcpo that is starting or reloading its config answers with no server list.
-                log.warning("mcpo Sync: %s lists no servers; asking again in %ds", base, wait)
-                await asyncio.sleep(wait)
-                prefix, routes = await self.fetch_servers(base, key)
+            prefix, routes = await self.wait_for_servers(base, key, this_sync)
         except Exception as e:
             log.error("mcpo Sync: failed to list servers from %s: %s", base, e)
             return
+        if self.latest is not this_sync:
+            return  # a newer sync, perhaps with other valves, does the work
         if not routes:
             # Pruning on an empty list would drop every synced server until the next sync.
             log.warning(
@@ -170,6 +173,28 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         except Exception as e:
             log.error("mcpo Sync: failed to persist tool servers: %s", e)
 
+    async def wait_for_servers(self, base: str, key: str, this_sync) -> tuple[str, list[str]]:
+        """What fetch_servers returns, asked again while mcpo does not answer, and once more when it
+        lists no servers. Ends early when a newer sync starts."""
+        wait = self.valves.EMPTY_RETRY_SECONDS
+        was_empty = False
+        for tries_left in reversed(range(START_TRIES)):
+            try:
+                found = await self.fetch_servers(base, key)
+                if found[1] or was_empty or wait <= 0:
+                    return found
+                was_empty = True
+                problem = "lists no servers"
+            except aiohttp.ClientConnectionError:
+                if wait <= 0 or not tries_left:
+                    raise
+                problem = "does not answer"
+            log.warning("mcpo Sync: %s %s; asking again in %ds", base, problem, wait)
+            await asyncio.sleep(wait)
+            if self.latest is not this_sync:
+                break
+        return "", []
+
     async def fetch_servers(self, base: str, key: str) -> tuple[str, list[str]]:
         """mcpo's --path-prefix, such as "/mcp" or "", and the names of the servers it lists."""
         # The server list is in the root OpenAPI document's description.
@@ -179,7 +204,13 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
         description = (data.get("info") or {}).get("description") or ""
         prefix, routes = "", []
         for name, path in MCPO_SERVER_LINK.findall(description):
-            if path.endswith(f"/{name}"):
+            if re.search(r"[:|]", name):
+                log.warning(
+                    "mcpo Sync: skipping %s: Open-WebUI cannot use a tool server with : or | in its "
+                    "id. Change the name in mcpo's config",
+                    name,
+                )
+            elif path.endswith(f"/{name}"):
                 prefix = path.removesuffix(f"/{name}")  # the same for every server
                 routes.append(name)
             else:

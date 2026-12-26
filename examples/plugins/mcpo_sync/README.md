@@ -2,7 +2,7 @@
 
 An **event** function that writes the servers an [mcpo](https://github.com/open-webui/mcpo) proxy serves into Open-WebUI as OpenAPI tool servers, so the tool list follows mcpo's config instead of being typed into the admin UI.
 
-It shows the scheduled-sync pattern: `class Event(PluginScheduledSync)` from the `jobs` library (the `jobs:` section of `plugin.yaml`) runs `sync()` at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 60, on one worker; 0 turns the repeat off). It only touches tool-server entries it created (marked `managed_by` with this function's own id) and [removes stale ones](#when-a-sync-removes-a-connection) when `PRUNE_MANAGED` is on. An mcpo that lists no servers, as it can while it reloads, is asked again after `EMPTY_RETRY_SECONDS` (default 30). If it still lists none, nothing changes: to remove every synced server, delete them in the admin UI.
+It shows the scheduled-sync pattern: `class Event(PluginScheduledSync)` from the `jobs` library (the `jobs:` section of `plugin.yaml`) runs `sync()` at startup, when the function is enabled or its valves are saved, and then every `SYNC_INTERVAL_MINUTES` (default 60, on one worker; 0 turns the repeat off). It only touches tool-server entries it created (marked `managed_by` with this function's own id) and [removes stale ones](#when-a-sync-removes-a-connection) when `PRUNE_MANAGED` is on. mcpo refuses connections while it starts, so the sync asks again every `EMPTY_RETRY_SECONDS` (default 30), up to 9 times. It asks an mcpo that lists no servers again once. If mcpo still lists none, nothing changes: to remove every synced server, delete them in the admin UI.
 
 Per-server overrides ship in `config.yaml`, read with `plugin_config()` (the `config` library, added automatically by the file): a display `name`, a `description`, or `enable` for each server, and a global `enable` for new servers. `access_grants` sets [who may use the servers](#who-may-use-a-server), for all of them or for one. They are structured data, so they are a file rather than valves; change them and redeploy.
 
@@ -48,6 +48,7 @@ If you remove a server from `DENY_PUBLIC_SERVERS`, or remove its own `access_gra
 
 - **A config file** (`--config`). An mcpo that runs one server from its command line publishes no list of servers, so there is nothing to sync.
 - **An API key** (`--api-key`). Without one, anyone who can reach mcpo can use each server, whatever its grants are. The sync does not run without a key.
+- **No `:` or `|` in the name of a server.** Open-WebUI cannot use such a tool server. The sync leaves it out, and the log names it.
 
 `MCPO_BASE_URL` is mcpo's address without its `--path-prefix`. The sync reads the prefix from mcpo's list.
 
