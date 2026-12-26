@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- **Change the models of a plugin taken whole from git.** With `source: {plugin: true}`, the local `plugin.yaml` can override every setting in `models:`, such as `knowledge` with the IDs of your own knowledge bases. A local `models/<id>.md` replaces the upstream system prompt ([a whole plugin from git](docs/plugin-format.md#a-whole-plugin-from-git)).
+
 ## 0.13.0 (2026-12-26)
 
 **Prompts and workspace models.** A plugin can now install every kind of workspace item, except knowledge bases, which it can refer to. The protocol stays at 0.10, so there is nothing to migrate ([upgrading](docs/upgrading.md#012-013)).

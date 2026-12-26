@@ -163,6 +163,107 @@ def test_a_local_config_yaml_replaces_the_upstream_one(tmp_path, fetcher):
     assert "upstream" in load(tmp_path / "other", fetcher)["viz"].content
 
 
+MODELS = """models:
+  helper:
+    name: Helper
+    access: private
+    base:
+      prefer: [up-*]
+      needs: [vision]
+    knowledge: [theirs]
+    params: {temperature: 0.2, top_p: 0.5}
+    capabilities: {vision: true, web_search: true}
+    tags: [up]
+  other:
+    name: Other
+"""
+WITH_MODELS = {
+    **UPSTREAM,
+    "plugins/viz/plugin.yaml": UPSTREAM_MANIFEST + MODELS,
+    "plugins/viz/models/helper.md": "Upstream prompt.\n",
+}
+
+
+class TestModels:
+    def models(self, directory, extra="", files=None):
+        write_tree(directory, {"viz/plugin.yaml": local(extra), **(files or {})})
+        item = load(directory, make_fetcher({(REPO, SHA): WITH_MODELS}))["viz"]
+        return {m["id"]: m for m in embedded(item.content)["models"]}
+
+    def test_every_setting_can_be_overridden(self, tmp_path):
+        extra = """models:
+  helper:
+    name: Mine
+    description: Ours
+    access: public
+    base: {prefer: [my-*], required: true}
+    uses: [self, notes]
+    knowledge: [ours]
+    params: {temperature: 0.9}
+    capabilities: {web_search: false}
+    tags: [mine]
+    suggestions: [Hello]
+"""
+        models = self.models(tmp_path, extra)
+        helper = models["helper"]
+        assert (helper["name"], helper["access"]) == ("Mine", "public")
+        assert helper["meta"]["description"] == "Ours"
+        assert helper["meta"]["suggestion_prompts"][0]["content"] == "Hello"
+        assert [u["plugin"] for u in helper["uses"]] == ["self", "notes"]
+        # Lists are replaced
+        assert (helper["knowledge"], helper["tags"]) == (["ours"], ["mine"])
+        # Maps are merged, key by key
+        assert helper["base"] == {"prefer": ["my-*"], "needs": ["vision"], "required": True}
+        assert helper["params"] == {
+            "temperature": 0.9,
+            "top_p": 0.5,
+            "system": "Upstream prompt.",
+        }
+        assert helper["capabilities"] == {"vision": True, "web_search": False}
+        assert models["other"] == self.models(tmp_path / "plain")["other"]
+
+    def test_an_empty_list_removes_what_the_upstream_has(self, tmp_path):
+        extra = "models:\n  helper:\n    knowledge: []\n  other:\n"
+        assert self.models(tmp_path, extra)["helper"]["knowledge"] == []
+
+    def test_a_local_system_prompt_replaces_the_upstream_one(self, tmp_path):
+        files = {"viz/models/helper.md": "Mine.\n", "viz/models/other.md": "Other.\n"}
+        models = self.models(tmp_path, files=files)
+        assert models["helper"]["params"]["system"] == "Mine."
+        assert models["other"]["params"] == {"system": "Other."}
+
+    def test_the_kept_copy_follows_an_edited_system_prompt(self, tmp_path):
+        plugins = tmp_path / "plugins"
+        write_tree(plugins, {"viz/plugin.yaml": local(), "viz/models/helper.md": "One.\n"})
+        fetcher = make_fetcher({(REPO, SHA): WITH_MODELS})
+        for text in ("One.", "Two."):
+            write_tree(plugins, {"viz/models/helper.md": f"{text}\n"})
+            with Sources(fetcher, plugins=plugins) as sources:
+                resolved = sources.resolve(plugins / "viz")
+                assert not resolved.temporary
+                assert (resolved.root / "models" / "helper.md").read_text() == f"{text}\n"
+
+    @pytest.mark.parametrize(
+        ("extra", "files", "error"),
+        [
+            ("models:\n  nope: {}\n", {}, r"no model nope .*it has: helper, other"),
+            ("", {"viz/models/nope.md": "Hi\n"}, r"no model nope .*it has: helper, other"),
+            ("models: [helper]\n", {}, "the local `models:` must be a map"),
+            ("models:\n  helper: yes\n", {}, r"local models\.helper must be a map"),
+            ("models:\n  helper: {knowlege: [x]}\n", {}, "unknown key knowlege"),
+            ("models:\n  helper: {base_model_id: x}\n", {}, "cannot name its base model"),
+        ],
+    )
+    def test_what_does_not_fit_is_refused(self, tmp_path, extra, files, error):
+        with pytest.raises(OwppError, match=error):
+            self.models(tmp_path, extra, files)
+
+    def test_an_upstream_with_no_models_has_none_to_change(self, tmp_path, fetcher):
+        write_tree(tmp_path, {"viz/plugin.yaml": local("models:\n  helper: {}\n")})
+        with pytest.raises(OwppError, match=r"no model helper .*it has: none"):
+            load(tmp_path, fetcher)
+
+
 @pytest.mark.parametrize(
     ("extra", "named"),
     [

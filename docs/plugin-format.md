@@ -323,6 +323,8 @@ owpp takes the folder at the pinned commit and bundles it like a local plugin, w
 | --- | --- |
 | `function: {valves, global}` | owpp merges `valves` into the upstream valves, key by key. `global` replaces the upstream value. |
 | `tool: {id, access, valves}` | owpp merges `valves` key by key. `id` and `access` replace the upstream values. |
+| `models: {<id>: {...}}` | Any [setting of a model](#models) that the upstream plugin has (below). |
+| a `models/<id>.md` file | owpp uses it instead of the upstream system prompt. |
 | a `config.yaml` file | owpp uses it instead of the upstream file. |
 
 owpp refuses anything else, `skills:` included: it installs the skills as the upstream wrote them. Also:
@@ -331,6 +333,26 @@ owpp refuses anything else, `skills:` included: it installs the skills as the up
 - owpp checks the upstream `protocol:` as it checks a local one.
 - The upstream plugin can take files from git itself, and owpp fetches them too. It cannot take a whole plugin.
 - When owpp bundles the plugin, it runs nothing in the folder: no build script and no `package.json` script. The upstream `tests/` run only with [`owpp test --upstream`](commands/test.md).
+
+**The settings of a model.** Put what belongs to your instance here, such as the IDs of your knowledge bases:
+
+```yaml
+protocol: "0.10"
+source:
+  git: https://github.com/owner/repo.git
+  path: plugins/diagrams
+  plugin: true
+models:
+  diagram-helper:
+    knowledge: [8f3a2b1c-5d6e-4f70-8a9b-0c1d2e3f4a5b]
+    base: {prefer: ["claude-sonnet-*"]}
+    params: {temperature: 0.5}
+```
+
+- owpp merges `base`, `params` and `capabilities` into the upstream values, key by key.
+- Each other setting replaces the upstream value. Thus `knowledge: []` removes the upstream IDs.
+- owpp refuses a model that the upstream plugin does not have.
+- `access` and `base` apply when the runtime installs the model. After that, [the admin owns them](runtime.md#models). To change the base of an installed model, set its [`MODEL_BASE_<ID>` valve](runtime.md#the-base-model) in `function: {valves}`.
 
 ### `include:`
 

@@ -144,7 +144,12 @@ To make a release:
 3. Take the [screenshots](screenshots.md#taking-them) on the `release/<version>` branch. Push the changed PNGs and `screenshots.json` to it.
 4. Push only fixes for this release to the `release/<version>` branch.
 5. Wait until CI is green.
-6. Merge the pull request into `main` with a merge commit.
+
+    **Caution: the merge publishes the release.** Only a person does this step.
+
+6. A maintainer merges the pull request into `main` in GitHub, with a merge commit.
+
+An agent stops when the pull request is open and green, and gives its link. It never merges a pull request that cuts a version, and never pushes a release tag. This rule also applies to [a hotfix](#a-hotfix) and to [an example](#release-an-example).
 
 In step 2, `.github/workflows/release.yml` creates `release/<version>` from `develop`, prepares it with `tools/release.py`, and opens its pull request into `main`. The script sets `__version__` in `src/owpp/__init__.py`. It turns `## Unreleased` in `CHANGELOG.md` into `## <version> (<date>)`. It also moves the version pins in the README, the docs and the skills. To prepare a branch by hand instead, run `python tools/release.py prepare <version>` on it.
 
@@ -163,7 +168,7 @@ If the merge-back cannot merge (usually a conflict in `CHANGELOG.md`, when `deve
 1. Run **Actions > release > Run workflow** with **kind** set to `hotfix` and the version set to `patch`.
 2. Push the fix and its changelog entry to the `hotfix/<version>` branch.
 3. Mark the pull request ready.
-4. Merge it into `main` with a merge commit.
+4. A maintainer merges it into `main` in GitHub, with a merge commit.
 
 In step 1, the workflow creates the branch from `main`, adds an empty dated changelog section, and opens a draft pull request. The steps after the merge are those of a release.
 
@@ -193,7 +198,7 @@ Do this in the pull request that changes the plugin:
 
     **Caution: the merge publishes the release.** Each example whose `version` changed gets one.
 
-6. Merge the pull request into `develop`.
+6. A maintainer merges the pull request into `develop` in GitHub.
 7. Make sure that the **example-release** run is green, and that the release is on the repository's **Releases** page.
 
 `.github/workflows/example-release.yml` tests the plugin with the owpp that is on PyPI. Then it makes the tag `examples/<id>/v<version>` and a GitHub release, with the changelog section and the built function. Let the workflow make the tag: a tag that starts with `v` publishes owpp.
