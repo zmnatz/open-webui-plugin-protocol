@@ -82,6 +82,7 @@ FAIL  my_filter: `Chats.count_chats_by_folder_id_and_user_id` (`open_webui.model
 The check ignores these names, because the code can work without them:
 
 - A name that an import in a `try` block imports, when the block catches `ImportError`, `ModuleNotFoundError` or `Exception`. The code has a fallback.
+- A name that the `except` block of such a `try` block imports, when the `try` block imports from Open-WebUI. This import is the fallback.
 - An attribute in a `try` block that catches `AttributeError` or `Exception`.
 - A name that the file binds more than one time, for example an import and a parameter with the same name.
 - A name that starts with `_`.

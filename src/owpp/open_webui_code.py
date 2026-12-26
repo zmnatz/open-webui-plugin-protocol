@@ -51,6 +51,15 @@ def _is_open_webui(module: str | None) -> bool:
 # ---- reading a file ---------------------------------------------------------------------------
 
 
+def _imports_open_webui(body: list[ast.stmt]) -> bool:
+    return any(
+        (isinstance(n, ast.Import) and any(_is_open_webui(a.name) for a in n.names))
+        or (isinstance(n, ast.ImportFrom) and not n.level and _is_open_webui(n.module))
+        for statement in body
+        for n in ast.walk(statement)
+    )
+
+
 def _caught(handler: ast.ExceptHandler) -> set[str]:
     if handler.type is None:
         return {"BaseException"}
@@ -91,7 +100,12 @@ def _read(tree: ast.Module) -> _File:
             inner = caught.union(*(_caught(h) for h in node.handlers))
             for child in node.body:
                 visit(child, frozenset(inner))
-            for child in [*node.handlers, *node.orelse, *node.finalbody]:
+            # The handler of a failed `open_webui` import is the fallback for another version.
+            fallback = _imports_open_webui(node.body)
+            for handler in node.handlers:
+                is_fallback = fallback and _caught(handler) & _CATCH_IMPORT
+                visit(handler, caught | {"ImportError"} if is_fallback else caught)
+            for child in [*node.orelse, *node.finalbody]:
                 visit(child, caught)
             return
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
