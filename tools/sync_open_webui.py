@@ -27,6 +27,8 @@ import json
 import re
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -42,6 +44,7 @@ GITHUB = "https://raw.githubusercontent.com/open-webui/open-webui/v{version}/"
 LOCK_URL = GITHUB + "backend/requirements-slim.lock"
 DOCKERFILE_URL = GITHUB + "Dockerfile"
 PYPI_URL = "https://pypi.org/pypi/open-webui/{version}/json"
+RETRY_WAITS = (5, 15, 30, 60)  # seconds
 
 # The Pythons owpp and its test harness run on, oldest first, with none left out between them. The
 # image's Python must be one of them. CI runs the tests on each (.github/workflows/ci.yml).
@@ -54,8 +57,19 @@ END = "]  # end of the test extra"
 
 
 def fetch(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=60) as response:
-        return response.read()
+    """The file at `url`. Asks again when the server is busy (GitHub's raw files answer 503 now and
+    then) or cannot be reached, but not when it says the file is not there."""
+    for wait in (*RETRY_WAITS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read()
+        except OSError as e:  # HTTPError and URLError are OSErrors
+            busy = not isinstance(e, urllib.error.HTTPError) or e.code == 429 or e.code >= 500
+            if wait is None or not busy:
+                raise
+            print(f"{url}: {e}; asking again in {wait}s", file=sys.stderr)
+            time.sleep(wait)
+    raise AssertionError("the last try returns or raises")
 
 
 def current_version() -> str:
