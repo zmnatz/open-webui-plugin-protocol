@@ -3,8 +3,10 @@
 Helps each user find and clear out what they left behind: chats, notes, files, canvases and artifacts that they have not changed for a while. A user sees **only their own data**, and that is also true for an admin.
 
 - **A page** at `/stale-data` lists the items, the oldest first. The user selects some, and archives or deletes them. The page asks before it does so.
-- **A model, Stale Data Helper,** answers questions such as "Which of my old files take up the most space?". It has a tool that finds stale data, and one that archives chats after the user agrees. **It cannot delete anything.**
-- **Prompts:** `/stale-review`, `/stale-chats` and `/stale-files`. They work with each model that has the Stale Data tool.
+- **A tool, Stale Data,** lets a model answer questions such as "Which of my old files take up the most space?". It finds stale data, and archives chats after the user agrees. **It cannot delete anything.**
+- **Prompts:** `/stale-review`, `/stale-chats` and `/stale-files`. They need the tool.
+
+A user turns the tool on for a chat in the message box. To have it on in each chat with a model, an admin selects it for that model in **Workspace > Models**.
 
 Two things are never listed: a file in a knowledge base, because it is in use however old it is, and an artifact that a plugin installed, because it would come back. The age of a file is the time since its upload. For all other items, it is the time since the last change.
 
@@ -14,12 +16,12 @@ Before 1.5.0, this was an admin page with the data of all users and a list of ar
 
 | Valve | Default | Effect |
 | --- | --- | --- |
-| `DASHBOARD_PATH` | `/stale-data` | The path of the page. The model names the default path. If you change it, tell your users. |
+| `DASHBOARD_PATH` | `/stale-data` | The path of the page. The tool names the default path. If you change it, tell your users. |
 | `STALE_AFTER_DAYS` | `30` | The age from which an item is stale. A user can choose another age on the page. |
 
-The model needs a base model on your instance ([how the runtime picks one](../../../docs/runtime.md#the-base-model)). The page works without it. With Open-WebUI's tool sandbox on, the tool does not load, and only the page works.
+With Open-WebUI's tool sandbox on, the tool does not load, and only the page works.
 
-It needs Open-WebUI v0.14.1 or newer. It has a route (`include: [routes]`, `user: PluginUser`), a tool that shares its queries (`shared.py`), a model and prompts.
+It needs Open-WebUI v0.14.1 or newer. It has a route (`include: [routes]`, `user: PluginUser`), a tool that shares its queries (`shared.py`), and prompts.
 
 ## Test
 
@@ -30,7 +32,7 @@ It needs Open-WebUI v0.14.1 or newer. It has a route (`include: [routes]`, `user
   1. Open `/stale-data` as each user. Each sees only their own items. In a private window, the sign-in page opens.
   2. Select a chat and press **Archive**. It moves to **Settings > Archived Chats**.
   3. Select an item and press **Delete**. Cancel the question: nothing changes. Accept it: the item is gone.
-  4. Ask **Stale Data Helper** "What have I not touched in the last three months?". It sums up your own items.
+  4. Turn on the **Stale Data** tool in a chat, and ask "What have I not touched in the last three months?". It sums up your own items.
 
 ## Deploy
 

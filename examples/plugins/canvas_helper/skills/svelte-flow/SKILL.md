@@ -15,6 +15,16 @@ Open-WebUI draws its canvases with [Svelte Flow](https://svelteflow.dev/). There
 
 Never put Svelte Flow fields (`position`, `data`, `source`, `target`) in a `manage_canvas` operation. It refuses unknown fields, and then applies none of the operations.
 
+## Work with the user
+
+- **Draw early.** When the request is clear enough to sketch, make a first version and then ask what to change.
+- **Look before you change.** `view` a canvas before you edit it or answer about it. People move things between messages. "This" means what they have selected.
+- **Edit, don't replace.** Change the elements that need it. Never use `clear`, or delete a canvas, unless the user asks for that.
+- **Check your work.** After a large change, take a screenshot and fix what overlaps or can't be read.
+- **Say little in the chat.** Write one or two sentences about what you drew and what you assumed. Do not repeat the diagram as text.
+
+If you have no `manage_canvas` tool, say that an admin can turn on Canvas in Admin Settings > Features. Offer a Mermaid diagram in the chat instead.
+
 ## Choose the operation
 
 - **A flowchart or a sequence diagram:** one `mermaid` operation. It becomes editable boxes and arrows, already laid out.

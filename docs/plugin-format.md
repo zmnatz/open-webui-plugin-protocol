@@ -259,6 +259,74 @@ Each entry is the ID of a knowledge base that is already in Open-WebUI. owpp doe
 
 An ID is different on each instance. Thus an entry can be `${NAME}` or `${NAME:-default}`, which the plugin reads from the environment of the Open-WebUI container. An oikb config accepts the same form in `kb-id: ${KB_DOCS_ID}`. Give both containers the same variable, and set the ID in one place. An admin can add more IDs with a [valve](runtime.md#valves-on-the-parent).
 
+#### When to make a model
+
+Make a model for a job that needs its own instructions, knowledge or limits. Users choose it for that job. If the instructions help in each chat, use a [skill](#skills) or a tool. Then users keep the model that they have.
+
+#### A complete example
+
+This example is a support assistant. It answers from a team's own documents. It is not one of owpp's example plugins, so change the names and the text for your use. The plugin has three files:
+
+```text
+plugins/support_assistant/
+  plugin.yaml
+  models/support-assistant.md
+  prompts/support-reply.md
+```
+
+`plugin.yaml` describes the model:
+
+```yaml
+protocol: "0.10"
+function:
+  title: Support Assistant
+  author: you
+  version: 0.1.0
+  description: A model that answers support questions from our documents.
+models:
+  support-assistant:
+    name: Support Assistant
+    description: Answers from our help pages, and says when they have no answer.
+    access: public
+    base:
+      prefer: ["claude-haiku-*", "gemini-*-flash", "gpt-*-mini"]
+    knowledge: ["${KB_SUPPORT_ID}"]
+    params: {temperature: 0.2}
+    capabilities: {web_search: false}
+    suggestions:
+      - How do I reset my password?
+      - What does the Team plan include?
+```
+
+`models/support-assistant.md` is the system prompt:
+
+```markdown
+You answer support questions from the attached documents only.
+
+- Name the page that each answer comes from.
+- If the documents have no answer, say so. Do not guess.
+```
+
+`prompts/support-reply.md` is a prompt that users start with `/support-reply`:
+
+```markdown
+---
+name: Write a support reply
+access: public
+---
+
+Write a short, friendly reply to this message: {{message | textarea:required}}
+```
+
+To install it:
+
+1. Set `KB_SUPPORT_ID` on the Open-WebUI container to the ID of your knowledge base.
+2. Run `owpp check support_assistant --strict`.
+3. Run `owpp deploy --only support_assistant`.
+4. Choose **Support Assistant** in a new chat. The suggestions are below the message box.
+
+If no model is there, look at the server log. [The runtime needs a base model](runtime.md#the-base-model) before it installs the model.
+
 ### `source:`
 
 ```yaml

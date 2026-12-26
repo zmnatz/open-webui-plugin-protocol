@@ -21,6 +21,11 @@ class Tools:
         for a while. It only reads. `totals` counts everything found, also what `limit` leaves out.
         Files in a knowledge base are in use, so they are never listed.
 
+        In your answer, sum up before you list: how many of each kind, how old, and how much space
+        the files take. Old does not mean useless, so point out what looks worth keeping. You
+        cannot delete anything: the user does that on the Stale Data page, at /stale-data unless
+        an admin moved it.
+
         :param older_than_days: Only what last changed this many days ago or more.
         :param kinds: Any of chats, notes, files, canvases, artifacts. Leave out for all of them.
         :param limit: At most this many items of each kind, the oldest first.
@@ -51,7 +56,8 @@ class Tools:
         __request__=None,
     ) -> str:
         """
-        Archive chats of the user, after they agreed to these chats. An archived chat leaves the
+        Archive chats of the user. Name the chats first, wait for a yes, and then archive only
+        those. An archived chat leaves the
         sidebar and its folder, and the user can bring it back from their archived chats. Pinned
         chats are skipped.
 
