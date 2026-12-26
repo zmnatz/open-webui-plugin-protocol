@@ -10,7 +10,19 @@ Two settings can come from the Open-WebUI container's environment, written as te
 
 Valves: `MCPO_BASE_URL` (default `http://mcpo:8000`), `MCPO_API_KEY` (empty uses the container's `MCPO_API_KEY` environment variable), `INCLUDE_SERVERS`, `EXCLUDE_SERVERS`, `NAME_SUFFIX`, `PUBLIC_READ`, `ALLOW_PUBLIC_SERVERS`, `DENY_PUBLIC_SERVERS`, `HEADERS`, `PRUNE_MANAGED`, `REQUEST_TIMEOUT`, `EMPTY_RETRY_SECONDS`, `SYNC_INTERVAL_MINUTES`.
 
+### Names and descriptions
+
 **Names.** The tool list shows each server as `<server> (mcpo)`. `NAME_SUFFIX` sets the text after the name, and an empty value adds none. A `name` in `config.yaml` is used as it is. A change applies to all synced servers at the next sync.
+
+**Descriptions.** The sync takes the first of these that is there:
+
+1. The `description` of the server in `config.yaml`.
+2. What mcpo says about the server: the `instructions` of the MCP server, or "`<name>` MCP Server" with its own name if it has none.
+3. "`<server>` MCP server via mcpo (OpenAPI)".
+
+At each sync, it reads the `openapi.json` of all servers at the same time. If it cannot read one, that server keeps the description that it has, and the log names it.
+
+From `config.yaml` come only the settings that mcpo does not have: other names, grants and `enable`.
 
 ### Who may use a server
 

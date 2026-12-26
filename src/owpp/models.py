@@ -198,7 +198,7 @@ def _uses(where: str, value: Any) -> list[dict]:
 
 
 def _knowledge(where: str, value: Any) -> list:
-    """Knowledge base ids. One that is `${NAME}` is read from Open-WebUI's environment there."""
+    """Knowledge base ids or names. One that is `${NAME}` is read from Open-WebUI's environment there."""
     ids: list = []
     for text in _strings(where, value):
         problems = envtemplate.problems(text)
@@ -208,7 +208,7 @@ def _knowledge(where: str, value: Any) -> list:
         if m:
             ids.append({"env": m.group(1), "default": m.group(2)})
         elif "${" in text:
-            raise OwppError(f"{where}: {text!r}: a template must be the whole id")
+            raise OwppError(f"{where}: {text!r}: a template must be the whole entry")
         else:
             ids.append(text)
     return ids

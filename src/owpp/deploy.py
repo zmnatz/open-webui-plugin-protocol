@@ -39,7 +39,7 @@ from typing import Any
 
 from .build import Build, read_build
 from .bundle import VALID_ID, FunctionFile, load_function_files
-from .compare import Comparison, Part, compare
+from .compare import UNVERSIONED, Comparison, Part, compare
 from .embedding import runtime_data
 from .errors import OwppError
 from .events import LEGACY_EVENTS, RENAMED_IN
@@ -415,6 +415,8 @@ def _part_line(part: Part, older: bool) -> str:
         return f"{label}: new{f' ({new})' if new else ''}"
     if part.status == "removed":
         return f"{label}: removed"
+    if part.kind in UNVERSIONED:
+        return f"{label}: changed"
     if old == new:
         code = "code changed" if part.kind == "function" else "changed"
         return f"{label}: {code}, still {new or '(no version)'}"
@@ -422,8 +424,8 @@ def _part_line(part: Part, older: bool) -> str:
 
 
 def describe_changes(item: PlanItem, latest: dict[str, str]) -> Changes:
-    """What deploying the item's function changes, by version: the function, each tool and
-    skill it installs, and the commit of the git repository it takes code from. `latest` notes
+    """What deploying the item's function changes, by version: the function, each item
+    it installs, and the commit of the git repository it takes code from. `latest` notes
     which sources were moved to their latest commit."""
     f, existing = item.file, item.existing
     changes = Changes()

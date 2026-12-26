@@ -685,7 +685,7 @@ def _valve_fields(res: dict) -> dict[str, tuple[str, str, str]]:
         fields[knowledge_valve(model["id"])] = (
             "str",
             '""',
-            f"IDs of knowledge bases to add to {model['name']}, separated by commas.",
+            f"IDs or names of knowledge bases to add to {model['name']}, separated by commas.",
         )
     if res["tools"]:
         fields["TOOL_VALVES"] = (

@@ -17,7 +17,8 @@ It syncs when Open-WebUI starts, when you turn it on, and when you save its valv
 - **One place for the key.** Set it once and every server gets it.
 - **You pick who gets what.** Everyone can use a synced server by default. List the ones that shouldn't be public, like `portainer|homeassistant`, in one valve and they're admin-only. Want to share one with a group? Add the group to it in Open-WebUI's connection settings and it sticks.
 - **Per-user headers.** Send mcpo, or a proxy in front of it, the email or a personal key of whoever is calling.
-- **Nicer names.** You can give each server its own name and description, or switch it off, in the plugin's `config.yaml` (redeploy after you change it).
+- **Descriptions that say something.** Each server's own description comes along, so you can tell what it does.
+- **Nicer names.** You can give each server another name or description, or switch it off, in the plugin's `config.yaml` (redeploy after you change it).
 
 ## It won't trample your stuff
 

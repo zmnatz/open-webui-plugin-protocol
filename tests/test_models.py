@@ -162,7 +162,7 @@ class TestBundle:
             ("uses: [Not-an-id]", "is not a plugin id"),
             ("uses: [drawing, drawing]", "names drawing twice"),
             ("uses: [{plugin: drawing, tool: x}]", "unknown key tool"),
-            ("knowledge: ['kb-${ID}']", "must be the whole id"),
+            ("knowledge: ['kb-${ID}']", "must be the whole entry"),
             ("knowledge: ['${1}']", "is not a template"),
             ("params: {system: Hi}", "goes in models/diagrams.md"),
             ("access: everyone", "access must be public or private"),
@@ -735,6 +735,65 @@ def test_knowledge_bases_are_added_by_id(tmp_path, owui, monkeypatch, caplog):
     edit(owui, "diagrams", meta={"knowledge": entries})
     owui.set_valves("helper", MODEL_KNOWLEDGE_DIAGRAMS="")
     assert [k["id"] for k in meta(owui, "knowledge")] == [docs, wiki, own]
+
+
+def publish(owui: Harness, knowledge_id: str) -> None:
+    path = f"/api/v1/knowledge/{knowledge_id}/access/update"
+    status, body = owui.api.request("POST", path, {"access_grants": PUBLIC})
+    assert status == 200, body
+
+
+def attached(owui) -> list[str]:
+    return [k["id"] for k in meta(owui, "knowledge") or []]
+
+
+def test_a_knowledge_base_can_be_given_by_name(tmp_path, owui, monkeypatch):
+    """In plugin.yaml, in the environment and in the valve. An id still works beside it."""
+    docs, wiki, extra = (knowledge_base(owui, n) for n in ("Our Docs", "Wiki", "Extra"))
+    monkeypatch.setenv("KB_WIKI", "Wiki")
+    owui.load(helper(tmp_path, "base: {prefer: gpt-*}\nknowledge: [Our Docs, '${KB_WIKI}']"))
+    assert attached(owui) == [docs, wiki]
+    owui.set_valves("helper", MODEL_KNOWLEDGE_DIAGRAMS=f"Extra, {docs}")
+    assert attached(owui) == [docs, wiki, extra]
+
+
+def test_of_knowledge_bases_with_one_name_the_public_one_wins(tmp_path, owui, caplog):
+    """With several and no single public one, none is attached, and the log names their ids."""
+    first, second = knowledge_base(owui, "Docs"), knowledge_base(owui, "Docs")
+    with caplog.at_level(logging.WARNING):
+        owui.load(helper(tmp_path, "base: {prefer: gpt-*}\nknowledge: [Docs]"))
+    assert attached(owui) == []
+    assert "2 knowledge bases have the name 'Docs'" in caplog.text
+    assert first in caplog.text and second in caplog.text
+    publish(owui, second)
+    assert attached(owui) == [second]
+    publish(owui, first)
+    assert attached(owui) == []
+
+
+def test_a_users_private_knowledge_base_is_not_found_by_name(tmp_path, owui, caplog):
+    """Else a public model would show it to everyone."""
+    from open_webui.models.knowledge import KnowledgeForm, Knowledges
+
+    ada = owui.add_user("Ada Lovelace")
+    form = KnowledgeForm(name="Diary", description="Mine")
+    diary = owui.run(Knowledges.insert_new_knowledge(ada.id, form)).id
+    with caplog.at_level(logging.WARNING):
+        owui.load(helper(tmp_path, "base: {prefer: gpt-*}\nknowledge: [Diary]"))
+    assert attached(owui) == []
+    assert "private to a user who is not an admin" in caplog.text
+    publish(owui, diary)
+    assert attached(owui) == [diary]
+
+
+def test_a_renamed_knowledge_base_is_found_or_dropped(tmp_path, owui):
+    docs = knowledge_base(owui, "Old name")
+    owui.load(helper(tmp_path, "base: {prefer: gpt-*}\nknowledge: [Docs]"))
+    assert attached(owui) == []
+    for name, expected in (("Docs", [docs]), ("Other", [])):
+        form = {"name": name, "description": ""}
+        assert owui.api.request("POST", f"/api/v1/knowledge/{docs}/update", form)[0] == 200
+        assert attached(owui) == expected
 
 
 def test_a_knowledge_base_that_is_gone_is_left_out(tmp_path, owui, caplog):

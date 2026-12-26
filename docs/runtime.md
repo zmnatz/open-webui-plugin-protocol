@@ -102,14 +102,14 @@ If a `required` plugin is not there, the runtime does not install the model. If 
 The runtime also updates the models at these times:
 
 - when another plugin in `uses:` finished its own sync, or its function was switched on or off;
-- when a base model or a knowledge base comes or goes;
+- when a base model or a knowledge base comes or goes, or a knowledge base gets another name or other access;
 - every 5 minutes, or every 30 seconds while a model waits for something. This finds the changes of another server process, and plugins that an owpp before 0.13 built.
 
 It logs each problem of a model once, when the problem starts.
 
 ### Knowledge bases
 
-The runtime adds the knowledge bases of [`knowledge:`](plugin-format.md#knowledge), and those in the `MODEL_KNOWLEDGE_<ID>` valve. If an ID is not on the instance, the runtime logs a warning. It adds the knowledge base when it exists. A user needs access to a knowledge base to use it with the model. The runtime does not change that access.
+The runtime adds the knowledge bases of [`knowledge:`](plugin-format.md#knowledge), and those in the `MODEL_KNOWLEDGE_<ID>` valve. If one is not on the instance, the runtime logs a warning. It adds the knowledge base when it exists. A user needs access to a knowledge base to use it with the model. The runtime does not change that access.
 
 ## A tool changed in Open-WebUI
 
@@ -138,7 +138,7 @@ Open-WebUI applies a function's valves to its running instance only when a chat 
 | `INSTALL_PROMPTS` | on | If off, the runtime removes only the prompts. |
 | `INSTALL_MODELS` | on | If off, the runtime removes only the models. |
 | `MODEL_BASE_<ID>` | empty | One for each model: its [base model](#the-base-model). `<ID>` is the model id in capitals, with `_` for `-`. |
-| `MODEL_KNOWLEDGE_<ID>` | empty | One for each model: the IDs of more [knowledge bases](#knowledge-bases), separated by commas. |
+| `MODEL_KNOWLEDGE_<ID>` | empty | One for each model: the names or IDs of more [knowledge bases](#knowledge-bases), separated by commas. |
 | `ACCESS_GROUPS` | empty | Group names that get a `group` read grant on each item: a comma-separated list for all items, or JSON `{"<item id or *>": ["group"]}`. It adds to `access:`, and a name with no group is logged and skipped. |
 | `SHARE_WITH_ADMINS` | off | Gives each admin user a read grant on each tool, skill, prompt and model that is not `access: public`. Open-WebUI has no admin group, so the runtime lists the admins at each sync. Admins promoted later get the grant at the next sync. Artifacts do not need this valve ([artifacts](#artifacts)). |
 | `TOOL_VALVES` | `{}` | JSON `{"<tool id>": {"<valve>": value}}`. The runtime sets these on the tool's valves. They win over the manifest's `tool.valves`. |

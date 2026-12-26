@@ -9,6 +9,9 @@
 
 ### New Features
 
+- **Give a model its knowledge bases by name.** `knowledge:` and the `MODEL_KNOWLEDGE_<ID>` valve take a name as well as an ID, so one plugin works on each instance. If several have the name, the public one wins ([knowledge](docs/plugin-format.md#knowledge)).
+- The deploy report shows each artifact, prompt and model that is new, removed or changed ([the report](docs/commands/deploy.md#the-report-what-changes-in-versions)).
+- mcpo Sync example 0.6.0: each server gets its own description from mcpo ([mcpo Sync](examples/plugins/mcpo_sync/README.md#names-and-descriptions)).
 - Canvas Helper example 0.1.0: a Svelte Flow skill and seven prompts that help any model draw on Open-WebUI's canvases. It has no code ([Canvas Helper](examples/plugins/canvas_helper/README.md)).
 - Stale Data Dashboard example 1.5.0: a tool that finds the user's stale data and archives chats, and three prompts. The page can now archive and delete ([Stale Data Dashboard](examples/plugins/stale_data/README.md)).
 
