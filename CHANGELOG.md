@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- `owpp check` no longer fails on the fallback of an Open-WebUI import. Code that imports the new name, and imports the old one in `except ImportError`, now passes ([check](docs/commands/check.md)).
+
 ## 0.12.6 (2026-12-22)
 
 ### New Features
