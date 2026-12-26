@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0 (2026-12-26)
 
 **Prompts and workspace models.** A plugin can now install every kind of workspace item, except knowledge bases, which it can refer to. The protocol stays at 0.10, so there is nothing to migrate ([upgrading](docs/upgrading.md#012-013)).
 
