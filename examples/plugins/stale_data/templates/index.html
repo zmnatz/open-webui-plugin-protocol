@@ -3,66 +3,103 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Stale Data Dashboard</title>
+<title>Your stale data</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    background: #0f172a; color: #e2e8f0; padding: 24px; }
-  .wrap { max-width: 1280px; margin: 0 auto; }
+  body { font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #0f172a; color: #e2e8f0; padding: 24px 24px 96px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
   h1 { font-size: 1.5em; margin-bottom: 6px; color: #f8fafc; }
-  h2 { font-size: 1.1em; margin: 24px 0 10px; color: #38bdf8; border-bottom: 1px solid rgba(255,255,255,.1); padding-bottom: 6px; }
-  .sub { color: #94a3b8; font-size: .85em; margin-bottom: 20px; }
-  table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .85em; background: #1e293b; border-radius: 6px; overflow: hidden; }
-  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.08); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  th { color: #94a3b8; font-weight: 600; font-size: .75em; text-transform: uppercase; letter-spacing: .05em; background: #0f172a; }
-  td.id a { color: #60a5fa; text-decoration: none; }
-  td.id a:hover { text-decoration: underline; }
-  .unk { color: #64748b; font-style: italic; }
+  h2 { font-size: 1.1em; margin: 28px 0 10px; color: #38bdf8; }
+  .sub, .none { color: #94a3b8; }
+  .sub input { width: 5em; }
+  input[type=number], button { font: inherit; color: inherit; background: #1e293b; border: 1px solid #475569; border-radius: 6px; padding: 4px 10px; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.danger { border-color: #f87171; color: #fca5a5; }
+  table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 6px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,.08); overflow-wrap: anywhere; }
+  th { color: #94a3b8; font-size: .8em; background: #172033; }
+  th:first-child, td:first-child { width: 36px; }
+  a { color: #7dd3fc; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .flag { font-size: .8em; color: #fcd34d; border: 1px solid #a16207; border-radius: 4px; padding: 0 5px; }
+  .bar { position: fixed; inset: auto 0 0 0; background: #172033; border-top: 1px solid #334155; padding: 12px 24px; display: flex; gap: 12px; align-items: center; }
+  .bar output { flex: 1; }
+  .bar output.bad { color: #fca5a5; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>🍄 Stale Data Dashboard</h1>
-  <div class="sub">Items older than <strong>__THRESHOLD__ hour(s)</strong> (Last updated before: __CUTOFF__)</div>
-  <div class="sub">__SCAN__</div>
-  __ERROR__
-
-  <h2>Archived Users (__N_ARCHIVED__)</h2>
-  <div class="sub">Users who can no longer sign in, and everything they still own, of any age.</div>
-  <table>
-    <thead><tr><th>User</th><th>Email</th><th>Archived</th><th>Chats</th><th>Notes</th><th>Files</th><th>Canvases</th><th>Artifacts</th></tr></thead>
-    <tbody>__ARCHIVED_ROWS__</tbody>
-  </table>
-
-  <h2>Chats (__N_CHATS__)</h2>
-  <table>
-    <thead><tr><th>Chat Title</th><th>Owner</th><th>Msgs</th><th>Flags</th><th>Created</th><th>Last Updated</th><th>Age</th></tr></thead>
-    <tbody>__CHATS_ROWS__</tbody>
-  </table>
-
-  <h2>Notes (__N_NOTES__)</h2>
-  <table>
-    <thead><tr><th>Note Title</th><th>Owner</th><th>Preview</th><th>Chars</th><th>Flags</th><th>Created</th><th>Last Updated</th><th>Age</th></tr></thead>
-    <tbody>__NOTES_ROWS__</tbody>
-  </table>
-
-  <h2>Files (__N_FILES__)</h2>
-  <table>
-    <thead><tr><th>Filename</th><th>Chat</th><th>Owner</th><th>Size</th><th>Type</th><th>Path</th><th>Hash</th><th>Created At</th><th>Age</th></tr></thead>
-    <tbody>__FILES_ROWS__</tbody>
-  </table>
-
-  <h2>Canvases (__N_CANVASES__)</h2>
-  <table>
-    <thead><tr><th>Canvas Title</th><th>Owner</th><th>Created</th><th>Last Updated</th><th>Age</th></tr></thead>
-    <tbody>__CANVASES_ROWS__</tbody>
-  </table>
-
-  <h2>Artifacts (__N_ARTIFACTS__)</h2>
-  <table>
-    <thead><tr><th>Artifact Title</th><th>Owner</th><th>Created</th><th>Last Updated</th><th>Age</th></tr></thead>
-    <tbody>__ARTIFACTS_ROWS__</tbody>
-  </table>
+  <h1>Your stale data</h1>
+  <form class="sub">
+    __TOTAL__ item(s) of yours have not changed for
+    <input type="number" name="days" value="__DAYS__" min="1" max="36500" aria-label="Days" /> days or more.
+    <button>Show</button>
+  </form>
+  <p class="sub">Only you see this list. It leaves out files in knowledge bases, and artifacts that plugins install.</p>
+  __SECTIONS__
 </div>
+<div class="bar">
+  <output id="message">Select items to archive or delete.</output>
+  <button id="archive" disabled>Archive chats</button>
+  <button id="delete" class="danger" disabled>Delete</button>
+</div>
+<script>
+  const message = document.getElementById("message");
+  const buttons = { archive: document.getElementById("archive"), delete: document.getElementById("delete") };
+  const boxes = [...document.querySelectorAll("td input[type=checkbox]")];
+  const chosen = (action) => boxes.filter((box) => box.checked && box.dataset[action]);
+
+  function show() {
+    const count = chosen("delete").length;
+    const chats = chosen("archive").length;
+    message.className = "";
+    message.textContent = count ? `${count} selected` : "Select items to archive or delete.";
+    buttons.delete.disabled = !count;
+    buttons.archive.disabled = !chats;
+    buttons.archive.textContent = chats ? `Archive ${chats} chat(s)` : "Archive chats";
+    buttons.delete.textContent = count ? `Delete ${count}` : "Delete";
+  }
+
+  document.addEventListener("change", (event) => {
+    if (event.target.matches(".all"))
+      event.target.closest("table").querySelectorAll("td input").forEach((box) => (box.checked = event.target.checked));
+    if (event.target.matches("input[type=checkbox]")) show();
+  });
+
+  async function run(action, method, question) {
+    const picked = chosen(action);
+    if (!confirm(question(picked.length))) return;
+    Object.values(buttons).forEach((button) => (button.disabled = true));
+    boxes.forEach((box) => (box.disabled = true));
+    let failed = 0, reason = "";
+    for (const [i, box] of picked.entries()) {
+      message.textContent = `${i + 1} of ${picked.length}…`;
+      try {
+        const response = await fetch(box.dataset[action], { method, credentials: "same-origin" });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(typeof body.detail === "string" ? body.detail : `HTTP ${response.status}`);
+        }
+        box.closest("tr").remove();
+        boxes.splice(boxes.indexOf(box), 1);
+      } catch (error) {
+        failed += 1;
+        reason = error.message;
+      }
+    }
+    if (!failed) return location.reload();
+    boxes.forEach((box) => (box.disabled = false));
+    show();
+    message.className = "bad";
+    message.textContent = `${failed} of ${picked.length} failed: ${reason}`;
+  }
+
+  buttons.archive.addEventListener("click", () =>
+    run("archive", "POST", (n) => `Archive ${n} chat(s)? They leave their folders. You can bring them back from your archived chats.`));
+  buttons.delete.addEventListener("click", () =>
+    run("delete", "DELETE", (n) => `Delete ${n} item(s) for good? This cannot be undone. A deleted file is also gone from the chats that use it.`));
+  show();
+</script>
 </body>
 </html>

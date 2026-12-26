@@ -167,7 +167,10 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             return
 
         base += prefix
-        connections = self.build_connections(base, key, routes)
+        described = await self.descriptions(base, key, [r for r in routes if self._is_included(r)])
+        if self.latest is not this_sync:
+            return
+        connections = self.build_connections(base, key, routes, described)
         try:
             await self.persist(connections, await self.failed_servers(base, key, routes))
         except Exception as e:
@@ -272,7 +275,42 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
             self.valves.EXCLUDE_SERVERS
         )
 
-    def build_connections(self, base: str, key: str, routes: list[str]) -> list[dict]:
+    async def descriptions(self, base: str, key: str, routes: list[str]) -> dict[str, str]:
+        """What each server says about itself: the MCP server's instructions, which mcpo puts in
+        the server's own OpenAPI document. A server whose document cannot be read keeps the
+        description that it has."""
+        from open_webui.models.config import Config
+
+        async def ask(route: str) -> str:
+            data = await plugin_fetch_json(
+                f"{base}/{quote(route)}/openapi.json", key=key, timeout=self.valves.REQUEST_TIMEOUT
+            )
+            text = (data.get("info") or {}).get("description")
+            return text.strip() if isinstance(text, str) else ""
+
+        answers = await asyncio.gather(*(ask(route) for route in routes), return_exceptions=True)
+        found = {r: a for r, a in zip(routes, answers, strict=True) if isinstance(a, str)}
+        unread = [route for route in routes if route not in found]
+        if unread:
+            log.warning(
+                "mcpo Sync: could not read the descriptions of these servers, so they stay as "
+                "they are: %s",
+                ", ".join(unread),
+            )
+            mine = plugin_sync_markers()
+            infos = {
+                info.get("id"): info
+                for connection in await Config.get("tool_server.connections", []) or []
+                if (info := connection.get("info") or {}).get("managed_by") in mine
+            }
+            for route in unread:
+                found[route] = str(infos.get(f"mcpo-{route}", {}).get("description") or "")
+        return found
+
+    def build_connections(
+        self, base: str, key: str, routes: list[str], described: dict[str, str] | None = None
+    ) -> list[dict]:
+        """The connections to write. `described` has each server's own description."""
         config = plugin_config()
         servers = self._servers()
 
@@ -303,7 +341,9 @@ class Event(PluginScheduledSync):  # event / repeat: the jobs library
                         "id": f"mcpo-{route}",
                         "name": str(override.get("name") or f"{route} {suffix}".rstrip()),
                         "description": str(
-                            override.get("description") or f"{route} MCP server via mcpo (OpenAPI)"
+                            override.get("description")
+                            or (described or {}).get(route)
+                            or f"{route} MCP server via mcpo (OpenAPI)"
                         ),
                         "managed_by": self.owner,
                         # The header names this sync wrote; any other header was added by hand.

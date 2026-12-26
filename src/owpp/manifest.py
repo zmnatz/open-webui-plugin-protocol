@@ -168,8 +168,9 @@ def check_keys(path: Path, manifest: dict) -> None:
 
 
 # What a local plugin.yaml may say, besides `protocol:` and `source:`, when its source is a whole
-# plugin folder (`source: {plugin: true}`). Everything else is the upstream's: two manifests merged
-# key by key would be hard to read and to review.
+# plugin folder (`source: {plugin: true}`), and all of `models:`, for the models the upstream has:
+# what a model uses is of the instance. Everything else is the upstream's: two manifests merged key
+# by key would be hard to read and to review.
 SOURCED_OVERRIDES = {
     "function": ("valves", "global"),
     "tool": ("id", "access", "valves"),
@@ -185,11 +186,11 @@ def check_sourced_plugin(path: Path | str, manifest: dict) -> None:
     if not plugin:
         return
     allowed = ", ".join(
-        f"{block}.{key}" for block, keys in SOURCED_OVERRIDES.items() for key in keys
+        [f"{block}.{key}" for block, keys in SOURCED_OVERRIDES.items() for key in keys] + ["models"]
     )
     extra: list[str] = []
     for key, value in manifest.items():
-        if key in ("protocol", "source") or str(key).startswith("x-"):
+        if key in ("protocol", "source", "models") or str(key).startswith("x-"):
             continue
         if key in SOURCED_OVERRIDES and isinstance(value, dict):
             extra += [f"{key}.{k}" for k in value if k not in SOURCED_OVERRIDES[key]]

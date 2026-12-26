@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.13.1 (2026-12-26)
+
+### Fixes
+
+- **You could not change the models of a plugin taken whole from git.** With `source: {plugin: true}`, owpp 0.13.0 refused a local `models:` key, so you could not add your own knowledge bases or choose a base model. Now the local `plugin.yaml` can override every setting in `models:`, and a local `models/<id>.md` replaces the system prompt ([a whole plugin from git](docs/plugin-format.md#a-whole-plugin-from-git)).
+- **A deploy did not say when a model was not installed.** If no base model on the instance fits, the plugin does not install its model. Only Open-WebUI's log said so. Now the report of `owpp deploy` has a warning that names the model and the valve to set ([what a deploy does](docs/commands/deploy.md#what-a-deploy-does)).
+
+### New Features
+
+- **Give a model its knowledge bases by name.** `knowledge:` and the `MODEL_KNOWLEDGE_<ID>` valve take a name as well as an ID, so one plugin works on each instance. If several have the name, the public one wins ([knowledge](docs/plugin-format.md#knowledge)).
+- The deploy report shows each artifact, prompt and model that is new, removed or changed ([the report](docs/commands/deploy.md#the-report-what-changes-in-versions)).
+- mcpo Sync example 0.6.0: each server gets its own description from mcpo ([mcpo Sync](examples/plugins/mcpo_sync/README.md#names-and-descriptions)).
+- Canvas Helper example 0.1.0: a Svelte Flow skill and seven prompts that help any model draw on Open-WebUI's canvases. It has no code ([Canvas Helper](examples/plugins/canvas_helper/README.md)).
+- Stale Data Dashboard example 1.5.0: a tool that finds the user's stale data and archives chats, and three prompts. The page can now archive and delete ([Stale Data Dashboard](examples/plugins/stale_data/README.md)).
+
+### Documentation
+
+- A complete example of a plugin with a custom model ([a complete example](docs/plugin-format.md#a-complete-example)).
+
+### Changes
+
+- **Stale Data Dashboard is now for each user, not for admins.** Each user sees only their own data. The view of all users' data and the list of archived users are gone. The `STALE_THRESHOLD_HOURS` valve is now `STALE_AFTER_DAYS`, with the default 30.
+
 ## 0.13.0 (2026-12-26)
 
 **Prompts and workspace models.** A plugin can now install every kind of workspace item, except knowledge bases, which it can refer to. The protocol stays at 0.10, so there is nothing to migrate ([upgrading](docs/upgrading.md#012-013)).

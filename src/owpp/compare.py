@@ -2,9 +2,10 @@
 
 The deploy compares a live function with a new bundle, and `owpp check --since` compares two
 bundles from git. Both sides get Open-WebUI's import rewrite first, so a bundle compares the same
-as the copy Open-WebUI stored of it. The function, its tool and each skill are versioned apart,
-so each is a part of the comparison, with its old and new version. What to say about a change,
-and whose version it is to bump, is the caller's.
+as the copy Open-WebUI stored of it. The function and each item it installs are a part of the
+comparison. The function, its tool and each skill have an old and a new version; artifacts, prompts
+and models have none, and share the function's. What to say about a change, and whose version it is
+to bump, is the caller's.
 """
 
 from __future__ import annotations
@@ -18,13 +19,16 @@ from .embedding import runtime_data, without_runtime_data
 from .openwebui import upgrade_source
 from .versioning import is_older, version_of
 
-Kind = Literal["function", "tool", "skill"]
+Kind = Literal["function", "tool", "skill", "artifact", "prompt", "model"]
 Status = Literal["new", "removed", "changed", "unchanged"]
+
+# The items with no version of their own: a change of one is a change of the function.
+UNVERSIONED: tuple[Kind, ...] = ("artifact", "prompt", "model")
 
 
 @dataclass(frozen=True)
 class Part:
-    """The function (`id` is ""), its tool or one skill, and how it changed: `status` is new,
+    """The function (`id` is "") or one item it installs, and how it changed: `status` is new,
     removed, changed or unchanged. A version is "" when the part has none, or is absent."""
 
     kind: Kind
@@ -37,7 +41,7 @@ class Part:
 @dataclass(frozen=True)
 class Comparison:
     """What changed from `old` to `new`. `unchanged` holds when the stored code is the same.
-    `parts` has the function first, then each tool and each skill, by id. `downgrades` are the
+    `parts` has the function first, then the items of each kind, by id. `downgrades` are the
     parts whose version goes back."""
 
     unchanged: bool
@@ -58,6 +62,8 @@ def compare(old: str | None, new: str) -> Comparison:
     parts = [Part("function", "", function_status, version_of(a), version_of(b))]
     parts += _items("tool", _tools_of(a), _tools_of(b), _tool_version)
     parts += _items("skill", _skills_of(a), _skills_of(b), _skill_version)
+    for kind in UNVERSIONED:
+        parts += _items(kind, _by_id(a, kind), _by_id(b, kind), lambda _: "")
     return Comparison(unchanged=a == b, parts=tuple(parts))
 
 
@@ -80,16 +86,13 @@ def _norm(s: str) -> str:
     return s.replace("\r\n", "\n").rstrip()
 
 
-def _own_code(content: str) -> tuple[str, list]:
-    """A function's code without the tool and skills it embeds, which are versioned apart. Its
-    artifacts, prompts and models are not versioned apart: they are part of the function."""
-    data = runtime_data(content)
-    return without_runtime_data(content), [
-        # A kind with nothing in it is the same as one an older owpp did not write.
-        [kind, data[kind]]
-        for kind in ("artifacts", "prompts", "models")
-        if data[kind]
-    ]
+def _own_code(content: str) -> str:
+    """A function's code without the items it embeds, which are parts of their own."""
+    return without_runtime_data(content)
+
+
+def _by_id(content: str | None, kind: Kind) -> dict[str, dict]:
+    return {item["id"]: item for item in runtime_data(content)[f"{kind}s"]}
 
 
 def _tools_of(content: str | None) -> dict[str, dict]:

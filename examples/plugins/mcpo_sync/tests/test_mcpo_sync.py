@@ -21,8 +21,9 @@ SERVERS = ("time", "filesystem", "other")
 
 # The MCP server behind each name: what mcpo Sync does never depends on the tools.
 MCP_SERVER = """
+import sys
 from mcp.server.fastmcp import FastMCP
-app = FastMCP("test")
+app = FastMCP("test", instructions=sys.argv[1] if len(sys.argv) > 1 else None)
 @app.tool()
 def ping() -> str:
     return "pong"
@@ -66,20 +67,31 @@ class Mcpo:
         self.running = {}
 
     def __call__(
-        self, *servers: str, failed: tuple = (), args: tuple = (), port: int | None = None
+        self,
+        *servers: str,
+        failed: tuple = (),
+        told: tuple = (),  # (name, instructions) of servers that have them
+        args: tuple = (),
+        port: int | None = None,
     ) -> str:
-        servers = servers or (() if failed else SERVERS)
-        wanted = (servers, failed, args, port)
+        servers = servers or (() if failed or told else SERVERS)
+        wanted = (servers, failed, told, args, port)
         if wanted not in self.running:
             self.running[wanted] = self._start(*wanted)
         return self.running[wanted][0]
 
-    def _start(self, servers, failed, args, port):
+    def _start(self, servers, failed, told, args, port):
         works = {"command": self.python, "args": [str(self.folder / "server.py")]}
         fails = {"command": self.python, "args": ["-c", "raise SystemExit(1)"]}
         config = self.folder / f"mcpo-{len(self.running)}.json"
         config.write_text(
-            json.dumps({"mcpServers": dict.fromkeys(servers, works) | dict.fromkeys(failed, fails)})
+            json.dumps(
+                {
+                    "mcpServers": dict.fromkeys(servers, works)
+                    | dict.fromkeys(failed, fails)
+                    | {n: {**works, "args": [*works["args"], text]} for n, text in told}
+                }
+            )
         )
         port = port or free_port()
         log = config.with_suffix(".log")
@@ -169,6 +181,61 @@ def test_saving_the_valves_syncs_every_mcpo_server_as_a_tool_server(owui, plugin
     assert server["url"] == f"{mcpo()}/time" and server["path"] == "openapi.json"
     assert server["auth_type"] == "bearer" and server["key"] == KEY
     assert server["info"]["managed_by"] == "mcpo_sync"
+
+
+def descriptions(owui):
+    return {id_: c["info"]["description"] for id_, c in synced(owui).items()}
+
+
+def test_a_server_gets_the_description_that_mcpo_has(owui, plugin, mcpo):
+    """The instructions of an MCP server are its description. One without instructions has mcpo's
+    text, and one that config.yaml describes has that.
+
+    By hand: after a sync, open a server in External Tool Servers. Its description is the one at the
+    top of <mcpo>/<server>/docs, except for "Clock", which config.yaml describes.
+    """
+    configure(owui, mcpo(told=(("fetch", "Reads web pages."), ("time", "Not shown."))))
+    assert descriptions(owui) == {
+        "mcpo-fetch": "Reads web pages.",
+        "mcpo-time": "The current time and time zone conversions.",
+    }
+    configure(owui, mcpo("other"))
+    assert descriptions(owui) == {"mcpo-other": "test MCP Server"}
+
+
+def test_a_server_whose_description_cannot_be_read_keeps_the_one_it_has(
+    owui, plugin, monkeypatch, caplog
+):
+    """The server still syncs, with the description that it had, or the plugin's own text when it is
+    new. All servers are asked at the same time.
+
+    By hand: needs an mcpo that lists a server and cannot describe it; run this test instead.
+    """
+    instance, asked = plugin.instance, []
+    working = {"one", "two"}
+
+    async def fetch(url, **kwargs):
+        if url == "http://mcpo:8000/openapi.json":
+            links = "\n".join(f"- [{n}](/{n}/docs)" for n in ("one", "two", "three"))
+            return {"info": {"description": links}}
+        name = url.split("/")[-2]
+        asked.append(name)
+        while len(asked) % 3:  # no answer until all three are asked
+            await asyncio.sleep(0)
+        if name not in working:
+            raise RuntimeError("HTTP 500")
+        return {"info": {"description": f" About {name}. "}}
+
+    monkeypatch.setitem(type(instance).sync.__globals__, "plugin_fetch_json", fetch)
+    fallback = "three MCP server via mcpo (OpenAPI)"
+    with caplog.at_level(logging.WARNING):
+        configure(owui, "http://mcpo:8000")
+    expected = {"mcpo-one": "About one.", "mcpo-two": "About two.", "mcpo-three": fallback}
+    assert descriptions(owui) == expected
+    assert "could not read the descriptions of these servers" in caplog.text
+    working.clear()
+    configure(owui, "http://mcpo:8000", REQUEST_TIMEOUT=5)
+    assert descriptions(owui) == expected
 
 
 def test_startup_syncs_too(owui, plugin, mcpo):

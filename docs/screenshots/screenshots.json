@@ -1,8 +1,27 @@
 {
   "open_webui": "0.14.3",
   "taken": "2026-12-26",
-  "commit": "d5878bf",
+  "commit": "d6af623",
   "shots": [
+    {
+      "file": "canvas_helper/flowchart.png",
+      "plugin": "canvas_helper",
+      "caption": "A model draws a flowchart on a canvas that opens beside the chat.",
+      "illustrates": [
+        "test_any_model_can_draw_and_read_the_skill",
+        "test_the_mermaid_patterns_become_boxes_groups_and_messages"
+      ],
+      "script": "shots_canvas_helper.py::test_it_draws_on_a_canvas_beside_the_chat"
+    },
+    {
+      "file": "canvas_helper/prompts.png",
+      "plugin": "canvas_helper",
+      "caption": "The prompts of the plugin, for every user, with any model that has the canvas tools.",
+      "illustrates": [
+        "test_the_prompts_are_there_for_everyone"
+      ],
+      "script": "shots_canvas_helper.py::test_its_prompts_are_in_the_message_box"
+    },
     {
       "file": "clear_thinking_tags/with.png",
       "plugin": "clear_thinking_tags",
@@ -158,31 +177,24 @@
       "script": "shots_page_banners.py::test_above_the_message_input"
     },
     {
-      "file": "stale_data/archived-users.png",
+      "file": "stale_data/after.png",
       "plugin": "stale_data",
-      "caption": "Archived Users: each user an admin archived, with everything they still own.",
+      "caption": "Afterwards: the deleted chat is gone, and the archived one is marked.",
       "illustrates": [
-        "test_archived_users_are_listed_with_everything_they_still_own"
+        "test_delete_removes_an_item_of_each_kind",
+        "test_archive_is_only_for_chats_that_are_not_archived"
       ],
-      "script": "shots_stale_data.py::test_the_archived_users_and_what_they_own"
+      "script": "shots_stale_data.py::test_archive_and_delete_ask_first"
     },
     {
       "file": "stale_data/dashboard.png",
       "plugin": "stale_data",
-      "caption": "The dashboard as an admin: chats older than the threshold, with owners, flags and age. The fresh chat is not listed.",
+      "caption": "A user's own old chats, with two selected to archive or delete. The chats of other users, and the fresh one, are not listed.",
       "illustrates": [
-        "test_it_lists_what_is_older_than_the_threshold_and_not_the_rest"
+        "test_each_user_sees_only_their_own_data",
+        "test_it_lists_what_has_not_changed_for_a_while"
       ],
-      "script": "shots_stale_data.py::test_the_dashboard_lists_what_is_old"
-    },
-    {
-      "file": "stale_data/not-an-admin.png",
-      "plugin": "stale_data",
-      "caption": "A user who is not an admin gets 403, \"Admins only.\".",
-      "illustrates": [
-        "test_only_admins_see_it"
-      ],
-      "script": "shots_stale_data.py::test_a_user_is_refused"
+      "script": "shots_stale_data.py::test_a_user_sees_and_selects_their_own_old_chats"
     },
     {
       "file": "stale_data_artifact/artifact.png",

@@ -198,7 +198,7 @@ def _uses(where: str, value: Any) -> list[dict]:
 
 
 def _knowledge(where: str, value: Any) -> list:
-    """Knowledge base ids. One that is `${NAME}` is read from Open-WebUI's environment there."""
+    """Knowledge base ids or names. One that is `${NAME}` is read from Open-WebUI's environment there."""
     ids: list = []
     for text in _strings(where, value):
         problems = envtemplate.problems(text)
@@ -208,17 +208,22 @@ def _knowledge(where: str, value: Any) -> list:
         if m:
             ids.append({"env": m.group(1), "default": m.group(2)})
         elif "${" in text:
-            raise OwppError(f"{where}: {text!r}: a template must be the whole id")
+            raise OwppError(f"{where}: {text!r}: a template must be the whole entry")
         else:
             ids.append(text)
     return ids
+
+
+def model_files(folder: Path) -> dict[str, Path]:
+    """{model id: file} of the plugin's models/<id>.md files, which hold the system prompts."""
+    return _markdown(folder, "models")
 
 
 def plugin_models(folder: Path, manifest: dict) -> list[dict]:
     """The models of `models:`, as the runtime installs them (plugin_runtime.py)."""
     where = f"{folder.name}/plugin.yaml: models"
     declared = _mapping(f"{folder.name}/plugin.yaml: `models:`", manifest.get("models"))
-    texts = _markdown(folder, "models")
+    texts = model_files(folder)
     for model_id in texts:
         if model_id not in declared:
             raise OwppError(

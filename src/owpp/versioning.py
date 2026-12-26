@@ -341,7 +341,7 @@ class Finding:
 
 def unbumped(old: FunctionFile, new: FunctionFile, manifest: dict, since: str) -> list[Finding]:
     """What changed between `old` and `new` without a new version."""
-    from .compare import compare  # noqa: PLC0415 (compare reads versions with this module)
+    from .compare import UNVERSIONED, compare  # noqa: PLC0415 (compare reads versions with this module)
 
     function, *items = compare(old.content, new.content).parts
     findings: list[Finding] = []
@@ -354,6 +354,9 @@ def unbumped(old: FunctionFile, new: FunctionFile, manifest: dict, since: str) -
     }
     for part in items:
         if part.status == "unchanged":
+            continue
+        if part.kind in UNVERSIONED:
+            plugin_changed = True
             continue
         upstream = sourced and (parts.tool if part.kind == "tool" else parts.skill(part.id))
         if part.status != "changed" or upstream or not (part.old_version or part.new_version):

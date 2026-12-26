@@ -1,0 +1,8 @@
+protocol: "0.10"
+function:
+  title: Canvas Helper
+  author: zmnatz
+  version: 0.1.0
+  required_open_webui_version: 0.14.1
+  license: MIT
+  description: A Svelte Flow skill and ready-made prompts for drawing on Open-WebUI's canvases.

@@ -65,6 +65,7 @@ nav = [
   { "Examples" = [
     { "Overview" = "examples/index.md" },
     { "Mine" = [
+      { "Canvas Helper" = "examples/canvas_helper.md" },
       { "Function Updates" = "examples/function_updates.md" },
       { "LiteLLM Model Sync" = "examples/litellm_model_sync.md" },
       { "mcpo Sync" = "examples/mcpo_sync.md" },
@@ -91,6 +92,7 @@ nav = [
   ] },
   { "Blog" = [
     { "Overview" = "blog/index.md" },
+    { "Canvas Helper" = "blog/canvas-helper.md" },
     { "Theme Gallery" = "blog/theme-gallery.md" },
     { "LiteLLM Model Sync" = "blog/litellm-model-sync.md" },
     { "mcpo Sync" = "blog/mcpo-sync.md" },

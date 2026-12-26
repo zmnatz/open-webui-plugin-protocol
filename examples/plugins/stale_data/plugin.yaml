@@ -2,8 +2,12 @@ protocol: "0.10"
 function:
   title: Stale Data Dashboard
   author: zmnatz
-  version: 1.4.0
+  version: 1.5.0
   required_open_webui_version: 0.14.1
   license: MIT
-  description: A read-only admin page listing chats, notes, files, canvases and artifacts older than a threshold, and archived users with what they still own.
+  description: Helps each user find and clear out their own old chats, notes, files, canvases and artifacts, on a page and in a chat.
 include: [routes, events]
+tool:
+  title: Stale Data
+  description: Find your own old chats, notes, files, canvases and artifacts, and archive old chats.
+  access: public

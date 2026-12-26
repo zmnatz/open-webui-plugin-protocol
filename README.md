@@ -70,7 +70,7 @@ The deploy reads the instance and the credentials from the environment: [`OPEN_W
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: zmnatz/open-webui-plugin-protocol@v0.13.0
+- uses: zmnatz/open-webui-plugin-protocol@v0.13.1
   with:
     url: https://chat.example.com
     api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
@@ -104,10 +104,11 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 [`examples/plugins/`](examples/plugins). The ones written here:
 
 - `excalidraw` (a legacy example: filter + tool + page. Open-WebUI v0.14.1 has shared canvases, which do the same work)
+- `canvas_helper` (a Svelte Flow skill and prompts for Open-WebUI's canvases, with no code)
 - `function_updates` (scheduled event + admin page that checks git-backed functions for updates; **dangerous in production**, read [its warning](examples/plugins/function_updates/README.md) first)
 - `litellm_model_sync` (scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway)
 - `mcpo_sync` (scheduled event)
-- `stale_data` (admin dashboard)
+- `stale_data` (each user's own old data: a page to archive and delete it, and a tool with prompts)
 - `stale_data_artifact` (one artifact, installed by a function with no code of its own)
 - `tab_middle_close` (middle-click a tab to close it: one script in `assets/` and an `Event` class with nothing in it)
 - `theme_gallery` (a Home widget that applies Theme Designer Pro's themes, read from their repository: an artifact page that asks the Open-WebUI page to act)
@@ -121,7 +122,7 @@ The ones sourced from upstream (adapted or taken whole from another repository, 
 
 ## Status
 
-0.13.0, written against the one Open-WebUI version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
+0.13.1, written against the one Open-WebUI version it pins and mirrors ([owpp mirrors Open-WebUI](docs/testing/harness.md#owpp-mirrors-open-webui)). The bundler, runtime and libraries are tested on the real Open-WebUI, run in the test process ([the test harness](docs/testing/harness.md)), and so is each example plugin (`owpp test`). The examples have been deployed and photographed on a real Open-WebUI ([screenshots](docs/screenshots.md)), and checked there on every change by an end-to-end run with aimock as its models ([the live suite](docs/testing/live.md#this-repositorys-live-suite)). See [status and limits](docs/README.md#status-and-limits).
 
 ## Development
 
