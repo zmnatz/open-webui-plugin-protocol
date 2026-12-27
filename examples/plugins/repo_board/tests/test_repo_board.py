@@ -16,6 +16,7 @@ import time
 import urllib.request
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
+from uuid import uuid4
 
 import pytest
 
@@ -899,6 +900,100 @@ def test_a_talk_in_a_prepared_chat_is_not_the_end_of_the_work(board, github):
     later_turn(board, 1, FINISHED)
     board.owui.run(board.plugin.instance.sync())
     assert board.cards()[1].status == "in-review"
+
+
+def talk(board, model="agent:box:acp-scripted:scripted", machine="box", done=True) -> str:
+    """A chat outside the board's folder, in which the user and an agent in the checkout talked."""
+    from open_webui.models.chats import ChatForm, Chats
+    from open_webui.utils.auth import create_token
+
+    id = str(uuid4())
+    session = {"typ": "agent_session", "user": board.ada.id, "chat": id, "session_id": "old"}
+    session |= {"machine_id": "box", "provider": "acp-scripted", "model": "scripted"}
+    session |= {"cwd": str(board.checkout)}
+    messages = {
+        "q": {"id": "q", "parentId": None, "childrenIds": ["a"], "role": "user"}
+        | {"content": "Do barn owls hoot?", "timestamp": 1},
+        "a": {"id": "a", "parentId": "q", "childrenIds": [], "role": "assistant"}
+        | {"content": "They screech.", "timestamp": 2, "done": done}
+        | {"meta": {"agent": create_token(session)}},
+    }
+    chat = {"title": "Owls", "models": [model], "machine_id": machine, "messages": []}
+    chat["history"] = {"currentId": "a", "messages": messages}
+    board.owui.run(Chats.insert_new_chat(id, board.ada.id, ChatForm(chat=chat)))
+    return id
+
+
+def test_the_chat_that_made_a_ticket_works_it(board, github):
+    """The chat moves to the board's folder, onto the card of its ticket. With WORK_ISSUES off, the
+    user starts the work there. The agent knows the conversation, and works in the ticket's worktree,
+    not in the checkout where the chat was. It waits for the end of the turn that asked.
+
+    By hand: talk about a change with your coding agent in a chat outside the folder. Ask for a ticket
+    in Ready for agent, and then to start it."""
+    from open_webui.models.chats import Chats
+
+    folder = board.make()
+    chat = talk(board, done=False)
+    asked = {"title": "DESCRIBED", "column": "ready-for-agent", "chat_id": chat}
+    assert "moves to the board's folder" in board.step("create_issue", **asked)["this_chat"]
+    assert board.owui.run(Chats.get_chat_by_id(chat)).folder_id is None
+    made = board.step("create_issue", confirmed=True, **asked)
+    assert "worked in it" in made["this_chat"]
+    moved = board.owui.run(Chats.get_chat_by_id(chat))
+    assert (moved.folder_id, moved.task_id) == (folder, board.cards()[1].id)
+    assert moved.meta["folder_status"] == "ready-for-agent"
+
+    board.sync()  # no second chat, and no start
+    assert board.start(issue=1)["waiting_for_you"] == {"1": f"/c/{chat}"}
+    assert github.moves == []
+
+    answer = board.start(chat_id=chat)
+    assert answer["chat"] == f"/c/{chat}" and "End the turn" in answer["next"]
+    board.owui.run(asyncio.sleep(2))
+    assert board.cards()[1].status == "in-progress"
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    assert not (tree / "work.txt").exists()  # the turn that asked goes on
+    board.owui.run(
+        Chats.upsert_message_to_chat_by_id_and_message_id(
+            chat, "a", {"done": True, "content": "Go"}
+        )
+    )
+    card = board.until(1, "in-review", "ready-for-human")
+    assert (card.status, card.data["repo_board"]["chat"]) == ("in-review", chat), card.data
+    work = (tree / "work.txt").read_text()
+    assert "Do barn owls hoot?" in work and '<issue number="1">' in work
+    assert not (board.checkout / "work.txt").exists()
+    assert [pull["title"] for pull in github.pulls.values()] == ['feat: say "hoot"']
+
+
+def test_the_schedule_works_a_ticket_in_the_chat_that_made_it(board, github):
+    """With WORK_ISSUES on, the board goes on in that chat by itself. A second ticket from the same
+    chat gets a chat of its own, and so does one whose chat has no coding agent, or stays away.
+
+    By hand: turn WORK_ISSUES on, and make two tickets in one chat."""
+    from open_webui.models.chats import Chats
+
+    board.make()
+    chat, plain, away = talk(board), talk(board, "mock-model"), talk(board)
+
+    def make(title, chat_id, **arguments):
+        asked = {"title": title, "column": "ready-for-agent", "confirmed": True}
+        return board.step("create_issue", chat_id=chat_id, **asked, **arguments)
+
+    make("First", chat)
+    assert "this_chat" not in make("Second", chat)
+    assert "a chat of its own" in make("Third", plain)["this_chat"]
+    assert "this_chat" not in make("Fourth", away, this_chat=False)
+    elsewhere = talk(board, "agent:other:codex:x", machine="other")
+    assert "this_chat" not in make("Fifth", elsewhere)
+    for id in (away, elsewhere):
+        assert board.owui.run(Chats.get_chat_by_id(id)).folder_id is None
+    for number in (1, 2, 3):
+        board.sync(work=True)
+        board.until(number, "in-review")
+    worked = [board.cards()[number].data["repo_board"]["chat"] for number in (1, 2, 3)]
+    assert worked[0] == chat and not {chat, plain} & set(worked[1:])
 
 
 def test_a_prepared_chat_goes_when_nobody_needs_it(board, github):

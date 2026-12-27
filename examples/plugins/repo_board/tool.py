@@ -35,6 +35,7 @@ from shared.diagram import (
     tell_chats,
 )
 from shared.github import search_repos
+from shared.homes import can_move, move_in
 from shared.machine import Machine
 from shared.offers import answered
 from shared.owner import owner_of
@@ -287,9 +288,11 @@ class Tools:
         column: str = "needs-triage",
         labels: list[str] | None = None,
         blocked_by: list[str] | None = None,
+        this_chat: bool = True,
         confirmed: bool = False,
         repo: str = "",
         __user__: dict | None = None,
+        __metadata__: dict | None = None,
     ) -> str:
         """
         Make a new issue in the board's repository, with a card on the board. It is assigned to the
@@ -304,7 +307,8 @@ class Tools:
         :param column: needs-triage, needs-info, ready-for-agent or ready-for-human. An agent starts on a ready-for-agent issue soon after, so use that only when the user asked for it.
         :param labels: The other labels, such as ["bug"], from those that the repository has. Not the column's own label.
         :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed. Make those issues first.
-        :param confirmed: True only after the user said yes to this column and these labels. For several tickets, one yes to a list that shows them for each ticket is enough.
+        :param this_chat: Move this chat to the board's folder, on the ticket's card, so that the ticket is worked in it. False when the chat is about more than this ticket, or when it makes several tickets.
+        :param confirmed: True only after the user said yes to this column, these labels, and the move of the chat. For several tickets, one yes to a list that shows them for each ticket is enough.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
@@ -324,6 +328,9 @@ class Tools:
                     f"The others are: {has}."
                 )
             chosen = tuple(names[label] for label in wanted)
+            moving = None
+            if this_chat:
+                moving = await can_move(user, board, (__metadata__ or {}).get("chat_id") or "")
             if not confirmed:
                 shown = {
                     "not_made_yet": {
@@ -336,16 +343,26 @@ class Tools:
                     "next": "Show the user this and the text, and ask whether the column and the "
                     "labels are right. After their yes, call it again with confirmed.",
                 }
+                if moving:
+                    shown["this_chat"] = (
+                        "It moves to the board's folder, and becomes the chat of the ticket. "
+                        "Everybody who can open the folder can read it. Use this_chat false to "
+                        "leave it where it is."
+                    )
                 if there and column not in there:
                     shown["new_label"] = f"The repository has no label {column} yet: this makes it."
                 return shown
             made = await make_ticket(user, board, title.strip(), body, column, others, chosen)
-            return {
+            answer = {
                 "issue": made.number,
                 "url": made.url,
                 "column": made.column,
                 "labels": [label for label in made.labels if label not in STATE_LABELS],
             }
+            if moving:
+                task = await card_of(board, made.number)
+                answer["this_chat"] = await move_in(user, board, task, moving)
+            return answer
 
         return await as_owner(__user__, repo, step)
 
@@ -395,21 +412,29 @@ class Tools:
         return await as_owner(__user__, repo, step)
 
     async def start_issue(
-        self, issue: str = "", repo: str = "", __user__: dict | None = None
+        self,
+        issue: str = "",
+        repo: str = "",
+        __user__: dict | None = None,
+        __metadata__: dict | None = None,
     ) -> str:
         """
         Start a coding agent on an issue of a board now, instead of at the next scheduled sync. The
         issue must be ready-for-agent. The agent works in a chat of its own and goes on after this
         returns. The answer has the link to that chat, or says why nothing started. When the valve
         WORK_ISSUES is off, no agent starts: the answer has the links to prepared chats, in which the
-        user starts the agent with an answer. Give the user those links.
+        user starts the agent with an answer. Give the user those links. A ticket that was made in this
+        chat starts here all the same: call this only when the user said so, and then end the turn.
 
         :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for the next one that is ready.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
-        return await as_owner(
-            __user__, repo, lambda user, board: start(user, board, ticket(issue) if issue else None)
-        )
+        chat = (__metadata__ or {}).get("chat_id") or ""
+
+        async def step(user, board):
+            return await start(user, board, ticket(issue) if issue else None, chat)
+
+        return await as_owner(__user__, repo, step)
 
     async def stop_issue(self, issue: str, repo: str = "", __user__: dict | None = None) -> str:
         """

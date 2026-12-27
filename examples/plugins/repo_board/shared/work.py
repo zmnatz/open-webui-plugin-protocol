@@ -29,6 +29,7 @@ from shared.boards import (
 from shared.cards import board_tasks, note, show_issue
 from shared.diagram import architecture, map_work, note_files, redraw
 from shared.github import Pulls
+from shared.homes import home_of, work_at_home
 from shared.machine import Machine
 from shared.offers import answered, make_offer, renew_offer, withdraw
 from shared.sync import sync_board, sync_comments
@@ -274,18 +275,28 @@ async def brief(user, board: Board, issue: Issue, task: Any, together: bool = Fa
     return prompt_for(board, issue, comments, diagram, together)
 
 
-async def work(user, board: Board, issue: Issue, task: Any, minutes: int, started) -> None:
+async def work(
+    user, board: Board, issue: Issue, task: Any, minutes: int, started, home: str = ""
+) -> None:
     """One issue, from its worktree to its pull request. `started` is a future: it gets the chat's
-    id, or why there is none."""
+    id, or why there is none. `home` is the chat that the ticket was made in."""
     machine = Machine(user, board)
-    chat_id, problem = "", ""
+    chat_id, problem = "", ""  # the chat, once the agent works in it
     beat = asyncio.create_task(heartbeat(user, task.id))
     try:
-        prompt = await brief(user, board, issue, task)
+        prompt = await brief(user, board, issue, task, bool(home))
         await machine.add_worktree(issue.number)
-        chat_id, reply_id = await start_chat(user, board, issue, task, prompt)
+        if home:
+            # The chat can be waiting for this very answer: it is quiet only after that.
+            await note(user, task.id, chat=home)
+            started.set_result({"chat": home})
+            reply_id = await work_at_home(user, board, issue, home, prompt)
+            chat_id = home
+        else:
+            chat_id, reply_id = await start_chat(user, board, issue, task, prompt)
         await note(user, task.id, chat=chat_id, alive=now())
-        started.set_result({"chat": chat_id})
+        if not home:
+            started.set_result({"chat": chat_id})
         await wait_for_reply(user, board, issue.number, task.id, chat_id, reply_id, minutes)
         await note_files(user, board, issue.number, task.id)
         await submit(user, board, issue, await note(user, task.id))
@@ -345,9 +356,10 @@ async def can_start(
     return free, ""
 
 
-async def start(user, board: Board, number: Ticket | None) -> dict:
+async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -> dict:
     """Start one issue, and answer when its chat is there. The run goes on without the caller. With
-    WORK_ISSUES off, prepare the chats, and leave the start to the user."""
+    WORK_ISSUES off, prepare the chats, and leave the start to the user. They can do that in the chat
+    that the ticket was made in: `asked_in` is the chat that this call comes from."""
     settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
     claim = f"start:{board.folder_id}"
     if not await plugin_claim(claim, 300):
@@ -366,10 +378,12 @@ async def start(user, board: Board, number: Ticket | None) -> dict:
         issues, why = await can_start(user, board, shown, number, only_mine)
         if not issues:
             return {"not_started": why}
-        if not settings.WORK_ISSUES:
-            return await prepare(user, board, shown, issues, number is not None)
-        issue = issues[0]
-        task = shown[issue.number][1]
+        homes = {i.number: await home_of(board, shown[i.number][1]) for i in issues}
+        here = next((i for i in issues if (h := homes[i.number]) and h.id == asked_in), None)
+        if not settings.WORK_ISSUES and not here:
+            return await prepare(user, board, shown, issues, number is not None, homes)
+        issue = here or issues[0]
+        task, home = shown[issue.number][1], homes[issue.number]
         if task.data[DATA_KEY].get("offer"):
             await withdraw(user, board, task, worktree=False)
         try:
@@ -383,6 +397,7 @@ async def start(user, board: Board, number: Ticket | None) -> dict:
                 stop=None,
                 files=None,
                 turn=None,
+                home=None,  # another try gets a chat of its own
             )
             issue = await tracker_of(user, board).move(issue, "in-progress")
         except Exception as e:  # nothing started: say why on the card
@@ -390,23 +405,32 @@ async def start(user, board: Board, number: Ticket | None) -> dict:
             raise
         task = await show_issue(user, board, issue, await note(user, task.id))
         started = asyncio.get_running_loop().create_future()
-        in_background(work(user, board, issue, task, settings.MAX_RUN_MINUTES, started))
+        home_id = home.id if home else ""
+        in_background(work(user, board, issue, task, settings.MAX_RUN_MINUTES, started, home_id))
     finally:
         await plugin_unclaim(claim)  # from here on, the card says that the board is busy
     # Shielded: a chat that is stopped here must not stop the run.
     answer = await asyncio.shield(started)
     if "error" in answer:
         return {"issue": issue.number, **answer}
-    return {"issue": issue.number, "chat": f"/c/{answer['chat']}"}
+    done = {"issue": issue.number, "chat": f"/c/{answer['chat']}"}
+    if answer["chat"] == asked_in:
+        done["next"] = "The work starts in this chat after this turn. End the turn now."
+    return done
 
 
-async def prepare(user, board: Board, shown: dict, issues: list[Issue], asked: bool) -> dict:
+async def prepare(
+    user, board: Board, shown: dict, issues: list[Issue], asked: bool, homes: dict
+) -> dict:
     """A chat for each of the issues, in which the user can start the agent. One that the user
     deleted stays away, unless they `asked` for it by its number."""
     chats, failed, new = {}, [], 0
     for issue in issues:
         task = shown[issue.number][1]
         kept = task.data[DATA_KEY]
+        if homes[issue.number]:  # the user starts it there
+            chats[str(issue.number)] = f"/c/{homes[issue.number].id}"
+            continue
         try:
             there = await answered(task) is not None if kept.get("offer") else False
             if there:  # the machine can have restarted

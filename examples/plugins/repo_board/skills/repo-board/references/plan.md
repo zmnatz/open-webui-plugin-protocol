@@ -45,6 +45,6 @@ Use the words of the glossary. Name files only where that makes the ticket clear
 
 1. Show the user all tickets, numbered: the title, the text, what each one waits for, its column, and its labels. One call of `create_issue` without `confirmed` makes nothing, and gives the labels that the repository has. Ask whether to split, join or change some. Say that they are published under the user's name.
 2. Ask whether the columns and the labels are right. `ready-for-agent` starts an agent on the first ticket within minutes. If the pull request with the documents is still open, recommend `needs-triage` until it is merged.
-3. After a yes, call `create_issue` with `confirmed` for each ticket, one after the other. Make a ticket after those that it waits for, and give their numbers in `blocked_by`. If an answer has an error that says that the ticket is made, do not make it again: tell the user.
+3. After a yes, call `create_issue` with `confirmed` for each ticket, one after the other. Make a ticket after those that it waits for, and give their numbers in `blocked_by`. Give `this_chat` false, unless there is only one ticket. If an answer has an error that says that the ticket is made, do not make it again: tell the user.
 4. If the plan started from an issue, put "Part of #12" in each ticket. Leave that issue as it is, and ask the user whether to close it.
 5. Give the user the links, and say which ticket is first.

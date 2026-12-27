@@ -196,6 +196,7 @@ async def make_chat(
     if chat is None:
         raise BoardError("Open-WebUI did not create the chat.")
     if answer:
+        await work_in(user, board, issue.number, chat.id, reply)
         await Chats.mark_chat_unread_by_id(chat.id, user.id)
     await place_chats(user, task)
     await sio.emit(
@@ -204,6 +205,30 @@ async def make_chat(
         room=f"user:{user.id}",
     )
     return chat.id, question, reply
+
+
+async def work_in(user, board: Board, issue: Ticket, chat_id: str, message_id: str) -> None:
+    """From this message on, the chat's agent works in the issue's worktree. An agent goes on in the
+    directory that its last reply says, so this writes the worktree there. Without the id of a
+    session, a new one starts, and gets the conversation until here."""
+    from open_webui.models.chats import Chats
+    from open_webui.utils.auth import create_token
+
+    _, _, provider, model = board.model.split(":", 3)
+    session = {
+        "typ": "agent_session",
+        "user": user.id,
+        "chat": chat_id,
+        "machine_id": board.machine_id,
+        "provider": provider,
+        "model": model,
+        "cwd": board.worktree(issue),
+    }
+    message = await Chats.get_message_by_id_and_message_id(chat_id, message_id) or {}
+    meta = {**(message.get("meta") or {}), "agent": create_token(session)}
+    await Chats.upsert_message_to_chat_by_id_and_message_id(
+        chat_id, message_id, {"meta": meta}, touch=False
+    )
 
 
 async def set_directory(user, board: Board, issue: Ticket, chat_id: str) -> None:
@@ -223,6 +248,13 @@ async def start_chat(user, board: Board, issue: Issue, task: Any, prompt: str) -
     chat is saved first: the folder's own directory would win over the worktree in a chat that the
     request makes."""
     chat_id, question, reply = await make_chat(user, board, issue, task, prompt)
+    await ask(user, board, issue, chat_id, question, reply)
+    return chat_id, reply
+
+
+async def ask(user, board: Board, issue: Issue, chat_id: str, question: dict, reply: str) -> None:
+    """Send a message in a chat, as the user, and start the agent on it."""
+    prompt = question["content"]
     request = await owner_request(user)
     await set_directory(user, board, issue.number, chat_id)
     form: dict[str, Any] = {
@@ -231,7 +263,7 @@ async def start_chat(user, board: Board, issue: Issue, task: Any, prompt: str) -
         "stream": True,
         "chat_id": chat_id,
         "id": reply,
-        "parent_id": None,
+        "parent_id": question["parentId"],
         "user_message": question,
         "session_id": f"repo_board:{chat_id}",
         "machine_id": board.machine_id,
@@ -242,7 +274,6 @@ async def start_chat(user, board: Board, issue: Issue, task: Any, prompt: str) -
     if mode.get("tool_approval_mode"):
         form["params"] = {"tool_approval_mode": mode["tool_approval_mode"]}
     await request.app.state.CHAT_COMPLETION_HANDLER(request, form, user=user)
-    return chat_id, reply
 
 
 async def stop_agent(chat_id: str) -> None:

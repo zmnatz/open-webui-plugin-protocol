@@ -21,6 +21,7 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
 | Build a feature that is too large for one pull request | Type `/repo-board-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
+| Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | Answer an agent that stopped with a question | Write a comment on the card, and drag it to **Ready for agent**. Or answer in the chat of the card. |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
@@ -64,6 +65,18 @@ The tasks that are in the folder already stay ordinary tasks, without an issue. 
 - **In a chat:** turn on the **Repo Board** tool, and ask for an issue. The agent shows you the title, the text, the column and the labels, and asks whether they are right. The tool makes nothing at the first call. It gives the agent the labels that the repository has, and refuses others.
 
 **Caution:** the issue is published under your name. Everybody who can see the repository's issues can read it.
+
+### The chat becomes the chat of the ticket
+
+You can ask for the issue in a chat outside the board's folder. After your yes, that chat moves to the folder, onto the card of the new issue. The agent then works the issue there, and knows what you talked about.
+
+- With `WORK_ISSUES` on, the board goes on in the chat by itself when the issue is ready. With it off, tell the agent to start.
+- The work starts after the current turn, in the issue's own worktree. Your checkout stays as it is.
+- To leave the chat where it is, say so when the agent asks. Everybody who can open the board's folder can read the chats in it.
+- A chat belongs to one card. A second issue from the same chat gets a chat of its own. So do the tickets of a [plan](#plan-tickets).
+- In a chat without a coding agent on the board's machine, the work also gets a chat of its own. A chat that uses another machine does not move.
+
+### What the board does with it
 
 - A card for which you choose no column goes to **Needs triage**. To start an agent on it, choose **Ready for agent**.
 - The dialog for a new card has no field for other labels, such as `bug`. Add those on GitHub, or make the issue in a chat. With [another tracker](#another-tracker), the board sets only the column.
