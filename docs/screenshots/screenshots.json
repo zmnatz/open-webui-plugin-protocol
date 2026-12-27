@@ -1,7 +1,7 @@
 {
   "open_webui": "0.14.3",
   "taken": "2026-12-27",
-  "commit": "731892c",
+  "commit": "8ef4b42",
   "shots": [
     {
       "file": "canvas_helper/flowchart.png",
