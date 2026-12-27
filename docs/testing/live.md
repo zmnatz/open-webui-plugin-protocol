@@ -210,6 +210,7 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_a_card_moved_with_the_mouse_changes_the_label` | In the browser, a drag on Open-WebUI's board reaches the plugin, which changes the label of the issue. |
 | `test_a_card_added_on_the_board_becomes_an_issue` | In the browser, the dialog for a new card offers **Needs triage**. The card becomes an issue, and its page shows the link. |
 | `test_comments_go_both_ways_in_the_browser` | A comment on the page of a card goes to the issue, and one on the issue comes to the open page. |
+| `test_an_answer_in_a_prepared_chat_starts_the_agent` | With `WORK_ISSUES` off, a ready issue gets a chat that waits. An answer in the chat page starts the coding agent, and the board opens the pull request. |
 | `test_the_schedule_works_an_issue_until_its_merge` | The schedule starts a coding agent on a machine in another container. The result is a pull request, and its merge cleans up. |
 
 The four `theme_designer_pro` tests and the three Excalidraw tests in the browser are skipped, because those plugins are [legacy examples](../examples/index.md). So the `live-sandbox` job runs no test.

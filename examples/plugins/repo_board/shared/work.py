@@ -10,7 +10,7 @@ from typing import Any
 
 from owpp.lib import PLUGIN_ID, plugin_claim, plugin_stored_valves, plugin_unclaim
 
-from shared.agent import finished_turn, prompt_for, pull_text, start_chat, stop_agent
+from shared.agent import finished_turn, prompt_for, pull_text, set_directory, start_chat, stop_agent
 from shared.boards import (
     DATA_KEY,
     LOST_AFTER,
@@ -30,6 +30,7 @@ from shared.cards import board_tasks, note, show_issue
 from shared.diagram import architecture, map_work, note_files, redraw
 from shared.github import Pulls
 from shared.machine import Machine
+from shared.offers import answered, make_offer, renew_offer, withdraw
 from shared.sync import sync_board, sync_comments
 from shared.tracker import tracker_of
 
@@ -37,6 +38,7 @@ log = logging.getLogger(__name__)
 
 
 STOPPED = "The agent was stopped with stop_issue."
+OFFERS = 5  # new prepared chats in one step: each needs a worktree, and the others come next time
 HEARTBEAT = 30  # seconds between signs of life from a run
 
 
@@ -185,6 +187,33 @@ async def finish(user, board: Board, task: Any) -> str:
     return "in-review" if issue.column != "in-review" else ""
 
 
+async def go_on(user, board: Board, task: Any) -> str:
+    """What the user did in the chat of a card: they started the agent in a prepared chat, or the
+    agent finished there. Returns the column that the issue moved to, or ""."""
+    kept, moved = task.data[DATA_KEY], ""
+    if kept.get("offer"):
+        ready = task.status == "ready-for-agent"
+        if not await answered(task):
+            if not ready:
+                await withdraw(user, board, task)
+            return ""
+        if ready:
+            tracker = tracker_of(user, board)
+            issue = await tracker.issue(kept["issue"])
+            if issue.column != task.status:  # it moved: the next sync shows where
+                return ""
+            moved = "in-progress"
+            task = await show_issue(user, board, await tracker.move(issue, moved), task)
+        task = await note(user, task.id, offer=None)
+    if task.status == "in-progress":
+        if kept.get("alive") or not kept.get("chat"):  # the board's own run does all of this
+            return moved
+        await note_files(user, board, kept["issue"], task.id)
+    elif task.status not in ("ready-for-human", "in-review"):
+        return moved
+    return await finish(user, board, task) or moved
+
+
 async def each(user, board: Board, steps: dict[str, Any]) -> dict:
     """The answer of a step for each card of a column: the issues that moved, and to which column.
     One that fails does not stop the others."""
@@ -232,21 +261,27 @@ async def review(user, board: Board, issue: Issue, task: Any) -> None:
     await show_issue(user, board, issue, task)
 
 
+async def brief(user, board: Board, issue: Issue, task: Any, together: bool = False) -> str:
+    """What the agent is asked."""
+    # What the user wrote on the card belongs to the task, too.
+    await sync_comments(user, board, issue.number, task)
+    current = next((b for b in await load_boards(user.id) if b.repo == board.repo), board)
+    try:
+        diagram = await architecture(current)
+    except BoardError:
+        diagram = {}  # nobody drew it, or the canvas was deleted
+    comments = await tracker_of(user, board).comments(issue.number)
+    return prompt_for(board, issue, comments, diagram, together)
+
+
 async def work(user, board: Board, issue: Issue, task: Any, minutes: int, started) -> None:
     """One issue, from its worktree to its pull request. `started` is a future: it gets the chat's
     id, or why there is none."""
-    tracker, machine = tracker_of(user, board), Machine(user, board)
+    machine = Machine(user, board)
     chat_id, problem = "", ""
     beat = asyncio.create_task(heartbeat(user, task.id))
     try:
-        # What the user wrote on the card belongs to the task, too.
-        await sync_comments(user, board, issue.number, task)
-        current = next((b for b in await load_boards(user.id) if b.repo == board.repo), board)
-        try:
-            diagram = await architecture(current)
-        except BoardError:
-            diagram = {}  # nobody drew it, or the canvas was deleted
-        prompt = prompt_for(board, issue, await tracker.comments(issue.number), diagram)
+        prompt = await brief(user, board, issue, task)
         await machine.add_worktree(issue.number)
         chat_id, reply_id = await start_chat(user, board, issue, task, prompt)
         await note(user, task.id, chat=chat_id, alive=now())
@@ -285,50 +320,57 @@ def is_alive(task: Any) -> bool:
     return now() - (task.data[DATA_KEY].get("alive") or 0) <= LOST_AFTER
 
 
-async def pick(user, board: Board, shown: dict, number: Ticket | None) -> tuple[Issue | None, str]:
-    """The issue to start, or why none can."""
-    for issue, task in shown.values():
-        if issue.column == "in-progress" and is_alive(task):
-            return (
-                None,
-                f"An agent works on {ref(issue.number)} already, and a board does one at a time.",
-            )
+async def can_start(
+    user, board: Board, shown: dict, number: Ticket | None
+) -> tuple[list[Issue], str]:
+    """The issues that an agent can start on, the oldest first, or why there is none."""
     if number is not None and number not in shown:
-        return None, f"{ref(number)} is not an open issue of {board.repo}."
+        return [], f"{ref(number)} is not an open issue of {board.repo}."
     issues = [shown[n][0] for n in ([number] if number is not None else sorted(shown, key=by_age))]
     ready = [issue for issue in issues if issue.column == "ready-for-agent"]
     if not ready:
         if number is not None:
-            return None, f"{ref(number)} is in {issues[0].column}, not in ready-for-agent."
-        return None, "No issue has the label ready-for-agent."
-    tracker = tracker_of(user, board)
+            return [], f"{ref(number)} is in {issues[0].column}, not in ready-for-agent."
+        return [], "No issue has the label ready-for-agent."
     if board.only_mine:
-        ready = await tracker.mine(ready)
+        ready = await tracker_of(user, board).mine(ready)
         if not ready:
             what = f"{ref(number)} is not" if number is not None else "No ready issue is"
-            return None, f"{what} assigned to you, and the board works only their issues."
+            return [], f"{what} assigned to you, and the board works only your issues."
     free = [issue for issue in ready if not issue.blocked]
     if not free:
         waits = ready[0]
         many = "an open issue" if waits.blocked == 1 else f"{waits.blocked} open issues"
-        return None, f"{ref(waits.number)} waits for {many} that must be done first."
-    return free[0], ""
+        return [], f"{ref(waits.number)} waits for {many} that must be done first."
+    return free, ""
 
 
 async def start(user, board: Board, number: Ticket | None) -> dict:
-    """Start one issue, and answer when its chat is there. The run goes on without the caller."""
+    """Start one issue, and answer when its chat is there. The run goes on without the caller. With
+    WORK_ISSUES off, prepare the chats, and leave the start to the user."""
     settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
-    if not settings.WORK_ISSUES:
-        return {"not_started": "An admin must turn on WORK_ISSUES in the Repo Board function."}
     claim = f"start:{board.folder_id}"
     if not await plugin_claim(claim, 300):
         return {"not_started": "Another start is under way on this board."}
     try:
+        for task in (await board_tasks(board.folder_id)).values():
+            if task.data[DATA_KEY].get("offer"):  # the user can have started it a moment ago
+                await go_on(user, board, task)
         shown = await sync_board(user, board)
-        issue, why = await pick(user, board, shown, number)
-        if issue is None:
+        if settings.WORK_ISSUES:
+            for issue, task in shown.values():
+                if issue.column == "in-progress" and is_alive(task):
+                    what = f"An agent works on {ref(issue.number)} already"
+                    return {"not_started": f"{what}, and a board does one at a time."}
+        issues, why = await can_start(user, board, shown, number)
+        if not issues:
             return {"not_started": why}
+        if not settings.WORK_ISSUES:
+            return await prepare(user, board, shown, issues, number is not None)
+        issue = issues[0]
         task = shown[issue.number][1]
+        if task.data[DATA_KEY].get("offer"):
+            await withdraw(user, board, task, worktree=False)
         try:
             await note(
                 user,
@@ -355,3 +397,33 @@ async def start(user, board: Board, number: Ticket | None) -> dict:
     if "error" in answer:
         return {"issue": issue.number, **answer}
     return {"issue": issue.number, "chat": f"/c/{answer['chat']}"}
+
+
+async def prepare(user, board: Board, shown: dict, issues: list[Issue], asked: bool) -> dict:
+    """A chat for each of the issues, in which the user can start the agent. One that the user
+    deleted stays away, unless they `asked` for it by its number."""
+    chats, failed, new = {}, [], 0
+    for issue in issues:
+        task = shown[issue.number][1]
+        kept = task.data[DATA_KEY]
+        try:
+            there = await answered(task) is not None if kept.get("offer") else False
+            if there:  # the machine can have restarted
+                await set_directory(user, board, issue.number, kept["chat"])
+            if there and (not issue.updated or kept.get("offered") != issue.updated):
+                await renew_offer(user, issue, task, await brief(user, board, issue, task, True))
+            if not there:
+                if (kept.get("offer") and not asked) or new == OFFERS:
+                    continue
+                new += 1
+                prompt = await brief(user, board, issue, task, True)
+                kept = {"chat": await make_offer(user, board, issue, task, prompt)}
+            chats[str(issue.number)] = f"/c/{kept['chat']}"
+        except Exception as e:  # the others still get theirs
+            log.warning("Repo Board: no chat for %s %s: %s", board.repo, ref(issue.number), e)
+            failed.append(f"{ref(issue.number)}: {str(e) or type(e).__name__}")
+    return {
+        "waiting_for_you": chats,
+        "next": "WORK_ISSUES is off, so no agent started. Open a chat, and answer start in it.",
+        **({"error": "; ".join(failed)} if failed else {}),
+    }

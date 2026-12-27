@@ -179,6 +179,15 @@ class Stage:
         page.keyboard.type(text)
         page.keyboard.press("ControlOrMeta+Enter")
 
+    def open_prepared_chat(self, page, number: int) -> None:
+        """The chat of a card in which the user starts the agent, with WORK_ISSUES off."""
+
+        def there():
+            return self.cards()[number]["data"]["repo_board"].get("chat")
+
+        page.goto(f"{url()}/c/{self.wait(there, f'#{number} got no chat')}")
+        page.get_by_text("I have not started").wait_for()
+
     def canvas(self) -> dict:
         """The diagram of the architecture, in the board's folder."""
         path = f"/api/v1/canvases/search?folder_id={self.folder}"

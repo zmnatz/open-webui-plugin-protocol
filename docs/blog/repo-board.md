@@ -42,7 +42,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 - **Merging is yours.** The plugin never merges anything.
 - **One at a time.** Each board works a single issue, so you won't wake up to twenty pull requests.
-- **Nothing starts by surprise.** Agents are off until you turn them on. By default, only issues assigned to you count.
+- **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. By default, only issues assigned to you count.
 
 Do take this one seriously, though: an agent runs commands on your machine, with your access, based on the text of an issue. Read an issue before you label it, and protect your main branch.
 
@@ -66,7 +66,8 @@ repo_board/
 
 | Valve | Default | What it does |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | Lets agents work the issues. While it's off, you just get the board. |
+| `WORK_ISSUES` | off | Starts agents by itself. While it's off, every ready issue gets a chat with the work laid out, and the agent waits for your "start". |
+| `ASSIGN_NEW_ISSUES` | on | Assigns the issues you make on the board to you. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues. |
 
@@ -85,7 +86,8 @@ You **don't need owpp** to use this. It's a regular Open-WebUI function once it'
 3. Turn it on.
 4. Start a chat with your coding agent, turn on the **Repo Board** tool, and type `/repo-board`. It looks around, shows you the plan, and waits for your yes.
 5. Open the new folder's **Tasks**, and pick **Board** under **Display options**.
-6. Happy with what you see? Turn on `WORK_ISSUES` in the function's valves.
+6. Drag a card to **Ready for agent**. In a few minutes it has a chat. Open it and answer "start".
+7. Happy with what you see? Turn on `WORK_ISSUES` in the function's valves, and agents start by themselves.
 
 Start with a repository where a silly pull request does no harm.
 

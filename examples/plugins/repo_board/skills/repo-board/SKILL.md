@@ -55,6 +55,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 - A new task in the board's folder becomes an issue, too. So do not add one with the task tools for notes of your own.
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.
-- `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that.
+- `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that. When the valve `WORK_ISSUES` is off, the issue gets a prepared chat instead, and the agent starts when the user answers there. Give the user the link, and do not answer for them.
+- When the valve `ASSIGN_NEW_ISSUES` is off, a new issue is assigned to nobody. A board that works only the user's issues leaves it alone until they assign it.
 - If you work in the chat of an issue, commit your work, and end your last message with the pull request's text as the issue's message says. Without that text, the board does not push it.
 - Never merge a pull request of the board: the merge is the user's approval.

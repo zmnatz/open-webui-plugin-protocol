@@ -725,6 +725,164 @@ def test_a_ticket_that_cannot_wait_is_not_started(board, github):
     assert github.issues[2]["labels"] == ["needs-triage"]
 
 
+def test_new_issues_can_be_nobodys(board, github):
+    """With ASSIGN_NEW_ISSUES off, a new issue is assigned to nobody. The board does not work it, and
+    its card says why. One whose answer got lost is still found, and not made twice.
+
+    By hand: turn the valve off, and add a card in Ready for agent."""
+    board.make()
+    board.owui.set_valves("repo_board", ASSIGN_NEW_ISSUES=False, WORK_ISSUES=True)
+    made = board.step("create_issue", title="Count owls", column="ready-for-agent")
+    assert github.issues[made["issue"]]["assignees"] == []
+    github.lose_answer = True
+    add_card(board, "Feed owls", description="Mice")
+    github.lose_answer = False
+    board.step("sync_repo_board")
+    assert len(github.issues) == len(board.cards()) == 2
+    assert github.issues[2]["assignees"] == []
+    board.owui.run(board.plugin.instance.sync())
+    assert "assigned to you" in board.cards()[1].data["repo_board"]["error"]
+    assert github.moves == []
+
+
+def chat_of(board, number):
+    from open_webui.models.chats import Chats
+
+    return board.owui.run(Chats.get_chat_by_id(board.cards()[number].data["repo_board"]["chat"]))
+
+
+def answer_in(board, number, text) -> None:
+    """The user writes in the chat of a card, as the chat page sends it, and the agent finishes."""
+    chat = chat_of(board, number)
+    last, new = chat.chat["history"]["currentId"], f"{chat.id}-answer"
+    question = {"id": f"{chat.id}-asked", "parentId": last, "role": "user", "content": text}
+    sent = board.owui.client(board.ada).post(
+        "/api/chat/completions",
+        json={
+            "model": chat.chat["models"][0],
+            "messages": [{"role": "user", "content": text}],
+            "stream": True,
+            "chat_id": chat.id,
+            "id": new,
+            "parent_id": last,
+            "user_message": question,
+            "session_id": "a-browser",
+            "machine_id": "box",
+            "background_tasks": {},
+        },
+    )
+    sent.raise_for_status()
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.2))
+        messages = chat_of(board, number).chat["history"]["messages"]
+        if (messages.get(new) or {}).get("done"):
+            return
+    pytest.fail(f"The agent did not answer: {messages}")
+
+
+def test_the_user_starts_the_agent_in_a_prepared_chat(board, github, terminal):
+    """With WORK_ISSUES off, each ready issue gets a chat that waits, and no agent starts. An answer
+    in it starts the agent with the whole task, and the board does the rest.
+
+    By hand: turn WORK_ISSUES off, and move two issues to Ready for agent. After a sync, open the
+    chat of one, and answer start."""
+    github.add(1, "DESCRIBED owls", "ready-for-agent", body="Teach them")
+    github.add(2, "Other", "ready-for-agent")
+    github.add(3, "Not mine", "ready-for-agent", mine=False)
+    board.make()
+    board.sync()
+    offers = board.status()[0]["waiting_for_your_start"]
+    assert offers.keys() == {"1", "2"}
+    assert github.moves == github.said == [] and not getattr(
+        board.owui.app.state, "repo_board_runs", None
+    )
+    chat = chat_of(board, 1)
+    assert (
+        "I have not started" in chat.chat["history"]["messages"][chat.current_message_id]["content"]
+    )
+    assert chat.last_read_at == 0  # it shows as unread
+
+    # What changes in the meantime reaches the chat. A second sync makes no second one. The machine
+    # forgets the directory of a chat when it restarts: the agent must not start in another one.
+    github.say(1, "Barn owls too.")
+    moved = urllib.request.Request(
+        f"{terminal}/files/cwd",
+        json.dumps({"path": str(board.checkout)}).encode(),
+        {
+            "Authorization": f"Bearer {KEY}",
+            "Content-Type": "application/json",
+            "X-Session-Id": chat.id,
+        },
+    )
+    urllib.request.urlopen(moved).close()
+    board.owui.run(board.plugin.instance.sync())
+    assert board.status()[0]["waiting_for_your_start"] == offers
+    assert board.start(issue=1)["waiting_for_you"] == {"1": offers["1"]}
+
+    answer_in(board, 1, "start, but softly")
+    work = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
+    for part in ("Teach them", "Barn owls too.", "start, but softly"):
+        assert part in work
+    board.owui.run(board.plugin.instance.sync())
+    card = board.cards()[1]
+    assert (card.status, card.data["repo_board"]["error"]) == ("in-review", None), card.data
+    assert [labels for number, labels in github.moves] == [["in-progress"], ["in-review"]]
+    assert [pull["title"] for pull in github.pulls.values()] == ['feat: say "hoot"']
+    assert board.status()[0]["waiting_for_your_start"].keys() == {"2"}
+
+
+def test_a_talk_in_a_prepared_chat_is_not_the_end_of_the_work(board, github):
+    """The user asks something first. The issue is in progress, and stays there until the agent wrote
+    the text of the pull request. Nobody is told that the agent stopped.
+
+    By hand: ask a question in a prepared chat, and wait for a sync."""
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.make()
+    board.sync()
+    answer_in(board, 1, "What will you do?")
+    for _ in range(2):
+        board.owui.run(board.plugin.instance.sync())
+        assert board.cards()[1].status == "in-progress"
+    assert github.said == [] and github.pulls == {}
+    commit(board, 1, "the work")
+    later_turn(board, 1, FINISHED)
+    board.owui.run(board.plugin.instance.sync())
+    assert board.cards()[1].status == "in-review"
+
+
+def test_a_prepared_chat_goes_when_nobody_needs_it(board, github):
+    """The issue moves on, or WORK_ISSUES comes on: the chat that nobody answered goes, with its
+    unused worktree. One that the user deleted does not come back by itself.
+
+    By hand: move an issue with a prepared chat to Needs info, and delete the chat of another."""
+    from open_webui.models.chats import Chats
+
+    for number in (1, 2, 3):
+        github.add(number, "Owls", "ready-for-agent")
+    board.make()
+    board.sync()
+    chats = {number: chat_of(board, number).id for number in (1, 2, 3)}
+    tree = board.checkout.parent / "owls-worktrees"
+    assert (tree / "issue-1").is_dir()
+
+    def there(number) -> bool:
+        return board.owui.run(Chats.get_chat_by_id(chats[number])) is not None
+
+    board.step("move_issue", issue="1", column="needs-info")
+    board.owui.run(Chats.delete_chat_by_id(chats[2]))
+    board.owui.run(board.plugin.instance.sync())
+    assert not there(1) and not (tree / "issue-1").exists()
+    assert "agent/issue-1" not in git(board.checkout, "branch", "--list")
+    assert board.status()[0]["waiting_for_your_start"].keys() == {"3"}
+    assert board.start(issue=2)["waiting_for_you"].keys() == {"2"}  # they asked for it
+
+    github.issues[2]["labels"] = ["needs-info"]
+    board.sync(work=True)
+    board.until(3, "in-review")
+    assert not there(3) and chat_of(board, 3) is not None
+
+
 async def folder_of(board) -> str:
     from open_webui.models.folders import Folders
 
@@ -1562,8 +1720,6 @@ def test_start_says_why_nothing_started(board, github):
     github.add(1, "Not ready", "needs-info")
     github.add(2, "Not mine", "ready-for-agent", mine=False)
     board.make()
-    board.sync()
-    assert "WORK_ISSUES" in board.start()["not_started"]
     board.sync(work=True)
     assert "#1 is in needs-info" in board.start(issue=1)["not_started"]
     assert "#2 is not assigned to you" in board.start(issue=2)["not_started"]

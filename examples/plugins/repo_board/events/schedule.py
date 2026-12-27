@@ -46,11 +46,10 @@ class Schedule(PluginScheduledSync):
         if not answer.get("error"):
             await run_step(user, board, "follow_pull_requests")
             await run_step(user, board, "recover_lost_runs")
-            if self.valves.WORK_ISSUES:
-                await run_step(user, board, "submit_issue")
-            if self.valves.WORK_ISSUES and ready:
+            await run_step(user, board, "submit_issue")
+            if ready:  # with WORK_ISSUES off, this only prepares the chats
                 answer = await run_step(user, board, "start_issue")
-        problem = answer.get("error")
+        problem = answer.get("error") or answer.get("not_started")
         for number, task in (await board_tasks(board.folder_id)).items():
             waits = task.status == "ready-for-agent" and number != answer.get("issue")
             if waits and task.data[DATA_KEY].get("error") != problem:

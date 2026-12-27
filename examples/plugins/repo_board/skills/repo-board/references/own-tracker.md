@@ -24,7 +24,7 @@ It runs in the checkout. It prints one JSON object on each line, and nothing els
 | `get ID` | reads one issue, also a closed one | the issue |
 | `comments ID` | reads its comments, the oldest first | a comment on each line |
 | `move ID COLUMN` | changes its state. `done` and `wontfix` close it, and the others open it again if it is closed. | nothing |
-| `create COLUMN` | makes an issue in that state, assigned to the user. The title is in the environment variable `REPO_BOARD_TITLE`, and the text in `REPO_BOARD_BODY`. | `{"id": …}` of the new issue |
+| `create COLUMN` | makes an issue in that state. It is assigned to the user, or to nobody when the environment variable `REPO_BOARD_ASSIGN` is `no`. The title is in the environment variable `REPO_BOARD_TITLE`, and the text in `REPO_BOARD_BODY`. | `{"id": …}` of the new issue |
 | `block ID OTHER` | makes the issue wait for the other one, with the tracker's own link if it has one | nothing |
 | `comment ID` | adds the text in the environment variable `REPO_BOARD_BODY` as a comment of the user | `{"id": …}` of the new comment |
 

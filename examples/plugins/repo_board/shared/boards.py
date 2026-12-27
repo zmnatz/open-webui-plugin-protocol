@@ -54,8 +54,15 @@ class WorkSettings(BaseModel):
     WORK_ISSUES: bool = Field(
         default=False,
         description=(
-            "Let agents work the issues labelled ready-for-agent. Off, the boards only show "
-            "the issues."
+            "Start an agent on the issues labelled ready-for-agent. Off, each of them gets a chat "
+            "with the work prepared, and the agent starts when you answer there."
+        ),
+    )
+    ASSIGN_NEW_ISSUES: bool = Field(
+        default=True,
+        description=(
+            "Assign the issues that a board makes to its owner. Off, they are assigned to nobody. "
+            "Most boards work only their owner's issues, so these wait until you assign them."
         ),
     )
     MAX_RUN_MINUTES: int = Field(

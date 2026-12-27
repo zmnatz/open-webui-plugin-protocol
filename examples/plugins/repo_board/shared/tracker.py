@@ -102,10 +102,10 @@ class GitHubIssues(Tracker):
         await self.machine.write("PATCH", self.path(f"/{issue.number}"), change)
         return issue.model_copy(update=change)
 
-    async def create(self, title: str, body: str, column: str) -> Issue:
-        """A new issue, assigned to the owner: a board can work only those."""
+    async def create(self, title: str, body: str, column: str, mine: bool) -> Issue:
+        """A new issue. With `mine`, it is assigned to the owner: a board can work only those."""
         form = {"title": title[:250], "body": body, "labels": [column]}
-        form["assignees"] = [await self.machine.login()]
+        form["assignees"] = [await self.machine.login()] if mine else []
         page = await self.machine.write("POST", self.path(), form)
         number = re.search(r"/issues/(\d+)", page)
         if not number:
@@ -130,14 +130,20 @@ class OwnTracker(Tracker):
     board's machine, with whatever the guidance uses: a command-line tool, an API or an MCP server.
     `skills/repo-board/references/own-tracker.md` says what the command must do."""
 
-    async def ask(self, *arguments: str, text: str = "", title: str = "") -> list[dict]:
+    async def ask(
+        self, *arguments: str, text: str = "", title: str = "", mine: bool = True
+    ) -> list[dict]:
         """The objects that the command prints, one on each line. Other lines are not for us."""
         command = shlex.join(["sh", "-c", 'cd "$1" && shift && exec "$@"', "sh"])
         command += " " + shlex.join([self.board.directory, self.board.tracker, *arguments])
         output = await self.machine.run(
             command,
             f"The tracker's command ({arguments[0]})",
-            {"REPO_BOARD_BODY": text, "REPO_BOARD_TITLE": title},
+            {
+                "REPO_BOARD_BODY": text,
+                "REPO_BOARD_TITLE": title,
+                "REPO_BOARD_ASSIGN": "yes" if mine else "no",
+            },
         )
         try:
             found = [json.loads(x) for x in map(str.strip, output.splitlines()) if x[:1] == "{"]
@@ -189,8 +195,8 @@ class OwnTracker(Tracker):
             raise BoardError(f"{ref(issue.number)} is still in {moved.column}, not in {column}.")
         return moved
 
-    async def create(self, title: str, body: str, column: str) -> Issue:
-        made = await self.ask("create", column, title=title, text=body)
+    async def create(self, title: str, body: str, column: str, mine: bool) -> Issue:
+        made = await self.ask("create", column, title=title, text=body, mine=mine)
         if not made:  # a command from before the board could do this
             raise BoardError("The tracker's command did not say which issue it made.")
         return await self.issue(ticket(made[0].get("id", "")))

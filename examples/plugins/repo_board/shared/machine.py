@@ -169,6 +169,14 @@ class Machine(Shell):
         listed = await self.git("worktree", "list", "--porcelain")
         return f"branch refs/heads/{self.board.branch(issue)}" in listed.splitlines()
 
+    async def remove_unused(self, issue: Ticket) -> None:
+        """A worktree that nobody worked in. One with changes or commits stays."""
+        path, base = self.board.worktree(issue), f"origin/{self.board.base}"
+        if not await self.has_worktree(issue) or await self.git("status", "--porcelain", cwd=path):
+            return
+        if await self.git("rev-list", "--count", f"{base}..HEAD", cwd=path) == "0":
+            await self.remove_worktree(issue, await self.git("rev-parse", "HEAD", cwd=path))
+
     async def remove_worktree(self, issue: Ticket, merged_sha: str) -> None:
         """After the merge. Git refuses a worktree with changes, and the branch goes only when all
         of it was in the pull request."""

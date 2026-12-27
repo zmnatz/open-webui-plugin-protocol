@@ -12,9 +12,9 @@ Set up a Repo Board for the repository "{{repo | text:placeholder="a name, owner
 5. **Check** what you can, and change nothing:
    - `gh auth status` on the machine. The board uses `gh` for the issues and the pull requests, as the GitHub user that it is signed in as.
    - Whether the base branch is protected. If it is not, warn me: the agent works with my git sign-in, so nothing else stops a push to it.
-   - Which open issues are `ready-for-agent` and assigned to me. An agent starts on them soon after the board is made.
+   - Which open issues are `ready-for-agent` and assigned to me. An agent can start on them soon after the board is made.
 6. **Map the architecture.** Every board has a diagram of its repository. Read the documents and the code in the checkout, and choose its parts and connections. The `repo-board` skill says how, under "Map a repository". Change nothing in the checkout.
 7. **Confirm.** Show me the repository, the folder, the checkout, the base branch, where its issues are (and how the states of another tracker match the columns), the coding agent's model, the issues that would start, the names of the parts, and the warnings. Wait for my yes.
    With a folder that I have, tell me what changes: its columns become the issue labels, its tasks and chats go to the closest column, and everybody it is shared with sees the issues.
 8. **Create** it with `create_repo_board`: pass the parts and the connections, the folder if I named one, and the command of another tracker as `tracker`. This makes the board and the canvas in its folder. If the answer lists source files that no part has, add them and draw it again with `map_architecture`.
-9. **Give me** the links to the folder and the canvas, and tell me to open the folder's Tasks and to choose Board under Display options. Tell me too that agents start only when `WORK_ISSUES` is on in the valves of the function Repo Board.
+9. **Give me** the links to the folder and the canvas, and tell me to open the folder's Tasks and to choose Board under Display options. Tell me too that each ready issue gets a chat, in which I start the agent with an answer. With `WORK_ISSUES` on, in the valves of the function Repo Board, agents start by themselves.

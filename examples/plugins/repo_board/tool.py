@@ -12,6 +12,7 @@ from urllib.parse import unquote
 from pydantic import ValidationError
 
 from shared.boards import (
+    COLUMNS,
     DATA_KEY,
     NEW_IN,
     Board,
@@ -34,11 +35,12 @@ from shared.diagram import (
 )
 from shared.github import search_repos
 from shared.machine import Machine
+from shared.offers import answered
 from shared.owner import owner_of
 from shared.setup import create_board
 from shared.sync import make_ticket, sync_board, sync_comments
 from shared.tracker import tracker_of
-from shared.work import each, finish, follow_pull, is_alive, recover, start, submit, tidy
+from shared.work import each, follow_pull, go_on, is_alive, recover, start, submit, tidy
 
 log = logging.getLogger(__name__)
 
@@ -288,7 +290,7 @@ class Tools:
     ) -> str:
         """
         Make a new issue in the board's repository, with a card on the board. It is assigned to the
-        user and published under their name, where everybody who can see the repository's issues can
+        user, unless the valve ASSIGN_NEW_ISSUES is off, and published under their name, where everybody who can see the repository's issues can
         read it. So show the user the title and the text first, unless they gave you both. Follow
         the repository's issue template, if it has one.
 
@@ -361,7 +363,9 @@ class Tools:
         """
         Start a coding agent on an issue of a board now, instead of at the next scheduled sync. The
         issue must be ready-for-agent. The agent works in a chat of its own and goes on after this
-        returns. The answer has the link to that chat, or says why nothing started.
+        returns. The answer has the link to that chat, or says why nothing started. When the valve
+        WORK_ISSUES is off, no agent starts: the answer has the links to prepared chats, in which the
+        user starts the agent with an answer. Give the user those links.
 
         :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for the next one that is ready.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
@@ -404,7 +408,7 @@ class Tools:
 
         async def step(user, board):
             if not issue:
-                return await each(user, board, {"ready-for-human": finish, "in-review": finish})
+                return await each(user, board, {column["id"]: go_on for column in COLUMNS})
             number = ticket(issue)
             task = await card_of(board, number)
             if is_alive(task):
@@ -475,6 +479,12 @@ class Tools:
                 if task.status not in ("done", "wontfix") and task.data[DATA_KEY].get("blocked")
             }:
                 shown["wait_for_this_many_open_issues"] = blocked
+            if offers := {
+                number: f"/c/{task.data[DATA_KEY]['chat']}"
+                for number, task in tasks.items()
+                if task.data[DATA_KEY].get("offer") and await answered(task) is False
+            }:
+                shown["waiting_for_your_start"] = offers
             if waiting := await new_cards(board.folder_id):
                 shown["cards_without_an_issue"] = {
                     task.title: task.data[DATA_KEY].get("error") or "The next sync makes it."

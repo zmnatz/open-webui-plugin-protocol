@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-from owpp.lib import plugin_app
+from owpp.lib import PLUGIN_ID, plugin_app, plugin_stored_valves
 
 from shared.boards import (
     COLUMNS,
@@ -18,6 +18,7 @@ from shared.boards import (
     BoardError,
     Issue,
     Ticket,
+    WorkSettings,
     by_age,
     change_board,
     claimed,
@@ -58,20 +59,30 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
     return shown
 
 
+async def assign_new() -> bool:
+    """Whether a new issue is assigned to the board's owner."""
+    return (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).ASSIGN_NEW_ISSUES
+
+
 async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list[Issue]:
     """The issue of a card that the owner added. Returns the open issues with it."""
     from open_webui.models.tasks import Tasks
 
     tracker = tracker_of(user, board)
-    made = None
+    made, mine, body = None, await assign_new(), task.description or ""
     if task.data[DATA_KEY]["new"] == "tried":  # maybe it did arrive, and only the answer got lost
         known = await board_tasks(board.folder_id)
         same = [i for i in issues if i.title == task.title.strip() and i.number not in known]
-        made = next(iter(await tracker.mine(same)), None) if same else None
+        # Anybody can have an issue with this title. One that is not assigned shows by its text.
+        if mine:
+            same = await tracker.mine(same) if same else []
+        else:
+            same = [i for i in same if i.body.split() == body.split()]
+        made = next(iter(same), None)
     if made is None:
         await note(user, task.id, new="tried")
         column = task.status if task.status in NEW_IN else NEW_IN[0]
-        made = await tracker.create(task.title.strip(), task.description or "", column)
+        made = await tracker.create(task.title.strip(), body, column, mine)
     # The column that the card had then: a move in the meantime shows as a move by hand.
     await note(user, task.id, issue=made.number, column=task.status, new=None, error=None)
     now = await Tasks.get_task_by_id(task.id)
@@ -89,7 +100,9 @@ async def make_ticket(
     async with claimed(f"sync:{board.folder_id}"):  # a sync would make the card, too
         others = [await tracker.issue(number) for number in dict.fromkeys(blocked_by)]
         others = [other for other in others if other.column not in ("done", "wontfix")]
-        made = await tracker.create(title, body, NEW_IN[0] if others else column)
+        made = await tracker.create(
+            title, body, NEW_IN[0] if others else column, await assign_new()
+        )
         try:
             for other in others:
                 await tracker.block(made.number, other.number)

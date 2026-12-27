@@ -29,6 +29,19 @@ def test_from_the_setup_to_the_pull_request(admin, shot):
         )
         stage.say_yes(admin)
 
+        stage.valves(WORK_ISSUES=False)  # a changed valve makes the schedule run
+        stage.sync()
+        stage.open_prepared_chat(admin, 3)
+        admin.wait_for_timeout(1000)
+        shot(
+            admin,
+            "repo_board",
+            "7-start",
+            "With `WORK_ISSUES` off, each ready issue gets a chat with the work prepared. The agent "
+            "starts when you answer.",
+            illustrates=["test_the_user_starts_the_agent_in_a_prepared_chat"],
+        )
+
         # One issue in review, one that stopped with a question, and one in progress.
         stage.valves(WORK_ISSUES=True)
         stage.wait_for(3, "in-review")

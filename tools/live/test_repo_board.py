@@ -125,6 +125,31 @@ def test_comments_go_both_ways_in_the_browser(stage, admin):
     assert said() == ["I asked them for a price.", "They want twice as much."]  # none came back
 
 
+def test_an_answer_in_a_prepared_chat_starts_the_agent(stage, admin):
+    """With WORK_ISSUES off, the card gets a chat that says that nothing started. The user answers in
+    the chat page, and the agent works in the issue's worktree. The board opens the pull request.
+
+    By hand: with WORK_ISSUES off, drag a card to Ready for agent. After a sync, open the chat of the
+    card, and answer start."""
+    stage.open_board(admin)
+    stage.drag(admin, "#6 Show when an owl was seen", "Ready for agent")
+    stage.wait_for(6, "ready-for-agent")
+    stage.wait(
+        lambda: "ready-for-agent" in stage.github["issues"]["6"]["labels"], "#6 got no label"
+    )
+    stage.sync()
+    stage.open_prepared_chat(admin, 6)
+    assert not stage.github["pulls"]
+    admin.get_by_role("textbox", name="Send a Message").click()  # the folder's own one is hidden
+    admin.keyboard.type("start")
+    admin.keyboard.press("Enter")
+    admin.get_by_text("The tests pass, and my review found nothing to fix.").wait_for()
+    stage.sync()
+    stage.wait_for(6, "in-review")
+    [pull] = stage.github["pulls"].values()
+    assert pull["title"] == "feat: show when an owl was seen"
+
+
 def test_the_schedule_works_an_issue_until_its_merge(stage, admin):
     """The schedule starts the agent in a chat of the card, in a worktree. The board pushes the
     commit and opens the pull request with the agent's text. After the merge, the issue is closed,
@@ -134,7 +159,8 @@ def test_the_schedule_works_an_issue_until_its_merge(stage, admin):
     in In review, open the chat of the card. Merge the pull request, and wait for the next sync."""
     stage.valves(WORK_ISSUES=True)
     card = stage.wait_for(3, "in-review")
-    [(number, pull)] = stage.github["pulls"].items()
+    pulls = stage.github["pulls"].items()
+    number, pull = next((n, p) for n, p in pulls if p["head"]["ref"] == "agent/issue-3")
     assert pull["title"] == "fix: refuse a sighting without a place"
     assert pull["body"].startswith("Closes #3") and "## Evidence" in pull["body"]
     assert "agent/issue-3" in stage.git("worktree", "list")
