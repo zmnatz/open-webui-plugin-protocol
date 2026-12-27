@@ -12,5 +12,5 @@ jobs:
 tool:
   title: Repo Board
   description: Find a repository, create a board for it, sync it, start an agent on an issue, map the architecture, and see what is in work.
-  access: private # admins only, while this is a prototype
+  access: private # admins only: it runs commands on machines
   include: [core, jobs]

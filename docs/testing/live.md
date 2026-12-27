@@ -205,6 +205,11 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) In the `live-sandbox` job, the tool runs in the tool sandbox. |
 | `test_the_chat_page_makes_every_drawing_call_the_model_asks_for` | In the browser, one reply reads, changes, replaces and deletes in the drawing. The model reads the real result of each call before it asks for the next. |
 | `test_the_open_editor_shows_the_drawing_after_the_models_changes` | In the browser, the editor opens in the Artifacts panel. After the model's changes in a later reply, the editor's poll shows the new drawing. |
+| `test_the_chat_makes_the_board_with_its_diagram` | In the browser, `/repo-board` runs, and the model makes the board in the chat. The folder has its columns, cards, machine and canvas. |
+| `test_only_admins_have_the_tool_and_its_prompts` | A user who is not an admin does not get the tool and the prompts of `repo_board`. |
+| `test_a_card_moved_with_the_mouse_changes_the_label` | In the browser, a drag on Open-WebUI's board reaches the plugin, which changes the label of the issue. |
+| `test_comments_go_both_ways_in_the_browser` | A comment on the page of a card goes to the issue, and one on the issue comes to the open page. |
+| `test_the_schedule_works_an_issue_until_its_merge` | The schedule starts a coding agent on a machine in another container. The result is a pull request, and its merge cleans up. |
 
 The four `theme_designer_pro` tests and the three Excalidraw tests in the browser are skipped, because those plugins are [legacy examples](../examples/index.md). So the `live-sandbox` job runs no test.
 
@@ -239,6 +244,8 @@ The mock that the unit tests used then showed none of these:
 | `show_excalidraw` offered, and its result in the request | "Here is the diagram: ..." | [`excalidraw`](../examples/excalidraw.md): the answer after the tool runs. |
 | `show_excalidraw` offered | a call to it, with a fixed drawing | `excalidraw`: "draw something" gives the same drawing every time. |
 | `live_echo` offered, and the message `tool-offer-check-2d5c` | a call to it, with the text "Tool offer check" | `live_tool`, a plugin in `tools/live/plugins/` that only this suite uses: a deployed tool is offered to the model, which calls it. |
+| `find_repos` offered, and "Set up a Repo Board for the repository" | a call to it, then what it would set up | [`repo_board`](../examples/repo_board.md): the first half of the setup. |
+| `create_repo_board` offered, and "Yes, make the board" | a call to it, then "The board is ready, ..." | `repo_board`: the second half. |
 | `create_theme` offered, and its result in the request | "Here is Teal Lagoon: ..." | [`theme_designer_pro`](../examples/theme_designer_pro.md): the answer under the Launcher's card. |
 | `create_theme` offered | a call to it: Teal Lagoon, hue 195 | `theme_designer_pro`: the same theme card every time. |
 | all other requests for `screenshot-model` | "Hello! I am the screenshot model: ..." | all other chats |
@@ -253,6 +260,20 @@ The examples also call services that are not models. One `nginx` server answers 
 | --- | --- | --- | --- |
 | A LiteLLM gateway | `http://gateway/v1` (Open-WebUI's second OpenAI connection) | `gateway/v1/models`, `gateway/model/info` | [`litellm_model_sync`](../examples/litellm_model_sync.md). aimock has no `/model/info`. |
 | mcpo | `http://mcpo:8000`, with `Authorization: Bearer mcpo-key` | `mcpo/openapi.json` (lists `time` and `fetch`), `mcpo/<server>/openapi.json` | [`mcpo_sync`](../examples/mcpo_sync.md) |
+
+### A machine: Open Terminal
+
+[`repo_board`](../examples/repo_board.md) works on a machine with a checkout and a coding agent. The `machine` service in `tools/screenshots/compose.yaml` is a real Open Terminal with real git. The folder `tools/screenshots/machine/` has the rest:
+
+| File | Is |
+| --- | --- |
+| `bin/gh` | A stand-in for GitHub and its CLI. `gh reset` makes the repository and its issues anew. |
+| `agent.py` | A stand-in for the coding agent. It speaks the Agent Client Protocol, and commits a fixed change for each issue. |
+| `sample/` | The repository and its issues. |
+
+`Stage` in `tools/screenshots/repo_board.py` connects the machine, and turns on Tasks and comments. At its end, it puts all of these back. Thus the other tests do not see the machine.
+
+### Models and fixed files stay in step
 
 The LiteLLM sync gives each model the read grant that a user who is not an admin needs. So **when aimock answers as a model, also add the model to the gateway's files**. `tests/test_live_stack.py` checks this. It also checks that every server in mcpo's root document has its own document.
 

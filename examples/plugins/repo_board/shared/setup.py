@@ -63,9 +63,12 @@ async def adopt_folder(user, folder: Any, board: Board) -> None:
 async def create_board(user, board: Board, folder_name: str = "", check=None) -> Board:
     """Make the board, in a new folder or in one that the user has. `check` is the caller's own
     last check: when it raises, nothing was made or changed."""
+    from open_webui.models.config import Config
     from open_webui.models.folders import FolderForm, Folders
     from open_webui.routers.folders import check_folders_permission
 
+    if not await Config.get("tasks.enable"):  # off by default: the board would be there, unseen
+        raise BoardError("Tasks are off in Open-WebUI. An admin turns them on in the settings.")
     if await owner_of(user.id) is None:
         raise BoardError("You need the permission to use automations: a board works on its own.")
     boards = await load_boards(user.id)

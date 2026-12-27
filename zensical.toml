@@ -93,6 +93,7 @@ nav = [
   ] },
   { "Blog" = [
     { "Overview" = "blog/index.md" },
+    { "Repo Board" = "blog/repo-board.md" },
     { "Canvas Helper" = "blog/canvas-helper.md" },
     { "Theme Gallery" = "blog/theme-gallery.md" },
     { "LiteLLM Model Sync" = "blog/litellm-model-sync.md" },

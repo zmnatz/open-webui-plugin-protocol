@@ -166,7 +166,7 @@ class Tools:
             return json.dumps({"error": str(e)})
         made = {
             "folder": f"/folders/{board.folder_id}",
-            "next": "Open the folder's Tasks and choose Board. The browser remembers it.",
+            "next": "Open the folder's Tasks, and choose Board under Display options.",
         }
         try:
             made |= await show_map(user, board, *read)

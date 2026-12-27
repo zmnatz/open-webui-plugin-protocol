@@ -1,0 +1,105 @@
+# Label an issue, review a pull request
+
+You've got a coding agent, and it's good. You've also got a list of small issues that it could fix. So you open a chat, paste an issue, wait, make a branch, push, write the pull request, and go back for the next one.
+
+At some point you notice that the agent isn't the slow part. You are.
+
+[Repo Board](https://zmnatz.github.io/open-webui-plugin-protocol/examples/repo_board/) takes over the bits in between. Put the label `ready-for-agent` on an issue, and go do something else. Next time you look, there's a pull request.
+
+## How it works
+
+Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue is a card.
+
+The labels are the truth. Drag a card and the label changes on GitHub. Change the label on GitHub and the card moves.
+
+Every few minutes, the plugin looks for an issue that's ready. Then it:
+
+1. makes a git worktree, so your own checkout is never touched;
+2. starts your coding agent there, in a chat that belongs to the card;
+3. checks that the work is really committed;
+4. pushes the branch and opens a pull request, with a description that the agent wrote by your repository's own guidelines;
+5. waits for you.
+
+Once you've merged, it closes the issue and cleans up after itself.
+
+It uses the `git` and `gh` you already have on your machine, signed in as you. There's no bot account and no token to paste anywhere.
+
+## What you get
+
+**Every agent has a chat you can open.** Watch it work, or read back later why it did what it did. Did it stop with a question? Answer in the chat, or write a comment on the card and drag it back to **Ready for agent**. The next try reads your comment.
+
+**Comments go both ways.** Yours on the card end up on the issue, and the issue's comments show up on the card.
+
+**A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow for in progress, purple for in review, red when it needs you. When the ticket is done, it disappears.
+
+**Not on GitHub issues?** If your repository says its issues live somewhere else, like Jira, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub.
+
+## What it doesn't change
+
+- **Merging is yours.** The plugin never merges anything.
+- **One at a time.** Each board works a single issue, so you won't wake up to twenty pull requests.
+- **Nothing starts by surprise.** Agents are off until you turn them on. By default, only issues assigned to you count.
+
+Do take this one seriously, though: an agent runs commands on your machine, with your access, based on the text of an issue. Read an issue before you label it, and protect your main branch.
+
+## Code in folders is standard in owpp
+
+This is a big plugin: a schedule, event handlers, a tool with over a dozen methods, a skill and prompts. Open-WebUI wants a function to be one file. Nobody wants to edit that file.
+
+With [owpp](https://zmnatz.github.io/open-webui-plugin-protocol/), any plugin can keep its handlers in `events/` and the rest in `shared/`, one small file per subject:
+
+```
+repo_board/
+  function.py      # the valves, and which handlers there are
+  tool.py
+  events/          # cards.py, comments.py, schedule.py
+  shared/          # machine.py, github.py, tracker.py, ...
+```
+
+**owpp turns it into the single file that Open-WebUI needs.** The [bundling docs](https://zmnatz.github.io/open-webui-plugin-protocol/bundling/#code-in-folders) have the details.
+
+## The valves
+
+| Valve | Default | What it does |
+| --- | --- | --- |
+| `WORK_ISSUES` | off | Lets agents work the issues. While it's off, you just get the board. |
+| `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. |
+| `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues. |
+
+## Try it
+
+You'll need:
+
+- Open-WebUI 0.14.3 or newer, and an admin account.
+- **Tasks** turned on in the admin settings (they're off by default), and Canvas (on by default).
+- A machine connected to Open-WebUI that has a checkout of your repository, a coding agent, and the [GitHub CLI](https://cli.github.com), signed in.
+
+You **don't need owpp** to use this. It's a regular Open-WebUI function once it's built:
+
+1. Download the [finished, single-file version](https://zmnatz.github.io/open-webui-plugin-protocol/examples/downloads/repo_board.py).
+2. In **Admin Panel > Functions**, create a new function with the id `repo_board`, paste it in and save.
+3. Turn it on.
+4. Start a chat with your coding agent, turn on the **Repo Board** tool, and type `/repo-board`. It looks around, shows you the plan, and waits for your yes.
+5. Open the new folder's **Tasks**, and pick **Board** under **Display options**.
+6. Happy with what you see? Turn on `WORK_ISSUES` in the function's valves.
+
+Start with a repository where a silly pull request does no harm.
+
+### Or deploy it with owpp
+
+This is optional, but handy if you like your functions in git and updates that aren't copy and paste.
+
+1. In your plugin repo, [set your instance URL and API key](https://zmnatz.github.io/open-webui-plugin-protocol/environment-variables/#the-instance).
+2. Grab the plugin: `uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/repo_board`
+3. Do a dry run: `uvx owpp deploy --only repo_board --dry-run`
+4. Looks good? Run it again without `--dry-run`.
+
+## Links
+
+- [GitHub repository](https://github.com/zmnatz/open-webui-plugin-protocol)
+- [Documentation](https://zmnatz.github.io/open-webui-plugin-protocol/)
+- [Repo Board documentation](https://zmnatz.github.io/open-webui-plugin-protocol/examples/repo_board/)
+- [Source code of the plugin](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/repo_board)
+- [GitHub CLI](https://cli.github.com)
+- [Get started with owpp](https://zmnatz.github.io/open-webui-plugin-protocol/getting-started/)
+- [Report a problem](https://github.com/zmnatz/open-webui-plugin-protocol/issues)

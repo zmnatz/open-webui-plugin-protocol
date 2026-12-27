@@ -1854,6 +1854,18 @@ def test_the_setup_prompt_is_installed(board):
     assert "map_architecture" in skill.content and not skill.access_grants
 
 
+def test_without_tasks_no_board_is_made(board):
+    """Open-WebUI's tasks are off by default. A board without them would be a folder with nothing in
+    it, so the tool says what to turn on, and makes no folder.
+
+    By hand: turn off Tasks in the admin settings, and ask for a board."""
+    from open_webui.models.folders import Folders
+
+    board.owui.config["tasks.enable"] = False
+    assert "Tasks are off" in board.create()["error"]
+    assert board.owui.run(Folders.get_folders_by_user_id(board.ada.id)) == []
+
+
 def test_a_board_comes_with_its_diagram(board, github):
     """The setup draws the architecture on a canvas in the board's folder. A map that is missing or
     wrong is refused before anything is made. The status says when the canvas is gone.

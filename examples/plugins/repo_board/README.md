@@ -1,10 +1,10 @@
 # Repo Board
 
-**A prototype.** Shows a GitHub repository's issues as a board in Open-WebUI. The columns are the issue labels. A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
+Shows a GitHub repository's issues as a board in Open-WebUI. The columns are the issue labels. A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
 
-The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. A repository can also have [a tracker of its own](#another-tracker). Your move changes the label. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
+The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. A repository can also have [a tracker of its own](#another-tracker). Your move changes the label at once. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
 
-To add to a ticket, write a comment on its card, then drag the card to **Ready for agent**. The comment goes to the issue, and the agent reads it before it starts. See [Comments](#comments).
+To add to a ticket, write a comment on its card, then drag the card to **Ready for agent**. The comment goes to the issue, and the agent reads it before it starts. The agent starts at the next sync, which is at most `SYNC_INTERVAL_MINUTES` later. To start it now, ask for `start_issue` in a chat. See [Comments](#comments).
 
 | Column | The issue |
 | --- | --- |
@@ -12,6 +12,37 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | Needs info, Ready for agent, Ready for human, In progress, In review | is open, and has the label `needs-info`, `ready-for-agent`, `ready-for-human`, `in-progress` or `in-review` |
 | Done | is closed as completed |
 | Won't fix | is closed as not planned, or has the label `wontfix` |
+
+## What it needs
+
+- An admin. The plugin installs a tool, the prompts `/repo-board` and `/repo-board-map`, and the skill `repo-board`. They are for admins only, because a board runs commands on a machine.
+- Open-WebUI's **Tasks** on. They are off by default. An admin turns them on in the admin settings, or with `ENABLE_TASKS=true`. Without them, the tool makes no board.
+- Optional: the skills `tdd`, `code-review` and `pr`. The agent uses them if you have them. The plugin does not install these.
+- Open-WebUI v0.14.3 or newer, and the permission to use automations.
+- An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
+- The [GitHub CLI](https://cli.github.com) on that machine, signed in (`gh auth login`) as a user who can change the repository's issues and open pull requests.
+- With more than one worker, Redis.
+- Open-WebUI's **tool sandbox** off. The tool needs the server, so it does not load in the sandbox. With the sandbox on, a run that is under way finishes, but the boards do not sync and no issue starts.
+
+## Make a board
+
+1. Start a chat with your coding agent, on the machine that has the checkout. Turn on the **Repo Board** tool.
+2. Type `/repo-board`, and give the name of the repository, or leave it empty to choose one.
+3. The agent finds the repository, its checkout and its base branch, reads where its issues are, reads the code for the [architecture diagram](#the-architecture-diagram), and shows you what it found. Say yes to make the board. The folder then has the cards and the canvas.
+4. Open the folder, then its **Tasks** tab. Under **Display options**, select **Board**. The browser remembers it.
+5. In the function's valves, turn on `WORK_ISSUES`. Until then, the board only shows the issues, and no agent starts.
+
+### Use a folder that you have
+
+Give `/repo-board` the name of the folder. Its chats, tasks, files and instructions stay, and so do its own machine and directory. These things change:
+
+- Its columns become the issue labels. Your own columns go.
+- Tasks and chats in a column that is gone go to the closest one: from a column of finished work to **Done**, for example.
+- The repository's open issues come in as cards.
+
+Your own tasks stay ordinary tasks, without an issue. If you share the folder, the people who can open it see the issues too.
+
+## How an issue is worked
 
 For each `ready-for-agent` issue, the plugin does these steps:
 
@@ -33,21 +64,13 @@ Everything runs as you, on your machine, with the sign-in that `git` and `gh` ha
 
 **Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run stops at the first question.
 
+## Valves
+
 | Valve | Default | Effect |
 | --- | --- | --- |
 | `WORK_ISSUES` | off | Lets agents work the issues. Off, the boards only show them. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues. The default comes from `REPO_BOARD_SYNC_MINUTES`. |
-
-## What it needs
-
-- An admin. The tool, the prompts `/repo-board` and `/repo-board-map`, and the skill `repo-board` are for admins only while this is a prototype. The plugin installs them all.
-- Optional: the skills `tdd`, `code-review` and `pr`. The agent uses them if you have them. The plugin does not install these.
-- Open-WebUI v0.14.3 or newer, and the permission to use automations.
-- An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
-- The [GitHub CLI](https://cli.github.com) on that machine, signed in (`gh auth login`) as a user who can change the repository's issues and open pull requests.
-- With more than one worker, Redis.
-- Open-WebUI's **tool sandbox** off. The tool needs the server, so it does not load in the sandbox. With the sandbox on, a run that is under way finishes, but the boards do not sync and no issue starts.
 
 ## Another tracker
 
@@ -60,23 +83,6 @@ If they name another tracker, your agent writes a small command for it on your m
 - The board cannot use a tracker that only your coding agent can reach.
 
 **Caution:** the schedule runs the command every few minutes, with your access. Read it before you say yes.
-
-## Make a board
-
-1. Start a chat with your coding agent, on the machine that has the checkout. Turn on the **Repo Board** tool.
-2. Type `/repo-board`, and give the name of the repository, or leave it empty to choose one.
-3. The agent finds the repository, its checkout and its base branch, reads where its issues are, reads the code for the [architecture diagram](#the-architecture-diagram), and shows you what it found. Say yes to make the board. The folder then has the cards and the canvas.
-4. Open the folder's **Tasks**, and select **Board**. The browser remembers it.
-
-### Use a folder that you have
-
-Give `/repo-board` the name of the folder. Its chats, tasks, files and instructions stay, and so do its own machine and directory. These things change:
-
-- Its columns become the issue labels. Your own columns go.
-- Tasks and chats in a column that is gone go to the closest one: from a column of finished work to **Done**, for example.
-- The repository's open issues come in as cards.
-
-Your own tasks stay ordinary tasks, without an issue. If you share the folder, the people who can open it see the issues too.
 
 ## Comments
 
@@ -107,6 +113,7 @@ Each board has one: a canvas in its folder with the parts of the system. The set
 - The folder's instructions tell every other chat in the folder to update the diagram with its work too. The plugin keeps its own block in them, between `<repo-board>` and `</repo-board>`, and your instructions stay.
 - The diagram changes at each sync, and every 30 seconds while an agent works.
 - The plugin puts each area in a frame of its own, and a ticket's card next to the first part that it touches.
+- An arrow can pass behind a card. Move the elements to make it clear.
 - You can move the elements, and add your own. The plugin changes only its own, and leaves a part where you put it. A new map, or a change of the architecture, places the parts anew. The parts of a pull request that is closed without a merge stay until you remove them.
 
 ## The workflow's tools
@@ -131,10 +138,36 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 
 When no issue can start, the reason is on the cards that wait. Ask for the status of your boards to see it.
 
+## When something does not work
+
+Ask for the status of your boards in a chat with the tool. It gives the reason for each card that waits or stopped.
+
+| You see | Do this |
+| --- | --- |
+| No agent starts | Turn on `WORK_ISSUES`. The issue must have the label `ready-for-agent`, and it must be assigned to you. Only one issue of a board is in work at a time. |
+| "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
+| "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
+| An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
+| "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
+| A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. |
+| Comments do not arrive | Turn on comments in the admin settings. |
+
 ## Test
 
 - `owpp check repo_board --strict` bundles it as `owpp deploy` does and checks it.
 - `owpp test repo_board` runs `tests/` against the real Open-WebUI in process, a real Open Terminal and real git repositories. `gh`, the other tracker and the coding agent are stand-ins.
+- `tools/live/test_repo_board.py` runs in a browser, on a real Open-WebUI with a machine in a container of its own ([the live suite](../../../docs/testing/live.md#this-repositorys-live-suite)). GitHub and the coding agent are stand-ins there, too.
+
+By hand, on a test repository:
+
+1. Make a board with `/repo-board`. The folder has a card for each open issue, and the canvas shows the architecture.
+2. Drag a card to another column. The label of its issue on GitHub changes, and its other labels stay.
+3. Write a comment on a card. It is on the issue. Write one on the issue. After a sync, it is on the card.
+4. Turn on `WORK_ISSUES`, and label an issue `ready-for-agent`. After a sync, its card is in **In progress**, and has a chat. The canvas marks the parts that change.
+5. Wait for the agent. The card is in **In review**, and the pull request has the agent's text.
+6. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree and the local branch are gone.
+7. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
+8. As a user who is not an admin, look for the tool in a chat. It is not there.
 
 ## Deploy
 
