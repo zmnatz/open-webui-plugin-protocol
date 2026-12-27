@@ -30,6 +30,7 @@ import contextlib
 import importlib
 import inspect
 import json
+import logging
 import os
 import shutil
 import sys
@@ -120,6 +121,8 @@ class _Runtime:
         os.environ.setdefault("GLOBAL_LOG_LEVEL", "WARNING")  # Open-WebUI's, unless set
         if str(open_webui_dir()) not in sys.path:
             sys.path.insert(0, str(open_webui_dir()))
+        # Open-WebUI removes every log handler, on import and at startup: pytest's caplog too.
+        handlers = logging.root.handlers[:]
         with contextlib.redirect_stdout(sys.stderr):  # the banner and the migrations' prints
             from open_webui.main import app
 
@@ -131,6 +134,9 @@ class _Runtime:
 
         self._lifespan = app.router.lifespan_context(app)
         self.loop.run_until_complete(self._lifespan.__aenter__())
+        for handler in handlers:
+            if handler not in logging.root.handlers:
+                logging.root.addHandler(handler)
         self.loop.run_until_complete(self.settle())
         self._snapshot()
         self._watch_connections()
