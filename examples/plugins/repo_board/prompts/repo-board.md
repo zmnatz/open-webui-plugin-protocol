@@ -12,6 +12,8 @@ Set up a Repo Board for the repository "{{repo | text:placeholder="a name, owner
    - `gh auth status` on the machine. The board needs `gh` when my GitHub connection may only read.
    - Whether the base branch is protected. If it is not, warn me: the agent works with my git sign-in, so nothing else stops a push to it.
    - Which open issues have the label `ready-for-agent` and are assigned to me. An agent starts on them soon after the board is made.
-5. **Confirm.** Show me the repository, the folder, the checkout, the base branch, the coding agent's model, the issues that would start, and the warnings. Wait for my yes.
+5. **Map the architecture.** Every board has a diagram of its repository. Read the documents and the code in the checkout, and choose its parts and connections. The `repo-board` skill says how, under "Map a repository". Change nothing in the checkout.
+6. **Confirm.** Show me the repository, the folder, the checkout, the base branch, the coding agent's model, the issues that would start, the names of the parts, and the warnings. Wait for my yes.
    With a folder that I have, tell me what changes: its columns become the issue labels, its tasks and chats go to the closest column, and everybody it is shared with sees the issues.
-6. **Create** it with `create_repo_board`, and pass the folder if I named one. Then give me the link to the folder, and tell me to open its Tasks and choose Board. Offer to draw the repository's architecture too: `/repo-board-map` does that.
+7. **Create** it with `create_repo_board`: pass the parts and the connections, and the folder if I named one. This makes the board and the canvas in its folder. If the answer lists source files that no part has, add them and draw it again with `map_architecture`.
+8. **Give me** the links to the folder and the canvas, and tell me to open the folder's Tasks and choose Board.

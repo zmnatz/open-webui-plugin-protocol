@@ -397,19 +397,71 @@ def rearranged(board: Board, nodes: dict, edges: dict) -> list[dict]:
     return changes
 
 
-async def draw_map(user, board: Board, links: list[dict]) -> Board:
-    """The parts and the links on a canvas in the board's folder: a new one, or the board's own
-    again. What people added to it by hand stays."""
-    from open_webui.models.canvases import Canvases, CanvasForm
+async def read_map(
+    user, board: Board, parts: list[dict], connections: list[dict]
+) -> tuple[list[Part], list[dict], list[str]]:
+    """The parts and the arrows that a model gave, checked against the repository, and the
+    repository's files. Changes nothing."""
     from open_webui.models.config import Config
     from open_webui.utils.access_control import has_permission
-    from open_webui.utils.canvases import read_canvas_data, write_canvas
 
     allowed = user.role == "admin" or await has_permission(
         user.id, "features.canvas", await Config.get("user.permissions")
     )
     if not await Config.get("canvas.enable") or not allowed:
         raise BoardError("You need Open-WebUI's canvases to be on for you.")
+    try:
+        mapped = [Part(**part) for part in parts]
+    except (ValidationError, TypeError) as e:
+        raise BoardError(f"A part is not right: {e}") from e
+    ids = [part.id for part in mapped]
+    if not ids or len(set(ids)) != len(ids):
+        raise BoardError("Give the architecture's parts, each with an id of its own.")
+    links = []
+    for link in connections:
+        if link.get("from") not in ids or link.get("to") not in ids:
+            raise BoardError(f"{link} does not connect two of the parts.")
+        edge = {"fromNode": f"part-{link['from']}", "toNode": f"part-{link['to']}"}
+        links.append(edge | {"label": link.get("label"), "dashed": bool(link.get("dashed"))})
+    files = await Machine(user, board).files()
+    unused = [
+        p
+        for part in mapped
+        for p in part.paths
+        if not any(Part(id="x", name="x", paths=[p]).match(f) for f in files)
+    ]
+    if unused:
+        raise BoardError(f"No file fits these paths: {', '.join(unused)}")
+    return mapped, links, files
+
+
+async def show_map(
+    user, board: Board, mapped: list[Part], links: list[dict], files: list[str]
+) -> dict:
+    """Draw a checked map, keep it with the board, and put the tickets on it."""
+    board = await draw_map(user, board.model_copy(update={"parts": mapped}), links)
+    await change_board(
+        user.id,
+        board.folder_id,
+        canvas_id=board.canvas_id,
+        parts=board.parts,
+        layout=board.layout,
+    )
+    await redraw(user, board.folder_id)
+    left = [file for file in files if board.part_of(file) is None]
+    return {
+        "canvas": f"/canvases/{board.canvas_id}",
+        "files_of_no_part": left[:40],
+        "how_many": len(left),
+    }
+
+
+async def draw_map(user, board: Board, links: list[dict]) -> Board:
+    """The parts and the links on a canvas in the board's folder: a new one, or the board's own
+    again. What people added to it by hand stays."""
+    from open_webui.models.canvases import Canvases, CanvasForm
+    from open_webui.utils.canvases import read_canvas_data, write_canvas
+
     canvas = await Canvases.get_canvas_by_id(board.canvas_id) if board.canvas_id else None
     if canvas is None:
         form = CanvasForm(title=f"{board.repo} architecture", folder_id=board.folder_id)
@@ -861,6 +913,8 @@ class Tools:
         repo: str,
         directory: str,
         base: str,
+        parts: list[dict],
+        connections: list[dict],
         agent_model: str = "",
         only_assigned_to_me: bool = True,
         folder: str = "",
@@ -868,13 +922,16 @@ class Tools:
         __model__: dict | None = None,
     ) -> str:
         """
-        Make a board for a GitHub repository: a folder whose task columns are the issue labels.
+        Make a board for a GitHub repository: a folder whose task columns are the issue labels, with
+        the repository's architecture diagram on a canvas in it. Read the code for the diagram first.
         From then on, an agent works each issue that the user labels ready-for-agent, on their
         machine, and opens a pull request. So confirm the arguments with the user first.
 
         :param repo: The repository, as owner/name.
         :param directory: The absolute path of the repository's checkout on the user's machine.
         :param base: The branch that work starts from and pull requests go into. The repository's own instructions can name another one than its default branch.
+        :param parts: The diagram's 4 to 20 parts, each {"id": "engine", "name": "Game engine", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}, as in map_architecture.
+        :param connections: The arrows between parts, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}. Use dashed for asynchronous ones.
         :param agent_model: The coding agent's model id, such as agent:<machine>:claude-code:<model>. Leave out in a chat with a coding agent, to use that one.
         :param only_assigned_to_me: Only work issues that are assigned to the user.
         :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its cards move to the closest one.
@@ -885,34 +942,40 @@ class Tools:
         if user is None:
             return json.dumps({"error": "No user."})
         model = agent_model or (__model__ or {}).get("id") or ""
-        parts = model.split(":", 3)
-        if len(parts) != 4 or parts[0] != "agent":
+        agent = model.split(":", 3)
+        if len(agent) != 4 or agent[0] != "agent":
             return json.dumps({"error": "agent_model must be the id of a coding agent's model."})
         try:
-            board = await create_board(
-                user,
-                Board(
-                    repo=repo,
-                    directory=directory,
-                    base=base,
-                    machine_id=unquote(parts[1]),
-                    model=model,
-                    only_mine=only_assigned_to_me,
-                ),
-                folder,
+            wanted = Board(
+                repo=repo,
+                directory=directory,
+                base=base,
+                machine_id=unquote(agent[1]),
+                model=model,
+                only_mine=only_assigned_to_me,
             )
+            read = []
+
+            async def check():
+                read.extend(await read_map(user, wanted, parts, connections))
+
+            board = await create_board(user, wanted, folder, check)
         except ValidationError as e:
             return json.dumps(
                 {"error": "; ".join(f"{p['loc'][0]}: {p['msg']}" for p in e.errors())}
             )
         except (BoardError, ValueError) as e:
             return json.dumps({"error": str(e)})
-        return json.dumps(
-            {
-                "folder": f"/folders/{board.folder_id}",
-                "next": "Open the folder's Tasks and choose Board. The browser remembers it.",
-            }
-        )
+        made = {
+            "folder": f"/folders/{board.folder_id}",
+            "next": "Open the folder's Tasks and choose Board. The browser remembers it.",
+        }
+        try:
+            made |= await show_map(user, board, *read)
+        except Exception as e:  # the board is there and works: say what is missing
+            log.warning("Repo Board: no diagram for %s", board.repo, exc_info=True)
+            made["diagram_failed"] = f"{e}. Draw it with map_architecture."
+        return json.dumps(made)
 
     async def map_architecture(
         self,
@@ -933,45 +996,7 @@ class Tools:
         """
 
         async def step(user, board):
-            try:
-                mapped = [Part(**part) for part in parts]
-            except (ValidationError, TypeError) as e:
-                raise BoardError(f"A part is not right: {e}") from e
-            ids = [part.id for part in mapped]
-            if not ids or len(set(ids)) != len(ids):
-                raise BoardError("Give each part an id of its own.")
-            links = []
-            for link in connections:
-                if link.get("from") not in ids or link.get("to") not in ids:
-                    raise BoardError(f"{link} does not connect two of the parts.")
-                edge = {"fromNode": f"part-{link['from']}", "toNode": f"part-{link['to']}"}
-                links.append(
-                    edge | {"label": link.get("label"), "dashed": bool(link.get("dashed"))}
-                )
-            files = await Machine(user, board).files()
-            unused = [
-                p
-                for part in mapped
-                for p in part.paths
-                if not any(Part(id="x", name="x", paths=[p]).match(f) for f in files)
-            ]
-            if unused:
-                raise BoardError(f"No file fits these paths: {', '.join(unused)}")
-            board = await draw_map(user, board.model_copy(update={"parts": mapped}), links)
-            await change_board(
-                user.id,
-                board.folder_id,
-                canvas_id=board.canvas_id,
-                parts=board.parts,
-                layout=board.layout,
-            )
-            await redraw(user, board.folder_id)
-            left = [file for file in files if board.part_of(file) is None]
-            return {
-                "canvas": f"/canvases/{board.canvas_id}",
-                "files_of_no_part": left[:40],
-                "how_many": len(left),
-            }
+            return await show_map(user, board, *await read_map(user, board, parts, connections))
 
         return await as_owner(__user__, repo, step)
 
@@ -1131,6 +1156,7 @@ class Tools:
         The user's boards, as of the last sync: how many issues each column has, and why an issue's
         work stopped or did not start.
         """
+        from open_webui.models.canvases import Canvases
         from open_webui.models.users import Users
 
         user = await Users.get_user_by_id(__user__["id"]) if __user__ else None
@@ -1145,5 +1171,10 @@ class Tools:
                 if task.status in ("ready-for-agent", "ready-for-human")
                 and task.data[DATA_KEY].get("error")
             }
-            result.append({"repo": board.repo, "columns": columns(tasks), "stopped": stopped})
+            shown = {"repo": board.repo, "columns": columns(tasks), "stopped": stopped}
+            if board.canvas_id and await Canvases.get_canvas_by_id(board.canvas_id):
+                shown["canvas"] = f"/canvases/{board.canvas_id}"
+            else:
+                shown["canvas_missing"] = "Read the code, and draw it with map_architecture."
+            result.append(shown)
         return json.dumps(result, ensure_ascii=False)

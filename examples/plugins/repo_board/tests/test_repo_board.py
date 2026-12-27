@@ -421,6 +421,8 @@ class Setup:
             "directory": str(self.checkout),
             "base": "develop",
             "agent_model": "agent:box:acp-scripted:scripted",
+            "parts": [{"id": "all", "name": "Everything"}],
+            "connections": [],
         } | arguments
         tool = self.owui.tool("repo_board")
         return json.loads(tool.call("create_repo_board", user=user or self.ada, **arguments))
@@ -1628,9 +1630,9 @@ def test_a_search_without_a_github_connection_says_so(board):
 
 
 def test_the_setup_prompt_is_installed(board):
-    """The function installs /repo-board and /repo-board-map, for admins only.
+    """The function installs /repo-board, /repo-board-map and the repo-board skill, for admins only.
 
-    By hand: type /repo in a message box, as an admin and as a user."""
+    By hand: type /repo in a message box, as an admin and as a user, and open Workspace > Skills."""
     from open_webui.models.prompts import Prompts
 
     prompts = {p.command.lstrip("/"): p for p in board.owui.run(Prompts.get_prompts())}
@@ -1639,6 +1641,32 @@ def test_the_setup_prompt_is_installed(board):
     assert '}}" with the Repo Board tool' in prompts["repo-board"].content
     assert "map_architecture" in prompts["repo-board-map"].content
     assert not prompts["repo-board"].access_grants + prompts["repo-board-map"].access_grants
+    skill = board.owui.skills["repo-board"]
+    assert "map_architecture" in skill.content and not skill.access_grants
+
+
+def test_a_board_comes_with_its_diagram(board, github):
+    """The setup draws the architecture on a canvas in the board's folder. A map that is missing or
+    wrong is refused before anything is made. The status says when the canvas is gone.
+
+    By hand: make a board, and open the canvas in its folder. Delete it, and ask for the status."""
+    from open_webui.models.canvases import Canvases
+
+    def canvases():
+        return board.owui.run(Canvases.search_canvases(board.ada.id, {})).items
+
+    wrong = [{"id": "x", "name": "X", "paths": ["nowhere/"]}]
+    assert "nowhere/" in board.create(parts=wrong)["error"]
+    assert "parts" in board.create(parts=[])["error"]
+    assert not canvases() and not board.step("repo_board_status")
+    made = board.create()
+    [canvas] = canvases()
+    assert made["canvas"] == f"/canvases/{canvas.id}"
+    assert made["folder"] == f"/folders/{canvas.folder_id}"
+    assert "part-all" in drawing(board)[0]
+    assert board.step("repo_board_status")[0]["canvas"] == made["canvas"]
+    board.owui.run(Canvases.delete_canvas_by_id(canvas.id))
+    assert "map_architecture" in board.step("repo_board_status")[0]["canvas_missing"]
 
 
 def test_a_second_board_for_the_repository_is_refused(board):

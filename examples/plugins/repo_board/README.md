@@ -37,7 +37,8 @@ Everything runs as you: your GitHub connection, your machine, and your git crede
 
 ## What it needs
 
-- An admin. The tool and the prompt are for admins only while this is a prototype.
+- An admin. The tool, the prompts `/repo-board` and `/repo-board-map`, and the skill `repo-board` are for admins only while this is a prototype. The plugin installs them all.
+- Optional: the skills `tdd`, `code-review` and `pr`. The agent uses them if you have them. The plugin does not install these.
 - Open-WebUI v0.14.3 or newer, and the permission to use automations.
 - A connection to GitHub's MCP server, with the ID `github`. The plugin reads with `get_me`, `list_issues`, `issue_read`, `list_pull_requests`, `pull_request_read` and `search_repositories`. It writes with `issue_write`, `add_issue_comment` and `create_pull_request`.
 - An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
@@ -60,7 +61,7 @@ The plugin first makes each change through the MCP connection. If GitHub refuses
 
 1. Start a chat with your coding agent, on the machine that has the checkout. Turn on the **Repo Board** tool.
 2. Type `/repo-board`, and give the name of the repository, or leave it empty to choose one.
-3. The agent finds the repository, its checkout and its base branch, and shows you what it found. Say yes to make the board.
+3. The agent finds the repository, its checkout and its base branch, reads the code for the [architecture diagram](#the-architecture-diagram), and shows you what it found. Say yes to make the board. The folder then has the cards and the canvas.
 4. Open the folder's **Tasks**, and select **Board**. The browser remembers it.
 
 ### Use a folder that you have
@@ -87,7 +88,7 @@ Open-WebUI's comments are off by default. An admin turns them on in the settings
 
 ## The architecture diagram
 
-Type `/repo-board-map` in a chat with your coding agent. It reads the code, and draws the parts of the system on a canvas in the board's folder. From then on the plugin marks the tickets in work on it:
+Each board has one: a canvas in its folder with the parts of the system. The setup draws it, so Open-WebUI's canvases must be on. To draw it again, or for a board from an older version, type `/repo-board-map` in a chat with your coding agent. The plugin marks the tickets in work on it:
 
 | Mark | Color | The ticket |
 | --- | --- | --- |

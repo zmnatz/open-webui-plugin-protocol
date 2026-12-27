@@ -907,8 +907,9 @@ async def adopt_folder(user, folder: Any, board: Board) -> None:
             await Chats.update_chat_folder_status_by_id(chat_id, folder.id, None, closest)
 
 
-async def create_board(user, board: Board, folder_name: str = "") -> Board:
-    """Make the board, in a new folder or in one that the user has."""
+async def create_board(user, board: Board, folder_name: str = "", check=None) -> Board:
+    """Make the board, in a new folder or in one that the user has. `check` is the caller's own
+    last check: when it raises, nothing was made or changed."""
     from open_webui.models.folders import FolderForm, Folders
     from open_webui.routers.folders import check_folders_permission
 
@@ -927,6 +928,8 @@ async def create_board(user, board: Board, folder_name: str = "") -> Board:
     await Machine(user, board).check()
     # Read first, so that a repository it cannot read leaves no folder behind, or a changed one.
     await Tracker(user, board).open_issues()
+    if check:
+        await check()
     if folder:
         await adopt_folder(user, folder, board)
     else:

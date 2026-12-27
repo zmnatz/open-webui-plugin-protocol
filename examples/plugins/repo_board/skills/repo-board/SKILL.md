@@ -1,0 +1,50 @@
+---
+name: repo-board
+description: Set up and run a Repo Board, an Open-WebUI folder that shows a GitHub repository's issues as columns, works the ready ones with a coding agent, and marks them on an architecture diagram. Use when the user asks to make a board for a repository, map its architecture, start, stop, submit or move an issue, or find out why an issue does not start.
+---
+
+# Repo Board
+
+A board is a folder in Open-WebUI. Its task columns are the repository's issue labels, and each issue is a card. An agent works each issue with the label `ready-for-agent`, in a worktree and a chat of its own, and opens a pull request. The user merges. A canvas in the folder shows the architecture, with the tickets in work on it.
+
+You need the **Repo Board** tool. If you do not have it, tell the user to turn it on in this chat's tools, and stop.
+
+## Make a board
+
+The prompt `/repo-board` has all steps. If the user did not use it, do the same:
+
+1. Find the repository with `find_repos`, its checkout on this chat's machine, and the branch that pull requests go into.
+2. Map the repository (below). A board always has its diagram.
+3. Show the user what you found, the issues that would start at once, and the parts. Wait for a yes.
+4. Call `create_repo_board`. It makes the folder, the cards and the canvas. Give `folder` to turn a folder that the user has into the board.
+
+## Map a repository
+
+Read the documents and the code first, and change nothing.
+
+- **Parts:** 5 to 15 that somebody who works on it would name: screens, services, modules, data stores, outside services. Not one for each file.
+- **Paths:** each part has the paths of its files, and of its tests. A path is a file, a folder that ends with `/`, or a pattern with `*`. The closest path wins. This is how a ticket finds its parts, so leave out no source file. An outside service has no paths.
+- **Area:** parts that run in the same place have the same one.
+- **Connections:** only those that you saw in the code, with a few words for what goes over the arrow. `dashed` is for asynchronous ones.
+
+The answer lists the files that no part has. Add the source files, and call `map_architecture` with all parts again. Leave out documents and settings. Draw the map again after the structure of the repository changed. Do not change the plugin's elements with `manage_canvas`: a new map replaces them.
+
+## Run it
+
+The schedule does these steps by itself. Call them when the user does not want to wait.
+
+| The user wants | Call |
+| --- | --- |
+| to see the board, or why an issue stopped | `repo_board_status` |
+| the newest issues, labels and comments | `sync_repo_board` |
+| an issue in another column | `move_issue` |
+| an agent on an issue now | `start_issue` |
+| to stop an agent | `stop_issue` |
+| a pull request from work that they finished by hand | `submit_issue` |
+| a merged pull request to finish its issue | `follow_pull_requests` |
+
+- The label on GitHub is the source of truth. Move a card with `move_issue`, not with the task tools.
+- The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.
+- The user's own comments on a card are published on the issue. Tell them so before you help them write one.
+- `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that.
+- Never merge a pull request of the board: the merge is the user's approval.
