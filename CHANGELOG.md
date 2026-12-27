@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- **Split a large plugin's code into folders.** `shared/` can replace `shared.py`, and `events/` holds event handlers in files of their own ([code in folders](docs/bundling.md#code-in-folders), [#318](https://github.com/zmnatz/open-webui-plugin-protocol/issues/318)).
+
+### Fixes
+
+- **`caplog` was empty in the first test that started Open-WebUI.** Open-WebUI removes every log handler when it starts. The test harness now puts pytest's back.
+
+### Changes
+
+- `owpp check` refuses two files of a plugin that use one name for two different things in more cases: also when `shared.py` imports a name that `function.py` or `tool.py` defines, and when they import it from different modules. One silently replaced the other in the bundle.
+
 ## 0.13.1 (2026-12-26)
 
 ### Fixes

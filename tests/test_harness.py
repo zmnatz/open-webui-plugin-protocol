@@ -181,6 +181,24 @@ def test_what_stand_ins_do_not_hold_is_fetched_through_the_harnesss_sources(tmp_
     assert calls == [("https://example.com/other.git", PINNED, ("event.py",))]
 
 
+def test_caplog_works_in_the_first_test_that_starts_open_webui(pytester):
+    """Open-WebUI removes every handler of the root logger when it starts, so whichever test
+    started it saw no logs. In a process of its own, where Open-WebUI has not started yet."""
+    pytester.makepyfile(
+        """
+        import logging
+
+        from owpp.testing import Harness
+
+        def test_logs(caplog):
+            with Harness():
+                logging.getLogger("owls").warning("hoot")
+            assert caplog.text.count("hoot") == 1
+        """
+    )
+    pytester.runpytest_subprocess().assert_outcomes(passed=1)
+
+
 @pytest.fixture
 def open_webui_started():
     """This process's Open-WebUI, started. Ask for it before `pytester`: pytester puts

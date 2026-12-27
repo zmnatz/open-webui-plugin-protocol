@@ -8,6 +8,8 @@ plugins/<id>/
   function.py      the function (omit it for a plugin that is only a tool and skills)
   tool.py          the tool
   shared.py        code that both use: each does `from shared import NAME`
+  shared/          in place of shared.py, when it gets large: see "Code in folders" in Bundling
+  events/          the function's event handlers, in files of their own
   skills/<id>/     SKILL.md plus any supporting files, installed as a whole folder
   artifacts/<id>/  a page and files installed as an Open-WebUI artifact; index.html is required
   prompts/<command>.md   a prompt, which a user starts with /<command>
