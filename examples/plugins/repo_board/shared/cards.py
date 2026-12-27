@@ -19,20 +19,29 @@ from shared.boards import (
 )
 
 
-async def board_tasks(folder_id: str) -> dict[Ticket, Any]:
-    """The folder's tasks that are issues, by issue number."""
+async def folder_tasks(folder_id: str) -> list[Any]:
     from open_webui.internal.db import get_async_db_context
     from open_webui.models.tasks import Task, TaskModel
     from sqlalchemy import select
 
     async with get_async_db_context() as db:
         rows = (await db.scalars(select(Task).where(Task.folder_id == folder_id))).all()
-        tasks = [TaskModel.model_validate(row) for row in rows]
+        return [TaskModel.model_validate(row) for row in rows]
+
+
+async def board_tasks(folder_id: str) -> dict[Ticket, Any]:
+    """The folder's tasks that are issues, by issue number."""
     return {
         task.data[DATA_KEY]["issue"]: task
-        for task in tasks
+        for task in await folder_tasks(folder_id)
         if ((task.data or {}).get(DATA_KEY) or {}).get("issue")
     }
+
+
+async def new_cards(folder_id: str) -> list[Any]:
+    """The cards that the owner added, and that have no issue yet."""
+    kept = [(task, (task.data or {}).get(DATA_KEY) or {}) for task in await folder_tasks(folder_id)]
+    return [task for task, data in kept if data.get("new") and not data.get("issue")]
 
 
 async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
@@ -61,6 +70,10 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
             changes["data"] = {**task.data, DATA_KEY: {**kept, "column": issue.column}}
         elif moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY:
             changes.pop("status", None)
+        if "description" in changes and "description" in task.data:
+            # The page's own copy of the text, which it would show in the place of the new one.
+            data = changes.get("data") or task.data
+            changes["data"] = {k: v for k, v in data.items() if k != "description"}
         if changes:
             task = await Tasks.update_task(task.id, user.id, changes, COLUMNS)
     if changes and changes.keys() != {"data"}:

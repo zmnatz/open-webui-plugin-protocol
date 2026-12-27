@@ -40,7 +40,20 @@ Give `/repo-board` the name of the folder. Its chats, tasks, files and instructi
 - Tasks and chats in a column that is gone go to the closest one: from a column of finished work to **Done**, for example.
 - The repository's open issues come in as cards.
 
-Your own tasks stay ordinary tasks, without an issue. If you share the folder, the people who can open it see the issues too.
+The tasks that are in the folder already stay ordinary tasks, without an issue. A task that you add later [becomes an issue](#make-an-issue). If you share the folder, the people who can open it see the issues too.
+
+## Make an issue
+
+- **On the board:** select **New task**, and write a title and a description. The card becomes an issue in its column, and it is assigned to you.
+- **In a chat:** turn on the **Repo Board** tool, and ask for an issue. The agent shows you the title and the text first.
+
+**Caution:** the issue is published under your name. Everybody who can see the repository's issues can read it.
+
+- A card for which you choose no column goes to **Needs triage**. To start an agent on it, choose **Ready for agent**.
+- A new issue cannot start in a column of work that is in progress, in review or finished. Such a card goes to **Needs triage**.
+- After that, the issue is the source of truth. Change its title and its text on GitHub: a sync overwrites a change on the card. To add something, write a comment.
+- If GitHub does not take the issue, the card stays, and the next sync tries again. The status of your boards gives the reason.
+- Only new cards of the board's owner become issues. A card of another person stays an ordinary task, and so does a task that you move to the folder.
 
 ## How an issue is worked
 
@@ -123,6 +136,7 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | Method | What it does | The schedule calls it |
 | --- | --- | --- |
 | `sync_repo_board` | Reads the issues, and puts each card in the column of its label. Copies new [comments](#comments). | yes |
+| `create_issue` | Makes [an issue](#make-an-issue) and its card. | no. For a card that you add, `sync_repo_board` makes the issue. |
 | `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
 | `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. | yes |
@@ -149,6 +163,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
+| A new card has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
 | A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. |
 | Comments do not arrive | Turn on comments in the admin settings. |
 
@@ -162,12 +177,13 @@ By hand, on a test repository:
 
 1. Make a board with `/repo-board`. The folder has a card for each open issue, and the canvas shows the architecture.
 2. Drag a card to another column. The label of its issue on GitHub changes, and its other labels stay.
-3. Write a comment on a card. It is on the issue. Write one on the issue. After a sync, it is on the card.
-4. Turn on `WORK_ISSUES`, and label an issue `ready-for-agent`. After a sync, its card is in **In progress**, and has a chat. The canvas marks the parts that change.
-5. Wait for the agent. The card is in **In review**, and the pull request has the agent's text.
-6. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree and the local branch are gone.
-7. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
-8. As a user who is not an admin, look for the tool in a chat. It is not there.
+3. Add a card with **New task**, without choosing a column. The repository has a new issue with the label `needs-triage`, and the card has its number.
+4. Write a comment on a card. It is on the issue. Write one on the issue. After a sync, it is on the card.
+5. Turn on `WORK_ISSUES`, and label an issue `ready-for-agent`. After a sync, its card is in **In progress**, and has a chat. The canvas marks the parts that change.
+6. Wait for the agent. The card is in **In review**, and the pull request has the agent's text.
+7. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree and the local branch are gone.
+8. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
+9. As a user who is not an admin, look for the tool in a chat. It is not there.
 
 ## Deploy
 

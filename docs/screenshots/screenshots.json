@@ -1,7 +1,7 @@
 {
   "open_webui": "0.14.3",
   "taken": "2026-12-27",
-  "commit": "e62da63",
+  "commit": "a52001a",
   "shots": [
     {
       "file": "canvas_helper/flowchart.png",
@@ -226,6 +226,15 @@
         "test_an_issue_goes_from_ready_to_merged",
         "test_the_agent_writes_the_text_of_the_pull_request",
         "test_an_issue_can_be_started_again"
+      ],
+      "script": "shots_repo_board.py::test_from_the_setup_to_the_pull_request"
+    },
+    {
+      "file": "repo_board/6-new-issue.png",
+      "plugin": "repo_board",
+      "caption": "A new card on the board becomes an issue on GitHub, in the column that you choose. Without a choice it needs triage, so no agent starts on it.",
+      "illustrates": [
+        "test_a_new_card_becomes_an_issue"
       ],
       "script": "shots_repo_board.py::test_from_the_setup_to_the_pull_request"
     },

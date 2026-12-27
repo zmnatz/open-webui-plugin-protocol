@@ -28,6 +28,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Every agent has a chat you can open.** Watch it work, or read back later why it did what it did. Did it stop with a question? Answer in the chat, or write a comment on the card and drag it back to **Ready for agent**. The next try reads your comment.
 
+**Got an idea? Add a card.** It turns into an issue on GitHub, assigned to you. New cards land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found.
+
 **Comments go both ways.** Yours on the card end up on the issue, and the issue's comments show up on the card.
 
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow for in progress, purple for in review, red when it needs you. When the ticket is done, it disappears.

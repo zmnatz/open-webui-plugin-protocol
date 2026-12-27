@@ -208,6 +208,7 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_the_chat_makes_the_board_with_its_diagram` | In the browser, `/repo-board` runs, and the model makes the board in the chat. The folder has its columns, cards, machine and canvas. |
 | `test_only_admins_have_the_tool_and_its_prompts` | A user who is not an admin does not get the tool and the prompts of `repo_board`. |
 | `test_a_card_moved_with_the_mouse_changes_the_label` | In the browser, a drag on Open-WebUI's board reaches the plugin, which changes the label of the issue. |
+| `test_a_card_added_on_the_board_becomes_an_issue` | In the browser, the dialog for a new card offers **Needs triage**. The card becomes an issue, and its page shows the link. |
 | `test_comments_go_both_ways_in_the_browser` | A comment on the page of a card goes to the issue, and one on the issue comes to the open page. |
 | `test_the_schedule_works_an_issue_until_its_merge` | The schedule starts a coding agent on a machine in another container. The result is a pull request, and its merge cleans up. |
 

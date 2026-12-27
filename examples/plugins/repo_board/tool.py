@@ -11,8 +11,18 @@ from urllib.parse import unquote
 
 from pydantic import ValidationError
 
-from shared.boards import DATA_KEY, Board, BoardError, Ticket, load_boards, ref, ticket
-from shared.cards import board_tasks, note, show_issue
+from shared.boards import (
+    DATA_KEY,
+    NEW_IN,
+    Board,
+    BoardError,
+    Ticket,
+    claimed,
+    load_boards,
+    ref,
+    ticket,
+)
+from shared.cards import board_tasks, new_cards, note, show_issue
 from shared.diagram import (
     MARKS,
     architecture,
@@ -268,6 +278,38 @@ class Tools:
 
         return await as_owner(__user__, repo, step)
 
+    async def create_issue(
+        self,
+        title: str,
+        body: str = "",
+        column: str = "needs-triage",
+        repo: str = "",
+        __user__: dict | None = None,
+    ) -> str:
+        """
+        Make a new issue in the board's repository, with a card on the board. It is assigned to the
+        user and published under their name, where everybody who can see the repository's issues can
+        read it. So show the user the title and the text first, unless they gave you both. Follow
+        the repository's issue template, if it has one.
+
+        :param title: A short title that says what must change.
+        :param body: The text, in Markdown: what is wrong or missing, how to see it, and when it is done. An agent works from this text alone.
+        :param column: needs-triage, needs-info, ready-for-agent or ready-for-human. An agent starts on a ready-for-agent issue soon after, so use that only when the user asked for it.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            if not title.strip():
+                raise BoardError("The issue needs a title.")
+            if column not in NEW_IN:
+                raise BoardError(f"A new issue can start in {', '.join(NEW_IN)}.")
+            async with claimed(f"sync:{board.folder_id}"):  # a sync would make the card, too
+                made = await tracker_of(user, board).create(title.strip(), body, column)
+                await show_issue(user, board, made)
+            return {"issue": made.number, "url": made.url, "column": made.column}
+
+        return await as_owner(__user__, repo, step)
+
     async def move_issue(
         self, issue: str, column: str, repo: str = "", __user__: dict | None = None
     ) -> str:
@@ -427,6 +469,11 @@ class Tools:
                 shown["canvas"] = f"/canvases/{board.canvas_id}"
             else:
                 shown["canvas_missing"] = "Read the code, and draw it with map_architecture."
+            if waiting := await new_cards(board.folder_id):
+                shown["cards_without_an_issue"] = {
+                    task.title: task.data[DATA_KEY].get("error") or "The next sync makes it."
+                    for task in waiting
+                }
             behind = {
                 number: task.data[DATA_KEY]["map_problem"]
                 for number, task in tasks.items()

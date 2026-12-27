@@ -4,7 +4,7 @@
 
 ### New Features
 
-- Repo Board example 0.1.0: a repository's issues as a board whose columns are the issue labels. A coding agent works the issues labelled `ready-for-agent` and opens pull requests ([Repo Board](examples/plugins/repo_board/README.md)).
+- Repo Board example 0.1.0: a repository's issues as a board whose columns are the issue labels. A coding agent works the issues labelled `ready-for-agent` and opens pull requests. A new card on the board becomes an issue ([Repo Board](examples/plugins/repo_board/README.md)).
 - **Split a large plugin's code into folders.** `shared/` can replace `shared.py`, and `events/` holds event handlers in files of their own ([code in folders](docs/bundling.md#code-in-folders), [#318](https://github.com/zmnatz/open-webui-plugin-protocol/issues/318)).
 
 ### Fixes

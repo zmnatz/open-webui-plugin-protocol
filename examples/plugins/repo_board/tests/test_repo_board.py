@@ -82,6 +82,10 @@ if do == "list":
 elif do == "get": show(issues[id])
 elif do == "comments":
     for comment in issues[id]["comments"]: print(json.dumps(comment))
+elif do == "create":
+    new = "OWL-%d" % (len(issues) + 100)
+    issues[new] = {{"id": new, "title": os.environ["REPO_BOARD_TITLE"], "body": os.environ["REPO_BOARD_BODY"], "url": "", "column": id, "mine": True, "comments": []}}
+    print(json.dumps({{"id": new}}))
 elif do == "move":
     if rest[0] != "needs-info": issues[id]["column"] = rest[0]  # its workflow does not allow that one
 elif do == "comment":
@@ -213,6 +217,13 @@ class GitHub:
         self.writes.append((method, "/".join(what)))
         if what == ["pulls"]:
             return self.make_pull(body["title"], body["head"], body["base"], body["body"]), 0
+        if what == ["issues"]:
+            number = max(self.issues, default=0) + 1
+            self.add(number, body["title"], *body["labels"], body=body["body"])
+            self.issues[number]["assignees"] = body["assignees"]
+            if self.lose_answer:
+                return "gh: timeout", 1
+            return self.issues[number]["html_url"], 0
         number = int(what[1])
         if self.refuse_label and self.refuse_label in body.get("labels", []):
             return "gh: Server Error (HTTP 502)", 1
@@ -408,7 +419,7 @@ class Setup:
         self.owui.set_valves("repo_board", WORK_ISSUES=work, MAX_RUN_MINUTES=minutes)
 
     def cards(self) -> dict:
-        """{issue number: card}, for every folder's tasks."""
+        """{issue number: card}, for every folder's tasks that have an issue."""
         from open_webui.internal.db import get_async_db_context
         from open_webui.models.tasks import Task, TaskModel
         from sqlalchemy import select
@@ -418,7 +429,8 @@ class Setup:
                 rows = (await db.scalars(select(Task))).all()
                 return [TaskModel.model_validate(row) for row in rows]
 
-        return {t.data["repo_board"]["issue"]: t for t in self.owui.run(read())}
+        kept = [(t, (t.data or {}).get("repo_board") or {}) for t in self.owui.run(read())]
+        return {data["issue"]: task for task, data in kept if data.get("issue")}
 
     def until(self, number, *columns, seconds=45):
         """Let Open-WebUI run until the issue has one of these labels, and its card shows it."""
@@ -530,6 +542,126 @@ def test_a_card_moved_by_hand_moves_the_issue(board, github):
     api.post(url, json={"priority": "high"}).raise_for_status()
     settle(board)
     assert len(github.moves) == moves
+
+
+def add_card(board, title, user=None, **form) -> str:
+    """Add a card on the board, as the browser does. Returns its id."""
+    folder = board.owui.run(folder_of(board))
+    made = board.owui.client(user or board.ada).post(
+        "/api/v1/tasks/create", json={"folder_id": folder, "title": title, **form}
+    )
+    made.raise_for_status()
+    settle(board)
+    return made.json()["id"]
+
+
+def test_a_new_card_becomes_an_issue(board, github):
+    """The owner adds a card, and it becomes an issue in the same column, assigned to them. The card
+    stays the same card. A card for which nobody chose a column needs triage: no agent starts on it.
+    A column of work that is under way or done is not one to start in.
+
+    By hand: add a card on the board, and look at the repository's issues."""
+    github.add(1, "Old", "needs-info")
+    board.make()
+    editor = {"description": {"md": "At `night`"}}  # the page's own copy, which it shows first
+    form = {"description": "At `night`", "data": editor, "status": "ready-for-human"}
+    id = add_card(board, "Count $(owls)", **form)
+    issue = github.issues[2]
+    assert (issue["title"], issue["body"]) == ("Count $(owls)", "At `night`")
+    assert (issue["labels"], issue["assignees"]) == (["ready-for-human"], ["ada"])
+    card = board.cards()[2]
+    assert (card.id, card.title, card.status) == (id, "#2 Count $(owls)", "ready-for-human")
+    assert "/issues/2" in card.description and "description" not in card.data
+
+    add_card(board, "No column")
+    add_card(board, "Done already", status="done")
+    assert github.issues[3]["labels"] == github.issues[4]["labels"] == ["needs-triage"]
+    board.step("sync_repo_board")
+    assert {n: c.status for n, c in board.cards().items() if n > 2} == {
+        3: "needs-triage",
+        4: "needs-triage",
+    }
+    assert len(github.issues) == 4
+
+
+def test_a_new_card_that_got_no_issue_is_tried_again(board, github):
+    """GitHub refuses, or its answer gets lost. The card stays, the status says why, and the next sync
+    goes on. An issue that did arrive is not made twice.
+
+    By hand: sign `gh` out, add a card, and ask for the status. Sign in again, and sync."""
+    board.make()
+    github.read_only = True
+    add_card(board, "Refused")
+    [why] = board.status()[0]["cards_without_an_issue"].values()
+    assert "not accessible" in why and not github.issues
+    github.read_only, github.lose_answer = False, True
+    board.step("sync_repo_board")
+    assert len(github.issues) == 1 and not board.cards()
+    github.lose_answer = False
+    board.step("sync_repo_board")
+    assert len(github.issues) == 1
+    assert board.cards()[1].title == "#1 Refused"
+    assert "cards_without_an_issue" not in board.status()[0]
+
+
+def test_only_the_owners_new_cards_become_issues(board, github):
+    """The issue would be the owner's, and agents trust those. Another person's card stays a task.
+
+    By hand: share the folder with another user, and let them add a card."""
+    from open_webui.models.access_grants import AccessGrants
+
+    board.make()
+    bob = board.owui.add_user("Bob")
+    folder = board.owui.run(folder_of(board))
+    grants = [
+        {"principal_type": "user", "principal_id": bob.id, "permission": p}
+        for p in ("read", "write")
+    ]
+    board.owui.run(AccessGrants.set_access_grants("folder", folder, grants))
+    add_card(board, "Bob's idea", user=bob)
+    board.step("sync_repo_board")
+    assert not github.issues and not board.cards()
+
+
+def test_an_older_board_puts_new_cards_in_triage(board, github):
+    """The first versions had columns with which a new card came to ready-for-agent. The sync repairs
+    them, and leaves the user's own changes.
+
+    By hand: update the plugin, and add a card without choosing a column."""
+    from open_webui.models.folders import Folders, FolderUpdateForm
+
+    board.make()
+    id = board.owui.run(folder_of(board))
+    folder = board.owui.run(Folders.get_folder_by_id(id))
+    first, *others = folder.meta["statuses"]
+    old = [{**first, "glyph": "backlog"}, *others, {"id": "mine", "name": "Mine"}]
+    form = FolderUpdateForm(meta={"statuses": old})
+    board.owui.run(Folders.update_folder_by_id_and_user_id(id, board.ada.id, form))
+    board.step("sync_repo_board")
+    new = board.owui.run(Folders.get_folder_by_id(id)).meta["statuses"]
+    assert [first, *others] == new[:-1] and new[-1]["id"] == "mine"
+
+
+def test_a_chat_makes_an_issue(board, github):
+    """The tool makes the issue and its card. It refuses a column where work is under way or done.
+
+    By hand: ask in a chat with the tool for an issue about something."""
+    board.make()
+    made = board.step("create_issue", title="Count owls", body="All of them")
+    assert made["issue"] == 1 and made["column"] == "needs-triage"
+    assert made["url"] == github.issues[1]["html_url"]
+    assert board.cards()[1].title == "#1 Count owls"
+    assert "can start in" in board.step("create_issue", title="x", column="done")["error"]
+    assert "needs a title" in board.step("create_issue", title=" ")["error"]
+    board.step("sync_repo_board")
+    assert len(github.issues) == len(board.cards()) == 1
+
+
+async def folder_of(board) -> str:
+    from open_webui.models.folders import Folders
+
+    [folder] = await Folders.get_folders_by_user_id(board.ada.id)
+    return folder.id
 
 
 def test_a_move_that_cannot_be_is_undone(board, github):
@@ -1744,6 +1876,24 @@ def test_comments_go_both_ways_with_an_own_tracker(board, own_tracker):
     assert issues()["OWL-9"]["comments"][-1]["body"] == text
     board.step("sync_issue_comments", issue="OWL-9")
     assert len(comments(board, "OWL-9")) == len(issues()["OWL-9"]["comments"]) == 3
+
+
+def test_a_new_card_goes_to_the_own_tracker(board, github, own_tracker):
+    """The title and the text reach the command as they are. An older command cannot make issues: the
+    card says so.
+
+    By hand: add a card on such a board, and look in the tracker."""
+    command, issues = own_tracker
+    board.create(tracker=command)
+    add_card(board, "It's $(x)", description="`y`")
+    [new] = issues().keys() - {"OWL-2", "OWL-9", "OWL-10"}
+    assert (issues()[new]["title"], issues()[new]["body"]) == ("It's $(x)", "`y`")
+    assert board.cards()[new].status == "needs-triage" and not github.issues
+    script = Path(command)
+    script.write_text(script.read_text().replace('do == "create"', 'do == "nothing"'))
+    add_card(board, "Later")
+    [why] = board.status()[0]["cards_without_an_issue"].values()
+    assert "did not say which issue" in why
 
 
 def test_a_move_that_the_own_tracker_ignores_is_an_error(board, own_tracker):

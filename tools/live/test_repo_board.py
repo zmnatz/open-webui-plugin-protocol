@@ -81,6 +81,31 @@ def test_a_card_moved_with_the_mouse_changes_the_label(stage, admin):
     assert stage.cards()[8]["status"] == "ready-for-human"
 
 
+def test_a_card_added_on_the_board_becomes_an_issue(stage, admin):
+    """The dialog of Open-WebUI offers Needs triage for a new card, so that no agent starts on it. The
+    issue has the title and the text, and the page of the card then shows the link to it.
+
+    By hand: add a card with New task on the board, and look at the issues on GitHub. Open the
+    card."""
+    stage.open_board(admin)
+    stage.new_card(admin, "Let people add a photo", "One photo for each sighting.")
+    admin.get_by_role("dialog").get_by_text("Needs triage").wait_for()
+    admin.get_by_role("button", name="Create task").click()
+
+    def made():
+        issues = stage.github["issues"].items()
+        return next((int(n) for n, i in issues if i["title"] == "Let people add a photo"), None)
+
+    number = stage.wait(made, "GitHub has no new issue")
+    issue = stage.github["issues"][str(number)]
+    assert issue["body"].strip() == "One photo for each sighting."
+    assert (issue["labels"], issue["assignees"]) == (["needs-triage"], ["ada"])
+    stage.wait_for(number, "needs-triage")
+    stage.open_card(admin, number)
+    admin.get_by_text(f"/ada/owl-post/issues/{number}").first.wait_for()
+    admin.get_by_text("One photo for each sighting.").first.wait_for()
+
+
 def test_comments_go_both_ways_in_the_browser(stage, admin):
     """A comment on the card goes to the issue at once, and one on the issue comes to the card.
 

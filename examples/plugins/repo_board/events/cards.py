@@ -1,4 +1,4 @@
-# A person moved a card.
+# A person added a card, or moved one.
 #
 # Open-WebUI waits for a handler while a person waits for their click. So the work goes on in the
 # background. Changes that the plugin makes itself send no events.
@@ -13,6 +13,21 @@ from shared.steps import board_of, run_step
 
 
 class Cards(PluginEvents):
+    @on("task.created")
+    async def card_added(self, event):
+        actor = ((event or {}).get("actor") or {}).get("id")
+        in_background(self.make_issue(event["subject"]["id"], actor))
+
+    async def make_issue(self, task_id: str, actor: str | None) -> None:
+        """The owner added a card: it becomes an issue. A card of another person stays a task, because
+        the issue would be the owner's, and agents trust those. The sync makes the issue, so it also
+        tries again when this fails."""
+        found = await board_of(task_id, issue=False)
+        if found and actor == found[2].id:
+            task, board, user = found
+            await note(user, task.id, new="wanted")
+            await run_step(user, board, "sync_repo_board")
+
     @on("task.updated")
     async def card_changed(self, event):
         actor = ((event or {}).get("actor") or {}).get("id")

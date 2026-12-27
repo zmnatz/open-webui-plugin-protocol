@@ -11,7 +11,9 @@ from uuid import NAMESPACE_URL, uuid5
 from owpp.lib import plugin_app
 
 from shared.boards import (
+    COLUMNS,
     DATA_KEY,
+    NEW_IN,
     Board,
     BoardError,
     Issue,
@@ -21,7 +23,7 @@ from shared.boards import (
     claimed,
     ref,
 )
-from shared.cards import board_tasks, note, show_issue
+from shared.cards import board_tasks, new_cards, note, show_issue
 from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
@@ -32,8 +34,16 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
     tracker = tracker_of(user, board)
     shown = {}
     async with claimed(f"sync:{board.folder_id}"):  # two at once would make a card twice
+        await update_columns(user, board)
+        issues = await tracker.open_issues()
+        for task in await new_cards(board.folder_id):
+            try:
+                issues = await make_issue(user, board, task, issues)
+            except Exception as e:  # the next sync tries again
+                log.warning("Repo Board: no issue for a card of %s: %s", board.repo, e)
+                await note(user, task.id, error=f"The issue was not made: {e}")
         tasks = await board_tasks(board.folder_id)
-        for issue in await tracker.open_issues():
+        for issue in issues:
             task = await show_issue(user, board, issue, tasks.pop(issue.number, None))
             shown[issue.number] = issue, task
         # No longer open: ask what became of the ones that were.
@@ -46,6 +56,41 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
                 log.warning("Repo Board: %s %s: %s", board.repo, ref(number), e)
                 await note(user, task.id, error=f"The issue cannot be read: {e}")
     return shown
+
+
+async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list[Issue]:
+    """The issue of a card that the owner added. Returns the open issues with it."""
+    from open_webui.models.tasks import Tasks
+
+    tracker = tracker_of(user, board)
+    made = None
+    if task.data[DATA_KEY]["new"] == "tried":  # maybe it did arrive, and only the answer got lost
+        known = await board_tasks(board.folder_id)
+        same = [i for i in issues if i.title == task.title.strip() and i.number not in known]
+        made = next(iter(await tracker.mine(same)), None) if same else None
+    if made is None:
+        await note(user, task.id, new="tried")
+        column = task.status if task.status in NEW_IN else NEW_IN[0]
+        made = await tracker.create(task.title.strip(), task.description or "", column)
+    # The column that the card had then: a move in the meantime shows as a move by hand.
+    await note(user, task.id, issue=made.number, column=task.status, new=None, error=None)
+    now = await Tasks.get_task_by_id(task.id)
+    if now and now.status != task.status:  # its event came before the card had an issue
+        made = await tracker.move(made, now.status)
+    return [*(i for i in issues if i.number != made.number), made]
+
+
+async def update_columns(user, board: Board) -> None:
+    """A board from an older version puts a new card in ready-for-agent, where an agent starts."""
+    from open_webui.models.folders import Folders, FolderUpdateForm
+
+    folder = await Folders.get_folder_by_id(board.folder_id)
+    statuses = ((folder.meta or {}) if folder else {}).get("statuses") or []
+    old = {**COLUMNS[0], "glyph": "backlog"}
+    if old in statuses:
+        new = [COLUMNS[0] if status == old else status for status in statuses]
+        form = FolderUpdateForm(meta={"statuses": new})
+        await Folders.update_folder_by_id_and_user_id(folder.id, user.id, form)
 
 
 async def sync_comments(user, board: Board, number: Ticket, task: Any, updated: str = "") -> dict:

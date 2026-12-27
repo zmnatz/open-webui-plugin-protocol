@@ -163,6 +163,13 @@ class Stage:
         page.get_by_text("Layout", exact=True).wait_for(state="detached")
         page.get_by_text("#8 Import the sightings of the bird club", exact=True).wait_for()
 
+    def new_card(self, page, title: str, text: str) -> None:
+        """Fill in the dialog for a new card, on the board that is open."""
+        page.get_by_role("button", name="New task").click()
+        page.locator("#task-title").fill(title)
+        page.locator("#task-new-description").click()
+        page.keyboard.type(text)
+
     def open_card(self, page, number: int) -> None:
         page.goto(f"{url()}/tasks/{self.cards()[number]['id']}")
 

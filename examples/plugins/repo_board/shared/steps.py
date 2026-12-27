@@ -14,13 +14,14 @@ from shared.owner import call_tool, owner_of
 log = logging.getLogger(__name__)
 
 
-async def board_of(task_id: str):
-    """The card, its board and the board's owner, or None when it is no issue's card."""
+async def board_of(task_id: str, issue: bool = True):
+    """The card, its board and the board's owner, or None when it is not a card of a board. With
+    `issue`, only a card that has an issue counts."""
     from open_webui.models.folders import Folders
     from open_webui.models.tasks import Tasks
 
     task = await Tasks.get_task_by_id(task_id)
-    if task is None or not ((task.data or {}).get(DATA_KEY) or {}).get("issue"):
+    if task is None or (issue and not ((task.data or {}).get(DATA_KEY) or {}).get("issue")):
         return None
     folder = await Folders.get_folder_by_id(task.folder_id)
     boards = await load_boards(folder.user_id) if folder else []

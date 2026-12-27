@@ -99,6 +99,17 @@ def write(state, path, body):
             "html_url": f"https://github.com/{REPO}/pull/{number}",
         }
         return state["pulls"][number]["html_url"]
+    if what == ["issues"]:
+        number = str(max(map(int, [*state["issues"], *state["pulls"]])) + 1)
+        state["issues"][number] = {
+            "number": int(number),
+            "state": "open",
+            "state_reason": None,
+            "html_url": f"https://github.com/{REPO}/issues/{number}",
+            "updated_at": NOW,
+            **body,
+        }
+        return state["issues"][number]["html_url"]
     if what[2:] == ["comments"]:
         return say(state, what[1], "ada", body["body"])
     issue = state["issues"][what[1]]

@@ -16,8 +16,10 @@ from owpp.lib import PLUGIN_ID, plugin_app, plugin_claim, plugin_unclaim
 
 # The columns, in order. An open issue's column is the label with the column's id, so the ids are
 # the label names. "done" has no label: it is an issue closed as completed.
+# Open-WebUI puts a new card in the first column with the glyph "todo", when nobody chose one. That
+# must not be ready-for-agent: an agent would start on it.
 COLUMNS = [
-    {"id": "needs-triage", "name": "Needs triage", "glyph": "backlog", "color": "gray"},
+    {"id": "needs-triage", "name": "Needs triage", "glyph": "todo", "color": "gray"},
     {"id": "needs-info", "name": "Needs info", "glyph": "waiting", "color": "amber"},
     {"id": "ready-for-agent", "name": "Ready for agent", "glyph": "todo", "color": "blue"},
     {"id": "ready-for-human", "name": "Ready for human", "glyph": "todo", "color": "gray"},
@@ -27,6 +29,7 @@ COLUMNS = [
     {"id": "wontfix", "name": "Won't fix", "glyph": "canceled", "color": "gray"},
 ]
 STATE_LABELS = [column["id"] for column in COLUMNS if column["id"] != "done"]
+NEW_IN = STATE_LABELS[:4]  # where a new issue can start: nobody works on it, and it is open
 DATA_KEY = "repo_board"  # what a task's `data` keeps about its issue
 ON_ITS_WAY = 60  # seconds that a card moved by hand stays before the sync puts it back
 LOST_AFTER = 300  # a run with no sign of life for this many seconds died with its process

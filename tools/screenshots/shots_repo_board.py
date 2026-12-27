@@ -120,6 +120,19 @@ def test_from_the_setup_to_the_pull_request(admin, shot):
                 "test_an_issue_can_be_started_again",
             ],
         )
+        stage.open_board(admin)
+        stage.new_card(
+            admin, "Let people add a photo", "One photo for each sighting, shown on the map."
+        )
+        admin.wait_for_timeout(500)
+        shot(
+            admin,
+            "repo_board",
+            "6-new-issue",
+            "A new card on the board becomes an issue on GitHub, in the column that you choose. "
+            "Without a choice it needs triage, so no agent starts on it.",
+            illustrates=["test_a_new_card_becomes_an_issue"],
+        )
         assert [pull["title"] for pull in stage.github["pulls"].values()] == [
             "fix: refuse a sighting without a place",
             "feat: show when an owl was seen",

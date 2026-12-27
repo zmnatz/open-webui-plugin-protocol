@@ -1,6 +1,6 @@
 ---
 name: repo-board
-description: Set up and run a Repo Board, an Open-WebUI folder that shows a GitHub repository's issues as columns, works the ready ones with a coding agent, and marks them on an architecture diagram. Use when the user asks to make a board for a repository, map its architecture, start, stop, submit or move an issue, or find out why an issue does not start.
+description: Set up and run a Repo Board, an Open-WebUI folder that shows a GitHub repository's issues as columns, works the ready ones with a coding agent, and marks them on an architecture diagram. Use when the user asks to make a board for a repository, map its architecture, make, start, stop, submit or move an issue, or find out why an issue does not start.
 ---
 
 # Repo Board
@@ -38,6 +38,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | --- | --- |
 | to see the board, or why an issue stopped | `repo_board_status` |
 | the newest issues, labels and comments | `sync_repo_board` |
+| a new issue | `create_issue` |
 | an issue in another column | `move_issue` |
 | an agent on an issue now | `start_issue` |
 | to stop an agent | `stop_issue` |
@@ -46,6 +47,8 @@ The schedule does these steps by itself. Call them when the user does not want t
 | the diagram to show a change of the code | `update_architecture` |
 
 - The issue is the source of truth: its label on GitHub, or its state in the repository's own tracker. Move a card with `move_issue`, not with the task tools.
+- Before `create_issue`, show the user the title and the text, and wait for a yes. The issue is published under their name. Follow the repository's issue template. Write the text for an agent that knows nothing of this chat: what is wrong or missing, how to see it, and when it is done.
+- A new task in the board's folder becomes an issue, too. So do not add one with the task tools for notes of your own.
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.
 - `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that.
