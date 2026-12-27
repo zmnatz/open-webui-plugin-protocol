@@ -145,6 +145,8 @@ class GitHub:
             state: str = "",
             state_reason: str = "",
         ) -> str:
+            if self.forms:
+                self.show_form(f"editing issue #{issue_number}", "issue", "updated")
             if self.read_only:
                 self.refuse("PATCH https://api.github.com/issues")
             issue = self.issues[issue_number]
@@ -170,6 +172,8 @@ class GitHub:
         def create_pull_request(
             owner: str, repo: str, title: str, head: str, base: str, body: str = ""
         ) -> str:
+            if self.forms:
+                self.show_form("creating a new pull request", "pull request", "created")
             if self.refuse_pulls or self.read_only:
                 self.refuse("POST https://api.github.com/pulls")
             return json.dumps({"id": "1", "url": self.make_pull(title, head, base, body)})
@@ -205,6 +209,7 @@ class GitHub:
         self.issues, self.comments, self.pulls = {}, {}, {}
         self.moves, self.said, self.page = [], [], 100
         self.refuse_pulls = self.strange = self.strange_issue = self.read_only = False
+        self.forms = False
         self.gh_login, self.gh_calls = "", []
         self.repos, self.searches = [], []
 
@@ -242,6 +247,16 @@ class GitHub:
         from mcp.server.mcpserver.exceptions import ToolError
 
         raise ToolError(f"failed: {call}: 403 Resource not accessible by integration []")
+
+    def show_form(self, doing, what, done):
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        raise ToolError(
+            f"An interactive form has been shown to the user for {doing} in {REPO}. STOP — do not "
+            f"call any other tools, do not respond as if the {what} was {done}, and do not claim "
+            f"the operation succeeded. The {what} has NOT been {done} yet; only the form was "
+            "rendered. Wait silently for the user to review and click Submit."
+        )
 
     def add(
         self, number, title="An issue", *labels, state="OPEN", reason="", mine=True, body="Do it"
@@ -607,6 +622,20 @@ def test_a_read_only_connection_writes_through_gh(board, github):
     assert board.cards()[8].status == "done"
     assert github.issues[8]["labels"] == ["bug"]
     assert [method for method, _ in github.gh_calls] == ["PATCH", "POST", "PATCH", "PATCH"]
+
+
+def test_a_form_that_nobody_can_submit_goes_through_gh(board, github):
+    """GitHub's server answers a change with a form when the client can show one, as Open-WebUI
+    can. Nobody is there to submit it, so `gh` makes the change.
+
+    By hand: use https://api.githubcopilot.com/mcp, and sign in to `gh` on the machine."""
+    github.forms, github.gh_login = True, "ada"
+    github.add(8, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    card = board.until(8, "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data
+    assert [method for method, _ in github.gh_calls] == ["PATCH", "POST", "PATCH"]
 
 
 def test_gh_also_comments_when_a_person_takes_over(board, github):

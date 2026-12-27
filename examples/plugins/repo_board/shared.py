@@ -32,9 +32,13 @@ LOST_AFTER = 300  # a run with no sign of life for this many seconds died with i
 
 
 # How a tracker says that this connection may not write: GitHub's status, or no such tool, which is
-# how a read-only connection looks. Anything else, such as a timeout, may have done its work.
+# how a read-only connection looks. Or it shows a form and waits for somebody to submit it, because
+# Open-WebUI can show one: nobody is there, and GitHub's server says that it changed nothing.
+# Anything else, such as a timeout, may have done its work.
 REFUSED = re.compile(
-    r":\s*40[34]\b|not accessible|unknown tool|tool .*not found|read-only|scope", re.IGNORECASE
+    r":\s*40[34]\b|not accessible|unknown tool|tool .*not found|read-only|scope"
+    r"|interactive form .* has NOT been (updated|created) yet",
+    re.IGNORECASE | re.DOTALL,
 )
 
 

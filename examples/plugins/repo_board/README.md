@@ -38,7 +38,7 @@ Everything runs as you: your GitHub connection, your machine, and your git crede
 - Open-WebUI v0.14.3 or newer, and the permission to use automations.
 - A connection to GitHub's MCP server, with the ID `github`. The plugin reads with `get_me`, `list_issues`, `issue_read`, `list_pull_requests`, `pull_request_read` and `search_repositories`. It writes with `issue_write`, `add_issue_comment` and `create_pull_request`.
 - An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
-- For a connection that may only read: the [GitHub CLI](https://cli.github.com) on that machine ([how it is used](#a-connection-that-may-only-read)).
+- For a connection that may only read, and for GitHub's hosted server: the [GitHub CLI](https://cli.github.com) on that machine ([how it is used](#a-connection-that-may-only-read)).
 - With more than one worker, Redis.
 - Open-WebUI's **tool sandbox** off. The tool needs the server, so it does not load in the sandbox. With the sandbox on, a run that is under way finishes, but the boards do not sync and no issue starts.
 
@@ -46,6 +46,7 @@ Everything runs as you: your GitHub connection, your machine, and your git crede
 
 The plugin first makes each change through the MCP connection. If GitHub refuses the change, or the connection does not have the tool, the plugin makes the same change with `gh` on the board's machine.
 
+- GitHub's hosted server (`https://api.githubcopilot.com/mcp`) shows a form for a label change or a pull request, and waits for you to submit it. The schedule has nobody to do that, so with this server the plugin always needs `gh`.
 - `gh` must be signed in as the same GitHub user as the connection. The plugin does not write as another user.
 - After any other error, such as a timeout, the plugin does not use `gh`, because the first try could have worked.
 - If `gh` cannot be used either, no agent starts. Ask the tool for the status of your boards to see the reason.
