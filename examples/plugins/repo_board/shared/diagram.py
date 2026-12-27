@@ -10,7 +10,17 @@ from typing import Any
 from pydantic import ValidationError
 
 from shared.agent import MAP_TEXT, latest
-from shared.boards import DATA_KEY, Board, BoardError, Part, change_board, load_boards
+from shared.boards import (
+    DATA_KEY,
+    Board,
+    BoardError,
+    Part,
+    Ticket,
+    by_age,
+    change_board,
+    load_boards,
+    ref,
+)
 from shared.cards import board_tasks, note
 from shared.layout import LAYOUT, TICKET, arrange, beside, overlap, part_size, sides, under
 from shared.machine import Machine
@@ -226,7 +236,7 @@ async def change_map(user, board: Board, change: dict, more: list[str]) -> dict:
     return answer
 
 
-async def map_work(user, board: Board, issue: int, task: Any) -> None:
+async def map_work(user, board: Board, issue: Ticket, task: Any) -> None:
     """What the agent of a ticket says that it changed in the architecture. A mistake in it stops
     nothing: the card keeps why, and the status tells it."""
     found = await latest(task.data[DATA_KEY].get("chat"), MAP_TEXT)
@@ -240,7 +250,7 @@ async def map_work(user, board: Board, issue: int, task: Any) -> None:
         await change_map(user, board, json.loads(found["map"]), files)
     except Exception as e:
         problem = str(e) or type(e).__name__
-        log.warning("Repo Board: the diagram has no changes of #%s", issue, exc_info=True)
+        log.warning("Repo Board: the diagram has no changes of %s", ref(issue), exc_info=True)
     await note(user, task.id, mapped=found["map"], map_problem=problem)
 
 
@@ -254,12 +264,12 @@ def touched(board: Board, task: Any) -> list[Part]:
     return [part for part in board.parts if part.id in ids]
 
 
-def diagram_changes(board: Board, tasks: dict[int, Any], nodes: dict, edges: dict) -> list[dict]:
+def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: dict) -> list[dict]:
     """What to change on the canvas, so that it shows the tickets in work and no others. Only the
     plugin's own elements change."""
     shown = {
         number: task
-        for number, task in sorted(tasks.items())
+        for number, task in sorted(tasks.items(), key=lambda item: by_age(item[0]))
         if task.status in MARKS
         and (task.status == "in-progress" or task.data[DATA_KEY].get("chat"))
     }
@@ -278,13 +288,14 @@ def diagram_changes(board: Board, tasks: dict[int, Any], nodes: dict, edges: dic
         if part.node not in nodes:
             continue  # somebody removed it from the canvas
         here = [
-            (list(MARKS).index(shown[number].status), number)
+            (list(MARKS).index(shown[number].status), by_age(number), number)
             for number in shown
             if part in parts[number]
         ]
-        marks = [MARKS[shown[number].status] for _, number in sorted(here)]
+        marks = [MARKS[shown[number].status] for _, _, number in sorted(here)]
         lines = [
-            f"{m[0]} #{number} {m[2]}" for m, (_, number) in zip(marks, sorted(here), strict=True)
+            f"{m[0]} {ref(number)} {m[2]}"
+            for m, (_, _, number) in zip(marks, sorted(here), strict=True)
         ]
         wanted = {"text": "\n".join([part.name, *lines]), "color": marks[0][1] if marks else None}
         node = nodes[part.node]
@@ -378,7 +389,7 @@ async def redraw(user, folder_id: str) -> None:
         log.warning("Repo Board: the diagram was not updated", exc_info=True)
 
 
-async def note_files(user, board: Board, issue: int, task_id: str) -> None:
+async def note_files(user, board: Board, issue: Ticket, task_id: str) -> None:
     """Keep the files that the worktree changed with the card, and show them on the diagram."""
     try:
         files = await Machine(user, board).changed_files(issue)

@@ -9,7 +9,7 @@ from base64 import b64decode
 from typing import Any
 from urllib.parse import urlencode
 
-from shared.boards import Board, BoardError
+from shared.boards import Board, BoardError, Ticket
 from shared.owner import owner_request
 
 # What `gh api` prints: a marked line for each item of the answer. `gh` can print hints too, and a
@@ -107,7 +107,7 @@ class Machine(Shell):
         if not re.search(rf"[/:]{re.escape(self.board.repo)}$", path, re.IGNORECASE):
             raise BoardError(f"{self.board.directory} is not a checkout of {self.board.repo}.")
 
-    async def add_worktree(self, issue: int) -> str:
+    async def add_worktree(self, issue: Ticket) -> str:
         path, base = self.board.worktree(issue), self.board.base
         await self.git("fetch", "origin", base)
         await self.git("worktree", "add", "-b", self.board.branch(issue), path, f"origin/{base}")
@@ -124,7 +124,7 @@ class Machine(Shell):
         listed = ("ls-files", "--cached", "--others", "--exclude-standard")
         return (await self.git("-c", "core.quotePath=false", *listed)).splitlines()
 
-    async def changed_files(self, issue: int) -> list[str]:
+    async def changed_files(self, issue: Ticket) -> list[str]:
         """What the issue's worktree changed since it left the base branch, committed or not."""
         path = self.board.worktree(issue)
         base = await self.git("merge-base", f"origin/{self.board.base}", "HEAD", cwd=path)
@@ -133,7 +133,7 @@ class Machine(Shell):
         new = await self.git(*quiet, "ls-files", "--others", "--exclude-standard", cwd=path)
         return sorted({*changed.splitlines(), *new.splitlines()})
 
-    async def finished_work(self, issue: int) -> str:
+    async def finished_work(self, issue: Ticket) -> str:
         """The commit to push. Refuses work that is not committed, or no work at all."""
         path = self.board.worktree(issue)
         if await self.git("status", "--porcelain", cwd=path):
@@ -146,18 +146,18 @@ class Machine(Shell):
             raise BoardError("The agent made no commits.")
         return await self.git("rev-parse", "HEAD", cwd=path)
 
-    async def push(self, issue: int) -> None:
+    async def push(self, issue: Ticket) -> None:
         branch = self.board.branch(issue)
         await self.git(
             "push", "origin", f"HEAD:refs/heads/{branch}", cwd=self.board.worktree(issue)
         )
 
-    async def has_worktree(self, issue: int) -> bool:
+    async def has_worktree(self, issue: Ticket) -> bool:
         path = self.board.worktree(issue)
         listed = await self.git("worktree", "list", "--porcelain")
         return f"worktree {path}" in listed.splitlines()
 
-    async def remove_worktree(self, issue: int, merged_sha: str) -> None:
+    async def remove_worktree(self, issue: Ticket, merged_sha: str) -> None:
         """After the merge. Git refuses a worktree with changes, and the branch goes only when all
         of it was in the pull request."""
         await self.git("worktree", "remove", self.board.worktree(issue))

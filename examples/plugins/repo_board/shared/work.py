@@ -16,16 +16,20 @@ from shared.boards import (
     Board,
     BoardError,
     Issue,
+    Ticket,
     WorkSettings,
+    by_age,
     in_background,
     load_boards,
     now,
+    ref,
 )
 from shared.cards import board_tasks, note, show_issue
 from shared.diagram import architecture, map_work, note_files, redraw
-from shared.github import Tracker
+from shared.github import Pulls
 from shared.machine import Machine
 from shared.sync import sync_board, sync_comments
+from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +39,7 @@ HEARTBEAT = 30  # seconds between signs of life from a run
 
 
 async def wait_for_reply(
-    user, board: Board, issue: int, task_id: str, chat_id: str, reply_id: str, minutes: int
+    user, board: Board, issue: Ticket, task_id: str, chat_id: str, reply_id: str, minutes: int
 ) -> None:
     """Returns when the agent finished its turn."""
     from open_webui.models.chats import Chats
@@ -68,7 +72,7 @@ async def wait_for_reply(
 async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> None:
     """Stop, and leave the issue to a person. The issue may be public, so it gets no details."""
     await note(user, task.id, error=why)
-    tracker = Tracker(user, board)
+    tracker = tracker_of(user, board)
     moved = await tracker.move(issue, "ready-for-human")
     await note(
         user, task.id, alive=None
@@ -86,8 +90,8 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     kept = task.data[DATA_KEY]
     if not kept.get("pull"):
         return ""
-    tracker = Tracker(user, board)
-    pull = await tracker.pull(kept["pull"])
+    tracker = tracker_of(user, board)
+    pull = await Pulls(user, board).read(kept["pull"])
     head = pull.get("head") or {}
     if head.get("ref") != board.branch(kept["issue"]) or (pull.get("state") or "") == "open":
         return ""
@@ -107,7 +111,7 @@ async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
     kept = task.data[DATA_KEY]
     if not kept.get("pull") or kept.get("tidied") == kept["pull"]:
         return ""
-    pull = pull or await Tracker(user, board).pull(kept["pull"])
+    pull = pull or await Pulls(user, board).read(kept["pull"])
     if (pull.get("state") or "") == "open":
         return ""
     head = pull.get("head") or {}
@@ -131,7 +135,7 @@ async def recover(user, board: Board, task: Any) -> str:
     """A run without a sign of life died with its process. A person takes over."""
     if not task.data[DATA_KEY].get("alive") or is_alive(task):
         return ""
-    issue = await Tracker(user, board).issue(task.data[DATA_KEY]["issue"])
+    issue = await tracker_of(user, board).issue(task.data[DATA_KEY]["issue"])
     await hand_over(user, board, issue, task, "Open-WebUI stopped while the agent worked.")
     return "ready-for-human"
 
@@ -145,7 +149,7 @@ async def each(board: Board, column: str, step, user) -> dict:
             try:
                 to = await step(task)
             except Exception as e:
-                failed.append(f"#{number}: {str(e) or type(e).__name__}")
+                failed.append(f"{ref(number)}: {str(e) or type(e).__name__}")
                 continue
             if to:
                 moved[number] = to
@@ -156,16 +160,16 @@ async def each(board: Board, column: str, step, user) -> dict:
 
 async def submit(user, board: Board, issue: Issue, task: Any) -> int:
     """The work in the issue's worktree becomes a pull request. Refuses work that is not committed."""
-    tracker, machine = Tracker(user, board), Machine(user, board)
+    tracker, machine = tracker_of(user, board), Machine(user, board)
     await machine.finished_work(issue.number)
     await machine.push(issue.number)
     await map_work(user, board, issue.number, task)
     try:
         title, text = await pull_text(task.data[DATA_KEY].get("chat"))
-        pull = await tracker.open_pull(issue, board.branch(issue.number), title, text)
+        pull = await Pulls(user, board).open(issue, board.branch(issue.number), title, text)
     except Exception as e:
         raise BoardError(
-            f"The commits are pushed to {board.branch(issue.number)}, but the tracker did not "
+            f"The commits are pushed to {board.branch(issue.number)}, but GitHub did not "
             f"open a pull request: {e}"
         ) from e
     task = await note(user, task.id, pull=pull, alive=None, error=None)
@@ -176,7 +180,7 @@ async def submit(user, board: Board, issue: Issue, task: Any) -> int:
 async def work(user, board: Board, issue: Issue, task: Any, minutes: int, started) -> None:
     """One issue, from its worktree to its pull request. `started` is a future: it gets the chat's
     id, or why there is none."""
-    tracker, machine = Tracker(user, board), Machine(user, board)
+    tracker, machine = tracker_of(user, board), Machine(user, board)
     chat_id = ""
     try:
         # What the user wrote on the card belongs to the task, too.
@@ -213,33 +217,32 @@ def is_alive(task: Any) -> bool:
     return now() - (task.data[DATA_KEY].get("alive") or 0) <= LOST_AFTER
 
 
-async def pick(user, board: Board, shown: dict, number: int | None) -> tuple[Issue | None, str]:
+async def pick(user, board: Board, shown: dict, number: Ticket | None) -> tuple[Issue | None, str]:
     """The issue to start, or why none can."""
     for issue, task in shown.values():
         if issue.column == "in-progress" and is_alive(task):
             return (
                 None,
-                f"An agent works on #{issue.number} already, and a board does one at a time.",
+                f"An agent works on {ref(issue.number)} already, and a board does one at a time.",
             )
     if number is not None and number not in shown:
-        return None, f"#{number} is not an open issue of {board.repo}."
-    issues = [shown[n][0] for n in ([number] if number is not None else sorted(shown))]
+        return None, f"{ref(number)} is not an open issue of {board.repo}."
+    issues = [shown[n][0] for n in ([number] if number is not None else sorted(shown, key=by_age))]
     ready = [issue for issue in issues if issue.column == "ready-for-agent"]
     if not ready:
         if number is not None:
-            return None, f"#{number} is in {issues[0].column}, not in ready-for-agent."
+            return None, f"{ref(number)} is in {issues[0].column}, not in ready-for-agent."
         return None, "No issue has the label ready-for-agent."
-    tracker = Tracker(user, board)
+    tracker = tracker_of(user, board)
     if board.only_mine:
-        me = (await tracker.me()).lower()
-        ready = [i for i in ready if me in (name.lower() for name in i.assignees)]
+        ready = await tracker.mine(ready)
         if not ready:
-            what = f"#{number} is not" if number is not None else "No ready issue is"
-            return None, f"{what} assigned to {me}, and the board works only their issues."
+            what = f"{ref(number)} is not" if number is not None else "No ready issue is"
+            return None, f"{what} assigned to you, and the board works only their issues."
     return ready[0], ""
 
 
-async def start(user, board: Board, number: int | None) -> dict:
+async def start(user, board: Board, number: Ticket | None) -> dict:
     """Start one issue, and answer when its chat is there. The run goes on without the caller."""
     settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
     if not settings.WORK_ISSUES:
@@ -257,7 +260,7 @@ async def start(user, board: Board, number: int | None) -> dict:
             await note(
                 user, task.id, alive=now(), error=None, pull=None, chat=None, stop=None, files=None
             )
-            issue = await Tracker(user, board).move(issue, "in-progress")
+            issue = await tracker_of(user, board).move(issue, "in-progress")
         except Exception as e:  # nothing started: say why on the card
             await note(user, task.id, alive=None, error=str(e) or type(e).__name__)
             raise

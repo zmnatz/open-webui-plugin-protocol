@@ -2,7 +2,7 @@
 
 **A prototype.** Shows a GitHub repository's issues as a board in Open-WebUI. The columns are the issue labels. A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
 
-The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. Your move changes the label. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
+The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. A repository can also have [a tracker of its own](#another-tracker). Your move changes the label. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
 
 To add to a ticket, write a comment on its card, then drag the card to **Ready for agent**. The comment goes to the issue, and the agent reads it before it starts. See [Comments](#comments).
 
@@ -25,7 +25,7 @@ For each `ready-for-agent` issue, the plugin does these steps:
 
 When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the card's data, and the tool tells it to you. The plugin never merges.
 
-Everything runs as you: your GitHub connection, your machine, and your git credentials.
+Everything runs as you, on your machine, with the sign-in that `git` and `gh` have there. Open-WebUI's own Git features use the same one.
 
 **Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run stops at the first question.
 
@@ -40,28 +40,28 @@ Everything runs as you: your GitHub connection, your machine, and your git crede
 - An admin. The tool, the prompts `/repo-board` and `/repo-board-map`, and the skill `repo-board` are for admins only while this is a prototype. The plugin installs them all.
 - Optional: the skills `tdd`, `code-review` and `pr`. The agent uses them if you have them. The plugin does not install these.
 - Open-WebUI v0.14.3 or newer, and the permission to use automations.
-- A connection to GitHub's MCP server, with the ID `github`. The plugin reads with `get_me`, `list_issues`, `issue_read`, `list_pull_requests`, `pull_request_read` and `search_repositories`. It writes with `issue_write`, `add_issue_comment` and `create_pull_request`.
 - An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
-- For a connection that may only read, and for GitHub's hosted server: the [GitHub CLI](https://cli.github.com) on that machine ([how it is used](#a-connection-that-may-only-read)).
+- The [GitHub CLI](https://cli.github.com) on that machine, signed in (`gh auth login`) as a user who can change the repository's issues and open pull requests.
 - With more than one worker, Redis.
 - Open-WebUI's **tool sandbox** off. The tool needs the server, so it does not load in the sandbox. With the sandbox on, a run that is under way finishes, but the boards do not sync and no issue starts.
 
-## A connection that may only read
+## Another tracker
 
-The plugin first makes each change through the MCP connection. If GitHub refuses the change, or the connection does not have the tool, the plugin makes the same change with `gh` on the board's machine.
+Some repositories have their issues in another place, such as Jira. The setup reads the repository's own instructions (`AGENTS.md`, `CLAUDE.md`, and the pages that they link to). If they say nothing, the issues are on GitHub.
 
-- GitHub's hosted server (`https://api.githubcopilot.com/mcp`) shows a form for a label change or a pull request, and waits for you to submit it. The schedule has nobody to do that, so with this server the plugin always needs `gh`.
-- `gh` must be signed in as the same GitHub user as the connection. The plugin does not write as another user.
-- After any other error, such as a timeout, the plugin does not use `gh`, because the first try could have worked.
-- If `gh` cannot be used either, no agent starts. Ask the tool for the status of your boards to see the reason.
+If they name another tracker, your agent writes a small command for it on your machine, with what the instructions use: a command-line tool, a web API, or an MCP server that you connected to Open-WebUI. The board runs that command in place of `gh` to read, move and comment on issues. The agent first shows you how the tracker's states match the columns. [The skill](skills/repo-board/references/own-tracker.md) says what the command must do.
 
-**Caution:** `gh` often has more rights than the connection, such as the right to merge. The plugin does not use them, but the agent runs on the same machine and can.
+- Keys such as `OWL-12` work everywhere that a number does.
+- The repository and its pull requests must be on GitHub. The pull request names the issue. After the merge, the board moves the issue to **Done**.
+- The board cannot use a tracker that only your coding agent can reach.
+
+**Caution:** the schedule runs the command every few minutes, with your access. Read it before you say yes.
 
 ## Make a board
 
 1. Start a chat with your coding agent, on the machine that has the checkout. Turn on the **Repo Board** tool.
 2. Type `/repo-board`, and give the name of the repository, or leave it empty to choose one.
-3. The agent finds the repository, its checkout and its base branch, reads the code for the [architecture diagram](#the-architecture-diagram), and shows you what it found. Say yes to make the board. The folder then has the cards and the canvas.
+3. The agent finds the repository, its checkout and its base branch, reads where its issues are, reads the code for the [architecture diagram](#the-architecture-diagram), and shows you what it found. Say yes to make the board. The folder then has the cards and the canvas.
 4. Open the folder's **Tasks**, and select **Board**. The browser remembers it.
 
 ### Use a folder that you have
@@ -130,7 +130,7 @@ When no issue can start, the reason is on the cards that wait. Ask for the statu
 ## Test
 
 - `owpp check repo_board --strict` bundles it as `owpp deploy` does and checks it.
-- `owpp test repo_board` runs `tests/` against the real Open-WebUI in process, a real Open Terminal and real git repositories. GitHub's MCP server, `gh` and the coding agent are stand-ins.
+- `owpp test repo_board` runs `tests/` against the real Open-WebUI in process, a real Open Terminal and real git repositories. `gh`, the other tracker and the coding agent are stand-ins.
 
 ## Deploy
 

@@ -9,14 +9,14 @@ from uuid import NAMESPACE_URL, uuid5
 
 from owpp.lib import plugin_app
 
-from shared.boards import DATA_KEY, Board, Issue, change_board, claimed
+from shared.boards import DATA_KEY, Board, Issue, Ticket, by_age, change_board, claimed
 from shared.cards import board_tasks, note, show_issue
-from shared.github import Tracker
+from shared.tracker import tracker_of
 
 
-async def sync_board(user, board: Board) -> dict[int, tuple[Issue, Any]]:
+async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
     """Bring every card up to date. Returns the open issues with their cards."""
-    tracker = Tracker(user, board)
+    tracker = tracker_of(user, board)
     tasks = await board_tasks(board.folder_id)
     shown = {}
     for issue in await tracker.open_issues():
@@ -30,12 +30,12 @@ async def sync_board(user, board: Board) -> dict[int, tuple[Issue, Any]]:
     return shown
 
 
-async def sync_comments(user, board: Board, number: int, task: Any, updated: str = "") -> dict:
-    """New comments go both ways between an issue and its card. To GitHub go only the owner's own
+async def sync_comments(user, board: Board, number: Ticket, task: Any, updated: str = "") -> dict:
+    """New comments go both ways between an issue and its card. To the issue go only the owner's own
     comments: it would show anybody else's as the owner's, and agents trust those. With `updated`,
     the issue is read only when it changed since the last time.
 
-    A comment's `meta` has the id that it has on GitHub, or None while it is on its way."""
+    A comment's `meta` has the id that it has on the issue, or None while it is on its way."""
     from open_webui.internal.db import get_async_db_context
     from open_webui.models.comments import Comment
     from open_webui.models.config import Config
@@ -60,7 +60,7 @@ async def sync_comments(user, board: Board, number: int, task: Any, updated: str
     state = plugin_app().state
     if not hasattr(state, "repo_board_seen"):
         state.repo_board_seen = {}  # by card: when its issue last changed. Lost with the process.
-    result = {"from_github": 0, "to_github": 0}
+    result = {"from_issue": 0, "to_issue": 0}
     async with claimed(f"comments:{task.id}"):
         task = await Tasks.get_task_by_id(task.id) or task
         async with get_async_db_context() as db:
@@ -78,16 +78,16 @@ async def sync_comments(user, board: Board, number: int, task: Any, updated: str
         ]
         if updated and state.repo_board_seen.get(task.id) == updated and not waiting:
             return result
-        tracker = Tracker(user, board)
-        theirs, me = await tracker.comments(number), (await tracker.me()).lower()
+        tracker = tracker_of(user, board)
+        theirs = await tracker.comments(number)
 
         # The ids of comments sent from here are with the card as well: a deleted comment has no
-        # meta, and must not come back from GitHub.
+        # meta, and must not come back.
         sent = set((task.data[DATA_KEY] or {}).get("sent") or [])
         known = {(c.meta or {}).get(DATA_KEY, {}).get("id"): c for c in mine} | dict.fromkeys(sent)
         ids = {c.id for c in mine}
 
-        async def arrived(comment: Any, id: int) -> None:
+        async def arrived(comment: Any, id: Ticket) -> None:
             await change(comment.id, meta={**(comment.meta or {}), DATA_KEY: {"id": id}})
             known[id] = comment
             sent.add(id)
@@ -95,53 +95,52 @@ async def sync_comments(user, board: Board, number: int, task: Any, updated: str
         # On its way when something went wrong: maybe it did arrive.
         for comment in [c for c in waiting if DATA_KEY in (c.meta or {})]:
             for other in theirs:
-                same = (other.get("body") or "").split() == comment.content.split()
-                if same and other["id"] not in known and author(other).lower() == me:
-                    await arrived(comment, other["id"])
+                same = other.body.split() == comment.content.split()
+                if same and other.id not in known and other.mine:
+                    await arrived(comment, other.id)
                     waiting.remove(comment)
                     break
 
         for place, other in enumerate(theirs):  # which keeps the order within a second
-            body, login = (other.get("body") or "").strip(), author(other)
-            by_me = login.lower() == me
-            text = body if by_me else f"[{login}](https://github.com/{login}) on GitHub:\n\n{body}"
-            old = known.get(other["id"])
-            if other["id"] in known:
-                # An edit on GitHub. What was written here stays as it is here.
-                if old is not None and other["id"] not in sent and old.content != text and body:
+            body = other.body.strip()
+            text = body if other.mine else f"{other.author}:\n\n{body}"
+            old = known.get(other.id)
+            if other.id in known:
+                # An edit on the issue. What was written here stays as it is here.
+                if old is not None and other.id not in sent and old.content != text and body:
                     await change(old.id, content=text, updated_at=time.time_ns())
-                    result["from_github"] += 1
+                    result["from_issue"] += 1
                 continue
-            id = str(uuid5(NAMESPACE_URL, f"{board.repo}#{task.id}/{other['id']}"))
+            id = str(uuid5(NAMESPACE_URL, f"{board.repo}#{task.id}/{other.id}"))
             if id in ids or not body:  # the user deleted it here
                 continue
             async with get_async_db_context() as db:
                 db.add(
                     Comment(
                         id=id,
-                        # GitHub's people are nobody here: such a comment has no author.
-                        user_id=user.id if by_me else None,
+                        # The people of the tracker are nobody here: such a comment has no author.
+                        user_id=user.id if other.mine else None,
                         resource_type="task",
                         resource_id=task.id,
                         content=text,
-                        meta={DATA_KEY: {"id": other["id"]}},
-                        created_at=(at := nanoseconds(other.get("created_at")) + place),
+                        meta={DATA_KEY: {"id": other.id}},
+                        created_at=(at := nanoseconds(other.created) + place),
                         updated_at=at,
                     )
                 )
                 await db.commit()
-            result["from_github"] += 1
+            result["from_issue"] += 1
 
         try:
             for comment in waiting:
                 await change(comment.id, meta={**(comment.meta or {}), DATA_KEY: {"id": None}})
                 id = await tracker.say(number, comment.content)
-                result["to_github"] += 1
+                result["to_issue"] += 1
                 if id:
                     await arrived(comment, id)
         finally:
             if sent != set((task.data[DATA_KEY] or {}).get("sent") or []):
-                await note(user, task.id, sent=sorted(sent))
+                await note(user, task.id, sent=sorted(sent, key=by_age))
             if any(result.values()):
                 await changed("task", task.id)
         if updated:
@@ -149,12 +148,8 @@ async def sync_comments(user, board: Board, number: int, task: Any, updated: str
     return result
 
 
-def author(comment: dict) -> str:
-    return (comment.get("user") or {}).get("login") or "ghost"
-
-
-def nanoseconds(when: str | None) -> int:
+def nanoseconds(when: str) -> int:
     try:
-        return int(datetime.fromisoformat(when or "").timestamp()) * 10**9
+        return int(datetime.fromisoformat(when).timestamp()) * 10**9
     except ValueError:
         return time.time_ns()

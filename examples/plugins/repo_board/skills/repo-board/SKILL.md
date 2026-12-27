@@ -14,9 +14,10 @@ You need the **Repo Board** tool. If you do not have it, tell the user to turn i
 The prompt `/repo-board` has all steps. If the user did not use it, do the same:
 
 1. Find the repository with `find_repos`, its checkout on this chat's machine, and the branch that pull requests go into.
-2. Map the repository (below). A board always has its diagram.
-3. Show the user what you found, the issues that would start at once, and the parts. Wait for a yes.
-4. Call `create_repo_board`. It makes the folder, the cards and the canvas. Give `folder` to turn a folder that the user has into the board.
+2. Read in the repository's instructions where its issues are. If they are not on GitHub, write the command that reaches them: [references/own-tracker.md](references/own-tracker.md).
+3. Map the repository (below). A board always has its diagram.
+4. Show the user what you found, the issues that would start at once, and the parts. Wait for a yes.
+5. Call `create_repo_board`. It makes the folder, the cards and the canvas. Give `folder` to turn a folder that the user has into the board.
 
 ## Map a repository
 
@@ -44,7 +45,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | a merged pull request to finish its issue | `follow_pull_requests` |
 | the diagram to show a change of the code | `update_architecture` |
 
-- The label on GitHub is the source of truth. Move a card with `move_issue`, not with the task tools.
+- The issue is the source of truth: its label on GitHub, or its state in the repository's own tracker. Move a card with `move_issue`, not with the task tools.
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.
 - `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that.

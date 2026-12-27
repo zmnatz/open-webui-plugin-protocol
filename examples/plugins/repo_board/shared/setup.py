@@ -6,10 +6,10 @@ import time
 from typing import Any
 
 from shared.boards import COLUMNS, Board, BoardError, load_boards, save_boards
-from shared.github import Tracker
 from shared.machine import Machine
 from shared.owner import owner_of, owner_request
 from shared.sync import sync_board
+from shared.tracker import tracker_of
 
 
 async def own_folder(user, wanted: str) -> Any:
@@ -80,7 +80,7 @@ async def create_board(user, board: Board, folder_name: str = "", check=None) ->
         raise BoardError(f"The folder {folder.name} is the board of {taken} already.")
     await Machine(user, board).check()
     # Read first, so that a repository it cannot read leaves no folder behind, or a changed one.
-    await Tracker(user, board).open_issues()
+    await tracker_of(user, board).open_issues()
     if check:
         await check()
     if folder:

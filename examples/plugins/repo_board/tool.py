@@ -11,7 +11,7 @@ from urllib.parse import unquote
 
 from pydantic import ValidationError
 
-from shared.boards import DATA_KEY, Board, BoardError, load_boards
+from shared.boards import DATA_KEY, Board, BoardError, Ticket, load_boards, ref, ticket
 from shared.cards import board_tasks, note, show_issue
 from shared.diagram import (
     MARKS,
@@ -23,11 +23,12 @@ from shared.diagram import (
     show_map,
     tell_chats,
 )
-from shared.github import Tracker, search_repos
+from shared.github import search_repos
 from shared.machine import Machine
 from shared.owner import owner_of
 from shared.setup import create_board
 from shared.sync import sync_board, sync_comments
+from shared.tracker import tracker_of
 from shared.work import each, follow_pull, is_alive, recover, start, submit, tidy
 
 log = logging.getLogger(__name__)
@@ -51,15 +52,15 @@ async def as_owner(__user__: dict | None, repo: str, step) -> str:
         return json.dumps({"error": str(e) or type(e).__name__}, ensure_ascii=False)
 
 
-def columns(tasks: dict[int, Any]) -> dict[str, int]:
+def columns(tasks: dict[Ticket, Any]) -> dict[str, int]:
     """How many cards each column has."""
     return dict(Counter(task.status for task in tasks.values()))
 
 
-async def card_of(board: Board, number: int) -> Any:
+async def card_of(board: Board, number: Ticket) -> Any:
     task = (await board_tasks(board.folder_id)).get(number)
     if task is None:
-        raise BoardError(f"#{number} has no card on the board of {board.repo}. Sync it first.")
+        raise BoardError(f"{ref(number)} has no card on the board of {board.repo}. Sync it first.")
     return task
 
 
@@ -112,6 +113,7 @@ class Tools:
         agent_model: str = "",
         only_assigned_to_me: bool = True,
         folder: str = "",
+        tracker: str = "",
         __user__: dict | None = None,
         __model__: dict | None = None,
     ) -> str:
@@ -129,6 +131,7 @@ class Tools:
         :param agent_model: The coding agent's model id, such as agent:<machine>:claude-code:<model>. Leave out in a chat with a coding agent, to use that one.
         :param only_assigned_to_me: Only work issues that are assigned to the user.
         :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its cards move to the closest one.
+        :param tracker: Only when the repository's own instructions say that its issues are not on GitHub: the absolute path of the command that reaches them, which you wrote as the skill repo-board says. Leave out for GitHub's issues.
         """
         from open_webui.models.users import Users
 
@@ -144,6 +147,7 @@ class Tools:
                 repo=repo,
                 directory=directory,
                 base=base,
+                tracker=tracker,
                 machine_id=machine,
                 model=model,
                 only_mine=only_assigned_to_me,
@@ -247,7 +251,7 @@ class Tools:
 
         async def step(user, board):
             shown = await sync_board(user, board)
-            comments, failed = {"from_github": 0, "to_github": 0}, []
+            comments, failed = {"from_issue": 0, "to_issue": 0}, []
             for number, (issue, task) in shown.items():
                 try:
                     for way, count in (
@@ -256,7 +260,7 @@ class Tools:
                         comments[way] += count
                 except Exception as e:  # the other issues' comments still count
                     log.warning("Repo Board: comments of %s#%s: %s", board.repo, number, e)
-                    failed.append(f"#{number}: {str(e) or type(e).__name__}")
+                    failed.append(f"{ref(number)}: {str(e) or type(e).__name__}")
             await redraw(user, board.folder_id)
             await tell_chats(user, board)
             answer = {"columns": columns(await board_tasks(board.folder_id)), "comments": comments}
@@ -265,98 +269,104 @@ class Tools:
         return await as_owner(__user__, repo, step)
 
     async def move_issue(
-        self, issue: int, column: str, repo: str = "", __user__: dict | None = None
+        self, issue: str, column: str, repo: str = "", __user__: dict | None = None
     ) -> str:
         """
         Move an issue to another column of its board, by changing its label on GitHub. Moving the
         card by hand does the same. An agent works an issue in ready-for-agent soon after. done
         closes the issue as completed, and a column of open issues opens a closed one again.
 
-        :param issue: The issue's number on GitHub.
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
         :param column: needs-triage, needs-info, ready-for-agent, ready-for-human, in-progress, in-review, done or wontfix.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
         async def step(user, board):
-            task = await card_of(board, issue)
+            number = ticket(issue)
+            task = await card_of(board, number)
             if is_alive(task):
-                raise BoardError(f"An agent works on #{issue}: stop it first with stop_issue.")
-            tracker = Tracker(user, board)
-            moved = await tracker.move(await tracker.issue(issue), column, reopen=True)
+                raise BoardError(f"An agent works on {ref(number)}: stop it first with stop_issue.")
+            tracker = tracker_of(user, board)
+            moved = await tracker.move(await tracker.issue(number), column, reopen=True)
             await note(user, task.id, error=None)
             await show_issue(user, board, moved, task)
             await redraw(user, board.folder_id)
-            return {"issue": issue, "column": moved.column}
+            return {"issue": number, "column": moved.column}
 
         return await as_owner(__user__, repo, step)
 
     async def sync_issue_comments(
-        self, issue: int, repo: str = "", __user__: dict | None = None
+        self, issue: str, repo: str = "", __user__: dict | None = None
     ) -> str:
         """
         Bring the comments of one issue and of its card together now: new comments from GitHub to
         the card, and the user's own new comments on the card to GitHub, where everybody who can
         see the issue can read them. The sync does this too.
 
-        :param issue: The issue's number on GitHub.
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
         async def step(user, board):
-            return await sync_comments(user, board, issue, await card_of(board, issue))
+            number = ticket(issue)
+            return await sync_comments(user, board, number, await card_of(board, number))
 
         return await as_owner(__user__, repo, step)
 
     async def start_issue(
-        self, issue: int | None = None, repo: str = "", __user__: dict | None = None
+        self, issue: str = "", repo: str = "", __user__: dict | None = None
     ) -> str:
         """
         Start a coding agent on an issue of a board now, instead of at the next scheduled sync. The
         issue must be ready-for-agent. The agent works in a chat of its own and goes on after this
         returns. The answer has the link to that chat, or says why nothing started.
 
-        :param issue: The issue's number on GitHub. Leave out for the next one that is ready.
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for the next one that is ready.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
-        return await as_owner(__user__, repo, lambda user, board: start(user, board, issue))
+        return await as_owner(
+            __user__, repo, lambda user, board: start(user, board, ticket(issue) if issue else None)
+        )
 
-    async def stop_issue(self, issue: int, repo: str = "", __user__: dict | None = None) -> str:
+    async def stop_issue(self, issue: str, repo: str = "", __user__: dict | None = None) -> str:
         """
         Stop the agent that works an issue of a board. The issue goes to ready-for-human, and its
         worktree and chat stay.
 
-        :param issue: The issue's number on GitHub.
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
         async def step(user, board):
-            task = await card_of(board, issue)
+            number = ticket(issue)
+            task = await card_of(board, number)
             if task.status != "in-progress" or not is_alive(task):
-                raise BoardError(f"No agent works on #{issue}.")
+                raise BoardError(f"No agent works on {ref(number)}.")
             await note(user, task.id, stop=True)  # its run sees this, on whichever worker it is
-            return {"stopping": issue}
+            return {"stopping": number}
 
         return await as_owner(__user__, repo, step)
 
-    async def submit_issue(self, issue: int, repo: str = "", __user__: dict | None = None) -> str:
+    async def submit_issue(self, issue: str, repo: str = "", __user__: dict | None = None) -> str:
         """
         Push the commits in an issue's worktree, open the pull request, and move the issue to
         in-review. An agent's run does this by itself. Use it when the user finished the work, for
         example in the chat of a run that stopped. Everything must be committed.
 
-        :param issue: The issue's number on GitHub.
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
         async def step(user, board):
-            task = await card_of(board, issue)
+            number = ticket(issue)
+            task = await card_of(board, number)
             if is_alive(task):
-                raise BoardError(f"An agent still works on #{issue}.")
-            found = await Tracker(user, board).issue(issue)
+                raise BoardError(f"An agent still works on {ref(number)}.")
+            found = await tracker_of(user, board).issue(number)
             if found.column not in ("in-progress", "ready-for-human", "in-review"):
-                raise BoardError(f"#{issue} is in {found.column}: there is no work to submit.")
+                raise BoardError(f"{ref(number)} is in {found.column}: there is no work to submit.")
             pull = await submit(user, board, found, task)
-            await note_files(user, board, issue, task.id)
+            await note_files(user, board, number, task.id)
             return {"pull_request": f"https://github.com/{board.repo}/pull/{pull}"}
 
         return await as_owner(__user__, repo, step)

@@ -31,6 +31,11 @@ ON_ITS_WAY = 60  # seconds that a card moved by hand stays before the sync puts 
 LOST_AFTER = 300  # a run with no sign of life for this many seconds died with its process
 
 
+# An issue's number, or its key in a tracker that has keys, such as OWL-12.
+Ticket = int | str
+KEY = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"  # it is part of the branch and of the worktree's path
+
+
 class BoardError(Exception):
     """Something the user can act on: its text is shown to them."""
 
@@ -81,6 +86,8 @@ class Board(BaseModel):
 
     folder_id: str = ""
     repo: str  # owner/name
+    # The command that reaches the repository's own tracker, on the machine. Empty: GitHub's issues.
+    tracker: str = ""
     machine_id: str
     model: str  # an agent model, "agent:<machine>:<provider>:<model>"
     directory: str  # the repository's checkout on the machine
@@ -107,6 +114,13 @@ class Board(BaseModel):
             raise ValueError("not a branch name")
         return value
 
+    @field_validator("tracker")
+    @classmethod
+    def _tracker(cls, value: str) -> str:
+        if value and not value.startswith("/"):
+            raise ValueError("use the absolute path of the command")
+        return value
+
     @field_validator("directory")
     @classmethod
     def _directory(cls, value: str) -> str:
@@ -119,15 +133,34 @@ class Board(BaseModel):
         best = max(self.parts, key=lambda part: part.match(file), default=None)
         return best if best and best.match(file) else None
 
-    def branch(self, issue: int) -> str:
+    def branch(self, issue: Ticket) -> str:
         return f"agent/issue-{issue}"
 
-    def worktree(self, issue: int) -> str:
+    def worktree(self, issue: Ticket) -> str:
         return f"{self.directory}-worktrees/issue-{issue}"
 
 
+def ticket(value: Any) -> Ticket:
+    """The issue that a person or a tracker means: 12, "12", "#12" or "OWL-12"."""
+    text = str(value).strip().removeprefix("#")
+    if not re.fullmatch(KEY, text):
+        raise BoardError(f"{text[:80]!r} is not an issue's number or key.")
+    return int(text) if text.isdecimal() else text
+
+
+def ref(number: Ticket) -> str:
+    """How people write it: #12, or OWL-12."""
+    return f"#{number}" if isinstance(number, int) else number
+
+
+def by_age(number: Ticket) -> tuple[str, int]:
+    """The order of the issues, the oldest first: OWL-9 is before OWL-10."""
+    name, digits = re.fullmatch(r"(.*?)(\d*)", str(number)).groups()
+    return name, int(digits or 0)
+
+
 class Issue(BaseModel):
-    number: int
+    number: Ticket
     title: str
     body: str = ""
     state: str = "open"
@@ -136,6 +169,7 @@ class Issue(BaseModel):
     labels: list[str] = Field(default_factory=list)
     assignees: list[str] = Field(default_factory=list)
     updated: str = ""  # also changes with a new comment
+    at: str = ""  # its column, from a tracker of the repository's own, which has no state labels
 
     @property
     def state_labels(self) -> list[str]:
@@ -145,6 +179,8 @@ class Issue(BaseModel):
     def column(self) -> str:
         """The column the labels put it in. Nothing is guessed: an open issue with no state label,
         or with two that disagree, needs triage."""
+        if self.at:
+            return self.at
         if self.state == "closed":
             dropped = self.state_reason in ("not_planned", "duplicate") or "wontfix" in self.labels
             return "wontfix" if dropped else "done"

@@ -5,10 +5,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from shared.boards import COLUMNS, DATA_KEY, ON_ITS_WAY, Board, BoardError, Issue, now
+from shared.boards import COLUMNS, DATA_KEY, ON_ITS_WAY, Board, BoardError, Issue, Ticket, now, ref
 
 
-async def board_tasks(folder_id: str) -> dict[int, Any]:
+async def board_tasks(folder_id: str) -> dict[Ticket, Any]:
     """The folder's tasks that are issues, by issue number."""
     from open_webui.internal.db import get_async_db_context
     from open_webui.models.tasks import Task, TaskModel
@@ -31,7 +31,7 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
     from open_webui.models.tasks import TaskForm, Tasks
 
     wanted = {
-        "title": f"#{issue.number} {issue.title}",
+        "title": f"{ref(issue.number)} {issue.title}",
         "description": f"{issue.url}\n\n{issue.body}".strip(),
         "status": issue.column,
     }
