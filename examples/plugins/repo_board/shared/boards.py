@@ -177,6 +177,7 @@ class Issue(BaseModel):
     labels: list[str] = Field(default_factory=list)
     assignees: list[str] = Field(default_factory=list)
     updated: str = ""  # also changes with a new comment
+    blocked: int = 0  # how many open issues must be done first
     at: str = ""  # its column, from a tracker of the repository's own, which has no state labels
 
     @property

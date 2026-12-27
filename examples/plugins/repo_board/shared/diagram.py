@@ -429,6 +429,9 @@ are done:
 - Otherwise: say in your last message what is to change on the canvas.
 
 Do not draw the parts with `manage_canvas`: the board replaces them.
+
+When the user planned something here, for example with the skill `grill-with-docs`, and wants tickets \
+for it: read "Plan tickets" in the skill `repo-board`, and make them with `create_issue`.
 </repo-board>"""
     after = f"{DUTY.sub('', before).strip()}\n\n{duty}".strip()
     if after != before:

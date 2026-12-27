@@ -15,9 +15,9 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 
 ## What it needs
 
-- An admin. The plugin installs a tool, the prompts `/repo-board` and `/repo-board-map`, and the skill `repo-board`. They are for admins only, because a board runs commands on a machine.
+- An admin. The plugin installs a tool, the prompts `/repo-board`, `/repo-board-plan` and `/repo-board-map`, and the skill `repo-board`. They are for admins only, because a board runs commands on a machine.
 - Open-WebUI's **Tasks** on. They are off by default. An admin turns them on in the admin settings, or with `ENABLE_TASKS=true`. Without them, the tool makes no board.
-- Optional: the skills `tdd`, `code-review` and `pr`. The agent uses them if you have them. The plugin does not install these.
+- Optional: the skills `tdd`, `code-review` and `pr` for the work, and `grilling` and `domain-modeling` for [planning](#plan-tickets). The agent uses them if you have them. The plugin does not install these. They are in [mattpocock/skills](https://github.com/mattpocock/skills).
 - Open-WebUI v0.14.3 or newer, and the permission to use automations.
 - An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
 - The [GitHub CLI](https://cli.github.com) on that machine, signed in (`gh auth login`) as a user who can change the repository's issues and open pull requests.
@@ -54,6 +54,18 @@ The tasks that are in the folder already stay ordinary tasks, without an issue. 
 - After that, the issue is the source of truth. Change its title and its text on GitHub: a sync overwrites a change on the card. To add something, write a comment.
 - If GitHub does not take the issue, the card stays, and the next sync tries again. The status of your boards gives the reason.
 - Only new cards of the board's owner become issues. A card of another person stays an ordinary task, and so does a task that you move to the folder.
+
+## Plan tickets
+
+To go from an idea to tickets, start a chat with your coding agent in the board's folder, turn on the **Repo Board** tool, and type `/repo-board-plan`. Give your idea, or the number of an issue.
+
+1. The agent reads the code and the documents, and interviews you until nothing is left to decide. It uses the skills `grilling` and `domain-modeling`. If you do not have them, it offers to install them.
+2. New words and decisions go into the repository's documents, in a pull request of their own. Merge it before the work starts: an agent sees only what is on the base branch.
+3. The agent breaks the plan into tickets, and shows you all of them. Say yes to make the issues.
+
+You can also start with the skill `grill-with-docs`, and then ask for tickets.
+
+A ticket can wait for others. The board uses GitHub's **blocked by** links for that, also those that you add on GitHub. No agent starts on an issue before all issues that block it are closed. So you can put a whole plan in **Ready for agent**, and the board works it in order as you merge.
 
 ## How an issue is worked
 
@@ -136,7 +148,7 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | Method | What it does | The schedule calls it |
 | --- | --- | --- |
 | `sync_repo_board` | Reads the issues, and puts each card in the column of its label. Copies new [comments](#comments). | yes |
-| `create_issue` | Makes [an issue](#make-an-issue) and its card. | no. For a card that you add, `sync_repo_board` makes the issue. |
+| `create_issue` | Makes [an issue](#make-an-issue) and its card. The issue can [wait for others](#plan-tickets). | no. For a card that you add, `sync_repo_board` makes the issue. |
 | `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
 | `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. | yes |
@@ -148,7 +160,7 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
 | `find_repos`, `create_repo_board`, `repo_board_status` | Find a repository, make its board, and show your boards. | no |
 
-`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
+`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you, not blocked by an open issue, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
 
 When no issue can start, the reason is on the cards that wait. Ask for the status of your boards to see it.
 
@@ -158,7 +170,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 
 | You see | Do this |
 | --- | --- |
-| No agent starts | Turn on `WORK_ISSUES`. The issue must have the label `ready-for-agent`, and it must be assigned to you. Only one issue of a board is in work at a time. |
+| No agent starts | Turn on `WORK_ISSUES`. The issue must have the label `ready-for-agent`, and it must be assigned to you. An issue that blocks it must be closed first. Only one issue of a board is in work at a time. |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
@@ -183,7 +195,8 @@ By hand, on a test repository:
 6. Wait for the agent. The card is in **In review**, and the pull request has the agent's text.
 7. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree and the local branch are gone.
 8. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
-9. As a user who is not an admin, look for the tool in a chat. It is not there.
+9. Type `/repo-board-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
+10. As a user who is not an admin, look for the tool in a chat. It is not there.
 
 ## Deploy
 

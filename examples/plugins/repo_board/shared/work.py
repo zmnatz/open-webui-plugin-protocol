@@ -307,7 +307,12 @@ async def pick(user, board: Board, shown: dict, number: Ticket | None) -> tuple[
         if not ready:
             what = f"{ref(number)} is not" if number is not None else "No ready issue is"
             return None, f"{what} assigned to you, and the board works only their issues."
-    return ready[0], ""
+    free = [issue for issue in ready if not issue.blocked]
+    if not free:
+        waits = ready[0]
+        many = "an open issue" if waits.blocked == 1 else f"{waits.blocked} open issues"
+        return None, f"{ref(waits.number)} waits for {many} that must be done first."
+    return free[0], ""
 
 
 async def start(user, board: Board, number: Ticket | None) -> dict:

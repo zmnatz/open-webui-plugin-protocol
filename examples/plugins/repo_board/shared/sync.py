@@ -80,6 +80,30 @@ async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list
     return [*(i for i in issues if i.number != made.number), made]
 
 
+async def make_ticket(
+    user, board: Board, title: str, body: str, column: str, blocked_by: list[Ticket]
+) -> Issue:
+    """A new issue and its card, from a chat. One that waits for others comes to its column last: no
+    agent can start on it before the board knows what it waits for."""
+    tracker = tracker_of(user, board)
+    async with claimed(f"sync:{board.folder_id}"):  # a sync would make the card, too
+        others = [await tracker.issue(number) for number in dict.fromkeys(blocked_by)]
+        others = [other for other in others if other.column not in ("done", "wontfix")]
+        made = await tracker.create(title, body, NEW_IN[0] if others else column)
+        try:
+            for other in others:
+                await tracker.block(made.number, other.number)
+            if made.column != column:
+                made = await tracker.move(made, column)
+        except BoardError as e:
+            await show_issue(user, board, made)
+            raise BoardError(
+                f"{ref(made.number)} is made, and is in {made.column}. Do not make it again. {e}"
+            ) from e
+        await show_issue(user, board, made)
+    return made
+
+
 async def update_columns(user, board: Board) -> None:
     """A board from an older version puts a new card in ready-for-agent, where an agent starts."""
     from open_webui.models.folders import Folders, FolderUpdateForm

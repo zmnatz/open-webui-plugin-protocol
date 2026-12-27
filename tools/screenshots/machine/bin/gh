@@ -59,8 +59,11 @@ def reset():
     return {"issues": issues, "pulls": {}, "comments": {}}
 
 
-def shown(issue):
+def shown(issue, state):
+    by = [state["issues"][str(n)]["state"] for n in issue.get("by", [])]
     return issue | {
+        "id": 9000 + issue["number"],
+        "issue_dependencies_summary": {"blocked_by": by.count("open")},
         "labels": [{"name": name} for name in issue["labels"]],
         "assignees": [{"login": login} for login in issue["assignees"]],
     }
@@ -76,11 +79,11 @@ def read(state, path, query):
     what = path.removeprefix(f"repos/{REPO}/").split("/")
     if len(what) == 1:
         found = [x for x in state[what[0]].values() if x["state"] == query["state"]]
-        return [shown(x) for x in found] if what == ["issues"] else found
+        return [shown(x, state) for x in found] if what == ["issues"] else found
     if what[2:] == ["comments"]:
         return state["comments"].get(what[1], [])
     found = state[what[0]].get(what[1])
-    return shown(found) if found and what[0] == "issues" else found
+    return shown(found, state) if found and what[0] == "issues" else found
 
 
 def write(state, path, body):
@@ -113,6 +116,9 @@ def write(state, path, body):
     if what[2:] == ["comments"]:
         return say(state, what[1], "ada", body["body"])
     issue = state["issues"][what[1]]
+    if what[2:] == ["dependencies", "blocked_by"]:
+        issue["by"] = [*issue.get("by", []), body["issue_id"] - 9000]
+        return issue["html_url"]
     issue |= body
     return issue["html_url"]
 

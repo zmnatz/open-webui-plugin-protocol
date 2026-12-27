@@ -53,7 +53,7 @@ def test_the_chat_makes_the_board_with_its_diagram(stage):
 
 
 def test_only_admins_have_the_tool_and_its_prompts(stage, api, user_api):
-    """The plugin is for admins only, while it is a prototype.
+    """The plugin is for admins only: a board runs commands on a machine.
 
     By hand: as a user who is not an admin, look for Repo Board in the tools of a chat, and type
     /repo-board."""

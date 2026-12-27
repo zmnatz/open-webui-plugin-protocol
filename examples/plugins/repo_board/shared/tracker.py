@@ -55,6 +55,7 @@ class GitHubIssues(Tracker):
             labels=[label["name"] for label in raw["labels"]],
             assignees=[person["login"] for person in raw["assignees"]],
             updated=raw["updated_at"],
+            blocked=(raw.get("issue_dependencies_summary") or {}).get("blocked_by") or 0,
         )
 
     async def open_issues(self) -> list[Issue]:
@@ -111,6 +112,12 @@ class GitHubIssues(Tracker):
             raise BoardError("GitHub did not say which issue it made.")
         return await self.issue(int(number.group(1)))
 
+    async def block(self, number: Ticket, by: Ticket) -> None:
+        """Make an issue wait for another one, with GitHub's own link between them."""
+        other = (await self.machine.read(self.path(f"/{by}")))[0]
+        form = {"issue_id": other["id"]}  # not its number
+        await self.machine.write("POST", self.path(f"/{number}/dependencies/blocked_by"), form)
+
     async def say(self, number: Ticket, body: str) -> Ticket | None:
         """Comment as the owner. Returns the comment's id, if the answer has it."""
         made = await self.machine.write("POST", self.path(f"/{number}/comments"), {"body": body})
@@ -149,6 +156,7 @@ class OwnTracker(Tracker):
                 url=raw.get("url") or "",
                 updated=str(raw.get("updated") or ""),
                 assignees=["me"] if raw.get("mine") else [],
+                blocked=raw.get("blocked") or 0,
                 at=raw["column"],
             )
         except ValidationError as e:
@@ -186,6 +194,12 @@ class OwnTracker(Tracker):
         if not made:  # a command from before the board could do this
             raise BoardError("The tracker's command did not say which issue it made.")
         return await self.issue(ticket(made[0].get("id", "")))
+
+    async def block(self, number: Ticket, by: Ticket) -> None:
+        before = (await self.issue(number)).blocked
+        await self.ask("block", str(number), str(by))
+        if (await self.issue(number)).blocked <= before:  # an older command, for example
+            raise BoardError(f"The tracker's command did not make it wait for {ref(by)}.")
 
     async def say(self, number: Ticket, body: str) -> Ticket | None:
         made = await self.ask("comment", str(number), text=body)

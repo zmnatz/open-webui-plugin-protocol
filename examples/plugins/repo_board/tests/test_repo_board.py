@@ -75,7 +75,9 @@ file = "{file}"
 issues = json.load(open(file))
 print("Welcome to the tracker!")
 do, id, rest = sys.argv[1], (sys.argv[2:] or [""])[0], sys.argv[3:]
-def show(issue): print(json.dumps({{k: v for k, v in issue.items() if k != "comments"}}))
+def show(issue):
+    blocked = sum(issues[by]["column"] not in ("done", "wontfix") for by in issue.get("by", []))
+    print(json.dumps({{k: v for k, v in issue.items() if k not in ("comments", "by")}} | {{"blocked": blocked}}))
 if do == "list":
     for issue in issues.values():
         if issue["column"] not in ("done", "wontfix"): show(issue)
@@ -86,6 +88,7 @@ elif do == "create":
     new = "OWL-%d" % (len(issues) + 100)
     issues[new] = {{"id": new, "title": os.environ["REPO_BOARD_TITLE"], "body": os.environ["REPO_BOARD_BODY"], "url": "", "column": id, "mine": True, "comments": []}}
     print(json.dumps({{"id": new}}))
+elif do == "block": issues[id].setdefault("by", []).append(rest[0])
 elif do == "move":
     if rest[0] != "needs-info": issues[id]["column"] = rest[0]  # its workflow does not allow that one
 elif do == "comment":
@@ -150,6 +153,7 @@ class GitHub:
         self.refuse_pulls = self.strange = self.read_only = False
         self.lose_answer = self.cut = False
         self.refuse_label = ""
+        self.blocked_by, self.refuse_block = {}, False
         self.comment_reads = []
         self.login = "ada"
         self.repos, self.searches = [], []
@@ -203,7 +207,13 @@ class GitHub:
 
     def issue(self, number) -> dict:
         issue = self.issues[number]
+        by = [self.issues[n]["state"].lower() for n in self.blocked_by.get(number, [])]
         return issue | {
+            "id": 9000 + number,
+            "issue_dependencies_summary": {
+                "blocked_by": by.count("open"),
+                "total_blocked_by": len(by),
+            },
             "state": issue["state"].lower(),
             "state_reason": (issue["state_reason"] or "").lower() or None,
             "labels": [{"name": label} for label in issue["labels"]],
@@ -227,6 +237,11 @@ class GitHub:
         number = int(what[1])
         if self.refuse_label and self.refuse_label in body.get("labels", []):
             return "gh: Server Error (HTTP 502)", 1
+        if what[2:] == ["dependencies", "blocked_by"]:
+            if self.refuse_block:
+                return "gh: Server Error (HTTP 502)", 1
+            self.blocked_by.setdefault(number, []).append(body["issue_id"] - 9000)
+            return self.issues[number]["html_url"], 0
         if what[2:] == ["comments"]:
             self.said.append((number, body["body"]))
             url = self.say(number, body["body"])
@@ -655,6 +670,59 @@ def test_a_chat_makes_an_issue(board, github):
     assert "needs a title" in board.step("create_issue", title=" ")["error"]
     board.step("sync_repo_board")
     assert len(github.issues) == len(board.cards()) == 1
+
+
+def test_a_ticket_waits_for_the_ones_before_it(board, github):
+    """Tickets of one plan can wait for each other. No agent starts on one before the issues that it
+    waits for are closed, also when it is the oldest. An issue that is closed already does not count.
+
+    By hand: plan something with /repo-board-plan that needs two tickets, both ready for an agent."""
+    github.add(7, "Old", state="CLOSED", reason="COMPLETED")
+    board.make()
+
+    def make(title, **arguments):
+        return board.step("create_issue", title=title, column="ready-for-agent", **arguments)
+
+    make("First", body="HANG")
+    made = make("Second", blocked_by=["#8", "7", "8"])
+    assert (made["issue"], made["column"]) == (9, "ready-for-agent")
+    assert github.blocked_by == {9: [8]}
+    # Not ready for an agent before the board knew what it waits for.
+    assert github.writes[-3:] == [
+        ("POST", "issues"),
+        ("POST", "issues/9/dependencies/blocked_by"),
+        ("PATCH", "issues/9"),
+    ]
+    assert board.status()[0]["wait_for_this_many_open_issues"] == {"9": 1}
+    github.add(3, "Oldest", "ready-for-agent")
+    github.blocked_by[3] = [9]
+
+    board.sync(work=True)
+    assert board.cards()[8].status == "in-progress"
+    board.step("stop_issue", issue="8")
+    board.until(8, "ready-for-human")
+    assert "#3 waits for an open issue" in board.start(issue=3)["not_started"]
+    board.step("move_issue", issue="8", column="done")
+    assert board.start()["issue"] == 9
+    board.until(9, "in-review")
+    assert "#3 waits for an open issue" in board.start()["not_started"]  # until the merge
+
+
+def test_a_ticket_that_cannot_wait_is_not_started(board, github):
+    """The issue is there, but not the link. It stays in Needs triage, with its card, and the answer
+    says not to make it again. A blocker that does not exist makes no issue at all.
+
+    By hand: not to be done."""
+    github.add(1, "First")
+    board.make()
+    asked = {"title": "Second", "column": "ready-for-agent"}
+    assert "error" in board.step("create_issue", blocked_by=["5"], **asked)
+    assert github.issues.keys() == {1}
+    github.refuse_block = True
+    why = board.step("create_issue", blocked_by=["1"], **asked)["error"]
+    assert "#2 is made, and is in needs-triage. Do not make it again." in why
+    assert board.cards()[2].status == "needs-triage"
+    assert github.issues[2]["labels"] == ["needs-triage"]
 
 
 async def folder_of(board) -> str:
@@ -1896,6 +1964,22 @@ def test_a_new_card_goes_to_the_own_tracker(board, github, own_tracker):
     assert "did not say which issue" in why
 
 
+def test_a_ticket_waits_in_the_own_tracker(board, own_tracker):
+    """The command makes the link. One that knows no links gives an error, not an early start.
+
+    By hand: plan two tickets on such a board."""
+    command, issues = own_tracker
+    board.create(tracker=command)
+    asked = {"title": "Next", "column": "ready-for-agent", "blocked_by": ["OWL-9"]}
+    new = board.step("create_issue", **asked)["issue"]
+    assert issues()[new]["by"] == ["OWL-9"] and issues()[new]["column"] == "ready-for-agent"
+    board.sync(work=True)
+    board.until("OWL-9", "in-review")
+    script = Path(command)
+    script.write_text(script.read_text().replace('do == "block"', 'do == "nothing"'))
+    assert "did not make it wait for OWL-9" in board.step("create_issue", **asked)["error"]
+
+
 def test_a_move_that_the_own_tracker_ignores_is_an_error(board, own_tracker):
     """A workflow can refuse a move without an error. The board looks, and says so.
 
@@ -1989,7 +2073,7 @@ def test_repositories_can_be_searched(board, github):
 
 
 def test_the_setup_prompt_is_installed(board):
-    """The function installs /repo-board, /repo-board-map and the repo-board skill, for admins only.
+    """The function installs /repo-board, its two other prompts and the repo-board skill, for admins only.
 
     By hand: type /repo in a message box, as an admin and as a user, and open Workspace > Skills."""
     from open_webui.models.prompts import Prompts
@@ -1999,6 +2083,7 @@ def test_the_setup_prompt_is_installed(board):
     # Open-WebUI can lose the line break after a variable, so text must follow it on its line.
     assert '}}" with the Repo Board tool' in prompts["repo-board"].content
     assert "map_architecture" in prompts["repo-board-map"].content
+    assert "create_issue" in prompts["repo-board-plan"].content
     assert not prompts["repo-board"].access_grants + prompts["repo-board-map"].access_grants
     skill = board.owui.skills["repo-board"]
     assert "map_architecture" in skill.content and not skill.access_grants

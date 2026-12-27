@@ -30,6 +30,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Got an idea? Add a card.** It turns into an issue on GitHub, assigned to you. New cards land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found.
 
+**A bigger idea? Get grilled first.** Type `/repo-board-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn, so you can queue up a whole plan and it moves along as you merge.
+
 **Comments go both ways.** Yours on the card end up on the issue, and the issue's comments show up on the card.
 
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow for in progress, purple for in review, red when it needs you. When the ticket is done, it disappears.

@@ -1,6 +1,6 @@
 ---
 name: repo-board
-description: Set up and run a Repo Board, an Open-WebUI folder that shows a GitHub repository's issues as columns, works the ready ones with a coding agent, and marks them on an architecture diagram. Use when the user asks to make a board for a repository, map its architecture, make, start, stop, submit or move an issue, or find out why an issue does not start.
+description: Set up and run a Repo Board, an Open-WebUI folder that shows a GitHub repository's issues as columns, works the ready ones with a coding agent, and marks them on an architecture diagram. Use when the user asks to make a board for a repository, map its architecture, plan work and break it into tickets, make, start, stop, submit or move an issue, or find out why an issue does not start.
 ---
 
 # Repo Board
@@ -30,6 +30,10 @@ Read the documents and the code first, and change nothing.
 
 The answer lists the files that no part has. Add the source files, and call `map_architecture` with all parts again. Leave out documents and settings. When you change the code yourself, keep the diagram true: `read_architecture`, then `update_architecture` with only the parts and the connections that are different. The agents of the issues do this by themselves. Do not change the plugin's elements with `manage_canvas`: a new map replaces them.
 
+## Plan tickets
+
+The prompt `/repo-board-plan` interviews the user about an idea, and then makes the tickets. Do the second half of it when the user planned something in another way, for example with the skill `grill-with-docs`, and wants tickets for it. Read [references/plan.md](references/plan.md) first.
+
 ## Run it
 
 The schedule does these steps by itself. Call them when the user does not want to wait.
@@ -38,7 +42,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | --- | --- |
 | to see the board, or why an issue stopped | `repo_board_status` |
 | the newest issues, labels and comments | `sync_repo_board` |
-| a new issue | `create_issue` |
+| a new issue | `create_issue`. With `blocked_by`, it waits until those issues are closed. |
 | an issue in another column | `move_issue` |
 | an agent on an issue now | `start_issue` |
 | to stop an agent | `stop_issue` |

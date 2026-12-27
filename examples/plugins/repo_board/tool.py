@@ -17,7 +17,6 @@ from shared.boards import (
     Board,
     BoardError,
     Ticket,
-    claimed,
     load_boards,
     ref,
     ticket,
@@ -37,7 +36,7 @@ from shared.github import search_repos
 from shared.machine import Machine
 from shared.owner import owner_of
 from shared.setup import create_board
-from shared.sync import sync_board, sync_comments
+from shared.sync import make_ticket, sync_board, sync_comments
 from shared.tracker import tracker_of
 from shared.work import each, finish, follow_pull, is_alive, recover, start, submit, tidy
 
@@ -283,6 +282,7 @@ class Tools:
         title: str,
         body: str = "",
         column: str = "needs-triage",
+        blocked_by: list[str] | None = None,
         repo: str = "",
         __user__: dict | None = None,
     ) -> str:
@@ -295,6 +295,7 @@ class Tools:
         :param title: A short title that says what must change.
         :param body: The text, in Markdown: what is wrong or missing, how to see it, and when it is done. An agent works from this text alone.
         :param column: needs-triage, needs-info, ready-for-agent or ready-for-human. An agent starts on a ready-for-agent issue soon after, so use that only when the user asked for it.
+        :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed. Make those issues first.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
@@ -303,9 +304,8 @@ class Tools:
                 raise BoardError("The issue needs a title.")
             if column not in NEW_IN:
                 raise BoardError(f"A new issue can start in {', '.join(NEW_IN)}.")
-            async with claimed(f"sync:{board.folder_id}"):  # a sync would make the card, too
-                made = await tracker_of(user, board).create(title.strip(), body, column)
-                await show_issue(user, board, made)
+            others = [ticket(issue) for issue in blocked_by or []]
+            made = await make_ticket(user, board, title.strip(), body, column, others)
             return {"issue": made.number, "url": made.url, "column": made.column}
 
         return await as_owner(__user__, repo, step)
@@ -469,6 +469,12 @@ class Tools:
                 shown["canvas"] = f"/canvases/{board.canvas_id}"
             else:
                 shown["canvas_missing"] = "Read the code, and draw it with map_architecture."
+            if blocked := {
+                number: task.data[DATA_KEY]["blocked"]
+                for number, task in tasks.items()
+                if task.status not in ("done", "wontfix") and task.data[DATA_KEY].get("blocked")
+            }:
+                shown["wait_for_this_many_open_issues"] = blocked
             if waiting := await new_cards(board.folder_id):
                 shown["cards_without_an_issue"] = {
                     task.title: task.data[DATA_KEY].get("error") or "The next sync makes it."

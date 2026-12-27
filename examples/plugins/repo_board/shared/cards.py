@@ -58,7 +58,13 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
     if task is None:
         form = TaskForm(
             folder_id=board.folder_id,
-            data={DATA_KEY: {"issue": issue.number, "column": issue.column}},
+            data={
+                DATA_KEY: {
+                    "issue": issue.number,
+                    "column": issue.column,
+                    "blocked": issue.blocked,
+                }
+            },
             **wanted,
         )
         return await Tasks.insert_new_task(user.id, form, COLUMNS)
@@ -70,6 +76,9 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
             changes["data"] = {**task.data, DATA_KEY: {**kept, "column": issue.column}}
         elif moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY:
             changes.pop("status", None)
+        if (kept.get("blocked") or 0) != issue.blocked:
+            data = changes.get("data") or task.data
+            changes["data"] = {**data, DATA_KEY: {**data[DATA_KEY], "blocked": issue.blocked}}
         if "description" in changes and "description" in task.data:
             # The page's own copy of the text, which it would show in the place of the new one.
             data = changes.get("data") or task.data
