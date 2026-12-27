@@ -16,9 +16,10 @@ For each `ready-for-agent` issue, the plugin does these steps:
 1. It sets the label `in-progress`.
 2. It fetches the base branch, and makes a worktree at `<checkout>-worktrees/issue-<number>`.
 3. It starts a chat of the card in that worktree, with your coding agent. The chat is always in the column of its card.
-4. It checks that the agent committed its work, and pushes the branch `agent/issue-<number>`.
-5. It opens a pull request, and sets the label `in-review`.
-6. After you merge, it closes the issue and removes the worktree and the local branch.
+4. The agent reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills.
+5. It checks that the agent committed its work, and pushes the branch `agent/issue-<number>`.
+6. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
+7. After you merge, it closes the issue and removes the worktree and the local branch.
 
 When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the card's data, and the tool tells it to you. The plugin never merges.
 

@@ -52,12 +52,24 @@ Implement this issue. Nobody is there to answer questions, so do not ask any.
 
 You are in a git worktree made for it, on its own branch. Stay in this directory and on this branch.
 
-1. Read the repository's agent instructions (AGENTS.md or CLAUDE.md), and follow them.
+1. Read the repository's agent instructions (AGENTS.md or CLAUDE.md), and follow them. Look for its \
+guidelines for pull requests and for reviews too: a pull request template, CONTRIBUTING.md, and what \
+these files link to.
 2. Use the `tdd` skill if you have it. Work in small steps, and run the type checks and the tests \
 that your change touches as you go. Run the full test suite once at the end.
-3. Use the `code-review` skill if you have it, against `origin/{base}`, and fix what it finds.
+3. Review your changes against `origin/{base}` as the repository's guidelines say. If they do not \
+say how, use the `code-review` skill if you have it. Fix what the review finds.
 4. Commit everything. Do not push, open a pull request, or change the issue: that is done for you \
 after the commits were checked.
+5. End your last message with the text of the pull request, in Markdown, between these two lines:
+
+<pull-request title="the title">
+</pull-request>
+
+Follow the repository's template and guidelines for it. If it has none, use the `pr` skill if you \
+have it. Otherwise say what changed and why, how you tested it, and what a reviewer must look at. \
+Name only checks that you ran, with their real results, and what the review found that you did not \
+fix. The text is public if the repository is: put nothing private in it.
 
 If the issue cannot be done as it is written, commit nothing and say why.
 
@@ -82,6 +94,31 @@ def prompt_for(board: Board, issue: Issue, comments: list[dict]) -> str:
         body=issue.body or "(no description)",
         comments="".join(f"\n<comment>\n{text}\n</comment>" for text in trusted if text),
     )
+
+
+# What the agent wrote for the pull request, at the end of its reply.
+PULL_TEXT = re.compile(
+    r'^<pull-request(?: title="(?P<title>[^\n]*)")?>[ \t]*\n(?P<body>.*?)^</pull-request>',
+    re.DOTALL | re.MULTILINE,
+)
+
+
+async def pull_text(chat_id: str | None) -> tuple[str, str]:
+    """The title and the text of the pull request, from the latest reply in the card's chat that has
+    them. Both are empty when no reply does."""
+    from open_webui.models.chats import Chats
+
+    chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
+    history = (chat.chat.get("history") or {}) if chat else {}
+    messages, at = history.get("messages") or {}, history.get("currentId")
+    while at in messages:
+        message = messages[at]
+        if message.get("role") == "assistant":
+            found = list(PULL_TEXT.finditer(message.get("content") or ""))
+            if found:
+                return (found[-1]["title"] or "").strip(), found[-1]["body"].strip()
+        at = message.get("parentId")
+    return "", ""
 
 
 async def start_chat(user, board: Board, issue: Issue, task: Any, prompt: str) -> tuple[str, str]:
@@ -472,7 +509,8 @@ async def submit(user, board: Board, issue: Issue, task: Any) -> int:
     await machine.finished_work(issue.number)
     await machine.push(issue.number)
     try:
-        pull = await tracker.open_pull(issue, board.branch(issue.number))
+        title, text = await pull_text(task.data[DATA_KEY].get("chat"))
+        pull = await tracker.open_pull(issue, board.branch(issue.number), title, text)
     except Exception as e:
         raise BoardError(
             f"The commits are pushed to {board.branch(issue.number)}, but the tracker did not "
@@ -496,7 +534,7 @@ async def work(user, board: Board, issue: Issue, task: Any, minutes: int, starte
         started.set_result({"chat": chat_id})
         await wait_for_reply(user, board, issue.number, task.id, chat_id, reply_id, minutes)
         await note_files(user, board, issue.number, task.id)
-        await submit(user, board, issue, task)
+        await submit(user, board, issue, await note(user, task.id))
     except Exception as e:
         if not isinstance(e, BoardError):
             log.exception("Repo Board: %s#%s failed", board.repo, issue.number)
