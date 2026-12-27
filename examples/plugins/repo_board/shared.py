@@ -84,10 +84,13 @@ class Part(BaseModel):
 
     def match(self, file: str) -> int:
         """How closely it names the file: the length of the pattern that fits best, or 0."""
-        return max(
-            (len(p) for p in self.paths if fnmatchcase(file, f"{p}*" if p.endswith("/") else p)),
-            default=0,
-        )
+
+        def fits(path: str) -> bool:
+            # Next.js has files like pages/[id].tsx: a bracket is only a bracket.
+            pattern = path.replace("[", "[[]")
+            return fnmatchcase(file, f"{pattern}*" if path.endswith("/") else pattern)
+
+        return max((len(path) for path in self.paths if fits(path)), default=0)
 
 
 class Board(BaseModel):

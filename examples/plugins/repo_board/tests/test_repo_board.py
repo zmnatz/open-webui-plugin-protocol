@@ -1225,6 +1225,18 @@ def by_hand(board, *changes):
     board.owui.run(write_canvas(canvas.id, list(changes), board.ada.id))
 
 
+def test_a_path_can_have_brackets(board):
+    """In Next.js, the file of a page with a variable in its address has brackets in its name.
+
+    By hand: map a repository with pages/[id].tsx."""
+    add_files(board, "pages/[id].tsx", "pages/i.tsx", "pages/[club]/index.tsx")
+    parts = [
+        {"id": "page", "name": "Page", "paths": ["pages/[id].tsx"]},
+        {"id": "club", "name": "Club", "paths": ["pages/[club]/"]},
+    ]
+    assert board.create(parts=parts)["files_of_no_part"] == ["pages/i.tsx"]
+
+
 @pytest.mark.parametrize("wrong", [False, True])
 def test_the_work_on_a_ticket_changes_the_diagram(board, github, wrong):
     """The agent of a ticket gets the diagram, and says which parts it added. They are on the canvas
