@@ -63,9 +63,3 @@ async def call_tool(user, source: dict, **arguments: Any) -> Any:
         "__oauth_token__": await get_system_oauth_token(request, user),
     }
     return await call_tool_source(request, user, source, arguments, extra, {})
-
-
-async def call_mcp(user, server: str, tool: str, **arguments: Any) -> Any:
-    """One tool of an MCP server that the user is connected to."""
-    source = {"type": "mcp", "server_id": server, "name": tool}
-    return await call_tool(user, source, **arguments)

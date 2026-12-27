@@ -1,8 +1,9 @@
 """Repo Board on the test harness, with a real Open Terminal (which `uvx` runs), real git
-repositories, an MCP server that stands in for GitHub's, and a scripted agent that stands in for
+repositories, a `gh` that stands in for GitHub's, and a scripted agent that stands in for
 Claude Code. Run with `owpp test repo_board`."""
 
 import asyncio
+import base64
 import gc
 import json
 import os
@@ -14,6 +15,7 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
@@ -89,161 +91,110 @@ def wait_for(url: str, headers: dict | None = None):
 
 
 class GitHub:
-    """GitHub's MCP server, as far as the board uses it: the tools' names, arguments and answers
-    are those of https://api.githubcopilot.com/mcp, as read on 2026-12-27."""
+    """GitHub, as far as the board uses it through `gh api`: the paths, and the fields of the answers,
+    are those of the REST API."""
 
     def __init__(self):
         import uvicorn
-        from mcp.server.mcpserver import MCPServer
-        from mcp.server.mcpserver.exceptions import ToolError
+        from starlette.applications import Starlette
+        from starlette.responses import JSONResponse
+        from starlette.routing import Route
 
         self.reset()
-        app = MCPServer("github")
-
-        @app.tool(structured_output=False)
-        def get_me() -> str:
-            return json.dumps({"login": "ada"})
-
-        @app.tool(structured_output=False)
-        def search_repositories(
-            query: str, perPage: int = 30, sort: str = "", order: str = ""
-        ) -> str:
-            self.searches.append((query, sort))
-            return json.dumps({"total_count": len(self.repos), "items": self.repos})
-
-        @app.tool(structured_output=False)
-        def list_issues(
-            owner: str, repo: str, state: str = "", perPage: int = 30, after: str = ""
-        ) -> str:
-            if self.strange:
-                return json.dumps({"message": "Try again later"})
-            found = [
-                {k: v for k, v in i.items() if k not in ("html_url", "state_reason")}
-                for i in self.issues.values()
-                if i["state"].upper() == state
-            ]
-            start = int(after or 0)
-            end = start + min(perPage, self.page)
-            info = {"hasNextPage": end < len(found), "endCursor": str(end)}
-            return json.dumps(
-                {"issues": found[start:end], "totalCount": len(found), "pageInfo": info}
-            )
-
-        @app.tool(structured_output=False)
-        def issue_read(
-            method: str, owner: str, repo: str, issue_number: int, perPage: int = 30, page: int = 1
-        ) -> str:
-            if method == "get_comments":
-                self.comment_reads.append(issue_number)
-                comments = self.comments.get(issue_number, [])[(page - 1) * perPage :][:perPage]
-                return json.dumps({"comments": comments, "method": method})
-            if self.strange_issue:
-                return json.dumps({"message": "Try again later"})
-            issue = self.issues[issue_number]
-            issue = issue | {"state": issue["state"].lower()}
-            return json.dumps({"issue": issue, "method": method})
-
-        @app.tool(structured_output=False)
-        def issue_write(
-            method: str,
-            owner: str,
-            repo: str,
-            issue_number: int,
-            labels: list[str] | None = None,
-            state: str = "",
-            state_reason: str = "",
-        ) -> str:
-            if self.forms:
-                self.show_form(f"editing issue #{issue_number}", "issue", "updated")
-            if self.read_only:
-                self.refuse("PATCH https://api.github.com/issues")
-            issue = self.issues[issue_number]
-            if labels is not None:
-                issue["labels"] = labels
-                self.moves.append((issue_number, labels))
-            if state:
-                issue |= {"state": state, "state_reason": state_reason}
-            return json.dumps({"id": "1", "url": issue["html_url"]})
-
-        @app.tool(structured_output=False)
-        def add_issue_comment(owner: str, repo: str, issue_number: int, body: str) -> str:
-            if self.read_only:
-                self.refuse("POST https://api.github.com/comments")
-            self.said.append((issue_number, body))
-            url = self.say(issue_number, body)
-            if self.lose_answer:
-                raise ToolError("timeout")
-            return json.dumps({"id": url.split("-")[-1], "url": url})
-
-        @app.tool(structured_output=False)
-        def list_pull_requests(owner: str, repo: str, state: str = "", head: str = "") -> str:
-            return json.dumps({"results": [p for p in self.pulls.values() if p["state"] == state]})
-
-        @app.tool(structured_output=False)
-        def create_pull_request(
-            owner: str, repo: str, title: str, head: str, base: str, body: str = ""
-        ) -> str:
-            if self.forms:
-                self.show_form("creating a new pull request", "pull request", "created")
-            if self.no_pull_tool:  # Open-WebUI's words for a tool that a connection does not have
-                raise ToolError('Tool "github.create_pull_request" is not available.')
-            if self.refuse_pulls or self.read_only:
-                self.refuse("POST https://api.github.com/pulls")
-            return json.dumps({"id": "1", "url": self.make_pull(title, head, base, body)})
-
-        @app.tool(structured_output=False)
-        def pull_request_read(method: str, owner: str, repo: str, pullNumber: int) -> str:
-            return json.dumps(self.pulls[pullNumber])
 
         async def gh(request):
-            from starlette.responses import JSONResponse
-
             asked = await request.json()
             output, code = self.gh(asked["arguments"], asked["body"])
             return JSONResponse({"output": output, "code": code})
 
         port = free_port()
-        self.url = f"http://127.0.0.1:{port}/mcp"
-        self.gh_url = f"http://127.0.0.1:{port}/gh"
-        http = app.streamable_http_app(stateless_http=True, json_response=True)
-        http.add_route("/gh", gh, methods=["POST"])
+        self.url = f"http://127.0.0.1:{port}/gh"
+        app = Starlette(routes=[Route("/gh", gh, methods=["POST"])])
         self.server = uvicorn.Server(
-            uvicorn.Config(
-                http,
-                host="127.0.0.1",
-                port=port,
-                log_level="error",
-            )
+            uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
         )
         threading.Thread(target=self.server.run, daemon=True).start()
         wait_for(self.url)
 
     def reset(self):
         self.issues, self.comments, self.pulls = {}, {}, {}
-        self.moves, self.said, self.page = [], [], 100
+        self.moves, self.said, self.writes = [], [], []
         self.refuse_pulls = self.strange = self.strange_issue = self.read_only = False
-        self.forms = self.no_pull_tool = self.lose_answer = False
+        self.lose_answer = False
         self.comment_reads = []
-        self.gh_login, self.gh_calls = "", []
+        self.login = "ada"
         self.repos, self.searches = [], []
 
     def gh(self, arguments, body) -> tuple[str, int]:
-        if not self.gh_login:
+        """What `gh` prints, and its exit code."""
+        if not self.login:
             return "To get started with GitHub CLI, please run: gh auth login", 4
-        if arguments == ["api", "user", "--jq", ".login"]:
-            return self.gh_login, 0
-        method, path, body = arguments[2], arguments[3], json.loads(body)
-        self.gh_calls.append((method, path))
-        if path == f"repos/{REPO}/pulls":
+        assert arguments[0] == "api"
+        if "-X" in arguments:
+            method, path = arguments[2:4]
+            assert arguments[4:] == ["--input", "-", "--jq", ".html_url"]
+            return self.write(method, path, json.loads(body))
+        path, jq, program = arguments[-3:]
+        assert jq == "--jq" and '"repo-board:" + (tojson | @base64)' in program
+        url = urlsplit(path)
+        query = dict(parse_qsl(url.query))
+        assert ("--paginate" in arguments) == ("per_page" in query)
+        answer = self.read(url.path, query)
+        if answer is None:
+            return "gh: Not Found (HTTP 404)", 1
+        lines = [
+            "repo-board:" + base64.b64encode(json.dumps(item).encode()).decode()
+            for item in (answer if isinstance(answer, list) else [answer])
+        ]
+        return "\n".join([*lines, "hint: gh has something to say"]), 0
+
+    def read(self, path, query):
+        if path == "user":
+            return {"login": self.login}
+        if path == "search/repositories":
+            self.searches.append((query["q"], query.get("sort", "")))
+            return {"total_count": len(self.repos), "items": self.repos}
+        what = path.removeprefix(f"repos/{REPO}/").split("/")
+        if what == ["issues"]:
+            if self.strange:
+                return {"message": "Try again later"}
+            shown = [i for i in map(self.issue, self.issues) if i["state"] == query["state"]]
+            # GitHub lists the pull requests here, too.
+            return shown + [{**pull, "pull_request": {"url": ""}} for pull in self.pulls.values()]
+        if what == ["pulls"]:
+            return [p for p in self.pulls.values() if p["state"] == query["state"]]
+        number = int(what[1])
+        if what[0] == "pulls":
+            return self.pulls.get(number)
+        if what[2:] == ["comments"]:
+            self.comment_reads.append(number)
+            return self.comments.get(number, [])
+        return {"message": "Try again later"} if self.strange_issue else self.issue(number)
+
+    def issue(self, number) -> dict:
+        issue = self.issues[number]
+        return issue | {
+            "state": issue["state"].lower(),
+            "state_reason": (issue["state_reason"] or "").lower() or None,
+            "labels": [{"name": label} for label in issue["labels"]],
+            "assignees": [{"login": login} for login in issue["assignees"]],
+        }
+
+    def write(self, method, path, body) -> tuple[str, int]:
+        what = path.removeprefix(f"repos/{REPO}/").split("/")
+        if self.read_only or (what == ["pulls"] and self.refuse_pulls):
+            return "gh: Resource not accessible by personal access token (HTTP 403)", 1
+        self.writes.append((method, "/".join(what)))
+        if what == ["pulls"]:
             return self.make_pull(body["title"], body["head"], body["base"], body["body"]), 0
-        issue = self.issues[int(path.split("/")[4])]
-        if path.endswith("/comments"):
-            self.said.append((issue["number"], body["body"]))
-            return self.say(issue["number"], body["body"]), 0
-        else:
-            issue |= body
-            self.moves.append((issue["number"], body["labels"]))
-        return issue["html_url"], 0
+        number = int(what[1])
+        if what[2:] == ["comments"]:
+            self.said.append((number, body["body"]))
+            url = self.say(number, body["body"])
+            return ("gh: timeout", 1) if self.lose_answer else (url, 0)
+        self.issues[number] |= body
+        self.moves.append((number, body["labels"]))
+        return self.issues[number]["html_url"], 0
 
     def say(self, number, body, login="ada", association="OWNER") -> str:
         """A comment on the issue. Returns its URL."""
@@ -274,21 +225,6 @@ class GitHub:
             "base": {"ref": base},
         }
         return f"https://github.com/{REPO}/pull/{number}"
-
-    def refuse(self, call):
-        from mcp.server.mcpserver.exceptions import ToolError
-
-        raise ToolError(f"failed: {call}: 403 Resource not accessible by integration []")
-
-    def show_form(self, doing, what, done):
-        from mcp.server.mcpserver.exceptions import ToolError
-
-        raise ToolError(
-            f"An interactive form has been shown to the user for {doing} in {REPO}. STOP — do not "
-            f"call any other tools, do not respond as if the {what} was {done}, and do not claim "
-            f"the operation succeeded. The {what} has NOT been {done} yet; only the form was "
-            "rendered. Wait silently for the user to review and click Submit."
-        )
 
     def add(
         self, number, title="An issue", *labels, state="OPEN", reason="", mine=True, body="Do it"
@@ -329,7 +265,7 @@ def terminal(tmp_path_factory, github_server):
     home = tmp_path_factory.mktemp("terminal")
     (home / "agent.py").write_text(AGENT)
     (home / "bin").mkdir()
-    (home / "bin/gh").write_text(GH.format(python=sys.executable, url=github_server.gh_url))
+    (home / "bin/gh").write_text(GH.format(python=sys.executable, url=github_server.url))
     (home / "bin/gh").chmod(0o755)
     port = free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "OPEN_TERMINAL"))}
@@ -386,17 +322,6 @@ class Setup:
     def __init__(self, owui, github, terminal, checkout):
         self.owui, self.github, self.checkout = owui, github, checkout
         anyone = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
-        owui.config["tool_server.connections"] = [
-            {
-                "url": github.url,
-                "path": "",
-                "type": "mcp",
-                "auth_type": "none",
-                "key": "",
-                "config": {"enable": True, "access_grants": anyone},
-                "info": {"id": "github", "name": "GitHub"},
-            }
-        ]
         owui.config["machines.connections"] = [
             {
                 "id": "box",
@@ -488,7 +413,6 @@ def test_the_columns_are_the_issues_labels(board, github):
 
     By hand: make a board, open its folder's Tasks as a board, change an issue's label on GitHub,
     and sync."""
-    github.page = 2  # the list comes in pages
     for number, label in enumerate(
         ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "in-review"), start=1
     ):
@@ -593,7 +517,7 @@ def test_a_move_that_cannot_be_is_undone(board, github):
     github.read_only = True
     move(board, 2, "ready-for-agent")
     assert board.cards()[2].status == "needs-info"
-    assert "gh is not signed in" in board.cards()[2].data["repo_board"]["error"]
+    assert "403" in board.cards()[2].data["repo_board"]["error"]
     github.read_only = False
 
     bob = board.owui.add_user("Bob")
@@ -971,92 +895,57 @@ def test_a_refused_pull_request_keeps_the_pushed_commits(board, github):
     assert git(origin, "log", "-1", "--format=%s", "agent/issue-4") == "feat: the work"
 
 
-def test_a_read_only_connection_writes_through_gh(board, github):
-    """When the connection may only read, `gh` on the machine makes the changes: the labels, the
-    pull request and the closing. The text of an issue is never part of a command.
+def test_the_text_of_an_issue_is_never_part_of_a_command(board, github):
+    """A title with quotes, a command and an emoji reaches the card and the pull request as it is.
 
-    By hand: use a connection that can only read, and sign in to `gh` on the machine."""
-    github.read_only, github.gh_login = True, "Ada"
-    title = 'It\'s "$(touch pwned)" `x`'
-    github.add(8, title, "ready-for-agent", "bug")
+    By hand: give an issue the title `$(touch pwned)`."""
+    title = 'It\'s "$(touch pwned)" `x` 🦉'
+    github.add(8, title, "ready-for-agent", "bug", body="\x1b[31mRed\x1b[0m\r\nrepo-board: no")
     board.make()
     board.sync(work=True)
     card = board.until(8, "in-review", "ready-for-human")
     assert card.status == "in-review", card.data
+    assert card.title == f"#8 {title}" and "\x1b[31mRed" in card.description
     pull = github.pulls[card.data["repo_board"]["pull"]]
     assert (pull["title"], pull["head"]["ref"]) == (title, "agent/issue-8")
-    pull |= {"state": "closed", "merged": True}
-    board.sync()
-    assert board.cards()[8].status == "done"
-    assert github.issues[8]["labels"] == ["bug"]
-    assert [method for method, _ in github.gh_calls] == ["PATCH", "POST", "PATCH", "PATCH"]
+    assert [method for method, _ in github.writes] == ["PATCH", "POST", "PATCH"]
 
 
-def test_a_form_that_nobody_can_submit_goes_through_gh(board, github):
-    """GitHub's server answers a change with a form when the client can show one, as Open-WebUI
-    can. Nobody is there to submit it, so `gh` makes the change.
+def test_without_a_sign_in_no_board_is_made(board, github):
+    """The board uses `gh` as the machine has it. Signed out, there is no board and no folder.
 
-    By hand: use https://api.githubcopilot.com/mcp, and sign in to `gh` on the machine."""
-    github.forms, github.gh_login = True, "ada"
+    By hand: run `gh auth logout` on the machine, and make a board."""
+    from open_webui.models.folders import Folders
+
+    github.login = ""
+    assert "gh auth login" in board.create()["error"]
+    assert board.owui.run(Folders.get_folders_by_user_id(board.ada.id)) == []
+
+
+def test_a_sign_in_that_is_gone_starts_no_agent(board, github):
+    """`gh` was signed out later. Nothing starts, and the board says why.
+
+    By hand: run `gh auth logout` on the machine of a board, and sync."""
     github.add(8, "Work", "ready-for-agent")
     board.make()
+    github.login = ""
     board.sync(work=True)
-    card = board.until(8, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
-    assert [method for method, _ in github.gh_calls] == ["PATCH", "POST", "PATCH"]
+    assert board.cards()[8].status == "ready-for-agent"
+    assert not (board.checkout.parent / "owls-worktrees").exists()
+    assert "not signed in" in board.status()[0]["stopped"]["8"]
 
 
-def test_a_connection_without_the_tool_opens_the_pull_request_through_gh(board, github):
-    """A read-only connection does not have `create_pull_request` at all. `gh` opens it.
+def test_a_sign_in_that_may_only_read_starts_no_agent(board, github):
+    """The label cannot change, so no agent starts, and the board says why.
 
-    By hand: use a connection whose sign-in may only read."""
-    github.no_pull_tool, github.gh_login = True, "ada"
-    github.add(8, "Work", "ready-for-agent")
-    board.make()
-    board.sync(work=True)
-    card = board.until(8, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
-    assert [method for method, _ in github.gh_calls] == ["POST"]
-
-
-def test_gh_also_comments_when_a_person_takes_over(board, github):
-    """The comment on a stopped issue goes through `gh`, too.
-
-    By hand: as above, with an issue that asks for nothing."""
-    github.read_only, github.gh_login = True, "ada"
-    github.add(8, "NOTHING", "ready-for-agent")
-    board.make()
-    board.sync(work=True)
-    board.until(8, "ready-for-human")
-    assert [number for number, _ in github.said] == [8]
-
-
-@pytest.mark.parametrize("login", ["", "bob"])
-def test_gh_of_nobody_or_somebody_else_is_not_used(board, github, login):
-    """Without `gh`, or with `gh` signed in as another GitHub user, a read-only board changes
-    nothing and starts no agent. The board says why.
-
-    By hand: sign in to `gh` as another user, and label an issue."""
-    github.read_only, github.gh_login = True, login
+    By hand: sign in to `gh` with a token that can only read, and label an issue."""
+    github.read_only = True
     github.add(8, "Work", "ready-for-agent")
     board.make()
     board.sync(work=True)
     assert board.cards()[8].status == "ready-for-agent"
-    assert github.gh_calls == github.moves == []
     assert not (board.checkout.parent / "owls-worktrees").exists()
-    assert (login or "not signed in") in board.status()[0]["stopped"]["8"]
-
-
-def test_gh_is_not_used_when_the_connection_can_write(board, github):
-    """The MCP connection always comes first.
-
-    By hand: use a connection that can write, and look at the pull request's app."""
-    github.gh_login = "ada"
-    github.add(8, "Work", "ready-for-agent")
-    board.make()
-    board.sync(work=True)
-    assert board.until(8, "in-review", "ready-for-human").status == "in-review"
-    assert github.gh_calls == []
+    assert "403" in board.status()[0]["stopped"]["8"]
 
 
 def test_one_issue_at_a_time_and_a_lost_run_is_handed_over(board, github):
@@ -1661,9 +1550,9 @@ def test_nothing_is_worked_until_an_admin_turns_it_on(board, github):
 def test_an_answer_that_is_not_a_list_of_issues_is_an_error(board, github):
     """A strange answer from the tracker must not look like a repository without issues.
 
-    By hand: point the connection at another MCP server, and make a board."""
+    By hand: this needs a GitHub that answers with something else."""
     github.strange = True
-    assert "did not list the issues" in board.create()["error"]
+    assert "did not answer with an issue" in board.create()["error"]
 
 
 def test_only_issues_assigned_to_the_owner_are_picked_up(board, github):
@@ -1749,11 +1638,12 @@ def test_repositories_can_be_searched(board, github):
     ]
 
 
-def test_a_search_without_a_github_connection_says_so(board):
+def test_a_search_without_a_sign_in_says_so(board, github):
     """The model gets an error to pass on, not an empty list.
 
-    By hand: sign out of the GitHub connection, and search."""
-    board.owui.config["tool_server.connections"] = []
+    By hand: run `gh auth logout` on the machine, and search."""
+    board.make()
+    github.login = ""
     assert "GitHub could not be searched" in board.find(query="owls")["error"]
 
 

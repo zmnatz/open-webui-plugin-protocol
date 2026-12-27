@@ -63,13 +63,25 @@ async def card_of(board: Board, number: int) -> Any:
     return task
 
 
+def agent_machine(model: dict | None) -> str:
+    """The machine of a coding agent's model, agent:<machine>:<provider>:<model>, or ""."""
+    agent = ((model or {}).get("id") or "").split(":", 3)
+    return unquote(agent[1]) if len(agent) == 4 and agent[0] == "agent" else ""
+
+
 class Tools:
     async def find_repos(
-        self, query: str = "", everywhere: bool = False, __user__: dict | None = None
+        self,
+        query: str = "",
+        everywhere: bool = False,
+        __user__: dict | None = None,
+        __model__: dict | None = None,
+        __metadata__: dict | None = None,
     ) -> str:
         """
         Search GitHub for the repository to make a board for. It lists the user's own repositories,
-        with the default branch, and whether they have a board already.
+        with the default branch, and whether they have a board already. It uses the GitHub CLI of
+        this chat's machine.
 
         :param query: Words from the name or the description. GitHub's search qualifiers work, such as org:name. Leave out for the user's repositories that changed last.
         :param everywhere: Search all of GitHub, for a repository of an organization or of somebody else.
@@ -80,8 +92,14 @@ class Tools:
         if user is None:
             return json.dumps({"error": "No user."})
         try:
-            return json.dumps(await search_repos(user, query, everywhere), ensure_ascii=False)
-        except Exception as e:  # not signed in to GitHub, or its search refused the query
+            machine = (__metadata__ or {}).get("machine_id") or agent_machine(__model__)
+            if not machine:  # a chat with an ordinary model: the machine of a board will do
+                machine = next((b.machine_id for b in await load_boards(user.id)), "")
+            if not machine:
+                raise BoardError("choose a machine or a coding agent for this chat first")
+            found = await search_repos(user, machine, query, everywhere)
+            return json.dumps(found, ensure_ascii=False)
+        except Exception as e:  # `gh` is not signed in, or the search refused the query
             return json.dumps({"error": f"GitHub could not be searched: {e}"})
 
     async def create_repo_board(
@@ -118,15 +136,15 @@ class Tools:
         if user is None:
             return json.dumps({"error": "No user."})
         model = agent_model or (__model__ or {}).get("id") or ""
-        agent = model.split(":", 3)
-        if len(agent) != 4 or agent[0] != "agent":
+        machine = agent_machine({"id": model})
+        if not machine:
             return json.dumps({"error": "agent_model must be the id of a coding agent's model."})
         try:
             wanted = Board(
                 repo=repo,
                 directory=directory,
                 base=base,
-                machine_id=unquote(agent[1]),
+                machine_id=machine,
                 model=model,
                 only_mine=only_assigned_to_me,
             )

@@ -1,39 +1,24 @@
-# The repository's issues and pull requests on GitHub.
+# The repository's issues and pull requests on GitHub, through `gh` on the board's machine.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
 from shared.boards import COLUMNS, Board, BoardError, Issue, load_boards
-from shared.machine import Machine
-from shared.owner import call_mcp
-
-# How a tracker says that this connection may not write: GitHub's status, or no such tool, which is
-# how a read-only connection looks. Or it shows a form and waits for somebody to submit it, because
-# Open-WebUI can show one: nobody is there, and GitHub's server says that it changed nothing.
-# Anything else, such as a timeout, may have done its work.
-REFUSED = re.compile(
-    r":\s*40[34]\b|not accessible|unknown tool|tool .*not (?:found|available)|read-only|scope"
-    r"|interactive form .* has NOT been (updated|created) yet",
-    re.IGNORECASE | re.DOTALL,
-)
+from shared.machine import Machine, Shell
 
 
-async def search_repos(user, query: str, everywhere: bool, server: str = "github") -> list[dict]:
+async def search_repos(user, machine_id: str, query: str, everywhere: bool) -> list[dict]:
     """Repositories that match, the user's own unless `everywhere`. Without words, those of theirs
     that changed last."""
+    shell = Shell(user, machine_id)
     words = [query.strip()] if query.strip() else []
     if not everywhere or not words:
-        login = (await call_mcp(user, server, "get_me"))["login"]
-        words += [f"user:{login}", "fork:true"]
+        words += [f"user:{await shell.login()}", "fork:true"]
     order = {} if query.strip() else {"sort": "updated", "order": "desc"}
-    found = await call_mcp(
-        user, server, "search_repositories", query=" ".join(words), perPage=20, **order
-    )
-    if not isinstance(found, dict) or "items" not in found:
-        raise BoardError(f"{server} did not list the repositories.")
+    # `page` and not `per_page`: one page is enough, and the most that a model can use.
+    found = (await shell.read("search/repositories", q=" ".join(words), page=1, **order))[0]
     boards = {board.repo.lower() for board in await load_boards(user.id)}
     return [
         {
@@ -44,103 +29,46 @@ async def search_repos(user, query: str, everywhere: bool, server: str = "github
             "open_issues": repo.get("open_issues_count", 0),
             "has_board": repo["full_name"].lower() in boards,
         }
-        for repo in found["items"] or []
+        for repo in found["items"]
         if not repo.get("archived")  # its issues are read-only
     ]
 
 
 class Tracker:
-    """The repository's issues, through the GitHub MCP server that the owner is connected to."""
+    """The repository's issues and pull requests, as the GitHub user of the machine's `gh`."""
 
     def __init__(self, user, board: Board):
-        self.user, self.board = user, board
-        self.owner, self.name = board.repo.split("/")
-        self.machine = Machine(user, board)
+        self.board, self.machine = board, Machine(user, board)
+        self.repo = f"repos/{board.repo}"
 
-    async def call(self, tool: str, **arguments: Any) -> Any:
-        return await call_mcp(self.user, self.board.server, tool, **arguments)
-
-    async def _repo(self, tool: str, **arguments: Any) -> Any:
-        return await self.call(tool, owner=self.owner, repo=self.name, **arguments)
-
-    async def _write(self, tool: str, method: str, path: str, body: dict, arguments: dict) -> Any:
-        """A change, through the MCP server. When the connection may not make it, the same change
-        through `gh` on the board's machine: `method`, `path` and `body` are its REST request."""
-        try:
-            return await self._repo(tool, **arguments)
-        except Exception as refused:
-            if not REFUSED.search(str(refused)):
-                raise
-            why = await self.gh_problem()
-            if why:
-                raise BoardError(
-                    f"{self.board.server} refused {tool} ({refused}), and {why}"
-                ) from refused
-        return await self.machine.gh_api(method, f"repos/{self.board.repo}/{path}", body)
-
-    async def gh_problem(self) -> str:
-        """Why `gh` on the machine cannot stand in for the connection, or "". It must be the same
-        GitHub user: nothing is ever written as somebody else."""
-        try:
-            login = await self.machine.gh("api", "user", "--jq", ".login")
-        except BoardError:
-            return "gh is not signed in on the board's machine."
-        login, me = login.splitlines()[-1].strip() if login else "", await self.me()
-        return "" if login.lower() == me.lower() else f"gh is signed in as {login}, not {me}."
-
-    def _issue(self, raw: Any) -> Issue:
-        if not isinstance(raw, dict) or "number" not in raw:
-            raise BoardError(f"{self.board.server} did not answer with an issue.")
-
-        def names(items, key):
-            return [i if isinstance(i, str) else i.get(key, "") for i in items or []]
-
+    def _issue(self, raw: dict) -> Issue:
+        if "number" not in raw:
+            raise BoardError("GitHub did not answer with an issue.")
         return Issue(
             number=raw["number"],
-            title=raw.get("title") or f"Issue {raw['number']}",
-            body=raw.get("body") or "",
-            state=(raw.get("state") or "open").lower(),
-            state_reason=(raw.get("state_reason") or "").lower(),
-            # The list of issues leaves it out.
-            url=raw.get("html_url")
-            or f"https://github.com/{self.board.repo}/issues/{raw['number']}",
-            labels=names(raw.get("labels"), "name"),
-            assignees=names(raw.get("assignees"), "login"),
-            updated=raw.get("updated_at") or "",
+            title=raw["title"],
+            body=raw["body"] or "",
+            state=raw["state"],
+            state_reason=raw["state_reason"] or "",
+            url=raw["html_url"],
+            labels=[label["name"] for label in raw["labels"]],
+            assignees=[person["login"] for person in raw["assignees"]],
+            updated=raw["updated_at"],
         )
 
     async def me(self) -> str:
-        return (await self.call("get_me"))["login"]
+        return await self.machine.login()
 
     async def open_issues(self) -> list[Issue]:
-        issues, after = [], {}
-        while True:
-            page = await self._repo("list_issues", state="OPEN", perPage=100, **after)
-            if not isinstance(page, dict) or "issues" not in page:
-                raise BoardError(f"{self.board.server} did not list the issues.")
-            issues += [self._issue(raw) for raw in page["issues"] or []]
-            info = page.get("pageInfo") or {}
-            if not info.get("hasNextPage"):
-                return issues
-            after = {"after": info["endCursor"]}
+        found = await self.machine.read(f"{self.repo}/issues", state="open", per_page=100)
+        # GitHub lists pull requests as issues, too.
+        return [self._issue(raw) for raw in found if "pull_request" not in raw]
 
     async def issue(self, number: int) -> Issue:
-        found = await self._repo("issue_read", method="get", issue_number=number)
-        # GitHub's server answers {"issue": {...}}, and older ones the issue itself.
-        return self._issue(found.get("issue", found) if isinstance(found, dict) else found)
+        return self._issue((await self.machine.read(f"{self.repo}/issues/{number}"))[0])
 
     async def comments(self, number: int) -> list[dict]:
-        comments: list[dict] = []
-        for page in range(1, 100):
-            found = await self._repo(
-                "issue_read", method="get_comments", issue_number=number, perPage=100, page=page
-            )
-            # GitHub's server answers {"comments": [...]}, and older ones the list itself.
-            found = found if isinstance(found, list) else (found or {}).get("comments") or []
-            comments += found
-            if len(found) < 100:
-                break
-        return comments
+        return await self.machine.read(f"{self.repo}/issues/{number}/comments", per_page=100)
 
     async def move(self, issue: Issue, column: str, reopen: bool = False) -> Issue:
         """Change the state label, which is what moves the card. Reads the issue first, because
@@ -153,20 +81,8 @@ class Tracker:
             change |= {"state": "closed", "state_reason": "completed"}
         elif reopen and issue.state == "closed" and column != "wontfix":
             change |= {"state": "open"}
-        await self._write(
-            "issue_write",
-            "PATCH",
-            f"issues/{issue.number}",
-            change,
-            {"method": "update", "issue_number": issue.number, **change},
-        )
-        return issue.model_copy(
-            update={
-                "labels": change["labels"],
-                "state": change.get("state", issue.state),
-                "state_reason": change.get("state_reason", issue.state_reason),
-            }
-        )
+        await self.machine.write("PATCH", f"{self.repo}/issues/{issue.number}", change)
+        return issue.model_copy(update=change)
 
     async def comment(self, number: int, text: str) -> int | None:
         """What the plugin itself has to say."""
@@ -174,24 +90,18 @@ class Tracker:
 
     async def say(self, number: int, body: str) -> int | None:
         """Comment as the owner. Returns the comment's id on GitHub, if the answer has it."""
-        made = await self._write(
-            "add_issue_comment",
-            "POST",
-            f"issues/{number}/comments",
-            {"body": body},
-            {"issue_number": number, "body": body},
+        made = await self.machine.write(
+            "POST", f"{self.repo}/issues/{number}/comments", {"body": body}
         )
-        found = re.search(r"#issuecomment-(\d+)", json.dumps(made))
+        found = re.search(r"#issuecomment-(\d+)", made)
         return int(found.group(1)) if found else None
 
     async def open_pull(self, issue: Issue, branch: str, title: str = "", text: str = "") -> int:
         """Opens the pull request, or finds the one that is open for the branch, and leaves that one
         as it is. The merge must close the issue, so the text always says so."""
-        found = await self._repo("list_pull_requests", state="open", head=f"{self.owner}:{branch}")
-        # GitHub's server answers {"results": [...]}, and older ones the list itself.
-        pulls = found if isinstance(found, list) else (found or {}).get("results") or []
-        for pull in pulls:
-            if (pull.get("head") or {}).get("ref") == branch:
+        head = f"{self.board.repo.split('/')[0]}:{branch}"
+        for pull in await self.machine.read(f"{self.repo}/pulls", state="open", head=head):
+            if pull["head"]["ref"] == branch:
                 return pull["number"]
         text = text[:60_000] or "The agent did not describe this change. See its commits."
         if not re.search(
@@ -204,12 +114,13 @@ class Tracker:
             "base": self.board.base,
             "body": f"{text}\n\n> *This was generated by AI (Repo Board).*",
         }
-        made = await self._write("create_pull_request", "POST", "pulls", pull, pull)
-        # The server answers with the new pull request's URL.
-        number = re.search(r"/pull/(\d+)", json.dumps(made))
+        # The answer is the new pull request's page.
+        number = re.search(
+            r"/pull/(\d+)", await self.machine.write("POST", f"{self.repo}/pulls", pull)
+        )
         if not number:
-            raise BoardError("The tracker did not say which pull request it opened.")
+            raise BoardError("GitHub did not say which pull request it opened.")
         return int(number.group(1))
 
     async def pull(self, number: int) -> dict:
-        return await self._repo("pull_request_read", method="get", pullNumber=number)
+        return (await self.machine.read(f"{self.repo}/pulls/{number}"))[0]

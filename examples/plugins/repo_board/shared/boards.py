@@ -81,7 +81,6 @@ class Board(BaseModel):
 
     folder_id: str = ""
     repo: str  # owner/name
-    server: str = "github"  # the id of the MCP connection
     machine_id: str
     model: str  # an agent model, "agent:<machine>:<provider>:<model>"
     directory: str  # the repository's checkout on the machine

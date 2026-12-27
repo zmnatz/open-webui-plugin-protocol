@@ -5,16 +5,25 @@ from __future__ import annotations
 import json
 import re
 import shlex
+from base64 import b64decode
+from typing import Any
+from urllib.parse import urlencode
 
 from shared.boards import Board, BoardError
 from shared.owner import owner_request
 
+# What `gh api` prints: a marked line for each item of the answer. `gh` can print hints too, and a
+# terminal has one output for all. In base64, a terminal changes nothing in the text of an issue.
+MARK = "repo-board:"
+LINES = f'if type == "array" then .[] else . end | "{MARK}" + (tojson | @base64)'
 
-class Machine:
-    """Git and `gh` on the owner's machine, with the credentials they have there."""
 
-    def __init__(self, user, board: Board):
-        self.user, self.board = user, board
+class Shell:
+    """Commands on the owner's machine, and GitHub through its `gh`. Open-WebUI's own Git features use
+    the same sign-in."""
+
+    def __init__(self, user, machine_id: str):
+        self.user, self.machine_id = user, machine_id
 
     async def run(self, command: str, what: str, env: dict | None = None) -> str:
         from open_webui.utils.machines import get_machine_json
@@ -22,7 +31,7 @@ class Machine:
         result = await get_machine_json(
             await owner_request(self.user),
             self.user,
-            {"machine_id": self.board.machine_id},
+            {"machine_id": self.machine_id},
             "/execute?wait=300",
             method="POST",
             body={
@@ -41,27 +50,55 @@ class Machine:
         if not result:
             raise BoardError("The board's machine did not answer.")
         output = "".join(part.get("data", "") for part in result.get("output") or []).strip()
-        if result.get("exit_code") != 0:
+        code = result.get("exit_code")
+        if what.startswith("gh ") and code in (4, 127):
+            problem = "is not signed in" if code == 4 else "is not installed"
+            raise BoardError(
+                f"The GitHub CLI {problem} on the board's machine. It needs `gh auth login` there."
+            )
+        if code != 0:
             raise BoardError(f"{what} failed: {output[-1000:]}")
+        if result.get("truncated"):
+            raise BoardError(f"The answer of {what} is too long for the machine's log.")
         return output
 
-    async def git(self, *arguments: str, cwd: str | None = None) -> str:
-        command = shlex.join(["git", "-C", cwd or self.board.directory, *arguments])
-        what = next(a for a in arguments if a != "-c" and "=" not in a)
-        return await self.run(command, f"git {what}")
+    async def read(self, path: str, **query: Any) -> list[dict]:
+        """What GitHub's REST API has at this path: the items of a list, from all of its pages, or the
+        one object."""
+        if query:
+            path += "?" + urlencode(query)
+        pages = ["--paginate"] if "per_page" in query else []
+        command = shlex.join(["gh", "api", *pages, path, "--jq", LINES])
+        output = await self.run(command, f"gh api {path}")
+        lines = [line.strip() for line in output.splitlines()]
+        return [json.loads(b64decode(x[len(MARK) :])) for x in lines if x.startswith(MARK)]
 
-    async def gh(self, *arguments: str) -> str:
-        return await self.run(shlex.join(["gh", *arguments]), f"gh {arguments[0]}")
-
-    async def gh_api(self, method: str, path: str, body: dict) -> str:
-        """One REST request. Returns the page of what it changed. The body goes in through the
-        environment, so that no text of an issue is ever part of a command."""
+    async def write(self, method: str, path: str, body: dict) -> str:
+        """One change. Returns the page of what it changed. The body goes in through the environment,
+        so that no text of an issue is ever part of a command."""
         request = shlex.join(["gh", "api", "-X", method, path, "--input", "-", "--jq", ".html_url"])
         return await self.run(
             f'printf %s "$REPO_BOARD_BODY" | {request}',
             f"gh api {method} {path}",
             {"REPO_BOARD_BODY": json.dumps(body)},
         )
+
+    async def login(self) -> str:
+        """Who `gh` is signed in as: the board acts as this GitHub user."""
+        return (await self.read("user"))[0]["login"]
+
+
+class Machine(Shell):
+    """Git in the checkout and the worktrees of a board, with the credentials of the machine."""
+
+    def __init__(self, user, board: Board):
+        super().__init__(user, board.machine_id)
+        self.board = board
+
+    async def git(self, *arguments: str, cwd: str | None = None) -> str:
+        command = shlex.join(["git", "-C", cwd or self.board.directory, *arguments])
+        what = next(a for a in arguments if a != "-c" and "=" not in a)
+        return await self.run(command, f"git {what}")
 
     async def check(self) -> None:
         """Refuses a directory that is not a checkout of the board's repository."""
