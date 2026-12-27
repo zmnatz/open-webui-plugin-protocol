@@ -89,6 +89,7 @@ class GitHub:
     def __init__(self):
         import uvicorn
         from mcp.server.mcpserver import MCPServer
+        from mcp.server.mcpserver.exceptions import ToolError
 
         self.reset()
         app = MCPServer("github")
@@ -174,6 +175,8 @@ class GitHub:
         ) -> str:
             if self.forms:
                 self.show_form("creating a new pull request", "pull request", "created")
+            if self.no_pull_tool:  # Open-WebUI's words for a tool that a connection does not have
+                raise ToolError('Tool "github.create_pull_request" is not available.')
             if self.refuse_pulls or self.read_only:
                 self.refuse("POST https://api.github.com/pulls")
             return json.dumps({"id": "1", "url": self.make_pull(title, head, base, body)})
@@ -209,7 +212,7 @@ class GitHub:
         self.issues, self.comments, self.pulls = {}, {}, {}
         self.moves, self.said, self.page = [], [], 100
         self.refuse_pulls = self.strange = self.strange_issue = self.read_only = False
-        self.forms = False
+        self.forms = self.no_pull_tool = False
         self.gh_login, self.gh_calls = "", []
         self.repos, self.searches = [], []
 
@@ -636,6 +639,19 @@ def test_a_form_that_nobody_can_submit_goes_through_gh(board, github):
     card = board.until(8, "in-review", "ready-for-human")
     assert card.status == "in-review", card.data
     assert [method for method, _ in github.gh_calls] == ["PATCH", "POST", "PATCH"]
+
+
+def test_a_connection_without_the_tool_opens_the_pull_request_through_gh(board, github):
+    """A read-only connection does not have `create_pull_request` at all. `gh` opens it.
+
+    By hand: use a connection whose sign-in may only read."""
+    github.no_pull_tool, github.gh_login = True, "ada"
+    github.add(8, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    card = board.until(8, "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data
+    assert [method for method, _ in github.gh_calls] == ["POST"]
 
 
 def test_gh_also_comments_when_a_person_takes_over(board, github):

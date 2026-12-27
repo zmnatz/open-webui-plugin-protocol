@@ -36,7 +36,7 @@ LOST_AFTER = 300  # a run with no sign of life for this many seconds died with i
 # Open-WebUI can show one: nobody is there, and GitHub's server says that it changed nothing.
 # Anything else, such as a timeout, may have done its work.
 REFUSED = re.compile(
-    r":\s*40[34]\b|not accessible|unknown tool|tool .*not found|read-only|scope"
+    r":\s*40[34]\b|not accessible|unknown tool|tool .*not (?:found|available)|read-only|scope"
     r"|interactive form .* has NOT been (updated|created) yet",
     re.IGNORECASE | re.DOTALL,
 )
