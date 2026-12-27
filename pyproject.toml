@@ -264,4 +264,4 @@ ignore = ["E501"]
 
 [tool.ruff.lint.isort]
 # A plugin's shared.py, imported as `from shared import NAME` (docs/bundling.md).
-known-local-folder = ["shared"]
+known-local-folder = ["events", "shared"]

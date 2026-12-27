@@ -24,6 +24,7 @@ from __future__ import annotations
 import sys
 import types
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from . import plugin_folder
@@ -36,13 +37,15 @@ class PluginSource:
     """The plugin's files as modules: None for a file the plugin does not have. shared.py is in
     both bundles, each with its own libraries, so it is imported for each, as Open-WebUI does:
     `shared` is the function's copy (the tool's when there is no function), `tool_shared` the
-    tool's."""
+    tool's. For a folder shared/, both have the files as attributes (`shared.board`), those that the
+    bundle has. `events` has the files of events/ in the same way."""
 
     folder: Path
     shared: types.ModuleType | None
     function: types.ModuleType | None
     tool: types.ModuleType | None
     tool_shared: types.ModuleType | None = None
+    events: types.ModuleType | None = None
 
 
 def _module(name: str, path: Path, text: str | None = None) -> types.ModuleType:
@@ -69,29 +72,41 @@ def _swapped(modules: dict[str, types.ModuleType], run):
 
 
 def plugin_source(path: Path | str) -> PluginSource:
-    """Import the plugin `path` is in (its folder, or any file inside it): shared.py, then
-    function.py and tool.py, each with the plugin's own shared and libraries."""
+    """Import the plugin `path` is in (its folder, or any file inside it): function.py and tool.py,
+    each with the plugin's own modules and libraries, as its bundle has them."""
     from ..bundle import library_code
+    from ..flatten import EVENTS, SHARED, bundled_files
+    from ..libraries import exports
 
     folder = plugin_folder(path)
     base = f"{PREFIX}{folder.name}_"
-    has_shared = (folder / "shared.py").exists()
 
-    def load(name: str) -> tuple[types.ModuleType | None, types.ModuleType | None]:
-        """function.py or tool.py, and the copy of shared.py its bundle has."""
-        path = folder / f"{name}.py"
-        if not path.exists():
-            return None, None
+    def load(name: str) -> dict[str, types.ModuleType]:
+        """function.py or tool.py, and its copies of the plugin's modules that it needs, by the
+        name an import gives them. A folder is a module that has its files."""
+        if not (folder / f"{name}.py").exists():
+            return {}
         where = Path(f"<owpp.lib as bundled with {folder.name}/{name}.py>")
-        lib = _module(f"{base}{name}_lib", where, library_code(folder, name))
-        shared = None
-        if has_shared:
-            shared = _swapped(
-                {"owpp.lib": lib}, lambda: _module(f"{base}{name}_shared", folder / "shared.py")
-            )
-        swap = {"owpp.lib": lib} | ({"shared": shared} if shared is not None else {})
-        return _swapped(swap, lambda: _module(f"{base}{name}", path)), shared
+        loaded = {"owpp.lib": _module(f"{base}{name}_lib", where, library_code(folder, name))}
+        for file in bundled_files(folder, name, exports()):
+            package, _, inside = file.module.partition(".")
+            own = file.module.replace(".", "_")
+            title = f"{base}{name}" if file.module == name else f"{base}{name}_{own}"
+            module = _swapped(loaded, partial(_module, title, file.path))
+            if inside:
+                if package not in loaded:
+                    loaded[package] = types.ModuleType(f"{base}{name}_{package}")
+                    loaded[package].__path__ = []  # a package, so that Python looks for its files
+                setattr(loaded[package], inside, module)
+            loaded[file.module] = module
+        return loaded
 
-    function, function_shared = load("function")
-    tool, tool_shared = load("tool")
-    return PluginSource(folder, function_shared or tool_shared, function, tool, tool_shared)
+    function, tool = load("function"), load("tool")
+    return PluginSource(
+        folder,
+        function.get(SHARED) or tool.get(SHARED),
+        function.get("function"),
+        tool.get("tool"),
+        tool.get(SHARED),
+        function.get(EVENTS),
+    )

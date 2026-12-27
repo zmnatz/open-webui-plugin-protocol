@@ -1,0 +1,563 @@
+# Every step of the workflow, as a tool: a user asks for one from a chat, and the schedule
+# (events/schedule.py) calls the same ones.
+
+from __future__ import annotations
+
+import json
+import logging
+from collections import Counter
+from typing import Any
+from urllib.parse import unquote
+
+from pydantic import ValidationError
+
+from shared.boards import (
+    COLUMNS,
+    DATA_KEY,
+    NEW_IN,
+    STATE_LABELS,
+    Board,
+    BoardError,
+    Ticket,
+    load_boards,
+    ref,
+    ticket,
+)
+from shared.cards import board_tasks, new_cards, note, show_issue
+from shared.diagram import (
+    MARKS,
+    architecture,
+    change_map,
+    note_files,
+    read_map,
+    redraw,
+    show_map,
+    tell_chats,
+)
+from shared.github import search_repos
+from shared.homes import can_move, move_in
+from shared.machine import Machine
+from shared.offers import answered
+from shared.owner import owner_of
+from shared.setup import create_board
+from shared.sync import make_ticket, sync_board, sync_comments
+from shared.tracker import tracker_of
+from shared.work import each, follow_pull, go_on, is_alive, recover, start, submit, tidy
+
+log = logging.getLogger(__name__)
+
+
+async def as_owner(__user__: dict | None, repo: str, step) -> str:
+    """The answer of `step(user, board)`, for the one board that `repo` means."""
+    user = await owner_of(__user__["id"]) if __user__ else None
+    if user is None:
+        return json.dumps({"error": "You need the permission to use automations."})
+    boards = await load_boards(user.id)
+    found = [b for b in boards if not repo or b.repo.lower() == repo.lower()]
+    if len(found) != 1:
+        names = ", ".join(b.repo for b in boards) or "none"
+        return json.dumps({"error": f"Say which board with repo. Your boards: {names}."})
+    try:
+        return json.dumps(await step(user, found[0]), ensure_ascii=False)
+    except Exception as e:
+        if not isinstance(e, BoardError):
+            log.exception("Repo Board: a step of %s failed", found[0].repo)
+        return json.dumps({"error": str(e) or type(e).__name__}, ensure_ascii=False)
+
+
+def columns(tasks: dict[Ticket, Any]) -> dict[str, int]:
+    """How many cards each column has."""
+    return dict(Counter(task.status for task in tasks.values()))
+
+
+async def card_of(board: Board, number: Ticket) -> Any:
+    task = (await board_tasks(board.folder_id)).get(number)
+    if task is None:
+        raise BoardError(f"{ref(number)} has no card on the board of {board.repo}. Sync it first.")
+    return task
+
+
+def agent_machine(model: dict | None) -> str:
+    """The machine of a coding agent's model, agent:<machine>:<provider>:<model>, or ""."""
+    agent = ((model or {}).get("id") or "").split(":", 3)
+    return unquote(agent[1]) if len(agent) == 4 and agent[0] == "agent" else ""
+
+
+class Tools:
+    async def find_repos(
+        self,
+        query: str = "",
+        everywhere: bool = False,
+        __user__: dict | None = None,
+        __model__: dict | None = None,
+        __metadata__: dict | None = None,
+    ) -> str:
+        """
+        Search GitHub for the repository to make a board for. It lists the user's own repositories,
+        with the default branch, and whether they have a board already. It uses the GitHub CLI of
+        this chat's machine.
+
+        :param query: Words from the name or the description. GitHub's search qualifiers work, such as org:name. Leave out for the user's repositories that changed last.
+        :param everywhere: Search all of GitHub, for a repository of an organization or of somebody else.
+        """
+        from open_webui.models.users import Users
+
+        user = await Users.get_user_by_id(__user__["id"]) if __user__ else None
+        if user is None:
+            return json.dumps({"error": "No user."})
+        try:
+            machine = (__metadata__ or {}).get("machine_id") or agent_machine(__model__)
+            if not machine:  # a chat with an ordinary model: the machine of a board will do
+                machine = next((b.machine_id for b in await load_boards(user.id)), "")
+            if not machine:
+                raise BoardError("choose a machine or a coding agent for this chat first")
+            found = await search_repos(user, machine, query, everywhere)
+            return json.dumps(found, ensure_ascii=False)
+        except Exception as e:  # `gh` is not signed in, or the search refused the query
+            return json.dumps({"error": f"GitHub could not be searched: {e}"})
+
+    async def create_repo_board(
+        self,
+        repo: str,
+        directory: str,
+        base: str,
+        parts: list[dict],
+        connections: list[dict],
+        agent_model: str = "",
+        only_assigned_to_me: bool = True,
+        folder: str = "",
+        tracker: str = "",
+        __user__: dict | None = None,
+        __model__: dict | None = None,
+    ) -> str:
+        """
+        Make a board for a GitHub repository: a folder whose task columns are the issue labels, with
+        the repository's architecture diagram on a canvas in it. Read the code for the diagram first.
+        From then on, an agent works each issue that the user labels ready-for-agent, on their
+        machine, and opens a pull request. So confirm the arguments with the user first.
+
+        :param repo: The repository, as owner/name.
+        :param directory: The absolute path of the repository's checkout on the user's machine.
+        :param base: The branch that work starts from and pull requests go into. The repository's own instructions can name another one than its default branch.
+        :param parts: The diagram's 4 to 20 parts, each {"id": "engine", "name": "Game engine", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}, as in map_architecture.
+        :param connections: The arrows between parts, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}. Use dashed for asynchronous ones.
+        :param agent_model: The coding agent's model id, such as agent:<machine>:claude-code:<model>. Leave out in a chat with a coding agent, to use that one.
+        :param only_assigned_to_me: Only work issues that are assigned to the user.
+        :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its cards move to the closest one.
+        :param tracker: Only when the repository's own instructions say that its issues are not on GitHub: the absolute path of the command that reaches them, which you wrote as the skill repo-board says. Leave out for GitHub's issues.
+        """
+        from open_webui.models.users import Users
+
+        user = await Users.get_user_by_id(__user__["id"]) if __user__ else None
+        if user is None:
+            return json.dumps({"error": "No user."})
+        model = agent_model or (__model__ or {}).get("id") or ""
+        machine = agent_machine({"id": model})
+        if not machine:
+            return json.dumps({"error": "agent_model must be the id of a coding agent's model."})
+        try:
+            wanted = Board(
+                repo=repo,
+                directory=directory,
+                base=base,
+                tracker=tracker,
+                machine_id=machine,
+                model=model,
+                only_mine=only_assigned_to_me,
+            )
+            read = []
+
+            async def check():
+                read.extend(await read_map(user, wanted, parts, connections))
+
+            board = await create_board(user, wanted, folder, check)
+        except ValidationError as e:
+            return json.dumps(
+                {"error": "; ".join(f"{p['loc'][0]}: {p['msg']}" for p in e.errors())}
+            )
+        except (BoardError, ValueError) as e:
+            return json.dumps({"error": str(e)})
+        made = {
+            "folder": f"/folders/{board.folder_id}",
+            "next": "Open the folder's Tasks, and choose Board under Display options.",
+        }
+        try:
+            made |= await show_map(user, board, *read)
+        except Exception as e:  # the board is there and works: say what is missing
+            log.warning("Repo Board: no diagram for %s", board.repo, exc_info=True)
+            made["diagram_failed"] = f"{e}. Draw it with map_architecture."
+        return json.dumps(made)
+
+    async def map_architecture(
+        self,
+        parts: list[dict],
+        connections: list[dict],
+        repo: str = "",
+        __user__: dict | None = None,
+    ) -> str:
+        """
+        Draw a board's repository as an architecture diagram, on a canvas in the board's folder.
+        From then on the diagram shows each ticket in work on the parts whose files it changes, and
+        drops it when it is done. Read the code first. Calling it again draws the diagram anew. The
+        answer lists files that no part has: add them, unless they are not part of the system.
+
+        :param parts: 4 to 20 parts, each {"id": "engine", "name": "Game engine", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}. The id has a-z, 0-9 and -. A path is a file, a folder that ends with /, or a pattern with *. The closest path wins. The area is the frame around parts that belong together. The shape is rectangle, cylinder (a data store), cloud (an outside service), person or hexagon. An outside service needs no paths.
+        :param connections: Arrows between parts, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}. Use dashed for asynchronous ones.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            return await show_map(user, board, *await read_map(user, board, parts, connections))
+
+        return await as_owner(__user__, repo, step)
+
+    async def read_architecture(self, repo: str = "", __user__: dict | None = None) -> str:
+        """
+        The parts of a board's architecture diagram, with their paths, and the connections.
+
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            return await architecture(board)
+
+        return await as_owner(__user__, repo, step)
+
+    async def update_architecture(
+        self,
+        parts: list[dict] | None = None,
+        connections: list[dict] | None = None,
+        remove: list[str] | None = None,
+        repo: str = "",
+        __user__: dict | None = None,
+    ) -> str:
+        """
+        Bring the architecture diagram up to date with a change of the code, before or after it is
+        committed. Give only what changed. Read it with read_architecture first.
+
+        :param parts: New parts, and parts that changed, each complete as in map_architecture. One with an id that is there replaces it.
+        :param connections: New arrows, and arrows that changed, as in map_architecture. They replace the arrow between the same two parts.
+        :param remove: The ids of parts that are gone. Their arrows go too.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            if not (parts or connections or remove):
+                raise BoardError("Say what changed.")
+            more = await Machine(user, board).working_files()
+            for task in (await board_tasks(board.folder_id)).values():
+                if task.status in MARKS:
+                    more += task.data[DATA_KEY].get("files") or []
+            change = {"parts": parts, "connections": connections, "remove": remove}
+            return await change_map(user, board, change, more)
+
+        return await as_owner(__user__, repo, step)
+
+    async def sync_repo_board(self, repo: str = "", __user__: dict | None = None) -> str:
+        """
+        Read a board's issues from GitHub now, and put each card in the column of its label. The
+        schedule does this every few minutes. It also brings new comments from the issues to the
+        cards, and sends the user's new comments on the cards to the issues.
+
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            shown = await sync_board(user, board)
+            comments, failed = {"from_issue": 0, "to_issue": 0}, []
+            for number, (issue, task) in shown.items():
+                try:
+                    for way, count in (
+                        await sync_comments(user, board, number, task, issue.updated)
+                    ).items():
+                        comments[way] += count
+                except Exception as e:  # the other issues' comments still count
+                    log.warning("Repo Board: comments of %s %s: %s", board.repo, ref(number), e)
+                    failed.append(f"{ref(number)}: {str(e) or type(e).__name__}")
+            await redraw(user, board.folder_id)
+            await tell_chats(user, board)
+            answer = {"columns": columns(await board_tasks(board.folder_id)), "comments": comments}
+            return {**answer, **({"comments_failed": failed} if failed else {})}
+
+        return await as_owner(__user__, repo, step)
+
+    async def create_issue(
+        self,
+        title: str,
+        body: str = "",
+        column: str = "needs-triage",
+        labels: list[str] | None = None,
+        blocked_by: list[str] | None = None,
+        this_chat: bool = True,
+        confirmed: bool = False,
+        repo: str = "",
+        __user__: dict | None = None,
+        __metadata__: dict | None = None,
+    ) -> str:
+        """
+        Make a new issue in the board's repository, with a card on the board. It is assigned to the
+        user, unless the valve ASSIGN_NEW_ISSUES is off, and published under their name, where everybody
+        who can see the repository's issues can read it. So this takes two calls. The first one makes
+        nothing: it answers with what would be made, and with the repository's labels. Show the user
+        the title, the text, the column and the labels, and wait for their yes. Then call it again with
+        confirmed. Follow the repository's issue template, if it has one.
+
+        :param title: A short title that says what must change.
+        :param body: The text, in Markdown: what is wrong or missing, how to see it, and when it is done. An agent works from this text alone.
+        :param column: needs-triage, needs-info, ready-for-agent or ready-for-human. An agent starts on a ready-for-agent issue soon after, so use that only when the user asked for it.
+        :param labels: The other labels, such as ["bug"], from those that the repository has. Not the column's own label.
+        :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed. Make those issues first.
+        :param this_chat: Move this chat to the board's folder, on the ticket's card, so that the ticket is worked in it. False when the chat is about more than this ticket, or when it makes several tickets.
+        :param confirmed: True only after the user said yes to this column, these labels, and the move of the chat. For several tickets, one yes to a list that shows them for each ticket is enough.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            if not title.strip():
+                raise BoardError("The issue needs a title.")
+            if column not in NEW_IN:
+                raise BoardError(f"A new issue can start in {', '.join(NEW_IN)}.")
+            others = [ticket(issue) for issue in blocked_by or []]
+            there = await tracker_of(user, board).labels()
+            names = {name.lower(): name for name in there if name not in STATE_LABELS}
+            wanted = dict.fromkeys(label.strip().lower() for label in labels or [])
+            if strange := [label for label in wanted if label not in names]:
+                has = ", ".join(names.values()) or "none that the board can set"
+                raise BoardError(
+                    f"No label to give here: {', '.join(strange)}. The column sets the state label. "
+                    f"The others are: {has}."
+                )
+            chosen = tuple(names[label] for label in wanted)
+            moving = None
+            if this_chat:
+                moving = await can_move(user, board, (__metadata__ or {}).get("chat_id") or "")
+            if not confirmed:
+                shown = {
+                    "not_made_yet": {
+                        "title": title.strip(),
+                        "column": column,
+                        "labels": chosen,
+                        "blocked_by": [ref(number) for number in others],
+                    },
+                    "labels_to_choose_from": {name: there[name] for name in names.values()},
+                    "next": "Show the user this and the text, and ask whether the column and the "
+                    "labels are right. After their yes, call it again with confirmed.",
+                }
+                if moving:
+                    shown["this_chat"] = (
+                        "It moves to the board's folder, and becomes the chat of the ticket. "
+                        "Everybody who can open the folder can read it. Use this_chat false to "
+                        "leave it where it is."
+                    )
+                if there and column not in there:
+                    shown["new_label"] = f"The repository has no label {column} yet: this makes it."
+                return shown
+            made = await make_ticket(user, board, title.strip(), body, column, others, chosen)
+            answer = {
+                "issue": made.number,
+                "url": made.url,
+                "column": made.column,
+                "labels": [label for label in made.labels if label not in STATE_LABELS],
+            }
+            if moving:
+                task = await card_of(board, made.number)
+                answer["this_chat"] = await move_in(user, board, task, moving)
+            return answer
+
+        return await as_owner(__user__, repo, step)
+
+    async def move_issue(
+        self, issue: str, column: str, repo: str = "", __user__: dict | None = None
+    ) -> str:
+        """
+        Move an issue to another column of its board, by changing its label on GitHub. Moving the
+        card by hand does the same. An agent works an issue in ready-for-agent soon after. done
+        closes the issue as completed, and a column of open issues opens a closed one again.
+
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param column: needs-triage, needs-info, ready-for-agent, ready-for-human, in-progress, in-review, done or wontfix.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            number = ticket(issue)
+            task = await card_of(board, number)
+            if is_alive(task):
+                raise BoardError(f"An agent works on {ref(number)}: stop it first with stop_issue.")
+            tracker = tracker_of(user, board)
+            moved = await tracker.move(await tracker.issue(number), column, reopen=True)
+            await note(user, task.id, error=None)
+            await show_issue(user, board, moved, task)
+            await redraw(user, board.folder_id)
+            return {"issue": number, "column": moved.column}
+
+        return await as_owner(__user__, repo, step)
+
+    async def sync_issue_comments(
+        self, issue: str, repo: str = "", __user__: dict | None = None
+    ) -> str:
+        """
+        Bring the comments of one issue and of its card together now: new comments from GitHub to
+        the card, and the user's own new comments on the card to GitHub, where everybody who can
+        see the issue can read them. The sync does this too.
+
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            number = ticket(issue)
+            return await sync_comments(user, board, number, await card_of(board, number))
+
+        return await as_owner(__user__, repo, step)
+
+    async def start_issue(
+        self,
+        issue: str = "",
+        repo: str = "",
+        __user__: dict | None = None,
+        __metadata__: dict | None = None,
+    ) -> str:
+        """
+        Start a coding agent on an issue of a board now, instead of at the next scheduled sync. The
+        issue must be ready-for-agent. The agent works in a chat of its own and goes on after this
+        returns. The answer has the link to that chat, or says why nothing started. When the valve
+        WORK_ISSUES is off, no agent starts: the answer has the links to prepared chats, in which the
+        user starts the agent with an answer. Give the user those links. A ticket that was made in this
+        chat starts here all the same: call this only when the user said so, and then end the turn.
+
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for the next one that is ready.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+        chat = (__metadata__ or {}).get("chat_id") or ""
+
+        async def step(user, board):
+            return await start(user, board, ticket(issue) if issue else None, chat)
+
+        return await as_owner(__user__, repo, step)
+
+    async def stop_issue(self, issue: str, repo: str = "", __user__: dict | None = None) -> str:
+        """
+        Stop the agent that works an issue of a board. The issue goes to ready-for-human, and its
+        worktree and chat stay.
+
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            number = ticket(issue)
+            task = await card_of(board, number)
+            if task.status != "in-progress" or not is_alive(task):
+                raise BoardError(f"No agent works on {ref(number)}.")
+            await note(user, task.id, stop=True)  # its run sees this, on whichever worker it is
+            return {"stopping": number}
+
+        return await as_owner(__user__, repo, step)
+
+    async def submit_issue(
+        self, issue: str = "", repo: str = "", __user__: dict | None = None
+    ) -> str:
+        """
+        Push the commits in an issue's worktree, open the pull request, and move the issue to
+        in-review. An agent's run does this by itself, and the schedule does it after an agent
+        finished in its chat with the user. Use it when the user finished the work by hand.
+        Everything must be committed.
+
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for all issues that an agent finished in its chat.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            if not issue:
+                return await each(user, board, {column["id"]: go_on for column in COLUMNS})
+            number = ticket(issue)
+            task = await card_of(board, number)
+            if is_alive(task):
+                raise BoardError(f"An agent still works on {ref(number)}.")
+            found = await tracker_of(user, board).issue(number)
+            if found.column not in ("in-progress", "ready-for-human", "in-review"):
+                raise BoardError(f"{ref(number)} is in {found.column}: there is no work to submit.")
+            pull = await submit(user, board, found, task)
+            await note_files(user, board, number, task.id)
+            return {"pull_request": f"https://github.com/{board.repo}/pull/{pull}"}
+
+        return await as_owner(__user__, repo, step)
+
+    async def follow_pull_requests(self, repo: str = "", __user__: dict | None = None) -> str:
+        """
+        Look at the pull requests of a board's issues in review. A merged one finishes its issue,
+        and removes the worktree and the local branch. One that was closed without a merge sends
+        its issue to ready-for-human. The schedule does this. It never merges.
+
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            return await each(user, board, {"in-review": follow_pull, "done": tidy})
+
+        return await as_owner(__user__, repo, step)
+
+    async def recover_lost_runs(self, repo: str = "", __user__: dict | None = None) -> str:
+        """
+        Find issues whose agent died with Open-WebUI, such as in a restart. Finished work becomes a
+        pull request, and the others go to ready-for-human. The schedule does this. It leaves an agent that still works alone.
+
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            return await each(user, board, {"in-progress": recover})
+
+        return await as_owner(__user__, repo, step)
+
+    async def repo_board_status(self, __user__: dict | None = None) -> str:
+        """
+        The user's boards, as of the last sync: how many issues each column has, and why an issue's
+        work stopped or did not start.
+        """
+        from open_webui.models.canvases import Canvases
+        from open_webui.models.users import Users
+
+        user = await Users.get_user_by_id(__user__["id"]) if __user__ else None
+        if user is None:
+            return json.dumps({"error": "No user."})
+        result = []
+        for board in await load_boards(user.id):
+            tasks = await board_tasks(board.folder_id)
+            stopped = {
+                number: task.data[DATA_KEY]["error"]
+                for number, task in tasks.items()
+                if task.status not in ("done", "wontfix") and task.data[DATA_KEY].get("error")
+            }
+            shown = {"repo": board.repo, "columns": columns(tasks), "stopped": stopped}
+            if board.canvas_id and await Canvases.get_canvas_by_id(board.canvas_id):
+                shown["canvas"] = f"/canvases/{board.canvas_id}"
+            else:
+                shown["canvas_missing"] = "Read the code, and draw it with map_architecture."
+            if blocked := {
+                number: task.data[DATA_KEY]["blocked"]
+                for number, task in tasks.items()
+                if task.status not in ("done", "wontfix") and task.data[DATA_KEY].get("blocked")
+            }:
+                shown["wait_for_this_many_open_issues"] = blocked
+            if offers := {
+                number: f"/c/{task.data[DATA_KEY]['chat']}"
+                for number, task in tasks.items()
+                if task.data[DATA_KEY].get("offer") and await answered(task) is False
+            }:
+                shown["waiting_for_your_start"] = offers
+            if waiting := await new_cards(board.folder_id):
+                shown["cards_without_an_issue"] = {
+                    task.title: task.data[DATA_KEY].get("error") or "The next sync makes it."
+                    for task in waiting
+                }
+            behind = {
+                number: task.data[DATA_KEY]["map_problem"]
+                for number, task in tasks.items()
+                if task.data[DATA_KEY].get("map_problem")
+            }
+            if behind:
+                shown["not_on_the_canvas"] = behind
+            result.append(shown)
+        return json.dumps(result, ensure_ascii=False)

@@ -50,6 +50,7 @@ plugins/<id>/
   function.py      the function's code        (a Filter, Event, Action or Pipe)
   tool.py          optional tool code
   shared.py        optional code both need, placed in front of each
+  shared/, events/ optional folders, for a plugin with a lot of code
   skills/<id>/     optional skills, whole folders
   artifacts/<id>/  optional Open-WebUI artifacts; index.html is required
   prompts/<command>.md  optional prompts

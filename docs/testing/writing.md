@@ -87,6 +87,7 @@ def test_a_title_is_trimmed(plugin_dir):
 - Each file gets the plugin's own `shared.py`.
 - Each file gets the libraries as its bundle has them, with the plugin's templates and `config.yaml`.
 - As in Open-WebUI, `shared.py` is imported once for each bundle. `.shared` is the function's copy (the tool's copy if there is no function). `.tool_shared` is the tool's copy.
+- For [code in folders](../bundling.md#code-in-folders), the files are attributes: `src.shared.board` and `src.events.cards`. A folder has only the files that the bundle has.
 - If a file imports `open_webui` at its top, open a harness first: take the `owui` fixture.
 
 Use `owui.load()` to test code that runs inside Open-WebUI (the function's class, routes, events and the tool). It tests the bundle that the deploy sends.
