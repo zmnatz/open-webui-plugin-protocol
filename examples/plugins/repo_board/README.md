@@ -34,8 +34,9 @@ Everything runs as you: your GitHub connection, your machine, and your git crede
 
 ## What it needs
 
+- An admin. The tool and the prompt are for admins only while this is a prototype.
 - Open-WebUI v0.14.3 or newer, and the permission to use automations.
-- A connection to GitHub's MCP server, with the ID `github`. The plugin reads with `get_me`, `list_issues`, `issue_read`, `list_pull_requests` and `pull_request_read`. It writes with `issue_write`, `add_issue_comment` and `create_pull_request`.
+- A connection to GitHub's MCP server, with the ID `github`. The plugin reads with `get_me`, `list_issues`, `issue_read`, `list_pull_requests`, `pull_request_read` and `search_repositories`. It writes with `issue_write`, `add_issue_comment` and `create_pull_request`.
 - An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
 - For a connection that may only read: the [GitHub CLI](https://cli.github.com) on that machine ([how it is used](#a-connection-that-may-only-read)).
 - With more than one worker, Redis.
@@ -52,9 +53,12 @@ The plugin first makes each change through the MCP connection. If GitHub refuses
 
 ## Make a board
 
-1. Turn on the **Repo Board** tool in a chat with your coding agent.
-2. Ask: "Make a board for owner/name. The checkout is at /path/to/it, and the base is develop."
-3. Open the folder's **Tasks**, and select **Board**. The browser remembers it.
+1. Start a chat with your coding agent, on the machine that has the checkout. Turn on the **Repo Board** tool.
+2. Type `/repo-board`, and give the name of the repository, or leave it empty to choose one.
+3. The agent finds the repository, its checkout and its base branch, and shows you what it found. Say yes to make the board.
+4. Open the folder's **Tasks**, and select **Board**. The browser remembers it.
+
+The tool can also search GitHub for a repository, tell you the status of your boards, and sync them.
 
 ## Test
 

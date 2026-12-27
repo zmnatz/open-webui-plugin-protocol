@@ -50,7 +50,7 @@ class Board(BaseModel):
     machine_id: str
     model: str  # an agent model, "agent:<machine>:<provider>:<model>"
     directory: str  # the repository's checkout on the machine
-    base: str = "main"
+    base: str
     only_mine: bool = True  # pick up only issues that are assigned to the owner
 
     @field_validator("repo")
@@ -169,6 +169,52 @@ async def owner_request(user):
     return request
 
 
+async def call_mcp(user, server: str, tool: str, **arguments: Any) -> Any:
+    """One tool of an MCP server that the user is connected to, without a model."""
+    from open_webui.utils.oauth import get_system_oauth_token
+    from open_webui.utils.tools import call_tool_source
+
+    request = await owner_request(user)
+    extra = {
+        "__user__": user.model_dump(),
+        "__request__": request,
+        "__metadata__": {},
+        "__event_emitter__": None,
+        "__event_call__": None,
+        "__oauth_token__": await get_system_oauth_token(request, user),
+    }
+    source = {"type": "mcp", "server_id": server, "name": tool}
+    return await call_tool_source(request, user, source, arguments, extra, {})
+
+
+async def search_repos(user, query: str, everywhere: bool, server: str = "github") -> list[dict]:
+    """Repositories that match, the user's own unless `everywhere`. Without words, those of theirs
+    that changed last."""
+    words = [query.strip()] if query.strip() else []
+    if not everywhere or not words:
+        login = (await call_mcp(user, server, "get_me"))["login"]
+        words += [f"user:{login}", "fork:true"]
+    order = {} if query.strip() else {"sort": "updated", "order": "desc"}
+    found = await call_mcp(
+        user, server, "search_repositories", query=" ".join(words), perPage=20, **order
+    )
+    if not isinstance(found, dict) or "items" not in found:
+        raise BoardError(f"{server} did not list the repositories.")
+    boards = {board.repo.lower() for board in await load_boards(user.id)}
+    return [
+        {
+            "repo": repo["full_name"],
+            "description": repo.get("description") or "",
+            "default_branch": repo.get("default_branch") or "",
+            "private": bool(repo.get("private")),
+            "open_issues": repo.get("open_issues_count", 0),
+            "has_board": repo["full_name"].lower() in boards,
+        }
+        for repo in found["items"] or []
+        if not repo.get("archived")  # its issues are read-only
+    ]
+
+
 class Tracker:
     """The repository's issues, through the GitHub MCP server that the owner is connected to."""
 
@@ -178,20 +224,7 @@ class Tracker:
         self.machine = Machine(user, board)
 
     async def call(self, tool: str, **arguments: Any) -> Any:
-        from open_webui.utils.oauth import get_system_oauth_token
-        from open_webui.utils.tools import call_tool_source
-
-        request = await owner_request(self.user)
-        extra = {
-            "__user__": self.user.model_dump(),
-            "__request__": request,
-            "__metadata__": {},
-            "__event_emitter__": None,
-            "__event_call__": None,
-            "__oauth_token__": await get_system_oauth_token(request, self.user),
-        }
-        source = {"type": "mcp", "server_id": self.board.server, "name": tool}
-        return await call_tool_source(request, self.user, source, arguments, extra, {})
+        return await call_mcp(self.user, self.board.server, tool, **arguments)
 
     async def _repo(self, tool: str, **arguments: Any) -> Any:
         return await self.call(tool, owner=self.owner, repo=self.name, **arguments)

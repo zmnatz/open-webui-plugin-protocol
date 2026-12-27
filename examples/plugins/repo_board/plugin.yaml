@@ -11,6 +11,6 @@ jobs:
   sync_every_minutes: ${REPO_BOARD_SYNC_MINUTES:-5}
 tool:
   title: Repo Board
-  description: Create a board for a repository, sync it, and see what it is working on.
-  access: public
+  description: Find a repository, create a board for it, sync it, and see what it is working on.
+  access: private # admins only, while this is a prototype
   include: [core]

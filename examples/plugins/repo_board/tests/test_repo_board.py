@@ -96,6 +96,13 @@ class GitHub:
             return json.dumps({"login": "ada"})
 
         @app.tool(structured_output=False)
+        def search_repositories(
+            query: str, perPage: int = 30, sort: str = "", order: str = ""
+        ) -> str:
+            self.searches.append((query, sort))
+            return json.dumps({"total_count": len(self.repos), "items": self.repos})
+
+        @app.tool(structured_output=False)
         def list_issues(
             owner: str, repo: str, state: str = "", perPage: int = 30, after: str = ""
         ) -> str:
@@ -188,6 +195,7 @@ class GitHub:
         self.moves, self.said, self.page = [], [], 100
         self.refuse_pulls = self.strange = self.read_only = False
         self.gh_login, self.gh_calls = "", []
+        self.repos, self.searches = [], []
 
     def gh(self, arguments, body) -> tuple[str, int]:
         if not self.gh_login:
@@ -360,6 +368,10 @@ class Setup:
         } | arguments
         tool = self.owui.tool("repo_board")
         return json.loads(tool.call("create_repo_board", user=user or self.ada, **arguments))
+
+    def find(self, **arguments):
+        tool = self.owui.tool("repo_board")
+        return json.loads(tool.call("find_repos", user=self.ada, **arguments))
 
     def status(self, **arguments) -> list:
         tool = self.owui.tool("repo_board")
@@ -702,6 +714,63 @@ def test_a_board_that_cannot_work_is_refused(board, arguments, says):
     assert board.owui.run(Folders.get_folders_by_user_id(board.ada.id)) == []
 
 
+def test_repositories_can_be_searched(board, github):
+    """The search finds the user's own repositories, says which have a board, and leaves out the
+    archived ones.
+
+    By hand: ask "Which of my repositories have no board?"."""
+    github.repos = [
+        {"full_name": "ada/Owls", "default_branch": "develop", "open_issues_count": 3},
+        {"full_name": "ada/bats", "description": "Bats", "private": True},
+        {"full_name": "ada/old", "archived": True},
+    ]
+    board.make()
+    assert board.find(query="birds") == [
+        {
+            "repo": "ada/Owls",
+            "description": "",
+            "default_branch": "develop",
+            "private": False,
+            "open_issues": 3,
+            "has_board": True,
+        },
+        {
+            "repo": "ada/bats",
+            "description": "Bats",
+            "default_branch": "",
+            "private": True,
+            "open_issues": 0,
+            "has_board": False,
+        },
+    ]
+    board.find()
+    board.find(query="org:owls", everywhere=True)
+    assert github.searches == [
+        ("birds user:ada fork:true", ""),
+        ("user:ada fork:true", "updated"),
+        ("org:owls", ""),
+    ]
+
+
+def test_a_search_without_a_github_connection_says_so(board):
+    """The model gets an error to pass on, not an empty list.
+
+    By hand: sign out of the GitHub connection, and search."""
+    board.owui.config["tool_server.connections"] = []
+    assert "GitHub could not be searched" in board.find(query="owls")["error"]
+
+
+def test_the_setup_prompt_is_installed(board):
+    """The function installs /repo-board, for admins only.
+
+    By hand: type /repo in a message box, as an admin and as a user."""
+    from open_webui.models.prompts import Prompts
+
+    prompts = {p.command.lstrip("/"): p for p in board.owui.run(Prompts.get_prompts())}
+    assert "find_repos" in prompts["repo-board"].content
+    assert not prompts["repo-board"].access_grants
+
+
 def test_a_second_board_for_the_repository_is_refused(board):
     """Two boards would work the same issue twice.
 
@@ -718,6 +787,10 @@ def test_a_user_without_automations_cannot_make_a_board(board):
     permissions["features"] = {**permissions["features"], "automations": False}
     board.owui.config["user.permissions"] = permissions
     bob = board.owui.add_user("Bob")
+    anyone = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
+    board.owui.client(board.owui.admin).post(
+        "/api/v1/tools/id/repo_board/access/update", json={"access_grants": anyone}
+    ).raise_for_status()
     assert "permission" in board.create(user=bob)["error"]
 
 
