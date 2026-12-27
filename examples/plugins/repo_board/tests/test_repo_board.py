@@ -768,6 +768,8 @@ def test_the_setup_prompt_is_installed(board):
 
     prompts = {p.command.lstrip("/"): p for p in board.owui.run(Prompts.get_prompts())}
     assert "find_repos" in prompts["repo-board"].content
+    # Open-WebUI can lose the line break after a variable, so text must follow it on its line.
+    assert '}}" with the Repo Board tool' in prompts["repo-board"].content
     assert not prompts["repo-board"].access_grants
 
 

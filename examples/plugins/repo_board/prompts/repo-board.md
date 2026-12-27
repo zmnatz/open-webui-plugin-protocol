@@ -3,9 +3,7 @@ name: "Repo Board: set up a repository"
 tags: [github, agents]
 ---
 
-Set up a Repo Board for this repository: {{repo | text:placeholder="a name, owner/name, or empty to choose"}}
-
-Use the Repo Board tool. If you do not have it, tell me to turn on **Repo Board** in this chat's tools, and stop.
+Set up a Repo Board for the repository "{{repo | text:placeholder="a name, owner/name, or empty to choose"}}" with the Repo Board tool. If you do not have that tool, tell me to turn on **Repo Board** in this chat's tools, and stop.
 
 1. **Repository.** Find it with `find_repos`. If I named none, or several match, show me the list and ask. If it has a board already, say so and stop.
 2. **Checkout.** Find its checkout on this chat's machine: a folder whose `origin` is that repository. If you cannot run commands there, ask me for the path. If there is none, ask me before you clone it.
