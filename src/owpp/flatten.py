@@ -3,9 +3,10 @@
 This module only reads source; owpp.imports writes imports into it (for create and migrate).
 
 `function.py` and `tool.py` import what they use, including the plugin's own code
-(`from shared import NAME`) and the libraries (`from owpp.lib import NAME`). Those are real
-imports for an editor and for tests. In the bundle, shared.py and the libraries are already
-above the file, so the bundler removes the lines and the names are in scope. Removing one is only
+(`from shared import NAME`, or `from shared.board import NAME` when shared/ is a folder) and the
+libraries (`from owpp.lib import NAME`). Those are real imports for an editor and for tests. In the
+bundle, those files and the libraries are already above the file, so the bundler removes the lines
+and the names are in scope. Removing one is only
 safe for a top-level import without `as`, and only if the files do not define the same name,
 since they become one namespace. Anything else is refused here, with the line it is on
 (docs/adr/0002-plugin-source-is-python.md). The libraries import each other relatively
@@ -16,13 +17,22 @@ from __future__ import annotations
 
 import ast
 import builtins
+import keyword
 import re
 import symtable
+from collections import Counter
 from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from .errors import OwppError
+from .layout import hoist_future
+from .manifest import read_text
 
 SHARED = "shared"
+EVENTS = "events"
+# The folders of the plugin's own code. Each file in one is a module that others can import.
+PACKAGES = (SHARED, EVENTS)
 LIB = "owpp.lib"
 # function.py and tool.py are bundled into separate modules, so neither can import the other.
 SEPARATE = ("function", "tool")
@@ -138,28 +148,124 @@ def _parse(text: str, where: str) -> ast.Module:
         raise OwppError(f"{where}:{e.lineno}: {e.msg}") from e
 
 
-def flatten(
-    name: str, text: str, shared: str | None, where: str, lib: dict[str, str]
-) -> tuple[str, dict[str, int]]:
-    """`text` (function.py or tool.py, `name` without .py) with its `from shared import` and
-    `from owpp.lib import` lines removed, ready to go below `shared` (shared.py's text, or None
-    without one) and the libraries. `lib` is what owpp.lib exports ({name: library}). Returns
-    the code and the names it imports from owpp.lib, with their lines, so the caller can check
-    their libraries are in the bundle. `where` is how errors name the file."""
-    tree = _parse(text, where)
-    top = set(map(id, tree.body))
-    others = [other for other in SEPARATE if other != name]
-    shared_where = where.rsplit("/", 1)[0] + "/shared.py"
-    shared_tree = _parse(shared, shared_where) if shared is not None else ast.Module([], [])
-    shared_bound = defined(shared_tree)  # what shared.py binds, its imports included
-    shared_own = {n for n, _, module in bindings(shared_tree) if module is None}
+@dataclass
+class _File:
+    """One file of the plugin, and what the bundler found in it."""
 
-    def fail(node: ast.AST, message: str) -> OwppError:
-        return OwppError(f"{where}:{node.lineno}: {message}")
+    module: str  # as an import names it: function, tool, shared, shared.board, events.cards
+    label: str  # as errors name it: shared.py, shared/board.py
+    path: Path
+    text: str
+    tree: ast.Module
+    drop: list[tuple[int, int]] = field(default_factory=list)  # the import lines to remove
+    needs: list[tuple[str, ast.stmt]] = field(default_factory=list)  # own modules, in order
+    from_lib: dict[str, int] = field(default_factory=dict)
+
+    def fail(self, line: int | ast.AST, message: str) -> OwppError:
+        line = line if isinstance(line, int) else line.lineno
+        return OwppError(f"{self.path}:{line}: {message}")
+
+
+def own_modules(folder: Path) -> dict[str, Path]:
+    """The modules that function.py and tool.py can import from the plugin itself, by the name an
+    import gives them: `shared` (shared.py), or `shared.<name>` for each file of shared/, and
+    `events.<name>` for each file of events/."""
+    found: dict[str, Path] = {}
+    for package in PACKAGES:
+        inside = folder / package
+        files = sorted(inside.rglob("*.py")) if inside.is_dir() else []
+        for file in files:
+            if file.name == "__init__.py" and file.parent == inside:
+                if read_text(file).strip():
+                    raise OwppError(
+                        f"{file}: the bundler does not run an __init__.py: move its code into a "
+                        f"file of {package}/, and import it from there"
+                    )
+                continue
+            if file.parent != inside:
+                raise OwppError(f"{file}: {package}/ cannot have folders in it: move the file up")
+            if not file.stem.isidentifier() or keyword.iskeyword(file.stem):
+                raise OwppError(f"{file}: {file.stem} is not a name that Python can import")
+            found[f"{package}.{file.stem}"] = file
+    single = folder / f"{SHARED}.py"
+    if single.exists():
+        if any(module.startswith(f"{SHARED}.") for module in found):
+            raise OwppError(
+                f"{folder}: has both shared.py and shared/, and Python can import only one of "
+                "them: move shared.py into shared/"
+            )
+        found[SHARED] = single
+    return found
+
+
+def label(module: str) -> str:
+    """The file of a module, in the plugin's folder: `shared.board` is shared/board.py."""
+    return module.replace(".", "/") + ".py"
+
+
+def bundled_files(folder: Path, name: str, lib: dict[str, str]) -> list[_File]:
+    """`name`.py (function or tool) after the plugin's own modules it needs, each one after those
+    that it imports itself, as Python would run them. A module that nothing imports is left out;
+    shared.py is always in. `lib` is what owpp.lib exports ({name: library})."""
+    modules = own_modules(folder)
+    done: dict[str, _File] = {}
+
+    def add(module: str, path: Path, trail: tuple[str, ...]) -> None:
+        text = read_text(path)
+        file = _File(module, label(module), path, text, _parse(text, f"{path}"))
+        _read_imports(file, modules, lib)
+        for needed, node in file.needs:
+            if needed in (*trail, module):
+                circle = [*trail, module, needed]
+                circle = circle[circle.index(needed) :]
+                raise file.fail(
+                    node,
+                    f"these files import each other in a circle: {' -> '.join(map(label, circle))}. "
+                    "Move what they both need into a file of its own",
+                )
+            if needed not in done:
+                add(needed, modules[needed], (*trail, module))
+        done[module] = file
+
+    if SHARED in modules:
+        add(SHARED, modules[SHARED], ())
+    add(name, folder / f"{name}.py", ())
+    return list(done.values())
+
+
+def flatten(folder: Path, name: str, lib: dict[str, str]) -> tuple[str, dict[str, str]]:
+    """The code of `name`.py (function or tool) and of the plugin's own modules it needs, as one
+    module: their imports of each other and of owpp.lib removed, ready to go below the libraries.
+    Returns the code and the names it imports from owpp.lib, each with where (`path:line`), so the
+    caller can check that their libraries are in the bundle."""
+    files = bundled_files(folder, name, lib)
+    _refuse_unimported(files, lib)
+    _refuse_clashes(files)
+    from_lib: dict[str, str] = {}
+    parts = []
+    for file in files:
+        from_lib |= {n: f"{file.path}:{line}" for n, line in file.from_lib.items()}
+        code = _drop(file.text, file.drop)
+        if "." in file.module:  # who reads the bundle sees where a part comes from
+            code = f"# ---- {file.label} ----\n{code.strip(chr(10))}\n\n\n"
+        parts.append(code)
+    code = "".join(parts)
+    if len(parts) > 1:  # `from __future__` must come before the first file's code
+        code = "".join(hoist_future(code))
+    return code, from_lib
+
+
+def _read_imports(file: _File, modules: dict[str, Path], lib: dict[str, str]) -> None:
+    """Note the file's imports of owpp.lib and of the plugin's own modules. Refuse each form that
+    the bundler cannot remove without leaving a name undefined."""
+    fail = file.fail
+    top = set(map(id, file.tree.body))
+    package = file.module.split(".")[0]
+    others = [other for other in SEPARATE if other != file.module]
 
     def removable(node: ast.ImportFrom, module: str, scope: str) -> None:
-        """What the bundler can remove without leaving a name undefined: a top-level
-        `from <module> import NAME`, no `*`, no `as`. `scope` says what is in scope instead."""
+        """A top-level `from <module> import NAME`, no `*`, no `as`. `scope` says what is in scope
+        instead."""
         if id(node) not in top:
             raise fail(
                 node,
@@ -175,94 +281,196 @@ def flatten(
                     f"`from {module} import {alias.name} as {alias.asname}`: no `as`. The "
                     f"bundler removes the line, so {alias.asname} would be undefined",
                 )
+        file.drop.append((node.lineno, node.end_lineno or node.lineno))
 
-    drop: list[tuple[int, int]] = []
-    from_lib: dict[str, int] = {}
-    for node in ast.walk(tree):
+    def is_own(root: str) -> bool:
+        # A plugin without events/ can import another module of that name.
+        return root == SHARED or any(m.split(".")[0] == root for m in modules)
+
+    for node in ast.walk(file.tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 root = alias.name.split(".")[0]
                 if root == "owpp":
                     raise fail(node, _owpp_form(f"import {alias.name}"))
-                if root == SHARED:
+                if root in PACKAGES and is_own(root):
                     raise fail(
                         node,
-                        f"`import {alias.name}`: write `from shared import NAME`. The bundler "
-                        "removes that line, because shared.py is already above this file",
+                        f"`import {alias.name}`: write `from {alias.name} import NAME`. The "
+                        "bundler removes that line, because the file is already above this one",
                     )
                 if root in others:
-                    raise _separate(fail, node, name, root)
+                    raise _separate(fail, node, file, root)
             continue
         if not isinstance(node, ast.ImportFrom):
             continue
-        module = (node.module or "").split(".")[0]
+        module = node.module or ""
+        root = module.split(".")[0]
         if node.level:  # the bundle is not in a package, so nothing is relative to it
-            sibling = module or next((a.name for a in node.names if a.name in others), "")
+            sibling = root or next((a.name for a in node.names if a.name in others), "")
             if sibling in others:
-                raise _separate(fail, node, name, sibling)
+                raise _separate(fail, node, file, sibling)
+            form = f"{package}.<file>" if "." in file.module else SHARED
             raise fail(
                 node,
                 "a relative import has no package to resolve against once bundled: write "
-                "`from shared import NAME` for the plugin's own code",
+                f"`from {form} import NAME` for the plugin's own code",
             )
-        if module == "owpp":
-            if node.module != LIB:
-                raise fail(node, _owpp_form(f"from {node.module} import ..."))
+        if root == "owpp":
+            if module != LIB:
+                raise fail(node, _owpp_form(f"from {module} import ..."))
             removable(node, LIB, "the libraries")
             for alias in node.names:
                 if alias.name not in lib:
                     raise fail(node, f"owpp.lib has no {alias.name}")
-                from_lib.setdefault(alias.name, node.lineno)
-            drop.append((node.lineno, node.end_lineno or node.lineno))
-        elif module in others:
-            raise _separate(fail, node, name, module)
-        elif module == SHARED:
-            removable(node, SHARED, "shared.py's names")
-            if shared is None:
-                raise fail(node, "`from shared import` but the plugin has no shared.py")
+                file.from_lib.setdefault(alias.name, node.lineno)
+        elif root in others:
+            raise _separate(fail, node, file, root)
+        elif root in PACKAGES and is_own(root):
+            if root == EVENTS and package not in (EVENTS, "function"):
+                raise fail(
+                    node,
+                    f"events/ goes only into the function's bundle, so {file.label} cannot import "
+                    "from it: move what both need into shared.py or shared/",
+                )
+            if module not in modules:
+                raise fail(node, _no_module(module, node, modules))
+            removable(node, module, f"{label(module)}'s names")
+            bound = defined(_parse(read_text(modules[module]), f"{modules[module]}"))
             for alias in node.names:
-                if alias.name not in shared_bound:
-                    raise fail(node, f"{alias.name} is not defined in shared.py")
-            drop.append((node.lineno, node.end_lineno or node.lineno))
+                if alias.name not in bound:
+                    raise fail(node, f"{alias.name} is not defined in {label(module)}")
+            file.needs.append((module, node))
 
-    _refuse_unimported(text, where, lib, shared_own, shared_bound)
 
-    # shared.py's own names (not what it imports) may be bound here only by importing them.
-    for bound, line, module in bindings(tree):
-        if bound in shared_own and module != SHARED:
-            raise OwppError(
-                f"{where}:{line}: {bound} is defined in shared.py and bound here too. They are "
-                "one namespace once bundled, so one would replace the other: rename one"
-            )
+def _no_module(module: str, node: ast.ImportFrom, modules: dict[str, Path]) -> str:
+    """Why `from <module> import ...` names no file of the plugin."""
+    name = node.names[0].name
+    if f"{module}.{name}" in modules:
+        return (
+            f"`from {module} import {name}` imports the file {label(f'{module}.{name}')}: import "
+            f"the names in it, with `from {module}.{name} import NAME`"
+        )
+    if module == SHARED and not any(m.startswith(f"{SHARED}.") for m in modules):
+        return "`from shared import` but the plugin has no shared.py"
+    if "." not in module:
+        return f"`from {module} import {name}`: name the file, `from {module}.<file> import {name}`"
+    return f"`from {module} import` but the plugin has no {label(module)}"
 
-    return _drop(text, drop), from_lib
+
+def _refuse_clashes(files: list[_File]) -> None:
+    """A name that two files bind to different things. They are one namespace once bundled, so one
+    would replace the other in both. Two files may import the same thing, and each may have the
+    module's logger."""
+    modules = {file.module for file in files}
+    # What each file binds itself: {name: (line, what it imports)}, None for its own code.
+    bound: list[tuple[_File, dict[str, tuple[int, str | None]]]] = []
+    for file in files:
+        names: dict[str, tuple[int, str | None]] = {}
+        imported = _imported(file.tree)
+        for name, line, module in bindings(file.tree):
+            if module not in modules and (name not in names or module is None):
+                names[name] = (line, module and imported.get((name, line), module))
+        loggers = _loggers(file.tree)
+        for before, theirs in bound:
+            same = {n for n, made in _loggers(before.tree).items() if loggers.get(n) == made}
+            for name in (n for n in names if n in theirs and n not in same):
+                line, module = names[name]
+                other = theirs[name][1]
+                if module is not None and other is not None:
+                    if _typing_free(module) == _typing_free(other):
+                        continue
+                    raise file.fail(
+                        line,
+                        f"{name} is {module} here, and {other} in "
+                        f"{before.label}. They are one namespace once bundled, so one would "
+                        "replace the other: import one of them with `as`",
+                    )
+                how = "defined" if other is None else "imported"
+                raise file.fail(
+                    line,
+                    f"{name} is {how} in {before.label} and bound here too. They are "
+                    "one namespace once bundled, so one would replace the other: rename one",
+                )
+        bound.append((file, names))
+
+
+# The same type has its name in more than one of these.
+_TYPING = re.compile(r"^(typing|typing_extensions|collections\.abc)\.")
+
+
+def _typing_free(imported: str) -> str:
+    return _TYPING.sub("typing.", imported)
+
+
+def _imported(tree: ast.Module) -> dict[tuple[str, int], str]:
+    """What each import binds, by name and line: `from json import loads as f` binds f to
+    json.loads. `import a.b` and `import a.c` both bind a."""
+    found = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                found[a.asname or a.name.split(".")[0], node.lineno] = (
+                    a.name if a.asname else a.name.split(".")[0]
+                )
+        elif isinstance(node, ast.ImportFrom):
+            for a in node.names:
+                found[a.asname or a.name, node.lineno] = f"{node.module}.{a.name}"
+    return found
+
+
+def _loggers(tree: ast.Module) -> dict[str, str]:
+    """The names that the module binds once, to a logger: {name: the code}. The same code gives
+    the same logger in each file, because __name__ is the bundle's in all of them."""
+    counts = Counter(name for name, _, _ in bindings(tree))
+    return {
+        node.targets[0].id: ast.dump(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and counts[node.targets[0].id] == 1
+        and isinstance(node.value, ast.Call)
+        and ast.unparse(node.value.func) in ("logging.getLogger", "getLogger")
+    }
 
 
 MIGRATE = "`owpp migrate` adds the imports a plugin written before protocol 0.5 is missing"
 
 
-def _refuse_unimported(
-    text: str, where: str, lib: dict[str, str], shared_own: set[str], shared_bound: dict
-) -> None:
-    """A library or shared.py name used without being imported. Bundled, it would still be in
-    scope, but the file would not read as Python on its own, which is the point of importing.
-    `shared_own` is what shared.py defines itself, `shared_bound` that and what it imports."""
-    for name, line in sorted(unbound(text).items(), key=lambda item: item[1]):
-        if name in shared_own:
-            raise OwppError(
-                f"{where}:{line}: {name} is shared.py's, used without importing it: add "
-                f"`from shared import {name}` ({MIGRATE})"
-            )
-        if name in shared_bound:
-            raise OwppError(
-                f"{where}:{line}: {name} is imported in shared.py, not here: import it in this "
-                f"file too ({MIGRATE})"
-            )
-        if name in lib:
-            raise OwppError(
-                f"{where}:{line}: {name} is used without importing it: add "
-                f"`from owpp.lib import {name}` ({MIGRATE})"
-            )
+def _refuse_unimported(files: list[_File], lib: dict[str, str]) -> None:
+    """A library name, or a name of another file, used without being imported. Bundled, it would
+    still be in scope, but the file would not read as Python on its own, which is the point of
+    importing."""
+    own: dict[str, str] = {}  # what a file defines itself: {name: module}
+    imported: dict[str, str] = {}
+    modules = {file.module for file in files}
+    for file in files[:-1]:  # the last one is function.py or tool.py, which nothing imports
+        for name, _, module in bindings(file.tree):
+            if module is None:
+                own.setdefault(name, file.module)
+            elif module not in modules:
+                imported.setdefault(name, file.module)
+    for file in files:
+        for name, line in sorted(unbound(file.text).items(), key=lambda item: item[1]):
+            if name in own:
+                raise file.fail(
+                    line,
+                    f"{name} is {label(own[name])}'s, used without importing it: add "
+                    f"`from {own[name]} import {name}` ({MIGRATE})",
+                )
+            if name in imported:
+                raise file.fail(
+                    line,
+                    f"{name} is imported in {label(imported[name])}, not here: import it in this "
+                    f"file too ({MIGRATE})",
+                )
+            if name in lib:
+                raise file.fail(
+                    line,
+                    f"{name} is used without importing it: add "
+                    f"`from owpp.lib import {name}` ({MIGRATE})",
+                )
 
 
 def _drop(text: str, spans: list[tuple[int, int]]) -> str:
@@ -311,11 +519,17 @@ def _owpp_form(written: str) -> str:
     )
 
 
-def _separate(fail, node: ast.AST, name: str, other: str) -> OwppError:
+def _separate(fail, node: ast.AST, file: _File, other: str) -> OwppError:
+    if "." in file.module or file.module == SHARED:
+        return fail(
+            node,
+            f"{other}.py is bundled below {file.label}, so {file.label} cannot import from "
+            f"{other}.py: move what both need into shared.py or shared/",
+        )
     return fail(
         node,
-        f"{name}.py and {other}.py are bundled into separate modules, so {name}.py cannot "
-        f"import from {other}.py: move what both need into shared.py",
+        f"{file.label} and {other}.py are bundled into separate modules, so {file.label} cannot "
+        f"import from {other}.py: move what both need into shared.py or shared/",
     )
 
 
