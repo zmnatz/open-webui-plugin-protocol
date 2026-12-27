@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- Repo Board example 0.1.0, a prototype: a repository's issues as a board whose columns are the issue labels. A coding agent works the issues labelled `ready-for-agent` and opens pull requests ([Repo Board](examples/plugins/repo_board/README.md)).
+
 ## 0.13.1 (2026-12-26)
 
 ### Fixes

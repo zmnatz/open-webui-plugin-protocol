@@ -1,0 +1,16 @@
+protocol: "0.10"
+include: [core]
+function:
+  title: Repo Board
+  author: zmnatz
+  version: 0.1.0
+  required_open_webui_version: 0.14.3
+  license: MIT
+  description: Shows a repository's issues as a board whose columns are the issue labels, and works the issues labelled ready-for-agent in chats of their own.
+jobs:
+  sync_every_minutes: ${REPO_BOARD_SYNC_MINUTES:-5}
+tool:
+  title: Repo Board
+  description: Create a board for a repository, sync it, and see what it is working on.
+  access: public
+  include: [core]
