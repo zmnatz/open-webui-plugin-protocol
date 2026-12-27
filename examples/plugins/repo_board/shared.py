@@ -581,6 +581,11 @@ class Machine:
             "push", "origin", f"HEAD:refs/heads/{branch}", cwd=self.board.worktree(issue)
         )
 
+    async def has_worktree(self, issue: int) -> bool:
+        path = self.board.worktree(issue)
+        listed = await self.git("worktree", "list", "--porcelain")
+        return f"worktree {path}" in listed.splitlines()
+
     async def remove_worktree(self, issue: int, merged_sha: str) -> None:
         """After the merge. Git refuses a worktree with changes, and the branch goes only when all
         of it was in the pull request."""

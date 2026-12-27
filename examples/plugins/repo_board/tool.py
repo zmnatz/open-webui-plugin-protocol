@@ -709,12 +709,35 @@ async def follow_pull(user, board: Board, task: Any) -> str:
         task = await note(user, task.id, error="The pull request was closed without a merge.")
         await show_issue(user, board, await tracker.move(issue, "ready-for-human"), task)
         return "ready-for-human"
-    await show_issue(user, board, await tracker.move(issue, "done"), task)
-    try:
-        await Machine(user, board).remove_worktree(issue.number, head.get("sha") or "")
-    except BoardError as e:
-        log.warning("Repo Board: kept the worktree of %s#%s: %s", board.repo, issue.number, e)
+    task = await show_issue(user, board, await tracker.move(issue, "done"), task)
+    await tidy(user, board, task, pull)
     return "done"
+
+
+async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
+    """Remove the worktree and the branch of a finished issue, once its pull request is merged. GitHub
+    can close the issue at the merge, and then its card is done before the plugin saw the merge."""
+    kept = task.data[DATA_KEY]
+    if not kept.get("pull") or kept.get("tidied") == kept["pull"]:
+        return ""
+    pull = pull or await Tracker(user, board).pull(kept["pull"])
+    if (pull.get("state") or "") == "open":
+        return ""
+    head = pull.get("head") or {}
+    machine, issue = Machine(user, board), kept["issue"]
+    try:
+        ours = pull.get("merged") and head.get("ref") == board.branch(issue)
+        there = ours and await machine.has_worktree(issue)
+    except BoardError as e:  # the machine is off, for example: the next sync tries again
+        log.info("Repo Board: %s#%s is not tidied up yet: %s", board.repo, issue, e)
+        return ""
+    try:
+        if there:
+            await machine.remove_worktree(issue, head.get("sha") or "")
+    except BoardError as e:
+        log.warning("Repo Board: kept the worktree of %s#%s: %s", board.repo, issue, e)
+    await note(user, task.id, tidied=kept["pull"])
+    return ""
 
 
 async def recover(user, board: Board, task: Any) -> str:
@@ -1134,7 +1157,13 @@ class Tools:
         """
 
         async def step(user, board):
-            return await each(board, "in-review", lambda task: follow_pull(user, board, task), user)
+            answer = await each(
+                board, "in-review", lambda task: follow_pull(user, board, task), user
+            )
+            left = await each(board, "done", lambda task: tidy(user, board, task), user)
+            if errors := [a["error"] for a in (answer, left) if a.get("error")]:
+                answer["error"] = "; ".join(errors)
+            return answer
 
         return await as_owner(__user__, repo, step)
 
