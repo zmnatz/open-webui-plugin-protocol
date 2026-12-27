@@ -38,10 +38,28 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Not on GitHub issues?** If your repository says its issues live somewhere else, like Jira, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub.
 
+## A few ways to use it
+
+**Clear the small stuff.** You've got eight little bugs that never make it to the top of the list. Read them, label them, get on with your day. They come back one by one as pull requests.
+
+**Keep your hand on the wheel.** Don't want agents starting on their own? Leave `WORK_ISSUES` off. Each ready issue gets a chat with the task laid out. Open it, say "use the existing date helper, and start", and off it goes.
+
+**Turn "we should really have dark mode" into work.** Run `/repo-board-plan`, answer the awkward questions, and you've got four tickets in the right order instead of one vague one. Merge the first, and the second can start.
+
+**Park a thought.** You're deep in one thing and spot another that's broken. Ask for an issue right there in the chat, or add a card. It'll be in **Needs triage** when you're ready.
+
+**Unstick an agent from the sofa.** An agent stopped because the issue didn't say which languages you need. Reply in its chat from any browser. Your laptop bag stays shut, as long as the machine that does the work is on.
+
+**Share one agent with your team.** Turn on `WORK_ANY_ISSUE`, and anyone who can label issues in the repository can hand work to it. It runs on your machine, as you, so do this with people you trust.
+
+**Find your way around a codebase.** Even with no agent running, you get a map of the system that shows where today's work is happening.
+
+It's a poor fit for issues where nobody has decided what should happen. An agent will happily build the wrong thing. Plan those first.
+
 ## What it doesn't change
 
 - **Merging is yours.** The plugin never merges anything.
-- **One at a time.** Each board works a single issue, so you won't wake up to twenty pull requests.
+- **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing.
 - **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. By default, only issues assigned to you count.
 
 Do take this one seriously, though: an agent runs commands on your machine, with your access, based on the text of an issue. Read an issue before you label it, and protect your main branch.

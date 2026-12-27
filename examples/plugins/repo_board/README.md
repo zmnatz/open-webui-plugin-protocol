@@ -13,6 +13,21 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | Done | is closed as completed |
 | Won't fix | is closed as not planned, or has the label `wontfix` |
 
+## Use cases
+
+| You want to | Do this |
+| --- | --- |
+| Get many small fixes done while you do other work | Turn on `WORK_ISSUES`. Label the issues `ready-for-agent`. The agent works them one after the other, and you review the pull requests. |
+| Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
+| Build a feature that is too large for one pull request | Type `/repo-board-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
+| Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
+| Answer an agent that stopped with a question | Write a comment on the card, and drag it to **Ready for agent**. Or answer in the chat of the card. |
+| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
+| See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
+| Use a repository whose issues are in Jira | Make the board as usual. The setup writes a command for the tracker. See [Another tracker](#another-tracker). |
+
+Do not use it for an issue that nobody has decided on yet: an agent builds what the text says. Plan it first, or leave it in **Needs info**.
+
 ## What it needs
 
 - An admin. The plugin installs a tool, the prompts `/repo-board`, `/repo-board-plan` and `/repo-board-map`, and the skill `repo-board`. They are for admins only, because a board runs commands on a machine.
