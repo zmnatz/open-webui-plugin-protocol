@@ -51,7 +51,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | the diagram to show a change of the code | `update_architecture` |
 
 - The issue is the source of truth: its label on GitHub, or its state in the repository's own tracker. Move a card with `move_issue`, not with the task tools.
-- Before `create_issue`, show the user the title and the text, and wait for a yes. The issue is published under their name. Follow the repository's issue template. Write the text for an agent that knows nothing of this chat: what is wrong or missing, how to see it, and when it is done.
+- `create_issue` makes nothing at the first call. It answers with the column, the labels, and the labels that the repository has. Choose those that fit, such as `bug` or `enhancement`. Show the user the title, the text, the column and the labels, and wait for a yes. Then call it with `confirmed`. Never set `confirmed` without that yes. The issue is published under their name. Follow the repository's issue template. Write the text for an agent that knows nothing of this chat: what is wrong or missing, how to see it, and when it is done.
 - A new task in the board's folder becomes an issue, too. So do not add one with the task tools for notes of your own.
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.

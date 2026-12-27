@@ -153,6 +153,8 @@ class GitHub:
         self.refuse_pulls = self.strange = self.read_only = False
         self.lose_answer = self.cut = False
         self.refuse_label = ""
+        self.labels = {"bug": "Something is broken", "Owls": None, "needs-triage": "Look at it"}
+        self.drop_labels = False
         self.blocked_by, self.refuse_block = {}, False
         self.comment_reads = []
         self.login = "ada"
@@ -195,6 +197,8 @@ class GitHub:
             shown = [i for i in map(self.issue, self.issues) if i["state"] == query["state"]]
             # GitHub lists the pull requests here, too.
             return shown + [{**pull, "pull_request": {"url": ""}} for pull in self.pulls.values()]
+        if what == ["labels"]:
+            return [{"name": name, "description": about} for name, about in self.labels.items()]
         if what == ["pulls"]:
             return [p for p in self.pulls.values() if p["state"] == query["state"]]
         number = int(what[1])
@@ -229,7 +233,8 @@ class GitHub:
             return self.make_pull(body["title"], body["head"], body["base"], body["body"]), 0
         if what == ["issues"]:
             number = max(self.issues, default=0) + 1
-            self.add(number, body["title"], *body["labels"], body=body["body"])
+            kept = body["labels"][-1:] if self.drop_labels else body["labels"]
+            self.add(number, body["title"], *kept, body=body["body"])
             self.issues[number]["assignees"] = body["assignees"]
             if self.lose_answer:
                 return "gh: timeout", 1
@@ -662,7 +667,7 @@ def test_a_chat_makes_an_issue(board, github):
 
     By hand: ask in a chat with the tool for an issue about something."""
     board.make()
-    made = board.step("create_issue", title="Count owls", body="All of them")
+    made = board.step("create_issue", title="Count owls", body="All of them", confirmed=True)
     assert made["issue"] == 1 and made["column"] == "needs-triage"
     assert made["url"] == github.issues[1]["html_url"]
     assert board.cards()[1].title == "#1 Count owls"
@@ -670,6 +675,34 @@ def test_a_chat_makes_an_issue(board, github):
     assert "needs a title" in board.step("create_issue", title=" ")["error"]
     board.step("sync_repo_board")
     assert len(github.issues) == len(board.cards()) == 1
+
+
+def test_an_issue_is_made_after_its_labels_are_confirmed(board, github):
+    """The first call makes nothing. It says where the issue would go, and which labels there are. The
+    second one makes it with them. A label that the repository does not have is refused, and so is a
+    second state label. If GitHub drops a label, the answer says so.
+
+    By hand: ask in a chat for an issue. The agent asks about the column and the labels first."""
+    board.make()
+    asked = {"title": "Count owls", "column": "ready-for-human", "labels": ["BUG", "owls"]}
+    first = board.step("create_issue", **asked)
+    assert first["not_made_yet"]["column"] == "ready-for-human"
+    assert first["not_made_yet"]["labels"] == ["bug", "Owls"]
+    assert first["labels_to_choose_from"] == {"bug": "Something is broken", "Owls": ""}
+    assert "no label ready-for-human yet" in first["new_label"]
+    assert not github.issues and not board.cards()
+
+    made = board.step("create_issue", confirmed=True, **asked)
+    assert (made["column"], made["labels"]) == ("ready-for-human", ["bug", "Owls"])
+    assert github.issues[1]["labels"] == ["bug", "Owls", "ready-for-human"]
+    assert board.cards()[1].status == "ready-for-human"
+
+    for label in ("bats", "ready-for-agent"):
+        why = board.step("create_issue", title="x", labels=[label], confirmed=True)["error"]
+        assert f"No label to give here: {label}." in why and "bug, Owls" in why
+    github.drop_labels = True
+    why = board.step("create_issue", title="x", labels=["bug"], confirmed=True)["error"]
+    assert "#2 is made" in why and "did not get the labels bug" in why
 
 
 def test_a_ticket_waits_for_the_ones_before_it(board, github):
@@ -681,7 +714,9 @@ def test_a_ticket_waits_for_the_ones_before_it(board, github):
     board.make()
 
     def make(title, **arguments):
-        return board.step("create_issue", title=title, column="ready-for-agent", **arguments)
+        return board.step(
+            "create_issue", title=title, column="ready-for-agent", confirmed=True, **arguments
+        )
 
     make("First", body="HANG")
     made = make("Second", blocked_by=["#8", "7", "8"])
@@ -715,7 +750,7 @@ def test_a_ticket_that_cannot_wait_is_not_started(board, github):
     By hand: not to be done."""
     github.add(1, "First")
     board.make()
-    asked = {"title": "Second", "column": "ready-for-agent"}
+    asked = {"title": "Second", "column": "ready-for-agent", "confirmed": True}
     assert "error" in board.step("create_issue", blocked_by=["5"], **asked)
     assert github.issues.keys() == {1}
     github.refuse_block = True
@@ -732,7 +767,7 @@ def test_new_issues_can_be_nobodys(board, github):
     By hand: turn the valve off, and add a card in Ready for agent."""
     board.make()
     board.owui.set_valves("repo_board", ASSIGN_NEW_ISSUES=False, WORK_ISSUES=True)
-    made = board.step("create_issue", title="Count owls", column="ready-for-agent")
+    made = board.step("create_issue", title="Count owls", column="ready-for-agent", confirmed=True)
     assert github.issues[made["issue"]]["assignees"] == []
     github.lose_answer = True
     add_card(board, "Feed owls", description="Mice")
@@ -2141,7 +2176,9 @@ def test_a_ticket_waits_in_the_own_tracker(board, own_tracker):
     By hand: plan two tickets on such a board."""
     command, issues = own_tracker
     board.create(tracker=command)
-    asked = {"title": "Next", "column": "ready-for-agent", "blocked_by": ["OWL-9"]}
+    asked = {"title": "Next", "column": "ready-for-agent", "blocked_by": ["OWL-9"]} | {
+        "confirmed": True
+    }
     new = board.step("create_issue", **asked)["issue"]
     assert issues()[new]["by"] == ["OWL-9"] and issues()[new]["column"] == "ready-for-agent"
     board.sync(work=True)

@@ -92,7 +92,13 @@ async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list
 
 
 async def make_ticket(
-    user, board: Board, title: str, body: str, column: str, blocked_by: list[Ticket]
+    user,
+    board: Board,
+    title: str,
+    body: str,
+    column: str,
+    blocked_by: list[Ticket],
+    labels: tuple[str, ...] = (),
 ) -> Issue:
     """A new issue and its card, from a chat. One that waits for others comes to its column last: no
     agent can start on it before the board knows what it waits for."""
@@ -101,13 +107,15 @@ async def make_ticket(
         others = [await tracker.issue(number) for number in dict.fromkeys(blocked_by)]
         others = [other for other in others if other.column not in ("done", "wontfix")]
         made = await tracker.create(
-            title, body, NEW_IN[0] if others else column, await assign_new()
+            title, body, NEW_IN[0] if others else column, await assign_new(), labels
         )
         try:
             for other in others:
                 await tracker.block(made.number, other.number)
             if made.column != column:
                 made = await tracker.move(made, column)
+            if lost := [label for label in labels if label not in made.labels]:
+                raise BoardError(f"It did not get the labels {', '.join(lost)}.")
         except BoardError as e:
             await show_issue(user, board, made)
             raise BoardError(

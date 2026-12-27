@@ -102,9 +102,16 @@ class GitHubIssues(Tracker):
         await self.machine.write("PATCH", self.path(f"/{issue.number}"), change)
         return issue.model_copy(update=change)
 
-    async def create(self, title: str, body: str, column: str, mine: bool) -> Issue:
+    async def labels(self) -> dict[str, str]:
+        """The repository's labels, with what each one is for."""
+        found = await self.machine.read(f"repos/{self.board.repo}/labels", per_page=100)
+        return {label["name"]: label.get("description") or "" for label in found}
+
+    async def create(
+        self, title: str, body: str, column: str, mine: bool, labels: tuple[str, ...] = ()
+    ) -> Issue:
         """A new issue. With `mine`, it is assigned to the owner: a board can work only those."""
-        form = {"title": title[:250], "body": body, "labels": [column]}
+        form = {"title": title[:250], "body": body, "labels": [*labels, column]}
         form["assignees"] = [await self.machine.login()] if mine else []
         page = await self.machine.write("POST", self.path(), form)
         number = re.search(r"/issues/(\d+)", page)
@@ -195,7 +202,12 @@ class OwnTracker(Tracker):
             raise BoardError(f"{ref(issue.number)} is still in {moved.column}, not in {column}.")
         return moved
 
-    async def create(self, title: str, body: str, column: str, mine: bool) -> Issue:
+    async def labels(self) -> dict[str, str]:
+        return {}  # the command knows only the columns
+
+    async def create(
+        self, title: str, body: str, column: str, mine: bool, labels: tuple[str, ...] = ()
+    ) -> Issue:
         made = await self.ask("create", column, title=title, text=body, mine=mine)
         if not made:  # a command from before the board could do this
             raise BoardError("The tracker's command did not say which issue it made.")

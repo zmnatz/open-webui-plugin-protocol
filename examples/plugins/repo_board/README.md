@@ -61,11 +61,12 @@ The tasks that are in the folder already stay ordinary tasks, without an issue. 
 ## Make an issue
 
 - **On the board:** select **New task**, and write a title and a description. The card becomes an issue in its column, and it is assigned to you. To assign new issues to nobody, turn off `ASSIGN_NEW_ISSUES` in the valves.
-- **In a chat:** turn on the **Repo Board** tool, and ask for an issue. The agent shows you the title and the text first.
+- **In a chat:** turn on the **Repo Board** tool, and ask for an issue. The agent shows you the title, the text, the column and the labels, and asks whether they are right. The tool makes nothing at the first call. It gives the agent the labels that the repository has, and refuses others.
 
 **Caution:** the issue is published under your name. Everybody who can see the repository's issues can read it.
 
 - A card for which you choose no column goes to **Needs triage**. To start an agent on it, choose **Ready for agent**.
+- The dialog for a new card has no field for other labels, such as `bug`. Add those on GitHub, or make the issue in a chat. With [another tracker](#another-tracker), the board sets only the column.
 - A new issue cannot start in a column of work that is in progress, in review or finished. Such a card goes to **Needs triage**.
 - After that, the issue is the source of truth. Change its title and its text on GitHub: a sync overwrites a change on the card. To add something, write a comment.
 - If GitHub does not take the issue, the card stays, and the next sync tries again. The status of your boards gives the reason.

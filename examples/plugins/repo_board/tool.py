@@ -15,6 +15,7 @@ from shared.boards import (
     COLUMNS,
     DATA_KEY,
     NEW_IN,
+    STATE_LABELS,
     Board,
     BoardError,
     Ticket,
@@ -284,20 +285,26 @@ class Tools:
         title: str,
         body: str = "",
         column: str = "needs-triage",
+        labels: list[str] | None = None,
         blocked_by: list[str] | None = None,
+        confirmed: bool = False,
         repo: str = "",
         __user__: dict | None = None,
     ) -> str:
         """
         Make a new issue in the board's repository, with a card on the board. It is assigned to the
-        user, unless the valve ASSIGN_NEW_ISSUES is off, and published under their name, where everybody who can see the repository's issues can
-        read it. So show the user the title and the text first, unless they gave you both. Follow
-        the repository's issue template, if it has one.
+        user, unless the valve ASSIGN_NEW_ISSUES is off, and published under their name, where everybody
+        who can see the repository's issues can read it. So this takes two calls. The first one makes
+        nothing: it answers with what would be made, and with the repository's labels. Show the user
+        the title, the text, the column and the labels, and wait for their yes. Then call it again with
+        confirmed. Follow the repository's issue template, if it has one.
 
         :param title: A short title that says what must change.
         :param body: The text, in Markdown: what is wrong or missing, how to see it, and when it is done. An agent works from this text alone.
         :param column: needs-triage, needs-info, ready-for-agent or ready-for-human. An agent starts on a ready-for-agent issue soon after, so use that only when the user asked for it.
+        :param labels: The other labels, such as ["bug"], from those that the repository has. Not the column's own label.
         :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed. Make those issues first.
+        :param confirmed: True only after the user said yes to this column and these labels. For several tickets, one yes to a list that shows them for each ticket is enough.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
@@ -307,8 +314,38 @@ class Tools:
             if column not in NEW_IN:
                 raise BoardError(f"A new issue can start in {', '.join(NEW_IN)}.")
             others = [ticket(issue) for issue in blocked_by or []]
-            made = await make_ticket(user, board, title.strip(), body, column, others)
-            return {"issue": made.number, "url": made.url, "column": made.column}
+            there = await tracker_of(user, board).labels()
+            names = {name.lower(): name for name in there if name not in STATE_LABELS}
+            wanted = dict.fromkeys(label.strip().lower() for label in labels or [])
+            if strange := [label for label in wanted if label not in names]:
+                has = ", ".join(names.values()) or "none that the board can set"
+                raise BoardError(
+                    f"No label to give here: {', '.join(strange)}. The column sets the state label. "
+                    f"The others are: {has}."
+                )
+            chosen = tuple(names[label] for label in wanted)
+            if not confirmed:
+                shown = {
+                    "not_made_yet": {
+                        "title": title.strip(),
+                        "column": column,
+                        "labels": chosen,
+                        "blocked_by": [ref(number) for number in others],
+                    },
+                    "labels_to_choose_from": {name: there[name] for name in names.values()},
+                    "next": "Show the user this and the text, and ask whether the column and the "
+                    "labels are right. After their yes, call it again with confirmed.",
+                }
+                if there and column not in there:
+                    shown["new_label"] = f"The repository has no label {column} yet: this makes it."
+                return shown
+            made = await make_ticket(user, board, title.strip(), body, column, others, chosen)
+            return {
+                "issue": made.number,
+                "url": made.url,
+                "column": made.column,
+                "labels": [label for label in made.labels if label not in STATE_LABELS],
+            }
 
         return await as_owner(__user__, repo, step)
 
