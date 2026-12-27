@@ -3,17 +3,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
 import shlex
 import time
-from datetime import timedelta
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
 from typing import Any, Literal
+from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, Field, field_validator
 
-from owpp.lib import PLUGIN_ID, plugin_app
+from owpp.lib import PLUGIN_ID, plugin_app, plugin_claim, plugin_unclaim
 
 # The columns, in order. An open issue's column is the label with the column's id, so the ids are
 # the label names. "done" has no label: it is an issue closed as completed.
@@ -29,6 +33,7 @@ COLUMNS = [
 ]
 STATE_LABELS = [column["id"] for column in COLUMNS if column["id"] != "done"]
 DATA_KEY = "repo_board"  # what a task's `data` keeps about its issue
+ON_ITS_WAY = 60  # seconds that a card moved by hand stays before the sync puts it back
 LOST_AFTER = 300  # a run with no sign of life for this many seconds died with its process
 
 
@@ -98,6 +103,10 @@ class Board(BaseModel):
     only_mine: bool = True  # pick up only issues that are assigned to the owner
     canvas_id: str = ""  # the architecture diagram, once somebody made one
     parts: list[Part] = Field(default_factory=list)
+    layout: int = 0  # the LAYOUT of tool.py that the diagram has
+    # Comments on the cards from before this moment (in nanoseconds) stay here: nobody who wrote
+    # them knew that they would go to GitHub.
+    comments_since: int = 0
 
     @field_validator("repo")
     @classmethod
@@ -141,6 +150,7 @@ class Issue(BaseModel):
     url: str = ""
     labels: list[str] = Field(default_factory=list)
     assignees: list[str] = Field(default_factory=list)
+    updated: str = ""  # also changes with a new comment
 
     @property
     def state_labels(self) -> list[str]:
@@ -177,6 +187,40 @@ async def save_boards(user_id: str, boards: list[Board]) -> None:
     stored = await Functions.get_user_valves_by_id_and_user_id(PLUGIN_ID, user_id) or {}
     stored["boards"] = [board.model_dump() for board in boards]
     await Functions.update_user_valves_by_id_and_user_id(PLUGIN_ID, user_id, stored)
+
+
+async def change_board(user_id: str, folder_id: str, **changes: Any) -> None:
+    """Change one board. Reads them again first: another step can have changed them."""
+    boards = await load_boards(user_id)
+    await save_boards(
+        user_id,
+        [b.model_copy(update=changes) if b.folder_id == folder_id else b for b in boards],
+    )
+
+
+@asynccontextmanager
+async def claimed(key: str, seconds: int = 120):
+    """One at a time, on all workers. Waits for its turn."""
+    deadline = time.monotonic() + seconds
+    while not await plugin_claim(key, seconds):
+        if time.monotonic() > deadline:
+            raise BoardError("Another step on this card takes too long. Try again.")
+        await asyncio.sleep(0.2)
+    try:
+        yield
+    finally:
+        await plugin_unclaim(key)
+
+
+def in_background(job) -> None:
+    """Run it without the caller. The set keeps the run: the event loop does not. It is the
+    server's, so it also outlives this module, which every deploy replaces."""
+    state = plugin_app().state
+    if not hasattr(state, "repo_board_runs"):
+        state.repo_board_runs = set()
+    run = asyncio.get_running_loop().create_task(job)
+    state.repo_board_runs.add(run)
+    run.add_done_callback(state.repo_board_runs.discard)
 
 
 # ---- acting as the owner -------------------------------------------------------------------------
@@ -328,6 +372,7 @@ class Tracker:
             or f"https://github.com/{self.board.repo}/issues/{raw['number']}",
             labels=names(raw.get("labels"), "name"),
             assignees=names(raw.get("assignees"), "login"),
+            updated=raw.get("updated_at") or "",
         )
 
     async def me(self) -> str:
@@ -351,18 +396,29 @@ class Tracker:
         return self._issue(found.get("issue", found) if isinstance(found, dict) else found)
 
     async def comments(self, number: int) -> list[dict]:
-        found = await self._repo(
-            "issue_read", method="get_comments", issue_number=number, perPage=100
-        )
-        return found if isinstance(found, list) else (found or {}).get("comments") or []
+        comments: list[dict] = []
+        for page in range(1, 100):
+            found = await self._repo(
+                "issue_read", method="get_comments", issue_number=number, perPage=100, page=page
+            )
+            # GitHub's server answers {"comments": [...]}, and older ones the list itself.
+            found = found if isinstance(found, list) else (found or {}).get("comments") or []
+            comments += found
+            if len(found) < 100:
+                break
+        return comments
 
-    async def move(self, issue: Issue, column: str) -> Issue:
+    async def move(self, issue: Issue, column: str, reopen: bool = False) -> Issue:
         """Change the state label, which is what moves the card. Reads the issue first, because
-        the call replaces all of its labels."""
+        the call replaces all of its labels. `reopen` is for a person who moves a finished one."""
+        if column not in [c["id"] for c in COLUMNS]:
+            raise BoardError(f"There is no column {column}.")
         issue = await self.issue(issue.number)
         change: dict[str, Any] = {"labels": issue.labels_for(column)}
         if column == "done":
             change |= {"state": "closed", "state_reason": "completed"}
+        elif reopen and issue.state == "closed" and column != "wontfix":
+            change |= {"state": "open"}
         await self._write(
             "issue_write",
             "PATCH",
@@ -378,15 +434,21 @@ class Tracker:
             }
         )
 
-    async def comment(self, number: int, text: str) -> None:
-        body = f"> *This was generated by AI (Repo Board).*\n\n{text}"
-        await self._write(
+    async def comment(self, number: int, text: str) -> int | None:
+        """What the plugin itself has to say."""
+        return await self.say(number, f"> *This was generated by AI (Repo Board).*\n\n{text}")
+
+    async def say(self, number: int, body: str) -> int | None:
+        """Comment as the owner. Returns the comment's id on GitHub, if the answer has it."""
+        made = await self._write(
             "add_issue_comment",
             "POST",
             f"issues/{number}/comments",
             {"body": body},
             {"issue_number": number, "body": body},
         )
+        found = re.search(r"#issuecomment-(\d+)", json.dumps(made))
+        return int(found.group(1)) if found else None
 
     async def open_pull(self, issue: Issue, branch: str, title: str = "", text: str = "") -> int:
         """Opens the pull request, or finds the one that is open for the branch, and leaves that one
@@ -548,7 +610,9 @@ async def board_tasks(folder_id: str) -> dict[int, Any]:
 
 
 async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
-    """Make the card match the issue. The issue wins, so a card moved by hand goes back."""
+    """Make the card match the issue. The issue wins: a card that somebody moved by hand goes back,
+    unless the move is still on its way to the issue. The card keeps the column that the issue had,
+    which is how a move by hand shows."""
     from open_webui.models.tasks import TaskForm, Tasks
 
     wanted = {
@@ -558,14 +622,53 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
     }
     if task is None:
         form = TaskForm(
-            folder_id=board.folder_id, data={DATA_KEY: {"issue": issue.number}}, **wanted
+            folder_id=board.folder_id,
+            data={DATA_KEY: {"issue": issue.number, "column": issue.column}},
+            **wanted,
         )
         return await Tasks.insert_new_task(user.id, form, COLUMNS)
-    changes = {name: value for name, value in wanted.items() if getattr(task, name) != value}
+    task = (
+        await Tasks.get_task_by_id(task.id) or task
+    )  # it can have changed since the caller read it
+    kept = task.data[DATA_KEY]
+    changes: dict[str, Any] = {k: value for k, value in wanted.items() if getattr(task, k) != value}
+    if kept.get("column") != issue.column:
+        changes["data"] = {**task.data, DATA_KEY: {**kept, "column": issue.column}}
+    elif moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY:
+        changes.pop("status", None)
     if changes:
         task = await Tasks.update_task(task.id, user.id, changes, COLUMNS)
+        if changes.keys() != {"data"}:
+            await tell_browsers(user, task)
     await place_chats(user, task)
     return task
+
+
+def moved_by_hand(task: Any) -> bool:
+    """Whether the card is in another column than its issue was at the last sync."""
+    return (task.data[DATA_KEY].get("column") or task.status) != task.status
+
+
+async def put_back(user, task: Any) -> None:
+    """Undo a move by hand."""
+    from open_webui.models.tasks import Tasks
+
+    change = {"status": task.data[DATA_KEY]["column"]}
+    task = await Tasks.update_task(task.id, user.id, change, COLUMNS)
+    await place_chats(user, task)
+    await tell_browsers(user, task)
+
+
+async def tell_browsers(user, task: Any) -> None:
+    """Show the change on boards that are open. Open-WebUI does this only for its own changes."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.routers.tasks import notify_task_change
+
+    try:
+        async with get_async_db_context() as db:
+            await notify_task_change(task, user.id, db)
+    except Exception:  # they show it when they load again
+        logging.getLogger(__name__).debug("Repo Board: open boards were not told", exc_info=True)
 
 
 async def place_chats(user, task: Any) -> None:
@@ -620,7 +723,192 @@ async def sync_board(user, board: Board) -> dict[int, tuple[Issue, Any]]:
     return shown
 
 
-async def create_board(user, board: Board) -> Board:
+# ---- comments ------------------------------------------------------------------------------------
+
+
+async def sync_comments(user, board: Board, number: int, task: Any, updated: str = "") -> dict:
+    """New comments go both ways between an issue and its card. To GitHub go only the owner's own
+    comments: it would show anybody else's as the owner's, and agents trust those. With `updated`,
+    the issue is read only when it changed since the last time.
+
+    A comment's `meta` has the id that it has on GitHub, or None while it is on its way."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.comments import Comment
+    from open_webui.models.config import Config
+    from open_webui.models.tasks import Tasks
+    from open_webui.routers.comments import changed
+    from sqlalchemy import select
+
+    if not await Config.get("comments.enable"):
+        return {}
+    if not board.comments_since:
+        board.comments_since = time.time_ns()
+        await change_board(user.id, board.folder_id, comments_since=board.comments_since)
+
+    async def change(id: str, **values: Any) -> None:
+        async with get_async_db_context() as db:
+            comment = await db.get(Comment, id)
+            if comment is not None and not comment.deleted_at:
+                for name, value in values.items():
+                    setattr(comment, name, value)
+                await db.commit()
+
+    state = plugin_app().state
+    if not hasattr(state, "repo_board_seen"):
+        state.repo_board_seen = {}  # by card: when its issue last changed. Lost with the process.
+    result = {"from_github": 0, "to_github": 0}
+    async with claimed(f"comments:{task.id}"):
+        task = await Tasks.get_task_by_id(task.id) or task
+        async with get_async_db_context() as db:
+            here = select(Comment).where(
+                Comment.resource_type == "task", Comment.resource_id == task.id
+            )
+            mine = (await db.scalars(here.order_by(Comment.created_at))).all()
+        waiting = [
+            c
+            for c in mine
+            if c.user_id == user.id
+            and not c.deleted_at
+            and c.created_at >= board.comments_since
+            and (c.meta or {}).get(DATA_KEY, {}).get("id") is None
+        ]
+        if updated and state.repo_board_seen.get(task.id) == updated and not waiting:
+            return result
+        tracker = Tracker(user, board)
+        theirs, me = await tracker.comments(number), (await tracker.me()).lower()
+
+        # The ids of comments sent from here are with the card as well: a deleted comment has no
+        # meta, and must not come back from GitHub.
+        sent = set((task.data[DATA_KEY] or {}).get("sent") or [])
+        known = {(c.meta or {}).get(DATA_KEY, {}).get("id"): c for c in mine} | dict.fromkeys(sent)
+        ids = {c.id for c in mine}
+
+        async def arrived(comment: Any, id: int) -> None:
+            await change(comment.id, meta={**(comment.meta or {}), DATA_KEY: {"id": id}})
+            known[id] = comment
+            sent.add(id)
+
+        # On its way when something went wrong: maybe it did arrive.
+        for comment in [c for c in waiting if DATA_KEY in (c.meta or {})]:
+            for other in theirs:
+                same = (other.get("body") or "").split() == comment.content.split()
+                if same and other["id"] not in known and author(other).lower() == me:
+                    await arrived(comment, other["id"])
+                    waiting.remove(comment)
+                    break
+
+        for place, other in enumerate(theirs):  # which keeps the order within a second
+            body, login = (other.get("body") or "").strip(), author(other)
+            by_me = login.lower() == me
+            text = body if by_me else f"[{login}](https://github.com/{login}) on GitHub:\n\n{body}"
+            old = known.get(other["id"])
+            if other["id"] in known:
+                # An edit on GitHub. What was written here stays as it is here.
+                if old is not None and other["id"] not in sent and old.content != text and body:
+                    await change(old.id, content=text, updated_at=time.time_ns())
+                    result["from_github"] += 1
+                continue
+            id = str(uuid5(NAMESPACE_URL, f"{board.repo}#{task.id}/{other['id']}"))
+            if id in ids or not body:  # the user deleted it here
+                continue
+            async with get_async_db_context() as db:
+                db.add(
+                    Comment(
+                        id=id,
+                        # GitHub's people are nobody here: such a comment has no author.
+                        user_id=user.id if by_me else None,
+                        resource_type="task",
+                        resource_id=task.id,
+                        content=text,
+                        meta={DATA_KEY: {"id": other["id"]}},
+                        created_at=(at := nanoseconds(other.get("created_at")) + place),
+                        updated_at=at,
+                    )
+                )
+                await db.commit()
+            result["from_github"] += 1
+
+        try:
+            for comment in waiting:
+                await change(comment.id, meta={**(comment.meta or {}), DATA_KEY: {"id": None}})
+                id = await tracker.say(number, comment.content)
+                result["to_github"] += 1
+                if id:
+                    await arrived(comment, id)
+        finally:
+            if sent != set((task.data[DATA_KEY] or {}).get("sent") or []):
+                await note(user, task.id, sent=sorted(sent))
+            if any(result.values()):
+                await changed("task", task.id)
+        if updated:
+            state.repo_board_seen[task.id] = updated
+    return result
+
+
+def author(comment: dict) -> str:
+    return (comment.get("user") or {}).get("login") or "ghost"
+
+
+def nanoseconds(when: str | None) -> int:
+    try:
+        return int(datetime.fromisoformat(when or "").timestamp()) * 10**9
+    except ValueError:
+        return time.time_ns()
+
+
+# ---- making a board ------------------------------------------------------------------------------
+
+
+async def own_folder(user, wanted: str) -> Any:
+    """The user's folder with this id, link or name."""
+    from open_webui.models.folders import Folders
+
+    folders = await Folders.get_folders_by_user_id(user.id)
+    id = wanted.strip().rstrip("/").split("/")[-1]
+    found = [f for f in folders if f.id == id] or [
+        f for f in folders if f.name.lower() == wanted.strip().lower()
+    ]
+    if not found:
+        names = ", ".join(sorted(f.name for f in folders)[:30]) or "none"
+        raise BoardError(f"You have no folder {wanted}. Your folders: {names}.")
+    if len(found) > 1:
+        ids = ", ".join(f.id for f in found)
+        raise BoardError(f"Several of your folders have the name {wanted}. Use an id: {ids}.")
+    return found[0]
+
+
+async def adopt_folder(user, folder: Any, board: Board) -> None:
+    """Give a folder the board's columns. All that is in it stays: cards and chats go to the column
+    that is closest to the one they are in. Its own machine and directory stay, if it has them."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.chats import Chat, Chats
+    from open_webui.models.folders import Folders, FolderUpdateForm
+    from open_webui.models.tasks import Tasks, matching_status, status_glyph, task_statuses
+    from sqlalchemy import select
+
+    old, data = task_statuses(folder.meta), folder.data or {}
+    form = {"meta": {"statuses": COLUMNS}}
+    if not any(data.get(k) for k in ("machine_id", "terminal_id", "working_directory")):
+        form["data"] = {"machine_id": board.machine_id, "working_directory": board.directory}
+    if not await Folders.update_folder_by_id_and_user_id(
+        folder.id, user.id, FolderUpdateForm(**form)
+    ):
+        raise BoardError("Open-WebUI did not change the folder.")
+    await Tasks.remap_statuses(folder.id, old, COLUMNS)
+    async with get_async_db_context() as db:
+        chats = (
+            await db.execute(select(Chat.id, Chat.meta).where(Chat.folder_id == folder.id))
+        ).all()
+    ids = [column["id"] for column in COLUMNS]
+    for chat_id, meta in chats:
+        status = (meta or {}).get("folder_status")
+        if status and status not in ids:
+            closest = matching_status(COLUMNS, status_glyph(old, status))
+            await Chats.update_chat_folder_status_by_id(chat_id, folder.id, None, closest)
+
+
+async def create_board(user, board: Board, folder_name: str = "") -> Board:
+    """Make the board, in a new folder or in one that the user has."""
     from open_webui.models.folders import FolderForm, Folders
     from open_webui.routers.folders import check_folders_permission
 
@@ -633,20 +921,26 @@ async def create_board(user, board: Board) -> Board:
         ):
             raise BoardError(f"You already have a board for {board.repo}.")
     await check_folders_permission(await owner_request(user), user)
+    folder = await own_folder(user, folder_name) if folder_name.strip() else None
+    if folder and (taken := next((b.repo for b in boards if b.folder_id == folder.id), None)):
+        raise BoardError(f"The folder {folder.name} is the board of {taken} already.")
     await Machine(user, board).check()
-    # Read first, so that a repository it cannot read leaves no folder behind.
+    # Read first, so that a repository it cannot read leaves no folder behind, or a changed one.
     await Tracker(user, board).open_issues()
-    folder = await Folders.insert_new_folder(
-        user.id,
-        FolderForm(
-            name=board.repo,
-            data={"machine_id": board.machine_id, "working_directory": board.directory},
-            meta={"statuses": COLUMNS},
-        ),
-    )
-    if folder is None:
-        raise BoardError("Open-WebUI did not create the folder.")
-    board = board.model_copy(update={"folder_id": folder.id})
+    if folder:
+        await adopt_folder(user, folder, board)
+    else:
+        folder = await Folders.insert_new_folder(
+            user.id,
+            FolderForm(
+                name=board.repo,
+                data={"machine_id": board.machine_id, "working_directory": board.directory},
+                meta={"statuses": COLUMNS},
+            ),
+        )
+        if folder is None:
+            raise BoardError("Open-WebUI did not create the folder.")
+    board = board.model_copy(update={"folder_id": folder.id, "comments_since": time.time_ns()})
     others = [b for b in boards if b.repo.lower() != board.repo.lower()]
     await save_boards(user.id, [*others, board])
     await sync_board(user, board)

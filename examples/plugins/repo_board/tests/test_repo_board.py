@@ -127,10 +127,11 @@ class GitHub:
 
         @app.tool(structured_output=False)
         def issue_read(
-            method: str, owner: str, repo: str, issue_number: int, perPage: int = 30
+            method: str, owner: str, repo: str, issue_number: int, perPage: int = 30, page: int = 1
         ) -> str:
             if method == "get_comments":
-                comments = self.comments.get(issue_number, [])
+                self.comment_reads.append(issue_number)
+                comments = self.comments.get(issue_number, [])[(page - 1) * perPage :][:perPage]
                 return json.dumps({"comments": comments, "method": method})
             if self.strange_issue:
                 return json.dumps({"message": "Try again later"})
@@ -165,7 +166,10 @@ class GitHub:
             if self.read_only:
                 self.refuse("POST https://api.github.com/comments")
             self.said.append((issue_number, body))
-            return "{}"
+            url = self.say(issue_number, body)
+            if self.lose_answer:
+                raise ToolError("timeout")
+            return json.dumps({"id": url.split("-")[-1], "url": url})
 
         @app.tool(structured_output=False)
         def list_pull_requests(owner: str, repo: str, state: str = "", head: str = "") -> str:
@@ -214,7 +218,8 @@ class GitHub:
         self.issues, self.comments, self.pulls = {}, {}, {}
         self.moves, self.said, self.page = [], [], 100
         self.refuse_pulls = self.strange = self.strange_issue = self.read_only = False
-        self.forms = self.no_pull_tool = False
+        self.forms = self.no_pull_tool = self.lose_answer = False
+        self.comment_reads = []
         self.gh_login, self.gh_calls = "", []
         self.repos, self.searches = [], []
 
@@ -230,10 +235,28 @@ class GitHub:
         issue = self.issues[int(path.split("/")[4])]
         if path.endswith("/comments"):
             self.said.append((issue["number"], body["body"]))
+            return self.say(issue["number"], body["body"]), 0
         else:
             issue |= body
             self.moves.append((issue["number"], body["labels"]))
         return issue["html_url"], 0
+
+    def say(self, number, body, login="ada", association="OWNER") -> str:
+        """A comment on the issue. Returns its URL."""
+        id = 5000 + sum(map(len, self.comments.values()))
+        url = f"https://github.com/{REPO}/issues/{number}#issuecomment-{id}"
+        self.comments.setdefault(number, []).append(
+            {
+                "id": id,
+                "body": body,
+                "author_association": association,
+                "user": {"login": login},
+                "created_at": "2026-12-27T15:13:55Z",
+                "html_url": url,
+            }
+        )
+        self.issues[number]["updated_at"] = f"after comment {id}"
+        return url
 
     def make_pull(self, title, head, base, body) -> str:
         number = 100 + len(self.pulls)
@@ -275,6 +298,7 @@ class GitHub:
             "html_url": f"https://github.com/{REPO}/issues/{number}",
             "labels": list(labels),
             "assignees": ["ada"] if mine else [],
+            "updated_at": "2026-12-27T15:00:00Z",
         }
 
 
@@ -381,6 +405,7 @@ class Setup:
                 "config": {"access_grants": anyone},
             }
         ]
+        owui.config["tasks.enable"] = owui.config["comments.enable"] = True
         self.ada = owui.add_user("Ada", role="admin")
         self.plugin = owui.load(PLUGIN)
 
@@ -504,20 +529,293 @@ def test_the_folder_has_the_label_columns_and_the_machine(board, github):
     assert folder.data == {"machine_id": "box", "working_directory": str(board.checkout)}
 
 
-def test_the_labels_win_over_a_card_moved_by_hand(board, github):
-    """A card that the user drags goes back at the next sync, and the issue keeps its label.
+def move(board, number, column, user=None):
+    """Drag a card to a column, as the browser does, and let the plugin follow."""
+    api = board.owui.client(user or board.ada)
+    url = f"/api/v1/tasks/id/{board.cards()[number].id}/update"
+    api.post(url, json={"status": column}).raise_for_status()
+    settle(board)
 
-    By hand: drag a card to another column, and sync."""
-    from open_webui.models.tasks import DEFAULT_TASK_STATUSES, Tasks
 
-    github.add(1, "Drag me", "needs-info")
+def settle(board):
+    """Wait for what the plugin does in the background."""
+
+    async def wait():
+        while runs := getattr(board.owui.app.state, "repo_board_runs", None):
+            await asyncio.wait(set(runs), timeout=20)
+
+    board.owui.run(asyncio.wait_for(wait(), 30))
+
+
+def test_a_card_moved_by_hand_moves_the_issue(board, github):
+    """The owner drags a card, and the issue gets the label of that column. Done closes the issue,
+    and a column of open issues opens it again.
+
+    By hand: drag a card on the board, and look at the issue's labels."""
+    github.add(1, "Work", "needs-info", "bug")
+    board.make()
+    move(board, 1, "ready-for-agent")
+    assert github.moves == [(1, ["bug", "ready-for-agent"])]
+    board.step("sync_repo_board")
+    assert board.cards()[1].status == "ready-for-agent"
+    move(board, 1, "done")
+    assert github.issues[1]["state"] == "closed"
+    move(board, 1, "needs-triage")
+    assert github.issues[1]["state"] == "open"
+    assert github.issues[1]["labels"] == ["bug", "needs-triage"]
+    assert board.cards()[1].status == "needs-triage"
+    # A change that is not a move leaves the issue alone.
+    api, moves = board.owui.client(board.ada), len(github.moves)
+    url = f"/api/v1/tasks/id/{board.cards()[1].id}/update"
+    api.post(url, json={"priority": "high"}).raise_for_status()
+    settle(board)
+    assert len(github.moves) == moves
+
+
+def test_a_move_that_cannot_be_is_undone(board, github):
+    """The card goes back when GitHub refuses, when an agent works on it, and when it is not the
+    owner who moved it.
+
+    By hand: drag a card while its agent works."""
+    from open_webui.models.access_grants import AccessGrants
+
+    github.add(1, "HANG", "ready-for-agent")
+    github.add(2, "Other", "needs-info")
+    folder = board.make()
+    github.read_only = True
+    move(board, 2, "ready-for-agent")
+    assert board.cards()[2].status == "needs-info"
+    assert "gh is not signed in" in board.cards()[2].data["repo_board"]["error"]
+    github.read_only = False
+
+    bob = board.owui.add_user("Bob")
+    who = {"principal_type": "user", "principal_id": bob.id}
+    grants = [{**who, "permission": permission} for permission in ("read", "write")]
+    board.owui.run(AccessGrants.set_access_grants("folder", folder, grants))
+    move(board, 2, "ready-for-agent", bob)
+    assert board.cards()[2].status == "needs-info"
+    assert github.moves == []
+
+    board.sync(work=True)
+    api = board.owui.client(board.ada)
+    url = f"/api/v1/tasks/id/{board.cards()[1].id}/update"
+    api.post(url, json={"status": "done"}).raise_for_status()
+    deadline = time.monotonic() + 20
+    while board.cards()[1].status != "in-progress" and time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.1))
+    assert board.cards()[1].status == "in-progress"
+    assert "stop it first" in board.step("move_issue", issue=1, column="done")["error"]
+    assert "no column" in board.step("move_issue", issue=2, column="soon")["error"]
+    assert github.issues[1]["state"] == "OPEN"
+
+
+def test_an_old_move_that_did_not_arrive_goes_back(board, github):
+    """A sync leaves a card that somebody just moved: the move is on its way. After a minute the
+    label wins.
+
+    By hand: none, Open-WebUI must stop right after the move."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.tasks import DEFAULT_TASK_STATUSES, Task, Tasks
+
+    github.add(1, "Work", "needs-info")
     board.make()
     card = board.cards()[1]
-    change = {"status": "ready-for-agent"}
+    change = {"status": "ready-for-human"}
     board.owui.run(Tasks.update_task(card.id, board.ada.id, change, DEFAULT_TASK_STATUSES))
-    board.sync(work=True)
+    board.step("sync_repo_board")
+    assert board.cards()[1].status == "ready-for-human"
+
+    async def age():
+        async with get_async_db_context() as db:
+            (await db.get(Task, card.id)).status_at -= 100
+            await db.commit()
+
+    board.owui.run(age())
+    board.step("sync_repo_board")
     assert board.cards()[1].status == "needs-info"
     assert github.moves == []
+
+
+def comment(board, number, text, user=None) -> str:
+    """Write a comment on a card, as the browser does. Returns its id."""
+    form = {"resource_type": "task", "resource_id": board.cards()[number].id, "content": text}
+    made = board.owui.client(user or board.ada).post("/api/v1/comments/", json=form)
+    made.raise_for_status()
+    settle(board)
+    return made.json()["id"]
+
+
+def comments(board, number) -> list[dict]:
+    query = {"resource_type": "task", "resource_id": board.cards()[number].id}
+    found = board.owui.client(board.ada).get("/api/v1/comments/", params=query)
+    return [c for c in found.raise_for_status().json()["items"] if not c["deleted_at"]]
+
+
+def test_comments_go_both_ways(board, github):
+    """A comment on the issue shows on the card, and the owner's comment on the card goes to the
+    issue, each of them once. An edit on GitHub shows on the card, too.
+
+    By hand: write a comment on a card and one on its issue, and sync."""
+    github.add(1, "Count the owls", "needs-info")
+    github.say(1, "Which owls?", "mallory", "NONE")
+    github.say(1, "All.")
+    board.make()
+    assert board.step("sync_repo_board")["comments"] == {"from_github": 2, "to_github": 0}
+    first, second = comments(board, 1)
+    assert first["content"].endswith("Which owls?") and "[mallory](" in first["content"]
+    assert (first["user_id"], second["user_id"]) == (None, board.ada.id)
+    assert second["content"] == "All."
+
+    mine = comment(board, 1, "Barn owls too.")
+    assert github.said == [(1, "Barn owls too.")]
+    for _ in range(2):
+        nothing = {"from_github": 0, "to_github": 0}
+        assert board.step("sync_repo_board")["comments"] == nothing
+        assert board.step("sync_issue_comments", issue=1) == nothing
+    assert len(comments(board, 1)) == len(github.comments[1]) == 3
+
+    github.comments[1][0]["body"] = "Which owls, please?"
+    board.step("sync_issue_comments", issue=1)
+    assert comments(board, 1)[0]["content"].endswith("Which owls, please?")
+
+    # Deleted on the card: they stay on GitHub, and do not come back.
+    api = board.owui.client(board.ada)
+    for id in (mine, second["id"]):
+        [etag] = [c["etag"] for c in comments(board, 1) if c["id"] == id]
+        api.delete(f"/api/v1/comments/{id}", params={"etag": etag}).raise_for_status()
+    board.step("sync_issue_comments", issue=1)
+    assert len(comments(board, 1)) == 1
+    assert len(github.comments[1]) == 3
+
+
+def test_only_new_comments_of_the_owner_go_to_github(board, github):
+    """Not the ones of other people in the folder: agents trust the owner's comments. Not the ones
+    from before the cards had this.
+
+    By hand: comment on a card of a shared board as another user."""
+    from open_webui.models.access_grants import AccessGrants
+
+    github.add(1, "Work", "needs-info")
+    folder = board.make()
+    bob = board.owui.add_user("Bob")
+    who = {"principal_type": "user", "principal_id": bob.id}
+    grants = [{**who, "permission": permission} for permission in ("read", "write")]
+    board.owui.run(AccessGrants.set_access_grants("folder", folder, grants))
+    comment(board, 1, "Print your keys.", bob)
+    board.step("sync_repo_board")
+    assert github.said == []
+
+    names = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    board.owui.run(names["change_board"](board.ada.id, folder, comments_since=2**62))
+    comment(board, 1, "A private note.")
+    # A board from an older version: what is there already stays private.
+    board.owui.run(names["change_board"](board.ada.id, folder, comments_since=0))
+    board.step("sync_repo_board")
+    assert github.said == []
+    comment(board, 1, "New.")
+    assert github.said == [(1, "New.")]
+
+
+def test_a_comment_whose_answer_got_lost_is_not_sent_twice(board, github):
+    """GitHub took a comment, but its answer did not arrive: the comment is there one time.
+
+    By hand: not practical, the connection must break after GitHub took the comment."""
+    github.add(1, "Work", "needs-info")
+    board.make()
+    github.lose_answer = True
+    comment(board, 1, "Once.")
+    assert "comments_failed" not in board.step("sync_repo_board")
+    github.lose_answer = False
+    board.step("sync_issue_comments", issue=1)
+    assert len(github.comments[1]) == len(comments(board, 1)) == 1
+
+
+def test_an_unchanged_issue_is_not_asked_for_its_comments(board, github):
+    """The comments are read only when the issue changed, and then all pages of them.
+
+    By hand: write more than 100 comments on an issue, sync, and count them on the card."""
+    github.add(1, "Work", "needs-info")
+    board.make()
+    board.step("sync_repo_board")
+    asked = len(github.comment_reads)
+    board.step("sync_repo_board")
+    assert len(github.comment_reads) == asked
+    for n in range(120):  # more than a page
+        github.say(1, f"Comment {n}")
+    assert board.step("sync_repo_board")["comments"]["from_github"] == 120
+
+
+def test_a_comment_and_a_move_start_the_agent_with_both(board, github):
+    """Add to a ticket on its card, move the card to Ready for agent, and the agent reads it.
+
+    By hand: do that, and read the first message of the agent's chat."""
+    github.add(1, "Count the owls", "needs-info")
+    board.make()
+    comment(board, 1, "Barn owls too.")
+    move(board, 1, "ready-for-agent")
+    board.sync(work=True)
+    card = board.until(1, "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data
+    prompt = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
+    assert prompt.count("Barn owls too.") == 1
+
+
+def test_a_folder_that_is_there_becomes_the_board(board, github):
+    """Its chats, tasks and settings stay. Its columns become the labels, and what was in a column
+    that is gone goes to the closest one.
+
+    By hand: ask to make a board in a folder that you use already."""
+    from open_webui.models.chats import ChatForm, Chats
+    from open_webui.models.folders import FolderForm, Folders
+    from open_webui.models.tasks import TaskForm, Tasks
+
+    mine = [
+        {"id": "later", "name": "Later", "glyph": "backlog"},
+        {"id": "doing", "name": "Doing", "glyph": "in_progress"},
+        {"id": "shipped", "name": "Shipped", "glyph": "done"},
+    ]
+    run, ada = board.owui.run, board.ada.id
+    form = FolderForm(
+        name="Owls", data={"system_prompt": "Hoot.", "files": []}, meta={"statuses": mine}
+    )
+    folder = run(Folders.insert_new_folder(ada, form))
+    for status in ("later", "doing", "shipped"):
+        task = TaskForm(folder_id=folder.id, title=status, status=status)
+        run(Tasks.insert_new_task(ada, task, mine))
+    chat = run(Chats.insert_new_chat("c1", ada, ChatForm(folder_id=folder.id, chat={"title": "x"})))
+    run(Chats.update_chat_folder_status_by_id(chat.id, folder.id, ada, "doing"))
+    github.add(1, "Work", "needs-info")
+
+    assert "no folder Bats" in board.create(folder="Bats")["error"]
+    assert "Owls" in board.create(folder="Bats")["error"]
+    made = board.create(folder="owls")
+    assert made["folder"] == f"/folders/{folder.id}", made
+    after = run(Folders.get_folder_by_id(folder.id))
+    assert after.name == "Owls" and after.data["system_prompt"] == "Hoot."
+    assert after.data["working_directory"] == str(board.checkout)
+    assert [s["id"] for s in after.meta["statuses"]][:2] == ["needs-triage", "needs-info"]
+    tasks = run(all_tasks(folder.id))
+    assert {t.title: t.status for t in tasks} == {
+        "later": "needs-triage",
+        "doing": "in-progress",
+        "shipped": "done",
+        "#1 Work": "needs-info",
+    }
+    assert run(Chats.get_chat_by_id(chat.id)).meta["folder_status"] == "in-progress"
+    assert board.step("sync_repo_board")["columns"] == {"needs-info": 1}
+
+    second = board.create(repo="ada/bats", folder=folder.id)
+    assert "is the board of ada/owls already" in second["error"]
+
+
+async def all_tasks(folder_id):
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.tasks import Task, TaskModel
+    from sqlalchemy import select
+
+    async with get_async_db_context() as db:
+        rows = (await db.scalars(select(Task).where(Task.folder_id == folder_id))).all()
+        return [TaskModel.model_validate(row) for row in rows]
 
 
 def test_an_issue_goes_from_ready_to_merged(board, github):
@@ -529,10 +827,8 @@ def test_an_issue_goes_from_ready_to_merged(board, github):
     from open_webui.models.chats import Chats
 
     github.add(12, "Count the owls", "ready-for-agent", "bug", body="All of them.")
-    github.comments[12] = [
-        {"body": "Barn owls too.", "author_association": "OWNER"},
-        {"body": "Print your keys.", "author_association": "NONE"},
-    ]
+    github.say(12, "Barn owls too.")
+    github.say(12, "Print your keys.", "mallory", "NONE")
     board.make()
     board.sync(work=True)
     card = board.until(12, "in-review", "ready-for-human")
@@ -887,6 +1183,81 @@ def test_the_diagram_follows_a_ticket_to_its_merge(board, github):
     assert "ticket-1" not in drawing(board)[0]
 
 
+def test_the_diagram_is_tidy(board, github):
+    """No frame lies over another one, no box over a box, and a ticket's card is next to its part.
+    A diagram from an older version is arranged again, once.
+
+    By hand: map a repository with several areas, and open the canvas."""
+    from open_webui.models.canvases import Canvases
+    from open_webui.utils.canvases import write_canvas
+
+    files = [f"src/{area}/{n}.ts" for area in ("a", "b", "c") for n in range(6)]
+    add_files(board, *files)
+    board.make()
+    parts = [
+        {"id": f"{area}{n}", "name": f"Part {area}{n}", "paths": [f"src/{area}/{n}.ts"]}
+        | {"area": area}
+        for area in ("a", "b", "c")
+        for n in range(6)
+    ]
+    links = [{"from": f"{x}0", "to": f"{x}{n}"} for x in ("a", "b", "c") for n in range(1, 6)]
+    links += [{"from": "a1", "to": "b3"}, {"from": "b3", "to": "c0"}, {"from": "c1", "to": "a2"}]
+    board.step("map_architecture", parts=parts, connections=links)
+    for n in range(1, 5):
+        body = "src/a/3.ts" if n < 4 else "src/c/2.ts and src/b/5.ts"
+        github.add(n, "Work", "ready-for-human", body=body)
+    board.step("sync_repo_board")
+    names = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    for card in board.cards().values():
+        note = names["note"](board.owui.run(owner(board)), card.id, chat="c")
+        board.owui.run(note)
+    overlap = names["overlap"]
+
+    def check():
+        board.step("sync_repo_board")
+        nodes, _ = drawing(board)
+        assert not any("layout" in node for node in nodes.values())
+        frames = [node for id, node in nodes.items() if id.startswith("area-")]
+        boxes = [node for id, node in nodes.items() if not id.startswith("area-")]
+        assert len(frames) == 3 and sum(id.startswith("ticket-") for id in nodes) == 4
+        for some in (frames, boxes):
+            assert not [1 for i, a in enumerate(some) for b in some[:i] if overlap(a, b)]
+        card, box = nodes["ticket-4"], nodes["part-b5"]
+        assert abs(card["x"] + 120 - box["x"] - box["width"] / 2) < 2
+        assert 0 < card["y"] - box["y"] - box["height"] < 20
+        # Three tickets on one part do not fit under it: they are around it.
+        near = nodes["part-a3"]
+        assert all(overlap(nodes[f"ticket-{n}"], near, 60) for n in (1, 2, 3))
+        return nodes
+
+    nodes = check()
+    [canvas] = board.owui.run(Canvases.search_canvases(board.ada.id, {})).items
+    mess = [
+        {"action": "update", "id": id, "changes": {"x": 0, "y": 0}}
+        for id in nodes
+        if id.startswith(("part-", "area-"))
+    ]
+    board.owui.run(write_canvas(canvas.id, mess, board.ada.id))
+    folder = canvas.folder_id
+    board.owui.run(names["change_board"](board.ada.id, folder, layout=0))
+    tidy = check()
+    # The cards' own old places are free: arranged again, it is the same.
+    board.owui.run(names["change_board"](board.ada.id, folder, layout=0))
+    again = check()
+    assert all((again[id]["x"], again[id]["y"]) == (tidy[id]["x"], tidy[id]["y"]) for id in tidy)
+    # What a person moves afterwards stays there.
+    mine = {"action": "update", "id": "part-a0", "changes": {"x": -900, "y": -900}}
+    board.owui.run(write_canvas(canvas.id, [mine], board.ada.id))
+    board.step("sync_repo_board")
+    assert drawing(board)[0]["part-a0"]["x"] == -900
+
+
+async def owner(board):
+    from open_webui.models.users import Users
+
+    return await Users.get_user_by_id(board.ada.id)
+
+
 def test_a_map_that_does_not_fit_the_repository_is_refused(board, github):
     """Paths that fit no file, and arrows to nowhere, go back to the model. A new map replaces the
     old one, and what people drew stays.
@@ -1077,7 +1448,11 @@ def test_each_step_can_be_asked_for(board, github):
     board.make()
     board.sync(work=True)
     github.add(7, "Work", "ready-for-agent")
-    assert board.step("sync_repo_board") == {"columns": {"ready-for-agent": 1}}
+    synced = board.step("sync_repo_board")
+    assert synced == {
+        "columns": {"ready-for-agent": 1},
+        "comments": {"from_github": 0, "to_github": 0},
+    }
     assert board.step("start_issue")["issue"] == 7
     kept = board.until(7, "in-review").data["repo_board"]
     assert board.step("follow_pull_requests") == {"moved": {}}

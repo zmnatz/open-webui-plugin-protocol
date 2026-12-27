@@ -2,7 +2,9 @@
 
 **A prototype.** Shows a GitHub repository's issues as a board in Open-WebUI. The columns are the issue labels. A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
 
-The labels are the source of truth. To move a card, change the label on GitHub. A card that you drag goes back at the next sync.
+The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. Your move changes the label. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
+
+To add to a ticket, write a comment on its card, then drag the card to **Ready for agent**. The comment goes to the issue, and the agent reads it before it starts. See [Comments](#comments).
 
 | Column | The issue |
 | --- | --- |
@@ -61,6 +63,28 @@ The plugin first makes each change through the MCP connection. If GitHub refuses
 3. The agent finds the repository, its checkout and its base branch, and shows you what it found. Say yes to make the board.
 4. Open the folder's **Tasks**, and select **Board**. The browser remembers it.
 
+### Use a folder that you have
+
+Give `/repo-board` the name of the folder. Its chats, tasks, files and instructions stay, and so do its own machine and directory. These things change:
+
+- Its columns become the issue labels. Your own columns go.
+- Tasks and chats in a column that is gone go to the closest one: from a column of finished work to **Done**, for example.
+- The repository's open issues come in as cards.
+
+Your own tasks stay ordinary tasks, without an issue. If you share the folder, the people who can open it see the issues too.
+
+## Comments
+
+New comments go both ways between an issue and its card.
+
+- **From GitHub:** every comment on an open issue shows on the card at the next sync, with the name of its author. An edit on GitHub shows there too.
+- **To GitHub:** your own comments on the card go to the issue at once, under your name. **Everybody who can see the issue can read them.**
+- Comments of other people on the card stay in Open-WebUI. On GitHub they would be yours, and agents trust your comments.
+- Comments from before the board had this stay in Open-WebUI.
+- If you edit or delete a comment on the card, GitHub keeps it as it was.
+
+Open-WebUI's comments are off by default. An admin turns them on in the settings, or with `ENABLE_COMMENTS=true`. Without them, nothing is copied.
+
 ## The architecture diagram
 
 Type `/repo-board-map` in a chat with your coding agent. It reads the code, and draws the parts of the system on a canvas in the board's folder. From then on the plugin marks the tickets in work on it:
@@ -75,7 +99,8 @@ Type `/repo-board-map` in a chat with your coding agent. It reads the code, and 
 - A ticket touches the parts whose files its worktree changed. Before the first change, the paths that the issue names count.
 - A finished ticket goes off the diagram, and its parts look as before.
 - The diagram changes at each sync, and every 30 seconds while an agent works.
-- You can move the elements, and add your own. The plugin changes only its own. A new map draws the parts anew.
+- The plugin puts each area in a frame of its own, and a ticket's card next to the first part that it touches.
+- You can move the elements, and add your own. The plugin changes only its own, and leaves a part where you put it. A new map draws the parts anew.
 
 ## The workflow's tools
 
@@ -83,7 +108,9 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 
 | Method | What it does | The schedule calls it |
 | --- | --- | --- |
-| `sync_repo_board` | Reads the issues, and puts each card in the column of its label. | yes |
+| `sync_repo_board` | Reads the issues, and puts each card in the column of its label. Copies new [comments](#comments). | yes |
+| `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
+| `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. | yes |
 | `recover_lost_runs` | Sends an issue whose agent died with Open-WebUI to `ready-for-human`. | yes |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. | yes, with `WORK_ISSUES` on |
