@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections import Counter
 from typing import Any
 from urllib.parse import unquote
@@ -23,6 +24,7 @@ from shared import (
     BoardError,
     Issue,
     Machine,
+    Part,
     Tracker,
     WorkSettings,
     board_tasks,
@@ -33,6 +35,7 @@ from shared import (
     owner_of,
     owner_request,
     place_chats,
+    save_boards,
     search_repos,
     show_issue,
     sync_board,
@@ -163,7 +166,206 @@ async def start_chat(user, board: Board, issue: Issue, task: Any, prompt: str) -
     return chat.id, reply
 
 
-async def wait_for_reply(user, task_id: str, chat_id: str, reply_id: str, minutes: int) -> None:
+# ---- the architecture diagram ---------------------------------------------------------------------
+
+# How a ticket shows on the diagram, by its column. The first one that a part has gives its color.
+MARKS = {
+    "ready-for-human": ("✋", "1", "needs a person"),
+    "in-progress": ("▶", "3", "in progress"),
+    "in-review": ("👁", "6", "in review"),
+}
+TICKET = {"width": 240, "height": 72}
+
+
+async def draw_map(user, board: Board, links: list[dict]) -> Board:
+    """The parts and the links on a canvas in the board's folder: a new one, or the board's own
+    again. What people added to it by hand stays."""
+    from open_webui.models.canvases import Canvases, CanvasForm
+    from open_webui.models.config import Config
+    from open_webui.utils.access_control import has_permission
+    from open_webui.utils.canvases import read_canvas_data, write_canvas
+
+    allowed = user.role == "admin" or await has_permission(
+        user.id, "features.canvas", await Config.get("user.permissions")
+    )
+    if not await Config.get("canvas.enable") or not allowed:
+        raise BoardError("You need Open-WebUI's canvases to be on for you.")
+    canvas = await Canvases.get_canvas_by_id(board.canvas_id) if board.canvas_id else None
+    if canvas is None:
+        form = CanvasForm(title=f"{board.repo} architecture", folder_id=board.folder_id)
+        canvas = await Canvases.insert_new_canvas(user.id, form)
+    placed = {"batch": uuid4().hex[:8], "direction": "LR"}
+    areas: dict[str, list[str]] = {}
+    nodes = []
+    for part in board.parts:
+        nodes.append({"id": part.node, "text": part.name, "shape": part.shape, "layout": placed})
+        if part.area:
+            areas.setdefault(part.area, []).append(part.node)
+    for i, (area, members) in enumerate(areas.items()):
+        layout = {**placed, "members": members}
+        nodes.append({"id": f"area-{i}", "type": "group", "label": area, "layout": layout})
+    legend = "\n".join(f"{symbol} {words}" for symbol, _, words in MARKS.values())
+    nodes.append({"id": "legend", "text": legend, "shape": "none", "layout": placed})
+    old = [
+        id
+        for id in (await read_canvas_data(canvas))["nodes"]
+        if id == "legend" or id.startswith(("part-", "area-", "ticket-"))
+    ]
+    await write_canvas(
+        canvas.id,
+        [
+            {"action": "remove", "ids": old},
+            *({"action": "add_node", "node": node} for node in nodes),
+            *({"action": "add_edge", "edge": edge} for edge in links),
+        ],
+        user.id,
+    )
+    return board.model_copy(update={"canvas_id": canvas.id})
+
+
+def touched(board: Board, task: Any) -> list[Part]:
+    """The parts of the diagram that a ticket touches: those with the files that its worktree
+    changed. Before the first change, those with the files that the issue names."""
+    files = task.data[DATA_KEY].get("files") or re.findall(
+        r"[\w@.+-]+(?:/[\w@.+-]+)+", task.description or ""
+    )
+    ids = {part.id for file in files if (part := board.part_of(file))}
+    return [part for part in board.parts if part.id in ids]
+
+
+def overlap(a: dict, b: dict) -> bool:
+    def end(node, start, size):
+        return (node.get(start) or 0) + (node.get(size) or 0)
+
+    if a.get("x") is None or b.get("x") is None:
+        return False
+    across = a["x"] < end(b, "x", "width") and b["x"] < end(a, "x", "width")
+    return across and a["y"] < end(b, "y", "height") and b["y"] < end(a, "y", "height")
+
+
+def diagram_changes(board: Board, tasks: dict[int, Any], nodes: dict, edges: dict) -> list[dict]:
+    """What to change on the canvas, so that it shows the tickets in work and no others. Only the
+    plugin's own elements change."""
+    shown = {
+        number: task
+        for number, task in sorted(tasks.items())
+        if task.status in MARKS
+        and (task.status == "in-progress" or task.data[DATA_KEY].get("chat"))
+    }
+    parts = {number: touched(board, task) for number, task in shown.items()}
+    changes: list[dict] = []
+
+    # Each part: its name, and the tickets that touch it.
+    for part in board.parts:
+        if part.node not in nodes:
+            continue  # somebody removed it from the canvas
+        here = [
+            (list(MARKS).index(shown[number].status), number)
+            for number in shown
+            if part in parts[number]
+        ]
+        marks = [MARKS[shown[number].status] for _, number in sorted(here)]
+        lines = [
+            f"{m[0]} #{number} {m[2]}" for m, (_, number) in zip(marks, sorted(here), strict=True)
+        ]
+        wanted = {"text": "\n".join([part.name, *lines]), "color": marks[0][1] if marks else None}
+        node = nodes[part.node]
+        if any(node.get(key) != value for key, value in wanted.items()):
+            # Without its height, the box fits its text again.
+            changes.append(
+                {"action": "update", "id": part.node, "changes": {**wanted, "height": None}}
+            )
+
+    # Each ticket: a live card under the diagram, with a line to each part that it touches.
+    gone = [
+        id
+        for id in nodes
+        if id.startswith("ticket-") and id.removeprefix("ticket-") not in map(str, shown)
+    ]
+    if gone:
+        changes.append({"action": "remove", "ids": gone})
+    boxes = [
+        node
+        for id, node in nodes.items()
+        if id not in gone and node.get("x") is not None and node.get("type") != "point"
+    ]
+    left = min((box["x"] for box in boxes), default=0)
+    bottom = max(
+        (box["y"] + (box.get("height") or 0) for box in boxes if box.get("type") != "ref"),
+        default=0,
+    )
+    taken = {box["x"] for box in boxes if box.get("type") == "ref"}
+    drawn = [node for id, node in nodes.items() if id.startswith(("part-", "area-", "legend"))]
+    for number, task in shown.items():
+        id, color = f"ticket-{number}", MARKS[task.status][1]
+        # The browser lays the parts out again when it first shows them, maybe over a ticket.
+        covered = id in nodes and any(overlap(nodes[id], box) for box in drawn)
+        if id not in nodes or covered:
+            x = next(x for i in range(len(taken) + 1) if (x := left + i * 280) not in taken)
+            taken.add(x)
+        if covered:
+            change = {"x": x, "y": bottom + 120, "color": color}
+            changes.append({"action": "update", "id": id, "changes": change})
+        elif id not in nodes:
+            node = {"id": id, "type": "ref", "ref": {"type": "task", "id": task.id}, **TICKET}
+            node |= {"x": x, "y": bottom + 120, "color": color}
+            changes.append({"action": "add_node", "node": node})
+        elif nodes[id].get("color") != color:
+            changes.append({"action": "update", "id": id, "changes": {"color": color}})
+        wanted = {f"{id}-{part.id}": part.node for part in parts[number] if part.node in nodes}
+        old = {
+            e: edge
+            for e, edge in edges.items()
+            if edge.get("fromNode") == id and e.startswith(f"{id}-")
+        }
+        if stale := [e for e in old if e not in wanted]:
+            changes.append({"action": "remove", "ids": stale})
+        for e, to in wanted.items():
+            if e not in old:
+                edge = {"id": e, "fromNode": id, "toNode": to, "color": color, "dashed": True}
+                changes.append({"action": "add_edge", "edge": edge})
+            elif old[e].get("color") != color:
+                changes.append({"action": "update", "id": e, "changes": {"color": color}})
+    return changes
+
+
+async def redraw(user, folder_id: str) -> None:
+    """Bring the diagram up to date. It only shows the work, so a problem with it stops nothing."""
+    from open_webui.models.canvases import Canvases
+    from open_webui.utils.canvases import read_canvas_data, write_canvas
+
+    try:
+        # Loaded again: a run can be older than the diagram.
+        board = next((b for b in await load_boards(user.id) if b.folder_id == folder_id), None)
+        canvas = (
+            await Canvases.get_canvas_by_id(board.canvas_id) if board and board.canvas_id else None
+        )
+        if canvas is None:
+            return  # nobody made one, or the user deleted it
+        data = await read_canvas_data(canvas)
+        changes = diagram_changes(
+            board, await board_tasks(board.folder_id), data["nodes"], data["edges"]
+        )
+        if changes:
+            await write_canvas(canvas.id, changes, user.id)
+    except Exception:
+        log.warning("Repo Board: the diagram was not updated", exc_info=True)
+
+
+async def note_files(user, board: Board, issue: int, task_id: str) -> None:
+    """Keep the files that the worktree changed with the card, and show them on the diagram."""
+    try:
+        files = await Machine(user, board).changed_files(issue)
+    except BoardError as e:
+        log.warning("Repo Board: the files of %s#%s are not known: %s", board.repo, issue, e)
+        return
+    await note(user, task_id, files=files[:500])
+    await redraw(user, board.folder_id)
+
+
+async def wait_for_reply(
+    user, board: Board, issue: int, task_id: str, chat_id: str, reply_id: str, minutes: int
+) -> None:
     """Returns when the agent finished its turn."""
     from open_webui.models.chats import Chats
     from open_webui.models.tasks import Tasks
@@ -188,6 +390,7 @@ async def wait_for_reply(user, task_id: str, chat_id: str, reply_id: str, minute
         if now() - beat >= HEARTBEAT:
             beat = now()
             await note(user, task_id, alive=beat)
+            await note_files(user, board, issue, task_id)
         await asyncio.sleep(1)
 
 
@@ -245,7 +448,7 @@ async def recover(user, board: Board, task: Any) -> str:
     return "ready-for-human"
 
 
-async def each(board: Board, column: str, step) -> dict:
+async def each(board: Board, column: str, step, user) -> dict:
     """The answer of a step for each card of a column: the issues that moved, and to which column.
     One that fails does not stop the others."""
     moved, failed = {}, []
@@ -258,6 +461,8 @@ async def each(board: Board, column: str, step) -> dict:
                 continue
             if to:
                 moved[number] = to
+    if moved:
+        await redraw(user, board.folder_id)
     return {"moved": moved, **({"error": "; ".join(failed)} if failed else {})}
 
 
@@ -289,7 +494,8 @@ async def work(user, board: Board, issue: Issue, task: Any, minutes: int, starte
         chat_id, reply_id = await start_chat(user, board, issue, task, prompt)
         await note(user, task.id, chat=chat_id, alive=now())
         started.set_result({"chat": chat_id})
-        await wait_for_reply(user, task.id, chat_id, reply_id, minutes)
+        await wait_for_reply(user, board, issue.number, task.id, chat_id, reply_id, minutes)
+        await note_files(user, board, issue.number, task.id)
         await submit(user, board, issue, task)
     except Exception as e:
         if not isinstance(e, BoardError):
@@ -302,6 +508,7 @@ async def work(user, board: Board, issue: Issue, task: Any, minutes: int, starte
             log.exception("Repo Board: %s#%s was not handed over", board.repo, issue.number)
         if not started.done():
             started.set_result({"error": str(e) or type(e).__name__})
+    await redraw(user, board.folder_id)
 
 
 def in_background(job) -> None:
@@ -361,7 +568,9 @@ async def start(user, board: Board, number: int | None) -> dict:
             return {"not_started": why}
         task = shown[issue.number][1]
         try:
-            await note(user, task.id, alive=now(), error=None, pull=None, chat=None, stop=None)
+            await note(
+                user, task.id, alive=now(), error=None, pull=None, chat=None, stop=None, files=None
+            )
             issue = await Tracker(user, board).move(issue, "in-progress")
         except Exception as e:  # nothing started: say why on the card
             await note(user, task.id, alive=None, error=str(e) or type(e).__name__)
@@ -484,6 +693,64 @@ class Tools:
             }
         )
 
+    async def map_architecture(
+        self,
+        parts: list[dict],
+        connections: list[dict],
+        repo: str = "",
+        __user__: dict | None = None,
+    ) -> str:
+        """
+        Draw a board's repository as an architecture diagram, on a canvas in the board's folder.
+        From then on the diagram shows each ticket in work on the parts whose files it changes, and
+        drops it when it is done. Read the code first. Calling it again draws the diagram anew. The
+        answer lists files that no part has: add them, unless they are not part of the system.
+
+        :param parts: 4 to 20 parts, each {"id": "engine", "name": "Game engine", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}. The id has a-z, 0-9 and -. A path is a file, a folder that ends with /, or a pattern with *. The closest path wins. The area is the frame around parts that belong together. The shape is rectangle, cylinder (a data store), cloud (an outside service), person or hexagon. An outside service needs no paths.
+        :param connections: Arrows between parts, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}. Use dashed for asynchronous ones.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            try:
+                mapped = [Part(**part) for part in parts]
+            except (ValidationError, TypeError) as e:
+                raise BoardError(f"A part is not right: {e}") from e
+            ids = [part.id for part in mapped]
+            if not ids or len(set(ids)) != len(ids):
+                raise BoardError("Give each part an id of its own.")
+            links = []
+            for link in connections:
+                if link.get("from") not in ids or link.get("to") not in ids:
+                    raise BoardError(f"{link} does not connect two of the parts.")
+                edge = {"fromNode": f"part-{link['from']}", "toNode": f"part-{link['to']}"}
+                links.append(
+                    edge | {"label": link.get("label"), "dashed": bool(link.get("dashed"))}
+                )
+            files = await Machine(user, board).files()
+            unused = [
+                p
+                for part in mapped
+                for p in part.paths
+                if not any(Part(id="x", name="x", paths=[p]).match(f) for f in files)
+            ]
+            if unused:
+                raise BoardError(f"No file fits these paths: {', '.join(unused)}")
+            board = await draw_map(user, board.model_copy(update={"parts": mapped}), links)
+            boards = await load_boards(user.id)
+            await save_boards(
+                user.id, [board if b.folder_id == board.folder_id else b for b in boards]
+            )
+            await redraw(user, board.folder_id)
+            left = [file for file in files if board.part_of(file) is None]
+            return {
+                "canvas": f"/canvases/{board.canvas_id}",
+                "files_of_no_part": left[:40],
+                "how_many": len(left),
+            }
+
+        return await as_owner(__user__, repo, step)
+
     async def sync_repo_board(self, repo: str = "", __user__: dict | None = None) -> str:
         """
         Read a board's issues from GitHub now, and put each card in the column of its label. The
@@ -494,6 +761,7 @@ class Tools:
 
         async def step(user, board):
             await sync_board(user, board)
+            await redraw(user, board.folder_id)
             return {"columns": columns(await board_tasks(board.folder_id))}
 
         return await as_owner(__user__, repo, step)
@@ -547,6 +815,7 @@ class Tools:
             if found.column not in ("in-progress", "ready-for-human", "in-review"):
                 raise BoardError(f"#{issue} is in {found.column}: there is no work to submit.")
             pull = await submit(user, board, found, task)
+            await note_files(user, board, issue, task.id)
             return {"pull_request": f"https://github.com/{board.repo}/pull/{pull}"}
 
         return await as_owner(__user__, repo, step)
@@ -561,7 +830,7 @@ class Tools:
         """
 
         async def step(user, board):
-            return await each(board, "in-review", lambda task: follow_pull(user, board, task))
+            return await each(board, "in-review", lambda task: follow_pull(user, board, task), user)
 
         return await as_owner(__user__, repo, step)
 
@@ -574,7 +843,7 @@ class Tools:
         """
 
         async def step(user, board):
-            return await each(board, "in-progress", lambda task: recover(user, board, task))
+            return await each(board, "in-progress", lambda task: recover(user, board, task), user)
 
         return await as_owner(__user__, repo, step)
 

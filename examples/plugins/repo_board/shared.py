@@ -8,7 +8,8 @@ import re
 import shlex
 import time
 from datetime import timedelta
-from typing import Any
+from fnmatch import fnmatchcase
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -63,6 +64,27 @@ class WorkSettings(BaseModel):
     )
 
 
+class Part(BaseModel):
+    """One part of the system, on the architecture diagram."""
+
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    name: str = Field(min_length=1)
+    paths: list[str] = Field(default_factory=list)  # as in .gitignore: src/game/, src/*.css
+    shape: Literal["rectangle", "cylinder", "cloud", "person", "hexagon"] = "rectangle"
+    area: str = ""  # the frame around it
+
+    @property
+    def node(self) -> str:
+        return f"part-{self.id}"
+
+    def match(self, file: str) -> int:
+        """How closely it names the file: the length of the pattern that fits best, or 0."""
+        return max(
+            (len(p) for p in self.paths if fnmatchcase(file, f"{p}*" if p.endswith("/") else p)),
+            default=0,
+        )
+
+
 class Board(BaseModel):
     """One repository's board, kept in its owner's own user valves, which only they can write."""
 
@@ -74,6 +96,8 @@ class Board(BaseModel):
     directory: str  # the repository's checkout on the machine
     base: str
     only_mine: bool = True  # pick up only issues that are assigned to the owner
+    canvas_id: str = ""  # the architecture diagram, once somebody made one
+    parts: list[Part] = Field(default_factory=list)
 
     @field_validator("repo")
     @classmethod
@@ -95,6 +119,11 @@ class Board(BaseModel):
         if not value.startswith("/") or value.rstrip("/") == "":
             raise ValueError("use the absolute path of the checkout")
         return value.rstrip("/")
+
+    def part_of(self, file: str) -> Part | None:
+        """The part that names the file most closely."""
+        best = max(self.parts, key=lambda part: part.match(file), default=None)
+        return best if best and best.match(file) else None
 
     def branch(self, issue: int) -> str:
         return f"agent/issue-{issue}"
@@ -403,6 +432,8 @@ class Machine:
                 "command": command,
                 "env": {
                     "GIT_TERMINAL_PROMPT": "0",
+                    "GIT_PAGER": "cat",  # the machine runs commands in a terminal
+                    "GH_PAGER": "cat",
                     "GH_PROMPT_DISABLED": "1",
                     "GH_NO_UPDATE_NOTIFIER": "1",
                     "NO_COLOR": "1",
@@ -419,7 +450,8 @@ class Machine:
 
     async def git(self, *arguments: str, cwd: str | None = None) -> str:
         command = shlex.join(["git", "-C", cwd or self.board.directory, *arguments])
-        return await self.run(command, f"git {arguments[0]}")
+        what = next(a for a in arguments if a != "-c" and "=" not in a)
+        return await self.run(command, f"git {what}")
 
     async def gh(self, *arguments: str) -> str:
         return await self.run(shlex.join(["gh", *arguments]), f"gh {arguments[0]}")
@@ -446,6 +478,21 @@ class Machine:
         await self.git("fetch", "origin", base)
         await self.git("worktree", "add", "-b", self.board.branch(issue), path, f"origin/{base}")
         return path
+
+    async def files(self) -> list[str]:
+        """The files of the repository, as the checkout has them on the base branch."""
+        base = f"origin/{self.board.base}"
+        found = await self.git("-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", base)
+        return found.splitlines()
+
+    async def changed_files(self, issue: int) -> list[str]:
+        """What the issue's worktree changed since it left the base branch, committed or not."""
+        path = self.board.worktree(issue)
+        base = await self.git("merge-base", f"origin/{self.board.base}", "HEAD", cwd=path)
+        quiet = ("-c", "core.quotePath=false")
+        changed = await self.git(*quiet, "diff", "--name-only", base, cwd=path)
+        new = await self.git(*quiet, "ls-files", "--others", "--exclude-standard", cwd=path)
+        return sorted({*changed.splitlines(), *new.splitlines()})
 
     async def finished_work(self, issue: int) -> str:
         """The commit to push. Refuses work that is not committed, or no work at all."""

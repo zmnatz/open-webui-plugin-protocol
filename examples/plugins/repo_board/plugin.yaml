@@ -11,6 +11,6 @@ jobs:
   sync_every_minutes: ${REPO_BOARD_SYNC_MINUTES:-5}
 tool:
   title: Repo Board
-  description: Find a repository, create a board for it, sync it, start an agent on an issue, and see what it is working on.
+  description: Find a repository, create a board for it, sync it, start an agent on an issue, map the architecture, and see what is in work.
   access: private # admins only, while this is a prototype
   include: [core, jobs]

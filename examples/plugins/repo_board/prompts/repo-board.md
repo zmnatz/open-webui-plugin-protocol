@@ -13,4 +13,4 @@ Set up a Repo Board for the repository "{{repo | text:placeholder="a name, owner
    - Whether the base branch is protected. If it is not, warn me: the agent works with my git sign-in, so nothing else stops a push to it.
    - Which open issues have the label `ready-for-agent` and are assigned to me. An agent starts on them soon after the board is made.
 5. **Confirm.** Show me the repository, the checkout, the base branch, the coding agent's model, the issues that would start, and the warnings. Wait for my yes.
-6. **Create** it with `create_repo_board`. Then give me the link to the folder, and tell me to open its Tasks and choose Board.
+6. **Create** it with `create_repo_board`. Then give me the link to the folder, and tell me to open its Tasks and choose Board. Offer to draw the repository's architecture too: `/repo-board-map` does that.

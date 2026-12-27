@@ -740,6 +740,140 @@ def test_the_chats_are_in_the_column_of_their_card(board, github):
     assert board.cards()[1].status == column() == "done"
 
 
+PARTS = [
+    {"id": "app", "name": "App", "paths": ["src/", "work.txt"], "area": "Browser"},
+    {"id": "nest", "name": "Nest", "paths": ["src/nest/"], "area": "Browser"},
+    {"id": "store", "name": "Scores", "paths": ["src/store.ts"], "shape": "cylinder"},
+]
+LINKS = [
+    {"from": "app", "to": "nest", "label": "shows"},
+    {"from": "nest", "to": "store", "label": "saves", "dashed": True},
+]
+
+
+def add_files(board, *files):
+    """Commit these files to the base branch of the repository."""
+    for file in files:
+        path = board.checkout / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+    git(board.checkout, "pull", "--ff-only")
+    git(board.checkout, "add", ".")
+    git(board.checkout, "commit", "-m", "files")
+    git(board.checkout, "push")
+
+
+def drawing(board) -> tuple[dict, dict]:
+    """The nodes and the edges of the board's diagram."""
+    from open_webui.models.canvases import Canvases
+
+    found = board.owui.run(Canvases.search_canvases(board.ada.id, {}))
+    data = board.owui.run(Canvases.get_canvas_by_id(found.items[0].id)).data
+    return data["nodes"], data["edges"]
+
+
+def test_the_diagram_shows_the_tickets_in_work(board, github):
+    """The diagram marks the parts that a ticket touches, in the color of its column, and drops the
+    ticket when it is done. Before the agent changed a file, the paths in the issue count.
+
+    By hand: ask to map the architecture, start an issue, and keep the canvas open."""
+    from open_webui.models.users import Users
+
+    add_files(board, "src/app.ts", "src/nest/owl.ts", "src/store.ts", "README.md")
+    board.make()
+    parts = [{**PARTS[0], "paths": ["src/"]}, *PARTS[1:]]
+    answer = board.step("map_architecture", parts=parts, connections=LINKS)
+    assert answer["files_of_no_part"] == ["README.md"], answer
+    nodes, edges = drawing(board)
+    assert nodes["part-store"]["shape"] == "cylinder"
+    assert nodes["area-0"]["label"] == "Browser"
+    assert len(edges) == 2 and not any(id.startswith("ticket-") for id in nodes)
+
+    github.add(1, "HANG", "ready-for-agent", body="Fix `src/nest/owl.ts`, please.")
+    github.add(2, "Not started", "ready-for-agent", body="src/store.ts")
+    board.sync(work=True)
+    board.step("sync_repo_board")
+    nodes, edges = drawing(board)
+    assert nodes["ticket-1"]["ref"] == {"type": "task", "id": board.cards()[1].id}
+    assert nodes["part-nest"]["text"] == "Nest\n▶ #1 in progress"
+    assert nodes["part-nest"]["color"] == nodes["ticket-1"]["color"] == "3"
+    assert edges["ticket-1-nest"]["toNode"] == "part-nest"
+    assert "ticket-2" not in nodes and "color" not in nodes["part-store"]
+
+    # The files that its worktree really changed win over the ones that the issue names.
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    (tree / "src/store.ts").write_text("changed")
+    (tree / "src/new.ts").write_text("new")
+    run = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    card = board.cards()[1].id
+
+    async def look():
+        user = await Users.get_user_by_id(board.ada.id)
+        [found] = await run["load_boards"](user.id)
+        await run["note_files"](user, found, 1, card)
+
+    board.owui.run(look())
+    nodes, edges = drawing(board)
+    assert {e for e in edges if e.startswith("ticket-")} == {"ticket-1-app", "ticket-1-store"}
+    assert nodes["part-nest"]["text"] == "Nest" and "color" not in nodes["part-nest"]
+
+    board.step("stop_issue", issue=1)
+    board.until(1, "ready-for-human")
+    board.step("sync_repo_board")
+    nodes, _ = drawing(board)
+    assert nodes["part-store"]["text"] == "Scores\n✋ #1 needs a person"
+    assert nodes["part-store"]["color"] == "1"
+
+    github.issues[1] |= {"state": "CLOSED", "state_reason": "COMPLETED"}
+    board.step("sync_repo_board")
+    nodes, edges = drawing(board)
+    assert not any(id.startswith("ticket-") for id in [*nodes, *edges])
+    assert nodes["part-store"]["text"] == "Scores" and "color" not in nodes["part-store"]
+
+
+def test_the_diagram_follows_a_ticket_to_its_merge(board, github):
+    """In review the ticket is purple, and the merge takes it off the diagram.
+
+    By hand: as above, and merge the pull request."""
+    add_files(board, "src/nest/owl.ts", "src/store.ts", "work.txt")
+    board.make()
+    assert "canvas" in board.step("map_architecture", parts=PARTS, connections=LINKS)
+    github.add(1, "Work", "ready-for-agent")
+    board.sync(work=True)
+    kept = board.until(1, "in-review").data["repo_board"]
+    assert kept["files"] == ["work.txt"]
+    board.owui.run(asyncio.sleep(0.3))
+    nodes, _ = drawing(board)
+    assert nodes["part-app"]["text"] == "App\n👁 #1 in review"
+    assert nodes["ticket-1"]["color"] == "6"
+    github.pulls[kept["pull"]] |= {"state": "closed", "merged": True}
+    board.step("follow_pull_requests")
+    assert "ticket-1" not in drawing(board)[0]
+
+
+def test_a_map_that_does_not_fit_the_repository_is_refused(board, github):
+    """Paths that fit no file, and arrows to nowhere, go back to the model. A new map replaces the
+    old one, and what people drew stays.
+
+    By hand: ask to map a folder that is not there."""
+    from open_webui.models.canvases import Canvases
+    from open_webui.utils.canvases import write_canvas
+
+    add_files(board, "src/nest/owl.ts", "src/store.ts", "work.txt")
+    board.make()
+    wrong = [{"id": "x", "name": "X", "paths": ["lib/"]}]
+    assert "lib/" in board.step("map_architecture", parts=wrong, connections=[])["error"]
+    arrow = [{"from": "app", "to": "moon"}]
+    assert "moon" in board.step("map_architecture", parts=PARTS, connections=arrow)["error"]
+    first = board.step("map_architecture", parts=PARTS, connections=LINKS)["canvas"]
+    mine = {"action": "add_node", "node": {"id": "mine", "text": "Remember this"}}
+    board.owui.run(write_canvas(first.split("/")[-1], [mine], board.ada.id))
+    assert board.step("map_architecture", parts=PARTS[:1], connections=[])["canvas"] == first
+    nodes, edges = drawing(board)
+    assert set(nodes) == {"mine", "part-app", "area-0", "legend"} and not edges
+    assert board.owui.run(Canvases.search_canvases(board.ada.id, {})).total == 1
+
+
 def test_a_chat_starts_an_issue_and_the_run_goes_on(board, github):
     """`start_issue` answers with the link of the new chat while the agent still works. The run
     goes on by itself, up to the pull request, also when a deploy replaces the tool meanwhile.
@@ -1083,7 +1217,7 @@ def test_a_search_without_a_github_connection_says_so(board):
 
 
 def test_the_setup_prompt_is_installed(board):
-    """The function installs /repo-board, for admins only.
+    """The function installs /repo-board and /repo-board-map, for admins only.
 
     By hand: type /repo in a message box, as an admin and as a user."""
     from open_webui.models.prompts import Prompts
@@ -1092,7 +1226,8 @@ def test_the_setup_prompt_is_installed(board):
     assert "find_repos" in prompts["repo-board"].content
     # Open-WebUI can lose the line break after a variable, so text must follow it on its line.
     assert '}}" with the Repo Board tool' in prompts["repo-board"].content
-    assert not prompts["repo-board"].access_grants
+    assert "map_architecture" in prompts["repo-board-map"].content
+    assert not prompts["repo-board"].access_grants + prompts["repo-board-map"].access_grants
 
 
 def test_a_second_board_for_the_repository_is_refused(board):

@@ -60,6 +60,22 @@ The plugin first makes each change through the MCP connection. If GitHub refuses
 3. The agent finds the repository, its checkout and its base branch, and shows you what it found. Say yes to make the board.
 4. Open the folder's **Tasks**, and select **Board**. The browser remembers it.
 
+## The architecture diagram
+
+Type `/repo-board-map` in a chat with your coding agent. It reads the code, and draws the parts of the system on a canvas in the board's folder. From then on the plugin marks the tickets in work on it:
+
+| Mark | Color | The ticket |
+| --- | --- | --- |
+| ▶ | yellow | is in progress |
+| 👁 | purple | is in review |
+| ✋ | red | stopped, and needs a person |
+
+- Each ticket is a live card, with a dashed line to each part that it touches. The parts take its color and symbol. When tickets share a part, red wins over yellow, and yellow over purple.
+- A ticket touches the parts whose files its worktree changed. Before the first change, the paths that the issue names count.
+- A finished ticket goes off the diagram, and its parts look as before.
+- The diagram changes at each sync, and every 30 seconds while an agent works.
+- You can move the elements, and add your own. The plugin changes only its own. A new map draws the parts anew.
+
 ## The workflow's tools
 
 Each step is a method of the **Repo Board** tool. The schedule calls the same methods as you, so a step does the same from a chat and from the schedule.
@@ -72,6 +88,7 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. | yes, with `WORK_ISSUES` on |
 | `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Use it after you finished an agent's work. | no: a run does this at its end |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
+| `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
 | `find_repos`, `create_repo_board`, `repo_board_status` | Find a repository, make its board, and show your boards. | no |
 
 `start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
