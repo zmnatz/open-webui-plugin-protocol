@@ -72,7 +72,7 @@ A ticket can wait for others. The board uses GitHub's **blocked by** links for t
 
 ### You start the agent
 
-With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `ready-for-agent` issue that is assigned to you, and that waits for no other issue, gets a chat on its card. The chat has the full task, and it shows as unread.
+With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `ready-for-agent` issue that the board can work, and that waits for no other issue, gets a chat on its card. The chat has the full task, and it shows as unread.
 
 - To start the agent, answer **start** in the chat. You can also ask something first, or say what to do differently.
 - At the next sync, the issue goes to **In progress**. When the agent has finished, the board pushes the commits and opens the pull request, as in steps 5 to 7 below.
@@ -108,9 +108,19 @@ Everything runs as you, on your machine, with the sign-in that `git` and `gh` ha
 | Valve | Default | Effect |
 | --- | --- | --- |
 | `WORK_ISSUES` | off | Starts an agent on each ready issue. Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
-| `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner. Off, they are assigned to nobody. Most boards work only their owner's issues, so these wait until you assign them. |
+| `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
+| `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner. Off, they are assigned to nobody. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues. The default comes from `REPO_BOARD_SYNC_MINUTES`. |
+
+### Share the work
+
+With `WORK_ANY_ISSUE` on, everybody who can label an issue on GitHub can give it to your agent. The valve applies to all boards.
+
+- The agent runs on the machine of the board's owner, with their sign-in. The pull request is theirs, too.
+- Several people can each have a board for one repository. The label `in-progress` keeps the other boards away from an issue that one has started.
+
+**Caution:** on a public repository, anybody can write an issue. Read its text before you label it.
 
 ## Another tracker
 
@@ -175,7 +185,7 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
 | `find_repos`, `create_repo_board`, `repo_board_status` | Find a repository, make its board, and show your boards. | no |
 
-`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you, not blocked by an open issue, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
+`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you (unless `WORK_ANY_ISSUE` is on), not blocked by an open issue, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
 
 When no issue can start, the reason is on the cards that wait. Ask for the status of your boards to see it.
 
@@ -185,7 +195,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 
 | You see | Do this |
 | --- | --- |
-| No agent starts | With `WORK_ISSUES` off, open the chat of the card, and answer **start**. The issue must have the label `ready-for-agent`, and it must be assigned to you. An issue that blocks it must be closed first. Only one issue of a board is in work at a time. |
+| No agent starts | With `WORK_ISSUES` off, open the chat of the card, and answer **start**. The issue must have the label `ready-for-agent`, and it must be assigned to you, or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time. |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |

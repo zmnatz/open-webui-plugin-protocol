@@ -321,7 +321,7 @@ def is_alive(task: Any) -> bool:
 
 
 async def can_start(
-    user, board: Board, shown: dict, number: Ticket | None
+    user, board: Board, shown: dict, number: Ticket | None, only_mine: bool
 ) -> tuple[list[Issue], str]:
     """The issues that an agent can start on, the oldest first, or why there is none."""
     if number is not None and number not in shown:
@@ -332,7 +332,7 @@ async def can_start(
         if number is not None:
             return [], f"{ref(number)} is in {issues[0].column}, not in ready-for-agent."
         return [], "No issue has the label ready-for-agent."
-    if board.only_mine:
+    if only_mine:
         ready = await tracker_of(user, board).mine(ready)
         if not ready:
             what = f"{ref(number)} is not" if number is not None else "No ready issue is"
@@ -362,7 +362,8 @@ async def start(user, board: Board, number: Ticket | None) -> dict:
                 if issue.column == "in-progress" and is_alive(task):
                     what = f"An agent works on {ref(issue.number)} already"
                     return {"not_started": f"{what}, and a board does one at a time."}
-        issues, why = await can_start(user, board, shown, number)
+        only_mine = board.only_mine and not settings.WORK_ANY_ISSUE
+        issues, why = await can_start(user, board, shown, number, only_mine)
         if not issues:
             return {"not_started": why}
         if not settings.WORK_ISSUES:

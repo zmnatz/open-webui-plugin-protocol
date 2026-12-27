@@ -67,6 +67,7 @@ repo_board/
 | Valve | Default | What it does |
 | --- | --- | --- |
 | `WORK_ISSUES` | off | Starts agents by itself. While it's off, every ready issue gets a chat with the work laid out, and the agent waits for your "start". |
+| `WORK_ANY_ISSUE` | off | Works any issue that's ready, whoever it's assigned to. Handy for a team. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues you make on the board to you. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues. |

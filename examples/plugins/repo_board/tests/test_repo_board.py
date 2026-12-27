@@ -745,6 +745,21 @@ def test_new_issues_can_be_nobodys(board, github):
     assert github.moves == []
 
 
+def test_a_board_can_work_everybodys_issues(board, github):
+    """With WORK_ANY_ISSUE on, the label is enough: it does not matter who is assigned. A board leaves
+    an issue alone that another board, of a colleague, has in progress.
+
+    By hand: turn the valve on, and label an issue ready-for-agent that is assigned to nobody."""
+    github.add(1, "Colleague's", "in-progress", mine=False)
+    github.add(2, "Nobody's", "ready-for-agent", mine=False)
+    board.make()
+    board.sync(work=True)
+    assert board.cards()[2].status == "ready-for-agent"
+    board.owui.set_valves("repo_board", WORK_ISSUES=True, WORK_ANY_ISSUE=True)
+    board.until(2, "in-review")
+    assert {number for number, _ in github.moves} == {2}
+
+
 def chat_of(board, number):
     from open_webui.models.chats import Chats
 
