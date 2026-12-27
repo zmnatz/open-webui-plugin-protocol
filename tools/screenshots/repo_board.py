@@ -105,9 +105,10 @@ class Stage:
         self.valves(MAX_RUN_MINUTES=119 if minutes == 120 else 120)
 
     def cards(self) -> dict[int, dict]:
-        """The cards of the board, by the number of their issue."""
+        """The cards of the board, by the number of their issue. A new card has none for a moment."""
         tasks = self.ask("GET", f"/api/v1/tasks/?folder_id={self.folder}")["tasks"]
-        return {int(t["title"].split()[0].removeprefix("#")): t for t in tasks}
+        kept = [((t["data"] or {}).get("repo_board") or {}, t) for t in tasks]
+        return {data["issue"]: task for data, task in kept if data.get("issue")}
 
     def wait(self, check, what: str, seconds: float = 30):
         """The first true answer of `check()`."""

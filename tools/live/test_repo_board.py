@@ -143,7 +143,9 @@ def test_an_answer_in_a_prepared_chat_starts_the_agent(stage, admin):
     admin.get_by_role("textbox", name="Send a Message").click()  # the folder's own one is hidden
     admin.keyboard.type("start")
     admin.keyboard.press("Enter")
-    admin.get_by_text("The tests pass, and my review found nothing to fix.").wait_for()
+    # The page keeps other chats of the folder open, too, in tabs.
+    chat = admin.get_by_role("region", name="Chat Conversation")
+    chat.get_by_text("The tests pass, and my review found nothing to fix.").wait_for()
     stage.sync()
     stage.wait_for(6, "in-review")
     [pull] = stage.github["pulls"].values()
@@ -165,7 +167,9 @@ def test_the_schedule_works_an_issue_until_its_merge(stage, admin):
     assert pull["body"].startswith("Closes #3") and "## Evidence" in pull["body"]
     assert "agent/issue-3" in stage.git("worktree", "list")
     admin.goto(f"{url()}/c/{card['data']['repo_board']['chat']}")
-    admin.get_by_text("The tests pass, and my review found nothing to fix.").wait_for()
+    # The page keeps other chats of the folder open, too, in tabs.
+    chat = admin.get_by_role("region", name="Chat Conversation")
+    chat.get_by_text("The tests pass, and my review found nothing to fix.").wait_for()
 
     stage.run("gh", "pr", "merge", number)
     stage.sync()
