@@ -509,7 +509,34 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
         )
         return await Tasks.insert_new_task(user.id, form, COLUMNS)
     changes = {name: value for name, value in wanted.items() if getattr(task, name) != value}
-    return await Tasks.update_task(task.id, user.id, changes, COLUMNS) if changes else task
+    if changes:
+        task = await Tasks.update_task(task.id, user.id, changes, COLUMNS)
+    await place_chats(user, task)
+    return task
+
+
+async def place_chats(user, task: Any) -> None:
+    """Put the chats of a card in the card's column. A chat has a column of its own."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.chats import Chat, Chats
+    from open_webui.socket.main import sio
+    from sqlalchemy import select
+
+    async with get_async_db_context() as db:
+        found = select(Chat.id, Chat.meta).where(
+            Chat.task_id == task.id, Chat.folder_id == task.folder_id, Chat.user_id == user.id
+        )
+        chats = (await db.execute(found)).all()
+    for chat_id, meta in chats:
+        if (meta or {}).get("folder_status") != task.status:
+            await Chats.update_chat_folder_status_by_id(
+                chat_id, task.folder_id, user.id, task.status
+            )
+            await sio.emit(
+                "events",
+                {"chat_id": chat_id, "data": {"type": "chat:list"}},
+                room=f"user:{user.id}",
+            )
 
 
 async def note(user, task_id: str, **values: Any) -> Any:

@@ -719,6 +719,27 @@ def test_one_issue_at_a_time_and_a_lost_run_is_handed_over(board, github):
     assert "stopped" in board.cards()[1].data["repo_board"]["error"]
 
 
+def test_the_chats_are_in_the_column_of_their_card(board, github):
+    """The chat of an issue moves over the board with the card, from in-progress to done.
+
+    By hand: start an issue, and show the folder's Chats as a board."""
+    from open_webui.models.chats import Chats
+
+    def column():
+        chat = board.owui.run(Chats.get_chat_by_id(board.cards()[1].data["repo_board"]["chat"]))
+        return chat.meta.get("folder_status")
+
+    github.add(1, "SLOW work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    assert column() == "in-progress"
+    pull = board.until(1, "in-review").data["repo_board"]["pull"]
+    assert column() == "in-review"
+    github.pulls[pull] |= {"state": "closed", "merged": True}
+    board.sync()
+    assert board.cards()[1].status == column() == "done"
+
+
 def test_a_chat_starts_an_issue_and_the_run_goes_on(board, github):
     """`start_issue` answers with the link of the new chat while the agent still works. The run
     goes on by itself, up to the pull request, also when a deploy replaces the tool meanwhile.

@@ -32,6 +32,7 @@ from shared import (
     now,
     owner_of,
     owner_request,
+    place_chats,
     search_repos,
     show_issue,
     sync_board,
@@ -128,6 +129,7 @@ async def start_chat(user, board: Board, issue: Issue, task: Any, prompt: str) -
     )
     if chat is None:
         raise BoardError("Open-WebUI did not create the chat.")
+    await place_chats(user, task)
     await sio.emit(
         "events",
         {"chat_id": chat.id, "message_id": asked, "data": {"type": "chat:list"}},

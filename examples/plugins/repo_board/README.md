@@ -15,7 +15,7 @@ For each `ready-for-agent` issue, the plugin does these steps:
 
 1. It sets the label `in-progress`.
 2. It fetches the base branch, and makes a worktree at `<checkout>-worktrees/issue-<number>`.
-3. It starts a chat of the card in that worktree, with your coding agent.
+3. It starts a chat of the card in that worktree, with your coding agent. The chat is always in the column of its card.
 4. It checks that the agent committed its work, and pushes the branch `agent/issue-<number>`.
 5. It opens a pull request, and sets the label `in-review`.
 6. After you merge, it closes the issue and removes the worktree and the local branch.
