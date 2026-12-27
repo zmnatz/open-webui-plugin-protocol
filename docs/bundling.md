@@ -9,7 +9,7 @@ owpp always puts the parts of a bundle in this order. You do not number or name 
 1. **Docstring header**, from the keys of `function:` (or `tool:`) in the manifest.
 2. **`from __future__` lines** from lower in the code. owpp moves them here, because they are a SyntaxError after other code.
 3. **Libraries**, in the order of the [library catalogue](libraries.md). These are the ones in `include:`, the ones that the plugin's contents turn on, and the ones that those need. owpp does not add a library whose end marker is already in the code (an upstream function with its own copy).
-4. **`shared.py`**, if there is one.
+4. **`shared.py`**, if there is one, or the files of [`shared/` and `events/`](#code-in-folders) that the next file needs.
 5. **`function.py`** (or **`tool.py`**).
 6. **The plugin runtime**, if the plugin has a tool or skills. It holds the tools and skills as a JSON literal.
 
@@ -45,6 +45,49 @@ The bundler can safely remove only some forms of import. It refuses the others a
 - **`function.py` and `tool.py` cannot import each other**, because they go into separate modules. Move the code that both need into `shared.py`.
 
 The bundler also refuses a file that uses a library name or a `shared.py` name without an import.
+
+## Code in folders
+
+A large plugin can split its code into two folders:
+
+| Folder | What it holds | Bundle |
+| --- | --- | --- |
+| `shared/` | the code that `shared.py` would hold. A plugin has `shared.py` or `shared/`, not both. | function and tool |
+| `events/` | the [event handlers](libraries.md#events) of `function.py`, for example one file for each subject | function only |
+
+Each file in `events/` has a class with handlers. `function.py` combines the classes:
+
+```python
+# events/cards.py
+from owpp.lib import PluginEvents, on
+
+from shared.board import follow_card
+
+
+class Cards(PluginEvents):
+    @on("task.updated")
+    async def card_changed(self, event):
+        await follow_card(event["subject"]["id"])
+```
+
+```python
+# function.py
+from events.cards import Cards
+from events.comments import Comments
+
+
+class Event(Cards, Comments):
+    pass
+```
+
+The bundler puts each file above the files that import it, and marks where it starts (`# ---- events/cards.py ----`). The rules for `shared.py` apply to these files too, and there are some more:
+
+- **Import from the file, not from the folder:** `from shared.board import follow_card`.
+- **Import each file somewhere.** A file that nothing imports is not in the bundle, and its handlers do not run. `owpp check` gives a warning for it.
+- **Do not let files import each other in a circle.** Move the code that they both need into a file of its own.
+- **Do not use one name for two things**, also in files that do not import each other. The same import in two files is allowed. So is the same logger, `log = logging.getLogger(__name__)`.
+- **Do not put folders in the folders**, or code in an `__init__.py`.
+- **Files of `shared/` and `tool.py` cannot import from `events/`.**
 
 ## `{{file:NAME}}` (deprecated)
 

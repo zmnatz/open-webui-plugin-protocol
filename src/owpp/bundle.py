@@ -43,8 +43,8 @@ from . import envtemplate
 from .embedding import RESOURCE_KINDS, embed_runtime
 from .errors import OwppError
 from .events import problem_with
-from .flatten import FILE_TOKEN, flatten
-from .layout import ADD_BASES, CLASS_WITH_BASES, hoist_future
+from .flatten import EVENTS, FILE_TOKEN, flatten, label, own_modules
+from .layout import ADD_BASES, CLASS_WITH_BASES
 from .libraries import (
     BY_NAME,
     FROM_RUNTIME,
@@ -154,27 +154,14 @@ def _has_code(folder: Path, name: str) -> bool:
 
 
 def _bundle_code(folder: Path, name: str, keys: dict) -> tuple[str, dict[str, str]]:
-    """Header, then shared.py (code both the function and the tool need), then
-    function.py or tool.py, with their imports of each other and of owpp.lib removed. The
+    """Header, then the plugin's own modules that it needs (shared.py, or files of shared/ and
+    events/), then function.py or tool.py, with their imports of each other and of owpp.lib removed. The
     built-in libraries are added after this (link). Returns the code and the names imported
     from owpp.lib, each with where it is imported (`path:line`), for _check_lib_imports."""
     file = folder / f"{name}.py"
     if not file.exists():
         raise OwppError(f"{folder}: no {name}.py")
-    shared_file = folder / "shared.py"
-    shared = read_text(shared_file) if shared_file.exists() else None
-    lib = exports()
-    from_lib: dict[str, str] = {}
-    shared_code = ""
-    if shared is not None:
-        shared_code, names = flatten("shared", shared, None, f"{shared_file}", lib)
-        from_lib |= {n: f"{shared_file}:{line}" for n, line in names.items()}
-    code, names = flatten(name, read_text(file), shared, f"{file}", lib)
-    from_lib |= {n: f"{file}:{line}" for n, line in names.items()}
-    source = shared_code + code
-    if shared_code:
-        lines, rest = hoist_future(source)
-        source = lines + rest
+    source, from_lib = flatten(folder, name, exports())
 
     def include(m: re.Match) -> str:
         try:
@@ -989,15 +976,18 @@ def _library_data(folder: Path, manifest: dict) -> tuple[set[str], dict]:
 
 
 def file_libraries(folder: Path) -> dict[str, set[str]]:
-    """The libraries each source file is bundled with: the function's, the tool's, and both
-    for shared.py, which goes into each."""
+    """The libraries each source file is bundled with: the function's (events/ too), the tool's,
+    and both for shared.py and shared/, which can go into each."""
     manifest = read_manifest(folder)
     held, _ = _library_data(folder, manifest)
     tool = manifest.get("tool") if isinstance(manifest.get("tool"), dict) else {}
     where = f"{folder.name}/plugin.yaml"
     function = set(wanted(manifest.get("include"), held, where))
     tool_libs = set(wanted(tool.get("include"), set(), where)) if tool else set()
-    return {"function.py": function, "tool.py": tool_libs, "shared.py": function | tool_libs}
+    return {"function.py": function, "tool.py": tool_libs} | {
+        label(module): function if module.startswith(f"{EVENTS}.") else function | tool_libs
+        for module in own_modules(folder)
+    }
 
 
 def library_code(folder: Path | str, name: str = "function") -> str:

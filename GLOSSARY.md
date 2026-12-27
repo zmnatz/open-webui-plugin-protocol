@@ -41,7 +41,7 @@ Built-in code owpp links into a plugin's bundle, asked for with `include:` or tu
 _Avoid_: lib, mixin, include
 
 **Flattening**:
-What the bundler does to a plugin's files, written as ordinary Python: it inlines `shared.py` and the libraries above `function.py` (or `tool.py`) and removes the imports of them, so they become the one module Open-WebUI stores.
+What the bundler does to a plugin's files, written as ordinary Python: it inlines `shared.py` (or the files of `shared/` and `events/` that are imported) and the libraries above `function.py` (or `tool.py`) and removes the imports of them, so they become the one module Open-WebUI stores.
 _Avoid_: concatenation, inlining
 
 **Stub tool**:
