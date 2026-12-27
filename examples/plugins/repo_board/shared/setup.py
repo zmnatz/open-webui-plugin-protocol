@@ -97,7 +97,9 @@ async def create_board(user, board: Board, folder_name: str = "", check=None) ->
         if folder is None:
             raise BoardError("Open-WebUI did not create the folder.")
     board = board.model_copy(update={"folder_id": folder.id, "comments_since": time.time_ns()})
-    others = [b for b in boards if b.repo.lower() != board.repo.lower()]
-    await save_boards(user.id, [*others, board])
+    await save_boards(
+        user.id,
+        lambda boards: [*(b for b in boards if b.repo.lower() != board.repo.lower()), board],
+    )
     await sync_board(user, board)
     return board

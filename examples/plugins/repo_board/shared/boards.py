@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from fnmatch import fnmatchcase
 from typing import Any, Literal
@@ -38,6 +39,10 @@ KEY = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"  # it is part of the branch and of the w
 
 class BoardError(Exception):
     """Something the user can act on: its text is shown to them."""
+
+
+class NotFinished(BoardError):
+    """The work itself is not ready, so another try with the same work fails too."""
 
 
 class WorkSettings(BaseModel):
@@ -199,20 +204,23 @@ async def load_boards(user_id: str) -> list[Board]:
     return [Board(**board) for board in stored.get("boards") or []]
 
 
-async def save_boards(user_id: str, boards: list[Board]) -> None:
+async def save_boards(user_id: str, change: Callable[[list[Board]], list[Board]]) -> None:
+    """Change the boards as they are now: another step can have changed them."""
     from open_webui.models.functions import Functions
 
-    stored = await Functions.get_user_valves_by_id_and_user_id(PLUGIN_ID, user_id) or {}
-    stored["boards"] = [board.model_dump() for board in boards]
-    await Functions.update_user_valves_by_id_and_user_id(PLUGIN_ID, user_id, stored)
+    async with claimed(f"boards:{user_id}"):
+        stored = await Functions.get_user_valves_by_id_and_user_id(PLUGIN_ID, user_id) or {}
+        boards = change([Board(**board) for board in stored.get("boards") or []])
+        stored["boards"] = [board.model_dump() for board in boards]
+        await Functions.update_user_valves_by_id_and_user_id(PLUGIN_ID, user_id, stored)
 
 
 async def change_board(user_id: str, folder_id: str, **changes: Any) -> None:
-    """Change one board. Reads them again first: another step can have changed them."""
-    boards = await load_boards(user_id)
     await save_boards(
         user_id,
-        [b.model_copy(update=changes) if b.folder_id == folder_id else b for b in boards],
+        lambda boards: [
+            b.model_copy(update=changes) if b.folder_id == folder_id else b for b in boards
+        ],
     )
 
 
@@ -222,7 +230,7 @@ async def claimed(key: str, seconds: int = 120):
     deadline = time.monotonic() + seconds
     while not await plugin_claim(key, seconds):
         if time.monotonic() > deadline:
-            raise BoardError("Another step on this card takes too long. Try again.")
+            raise BoardError("Another step takes too long. Try again.")
         await asyncio.sleep(0.2)
     try:
         yield

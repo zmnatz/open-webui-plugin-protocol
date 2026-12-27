@@ -25,6 +25,10 @@ For each `ready-for-agent` issue, the plugin does these steps:
 
 When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the card's data, and the tool tells it to you. The plugin never merges.
 
+You can go on with the agent in the issue's chat, for example to answer its question. When the agent finishes the work there, the next sync opens the pull request. The same is true during the review: the agent's new commits go to the open pull request.
+
+To try an issue again, move it back to **Ready for agent**. The agent gets a new chat, and goes on from what is in the worktree.
+
 Everything runs as you, on your machine, with the sign-in that `git` and `gh` have there. Open-WebUI's own Git features use the same one.
 
 **Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run stops at the first question.
@@ -115,9 +119,9 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
 | `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. | yes |
-| `recover_lost_runs` | Sends an issue whose agent died with Open-WebUI to `ready-for-human`. | yes |
+| `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. | yes |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. | yes, with `WORK_ISSUES` on |
-| `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Use it after you finished an agent's work. | no: a run does this at its end |
+| `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, with `WORK_ISSUES` on |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |

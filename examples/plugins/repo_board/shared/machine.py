@@ -9,13 +9,14 @@ from base64 import b64decode
 from typing import Any
 from urllib.parse import urlencode
 
-from shared.boards import Board, BoardError, Ticket
+from shared.boards import Board, BoardError, NotFinished, Ticket
 from shared.owner import owner_request
 
 # What `gh api` prints: a marked line for each item of the answer. `gh` can print hints too, and a
 # terminal has one output for all. In base64, a terminal changes nothing in the text of an issue.
 MARK = "repo-board:"
-LINES = f'if type == "array" then .[] else . end | "{MARK}" + (tojson | @base64)'
+END = f"{MARK}end"  # after each page: without it, the answer is not all there
+LINES = f'(if type == "array" then .[] else . end | "{MARK}" + (tojson | @base64)), "{END}"'
 
 
 class Shell:
@@ -56,6 +57,8 @@ class Shell:
             raise BoardError(
                 f"The GitHub CLI {problem} on the board's machine. It needs `gh auth login` there."
             )
+        if code is None:
+            raise BoardError(f"{what} was not done after 5 minutes.")
         if code != 0:
             raise BoardError(f"{what} failed: {output[-1000:]}")
         if result.get("truncated"):
@@ -71,7 +74,10 @@ class Shell:
         command = shlex.join(["gh", "api", *pages, path, "--jq", LINES])
         output = await self.run(command, f"gh api {path}")
         lines = [line.strip() for line in output.splitlines()]
-        return [json.loads(b64decode(x[len(MARK) :])) for x in lines if x.startswith(MARK)]
+        if END not in lines:
+            raise BoardError(f"gh api {path} gave no full answer: {output[-200:]}")
+        items = [x for x in lines if x.startswith(MARK) and x != END]
+        return [json.loads(b64decode(x[len(MARK) :])) for x in items]
 
     async def write(self, method: str, path: str, body: dict) -> str:
         """One change. Returns the page of what it changed. The body goes in through the environment,
@@ -108,9 +114,16 @@ class Machine(Shell):
             raise BoardError(f"{self.board.directory} is not a checkout of {self.board.repo}.")
 
     async def add_worktree(self, issue: Ticket) -> str:
-        path, base = self.board.worktree(issue), self.board.base
+        """A new one from the latest base. What an earlier try left behind stays, to go on from."""
+        path, branch, base = self.board.worktree(issue), self.board.branch(issue), self.board.base
+        await self.git("worktree", "prune")  # forget one whose folder somebody deleted
         await self.git("fetch", "origin", base)
-        await self.git("worktree", "add", "-b", self.board.branch(issue), path, f"origin/{base}")
+        if await self.has_worktree(issue):
+            return path
+        if await self.git("branch", "--list", branch):
+            await self.git("worktree", "add", path, branch)
+        else:
+            await self.git("worktree", "add", "-b", branch, path, f"origin/{base}")
         return path
 
     async def files(self) -> list[str]:
@@ -137,13 +150,13 @@ class Machine(Shell):
         """The commit to push. Refuses work that is not committed, or no work at all."""
         path = self.board.worktree(issue)
         if await self.git("status", "--porcelain", cwd=path):
-            raise BoardError("The agent left changes that it did not commit.")
+            raise NotFinished("The agent left changes that it did not commit.")
         branch = await self.git("branch", "--show-current", cwd=path)
         if branch != self.board.branch(issue):
-            raise BoardError("The agent left the issue's branch.")
+            raise NotFinished("The agent left the issue's branch.")
         made = await self.git("rev-list", "--count", f"origin/{self.board.base}..HEAD", cwd=path)
         if int(made) == 0:
-            raise BoardError("The agent made no commits.")
+            raise NotFinished("The agent made no commits.")
         return await self.git("rev-parse", "HEAD", cwd=path)
 
     async def push(self, issue: Ticket) -> None:
@@ -153,9 +166,8 @@ class Machine(Shell):
         )
 
     async def has_worktree(self, issue: Ticket) -> bool:
-        path = self.board.worktree(issue)
         listed = await self.git("worktree", "list", "--porcelain")
-        return f"worktree {path}" in listed.splitlines()
+        return f"branch refs/heads/{self.board.branch(issue)}" in listed.splitlines()
 
     async def remove_worktree(self, issue: Ticket, merged_sha: str) -> None:
         """After the merge. Git refuses a worktree with changes, and the branch goes only when all

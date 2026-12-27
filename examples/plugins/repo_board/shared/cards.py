@@ -5,7 +5,18 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from shared.boards import COLUMNS, DATA_KEY, ON_ITS_WAY, Board, BoardError, Issue, Ticket, now, ref
+from shared.boards import (
+    COLUMNS,
+    DATA_KEY,
+    ON_ITS_WAY,
+    Board,
+    BoardError,
+    Issue,
+    Ticket,
+    claimed,
+    now,
+    ref,
+)
 
 
 async def board_tasks(folder_id: str) -> dict[Ticket, Any]:
@@ -42,19 +53,18 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
             **wanted,
         )
         return await Tasks.insert_new_task(user.id, form, COLUMNS)
-    task = (
-        await Tasks.get_task_by_id(task.id) or task
-    )  # it can have changed since the caller read it
-    kept = task.data[DATA_KEY]
-    changes: dict[str, Any] = {k: value for k, value in wanted.items() if getattr(task, k) != value}
-    if kept.get("column") != issue.column:
-        changes["data"] = {**task.data, DATA_KEY: {**kept, "column": issue.column}}
-    elif moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY:
-        changes.pop("status", None)
-    if changes:
-        task = await Tasks.update_task(task.id, user.id, changes, COLUMNS)
-        if changes.keys() != {"data"}:
-            await tell_browsers(user, task)
+    async with claimed(f"card:{task.id}"):
+        task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
+        kept = task.data[DATA_KEY]
+        changes: dict[str, Any] = {k: v for k, v in wanted.items() if getattr(task, k) != v}
+        if kept.get("column") != issue.column:
+            changes["data"] = {**task.data, DATA_KEY: {**kept, "column": issue.column}}
+        elif moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY:
+            changes.pop("status", None)
+        if changes:
+            task = await Tasks.update_task(task.id, user.id, changes, COLUMNS)
+    if changes and changes.keys() != {"data"}:
+        await tell_browsers(user, task)
     await place_chats(user, task)
     return task
 
@@ -114,9 +124,11 @@ async def note(user, task_id: str, **values: Any) -> Any:
     """Keep something about the run with the card: its chat, its pull request, why it stopped."""
     from open_webui.models.tasks import Tasks
 
-    task = await Tasks.get_task_by_id(task_id)
-    if task is None:
-        raise BoardError("The issue's card was deleted.")
-    data = dict(task.data or {})
-    data[DATA_KEY] = {**(data.get(DATA_KEY) or {}), **values}
-    return await Tasks.update_task(task_id, user.id, {"data": data}, COLUMNS)
+    # One at a time: a sign of life must not write over a request to stop.
+    async with claimed(f"card:{task_id}"):
+        task = await Tasks.get_task_by_id(task_id)
+        if task is None:
+            raise BoardError("The issue's card was deleted.")
+        data = dict(task.data or {})
+        data[DATA_KEY] = {**(data.get(DATA_KEY) or {}), **values}
+        return await Tasks.update_task(task_id, user.id, {"data": data}, COLUMNS)

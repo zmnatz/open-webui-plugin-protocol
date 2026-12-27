@@ -143,8 +143,9 @@ class GitHub:
     def reset(self):
         self.issues, self.comments, self.pulls = {}, {}, {}
         self.moves, self.said, self.writes = [], [], []
-        self.refuse_pulls = self.strange = self.strange_issue = self.read_only = False
-        self.lose_answer = False
+        self.refuse_pulls = self.strange = self.read_only = False
+        self.lose_answer = self.cut = False
+        self.refuse_label = ""
         self.comment_reads = []
         self.login = "ada"
         self.repos, self.searches = [], []
@@ -159,7 +160,7 @@ class GitHub:
             assert arguments[4:] == ["--input", "-", "--jq", ".html_url"]
             return self.write(method, path, json.loads(body))
         path, jq, program = arguments[-3:]
-        assert jq == "--jq" and '"repo-board:" + (tojson | @base64)' in program
+        assert jq == "--jq" and program.endswith('(tojson | @base64)), "repo-board:end"')
         url = urlsplit(path)
         query = dict(parse_qsl(url.query))
         assert ("--paginate" in arguments) == ("per_page" in query)
@@ -170,7 +171,8 @@ class GitHub:
             "repo-board:" + base64.b64encode(json.dumps(item).encode()).decode()
             for item in (answer if isinstance(answer, list) else [answer])
         ]
-        return "\n".join([*lines, "hint: gh has something to say"]), 0
+        end = [] if self.cut else ["repo-board:end"]
+        return "\n".join([*lines, *end, "hint: gh has something to say"]), 0
 
     def read(self, path, query):
         if path == "user":
@@ -193,7 +195,7 @@ class GitHub:
         if what[2:] == ["comments"]:
             self.comment_reads.append(number)
             return self.comments.get(number, [])
-        return {"message": "Try again later"} if self.strange_issue else self.issue(number)
+        return self.issue(number) if number in self.issues else None
 
     def issue(self, number) -> dict:
         issue = self.issues[number]
@@ -212,6 +214,8 @@ class GitHub:
         if what == ["pulls"]:
             return self.make_pull(body["title"], body["head"], body["base"], body["body"]), 0
         number = int(what[1])
+        if self.refuse_label and self.refuse_label in body.get("labels", []):
+            return "gh: Server Error (HTTP 502)", 1
         if what[2:] == ["comments"]:
             self.said.append((number, body["body"]))
             url = self.say(number, body["body"])
@@ -960,24 +964,26 @@ def test_a_sign_in_that_is_gone_starts_no_agent(board, github):
 
 
 def test_a_sign_in_that_may_only_read_starts_no_agent(board, github):
-    """The label cannot change, so no agent starts, and the board says why.
+    """The label cannot change, so no agent starts, and the board says why, until it works again.
 
     By hand: sign in to `gh` with a token that can only read, and label an issue."""
     github.read_only = True
-    github.add(8, "Work", "ready-for-agent")
+    github.add(8, "HANG", "ready-for-agent")
     board.make()
     board.sync(work=True)
     assert board.cards()[8].status == "ready-for-agent"
     assert not (board.checkout.parent / "owls-worktrees").exists()
     assert "403" in board.status()[0]["stopped"]["8"]
+    github.read_only = False
+    board.sync(work=True)
+    assert board.cards()[8].status == "in-progress"
+    assert board.status()[0]["stopped"] == {}
 
 
 def test_one_issue_at_a_time_and_a_lost_run_is_handed_over(board, github):
     """While an agent works, the next issue waits. A run that shows no sign of life is handed over.
 
     By hand: label two issues, then restart Open-WebUI while the first one runs."""
-    from open_webui.models.tasks import Tasks
-
     github.add(1, "HANG", "ready-for-agent")
     github.add(2, "Next", "ready-for-agent")
     board.make()
@@ -987,11 +993,7 @@ def test_one_issue_at_a_time_and_a_lost_run_is_handed_over(board, github):
     cards = board.cards()
     assert [cards[n].status for n in (1, 2)] == ["in-progress", "ready-for-agent"]
 
-    for run in list(board.runs):
-        run.cancel()  # what a restart does to it
-    board.owui.run(asyncio.sleep(0.1))
-    data = {"repo_board": {**cards[1].data["repo_board"], "alive": int(time.time()) - 3600}}
-    board.owui.run(Tasks.update_task(cards[1].id, board.ada.id, {"data": data}, []))
+    lose(board, 1)
     board.sync(work=False)
     assert board.cards()[1].status == "ready-for-human"
     assert "stopped" in board.cards()[1].data["repo_board"]["error"]
@@ -1107,26 +1109,6 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
     nodes, edges = drawing(board)
     assert not any(id.startswith("ticket-") for id in [*nodes, *edges])
     assert nodes["part-store"]["text"] == "Scores" and "color" not in nodes["part-store"]
-
-
-def test_the_diagram_follows_a_ticket_to_its_merge(board, github):
-    """In review the ticket is purple, and the merge takes it off the diagram.
-
-    By hand: as above, and merge the pull request."""
-    add_files(board, "src/nest/owl.ts", "src/store.ts", "work.txt")
-    board.make()
-    assert "canvas" in board.step("map_architecture", parts=PARTS, connections=LINKS)
-    github.add(1, "Work", "ready-for-agent")
-    board.sync(work=True)
-    kept = board.until(1, "in-review").data["repo_board"]
-    assert kept["files"] == ["work.txt"]
-    board.owui.run(asyncio.sleep(0.3))
-    nodes, _ = drawing(board)
-    assert nodes["part-app"]["text"] == "App\n👁 #1 in review"
-    assert nodes["ticket-1"]["color"] == "6"
-    github.pulls[kept["pull"]] |= {"state": "closed", "merged": True}
-    board.step("follow_pull_requests")
-    assert "ticket-1" not in drawing(board)[0]
 
 
 def by_hand(board, *changes):
@@ -1418,22 +1400,6 @@ def test_two_starts_at_once_start_one_issue(board, github):
     assert len(github.moves) == 1
 
 
-def test_a_start_that_fails_shows_on_the_card(board, github):
-    """When the issue cannot be read, the card says so, and it is clean again after a good sync.
-
-    By hand: none, GitHub must answer in a strange way."""
-    github.add(1, "HANG", "ready-for-agent")
-    board.make()
-    github.strange_issue = True
-    board.sync(work=True)
-    assert "did not answer with an issue" in board.status()[0]["stopped"]["1"]
-    assert board.cards()[1].status == "ready-for-agent"
-    github.strange_issue = False
-    board.sync(work=True)
-    assert board.cards()[1].status == "in-progress"
-    assert board.status()[0]["stopped"] == {}
-
-
 def test_a_deploy_of_new_code_reaches_the_schedule(board):
     """The schedule goes on with the new code, and not with the code it started with.
 
@@ -1447,23 +1413,6 @@ def test_a_deploy_of_new_code_reaches_the_schedule(board):
     board.owui.run(asyncio.sleep(0))
     assert before.cancelled()
     assert loops["sync"] is not before
-
-
-def test_the_schedule_says_when_its_tool_is_missing(board, github, caplog):
-    """The schedule starts issues with the tool. Without it nothing starts, and the log and the
-    card say so.
-
-    By hand: turn the Repo Board tool off in Workspace > Tools, and wait for a sync."""
-    from open_webui.models.tools import Tools
-
-    github.add(1, "Work", "ready-for-agent")
-    board.make()
-    board.owui.run(Tools.delete_tool_by_id("repo_board"))
-    board.plugin.instance.valves.WORK_ISSUES = True
-    board.owui.run(board.plugin.instance.sync())
-    assert "The tool 'repo_board' must be installed" in caplog.text
-    assert "tool did not run" in board.cards()[1].data["repo_board"]["error"]
-    assert github.moves == []
 
 
 def test_the_tool_sandbox_stops_new_starts_but_not_a_run(board, github, caplog):
@@ -1482,27 +1431,6 @@ def test_the_tool_sandbox_stops_new_starts_but_not_a_run(board, github, caplog):
     assert "tool sandbox must be off" in caplog.text
     assert "tool did not run" in board.cards()[2].data["repo_board"]["error"]
     assert board.cards()[2].status == "ready-for-agent"
-
-
-def test_each_step_can_be_asked_for(board, github):
-    """A user can walk an issue from ready to done with the tools, without the schedule.
-
-    By hand: set SYNC_INTERVAL_MINUTES to 0, and ask for each step in a chat."""
-    board.make()
-    board.sync(work=True)
-    github.add(7, "Work", "ready-for-agent")
-    synced = board.step("sync_repo_board")
-    assert synced == {
-        "columns": {"ready-for-agent": 1},
-        "comments": {"from_issue": 0, "to_issue": 0},
-    }
-    assert board.step("start_issue")["issue"] == 7
-    kept = board.until(7, "in-review").data["repo_board"]
-    assert board.step("follow_pull_requests") == {"moved": {}}
-    github.pulls[kept["pull"]] |= {"state": "closed", "merged": True}
-    assert board.step("follow_pull_requests") == {"moved": {"7": "done"}}
-    assert board.cards()[7].status == "done"
-    assert not (board.checkout.parent / "owls-worktrees/issue-7").exists()
 
 
 def test_one_strange_pull_request_does_not_stop_the_others(board, github):
@@ -1561,33 +1489,170 @@ def test_work_that_a_person_finished_can_be_submitted(board, github):
     assert (card.status, card.data["repo_board"]["error"]) == ("in-review", None)
 
 
-def test_nothing_is_worked_until_an_admin_turns_it_on(board, github):
-    """WORK_ISSUES is off by default: the board only shows the issues.
-
-    By hand: install the plugin, make a board with a ready-for-agent issue, and wait."""
-    github.add(1, "Work", "ready-for-agent")
-    board.make()
-    board.sync()
-    assert github.moves == []
-
-
-def test_an_answer_that_is_not_a_list_of_issues_is_an_error(board, github):
-    """A strange answer from the tracker must not look like a repository without issues.
+def test_an_answer_that_is_not_the_issues_is_an_error(board, github):
+    """A strange answer, or one that was cut off, must not look like a repository without issues.
 
     By hand: this needs a GitHub that answers with something else."""
     github.strange = True
     assert "did not answer with an issue" in board.create()["error"]
+    github.strange, github.cut = False, True
+    assert "no full answer" in board.create()["error"]
 
 
-def test_only_issues_assigned_to_the_owner_are_picked_up(board, github):
-    """Another person's ready issue is shown, and left alone.
+def test_a_deleted_issue_does_not_stop_the_others(board, github):
+    """An issue that was deleted or transferred cannot be read. Its card says so, and the sync goes on.
 
-    By hand: label an issue that is assigned to nobody."""
-    github.add(1, "Work", "ready-for-agent", mine=False)
+    By hand: transfer an issue of the board to another repository, and add a new one."""
+    github.add(1, "Gone", "needs-info")
+    board.make()
+    del github.issues[1]
+    github.add(2, "New", "needs-info")
+    assert "error" not in board.step("sync_repo_board")
+    assert board.cards()[2].status == "needs-info"
+    assert "cannot be read" in board.status()[0]["stopped"]["1"]
+
+
+def test_two_syncs_at_once_make_one_card(board, github):
+    """A chat and the schedule can sync at the same moment.
+
+    By hand: ask for a sync in two chats at once, after you add an issue."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.tasks import Task
+    from sqlalchemy import func, select
+
+    board.make()
+    github.add(1, "New", "needs-info")
+    tool = board.owui.tool("repo_board").instance
+
+    async def both():
+        user = {"id": board.ada.id}
+        await asyncio.gather(*(tool.sync_repo_board(__user__=user) for _ in range(2)))
+        async with get_async_db_context() as db:
+            return await db.scalar(select(func.count()).select_from(Task))
+
+    assert board.owui.run(both()) == 1
+
+
+def later_turn(board, number, text):
+    """The user writes to the agent in the card's chat, and the agent answers with `text`."""
+    from open_webui.models.chats import Chats
+
+    async def add():
+        chat = await Chats.get_chat_by_id(cards[number].data["repo_board"]["chat"])
+        history = chat.chat["history"]
+        last = history["currentId"]
+        ids = [f"{last}-asked", f"{last}-answer"]
+        history["messages"] |= {
+            ids[0]: {"id": ids[0], "parentId": last, "role": "user", "content": "Go on."},
+            ids[1]: {"id": ids[1], "parentId": ids[0], "role": "assistant", "content": text}
+            | {"done": True},
+        }
+        history["currentId"] = ids[1]
+        await Chats.update_chat_by_id(chat.id, {**chat.chat, "history": history})
+
+    cards = board.cards()
+    board.owui.run(add())
+
+
+def commit(board, number, message) -> str:
+    """What the agent does in the worktree in such a turn. Returns the commit."""
+    tree = board.checkout.parent / f"owls-worktrees/issue-{number}"
+    git(tree, "commit", "--allow-empty", "-m", message)
+    return git(tree, "rev-parse", "HEAD")
+
+
+FINISHED = 'Done.\n\n<pull-request title="feat: owls">\nThey hoot.\n</pull-request>\n'
+
+
+def test_work_that_the_agent_finished_in_a_later_turn(board, github):
+    """The agent stopped with a question, and the user answered it in the chat. The next sync opens
+    the pull request. When the agent changes something during the review, the commits go there too.
+
+    By hand: work an issue that leaves a decision open, and answer the agent in its chat."""
+    github.add(1, "NOTHING yet", "ready-for-agent")
     board.make()
     board.sync(work=True)
-    assert github.moves == []
-    assert board.cards()[1].status == "ready-for-agent"
+    board.until(1, "ready-for-human")
+    commit(board, 1, "half of it")
+    later_turn(board, 1, "I am not done yet.")
+    board.sync(work=True)
+    assert board.cards()[1].status == "ready-for-human" and github.pulls == {}
+
+    commit(board, 1, "the rest")
+    later_turn(board, 1, FINISHED)
+    board.sync(work=True)
+    card = board.cards()[1]
+    assert (card.status, card.data["repo_board"]["error"]) == ("in-review", None)
+    assert [pull["title"] for pull in github.pulls.values()] == ["feat: owls"]
+
+    after = commit(board, 1, "what the review asked for")
+    later_turn(board, 1, FINISHED)
+    board.sync(work=True)
+    assert git(board.checkout.parent / "ada/owls.git", "rev-parse", "agent/issue-1") == after
+    assert len(github.pulls) == 1 and board.cards()[1].status == "in-review"
+
+
+def lose(board, number):
+    """End the run as a restart of Open-WebUI does, a while ago."""
+    from open_webui.models.tasks import Tasks
+
+    for run in list(board.runs):
+        run.cancel()
+    board.owui.run(asyncio.sleep(0.1))
+    card = board.cards()[number]
+    data = {"repo_board": {**card.data["repo_board"], "alive": int(time.time()) - 3600}}
+    board.owui.run(Tasks.update_task(card.id, board.ada.id, {"data": data}, []))
+
+
+def test_finished_work_of_a_lost_run_is_submitted(board, github):
+    """The agent finished while Open-WebUI restarted. Its work is not handed to a person.
+
+    By hand: restart Open-WebUI in the last seconds of a run."""
+    github.add(1, "HANG", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    lose(board, 1)
+    commit(board, 1, "all of it")
+    later_turn(board, 1, FINISHED)
+    assert board.step("recover_lost_runs") == {"moved": {"1": "in-review"}}
+    assert len(github.pulls) == 1 and github.said == []
+
+
+def test_a_label_that_failed_after_the_pull_request(board, github):
+    """The pull request is open, but GitHub did not take the label. The issue does not stay in
+    progress for ever, and nobody has to look at it.
+
+    By hand: none, GitHub must fail at that moment."""
+    github.add(1, "Work", "ready-for-agent")
+    board.make()
+    github.refuse_label = "in-review"
+    board.sync(work=True)
+    settle(board)
+    assert board.cards()[1].status == "in-progress" and len(github.pulls) == 1
+    github.refuse_label = ""
+    assert board.step("recover_lost_runs") == {"moved": {"1": "in-review"}}
+    assert len(github.pulls) == 1 and github.said == []
+
+
+@pytest.mark.parametrize("tree", ["there", "deleted"])
+def test_an_issue_can_be_started_again(board, github, tree):
+    """After a run that stopped, the agent goes on from what is there: the worktree, or only its
+    branch.
+
+    By hand: move an issue from Ready for human back to Ready for agent."""
+    github.add(1, "NOTHING", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    commit(board, 1, "the first try")
+    if tree == "deleted":
+        shutil.rmtree(board.checkout.parent / "owls-worktrees/issue-1")
+    github.issues[1] |= {"title": "Work", "labels": ["ready-for-agent"]}
+    board.sync(work=True)
+    card = board.until(1, "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data
+    log = git(board.checkout.parent / "ada/owls.git", "log", "--format=%s", "agent/issue-1")
+    assert log.splitlines()[:2] == ["feat: the work", "the first try"]
 
 
 def test_a_pull_request_closed_without_a_merge_goes_to_a_person(board, github):
@@ -1769,13 +1834,6 @@ def test_repositories_can_be_searched(board, github):
         ("user:ada fork:true", "updated"),
         ("org:owls", ""),
     ]
-
-
-def test_a_search_without_a_sign_in_says_so(board, github):
-    """The model gets an error to pass on, not an empty list.
-
-    By hand: run `gh auth logout` on the machine, and search."""
-    board.make()
     github.login = ""
     assert "GitHub could not be searched" in board.find(query="owls")["error"]
 

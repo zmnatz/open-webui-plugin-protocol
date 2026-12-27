@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import datetime
 from typing import Any
@@ -9,24 +10,41 @@ from uuid import NAMESPACE_URL, uuid5
 
 from owpp.lib import plugin_app
 
-from shared.boards import DATA_KEY, Board, Issue, Ticket, by_age, change_board, claimed
+from shared.boards import (
+    DATA_KEY,
+    Board,
+    BoardError,
+    Issue,
+    Ticket,
+    by_age,
+    change_board,
+    claimed,
+    ref,
+)
 from shared.cards import board_tasks, note, show_issue
 from shared.tracker import tracker_of
+
+log = logging.getLogger(__name__)
 
 
 async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
     """Bring every card up to date. Returns the open issues with their cards."""
     tracker = tracker_of(user, board)
-    tasks = await board_tasks(board.folder_id)
     shown = {}
-    for issue in await tracker.open_issues():
-        shown[issue.number] = (
-            issue,
-            await show_issue(user, board, issue, tasks.pop(issue.number, None)),
-        )
-    for number, task in tasks.items():  # no longer open: ask what became of the ones that moved
-        if task.status not in ("done", "wontfix"):
-            await show_issue(user, board, await tracker.issue(number), task)
+    async with claimed(f"sync:{board.folder_id}"):  # two at once would make a card twice
+        tasks = await board_tasks(board.folder_id)
+        for issue in await tracker.open_issues():
+            task = await show_issue(user, board, issue, tasks.pop(issue.number, None))
+            shown[issue.number] = issue, task
+        # No longer open: ask what became of the ones that were.
+        for number, task in tasks.items():
+            if task.status in ("done", "wontfix"):
+                continue
+            try:
+                await show_issue(user, board, await tracker.issue(number), task)
+            except BoardError as e:  # it was deleted or transferred: the others go on
+                log.warning("Repo Board: %s %s: %s", board.repo, ref(number), e)
+                await note(user, task.id, error=f"The issue cannot be read: {e}")
     return shown
 
 

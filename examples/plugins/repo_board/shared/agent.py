@@ -17,7 +17,9 @@ from shared.tracker import Remark
 PROMPT = """\
 Implement this issue. Nobody is there to answer questions, so do not ask any.
 
-You are in a git worktree made for it, on its own branch. Stay in this directory and on this branch.
+You are in a git worktree made for it, on its own branch. Stay in this directory and on this branch. \
+There can be work on it already, from an earlier try: look at `git log` and `git status` first, and \
+go on from there.
 
 1. Read the repository's agent instructions (AGENTS.md or CLAUDE.md), and follow them. Look for its \
 guidelines for pull requests and for reviews too: a pull request template, CONTRIBUTING.md, and what \
@@ -37,6 +39,9 @@ Follow the repository's template and guidelines for it. If it has none, use the 
 have it. Otherwise say what changed and why, how you tested it, and what a reviewer must look at. \
 Name only checks that you ran, with their real results, and what the review found that you did not \
 fix. The text is public if the repository is: put nothing private in it.
+
+Write this text only when the work is finished: it tells the board to push your commits. If your user \
+writes to you here later and you change something, commit it, and end that message with the text too.
 
 6. Keep the diagram of the architecture true to your work. If you added, removed, renamed or moved \
 a part of the system, changed what calls or feeds what, or added source files that no part has, put \
@@ -92,6 +97,18 @@ PULL_TEXT = re.compile(
 MAP_TEXT = re.compile(
     r"^<architecture>[ \t]*\n(?P<map>.*?)^</architecture>", re.DOTALL | re.MULTILINE
 )
+
+
+async def finished_turn(chat_id: str | None) -> str:
+    """The id of the chat's last reply, if the agent finished the work with it: it wrote the text of
+    the pull request. That can be the board's run, or a later turn that the user asked for."""
+    from open_webui.models.chats import Chats
+
+    chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
+    history = (chat.chat.get("history") or {}) if chat else {}
+    last = (history.get("messages") or {}).get(history.get("currentId")) or {}
+    done = last.get("role") == "assistant" and last.get("done") and not last.get("error")
+    return last["id"] if done and PULL_TEXT.search(last.get("content") or "") else ""
 
 
 async def pull_text(chat_id: str | None) -> tuple[str, str]:

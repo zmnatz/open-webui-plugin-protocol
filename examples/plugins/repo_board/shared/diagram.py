@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -392,9 +393,10 @@ async def redraw(user, folder_id: str) -> None:
 async def note_files(user, board: Board, issue: Ticket, task_id: str) -> None:
     """Keep the files that the worktree changed with the card, and show them on the diagram."""
     try:
-        files = await Machine(user, board).changed_files(issue)
-    except BoardError as e:
-        log.warning("Repo Board: the files of %s#%s are not known: %s", board.repo, issue, e)
+        async with asyncio.timeout(60):  # it is only for the diagram: a run must not wait for it
+            files = await Machine(user, board).changed_files(issue)
+    except (BoardError, TimeoutError) as e:
+        log.warning("Repo Board: the files of %s %s are not known: %s", board.repo, ref(issue), e)
         return
     await note(user, task_id, files=files[:500])
     await redraw(user, board.folder_id)

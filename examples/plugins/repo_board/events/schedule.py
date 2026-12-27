@@ -46,6 +46,8 @@ class Schedule(PluginScheduledSync):
         if not answer.get("error"):
             await run_step(user, board, "follow_pull_requests")
             await run_step(user, board, "recover_lost_runs")
+            if self.valves.WORK_ISSUES:
+                await run_step(user, board, "submit_issue")
             if self.valves.WORK_ISSUES and ready:
                 answer = await run_step(user, board, "start_issue")
         problem = answer.get("error")

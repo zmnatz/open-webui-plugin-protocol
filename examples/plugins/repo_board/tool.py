@@ -29,7 +29,7 @@ from shared.owner import owner_of
 from shared.setup import create_board
 from shared.sync import sync_board, sync_comments
 from shared.tracker import tracker_of
-from shared.work import each, follow_pull, is_alive, recover, start, submit, tidy
+from shared.work import each, finish, follow_pull, is_alive, recover, start, submit, tidy
 
 log = logging.getLogger(__name__)
 
@@ -259,7 +259,7 @@ class Tools:
                     ).items():
                         comments[way] += count
                 except Exception as e:  # the other issues' comments still count
-                    log.warning("Repo Board: comments of %s#%s: %s", board.repo, number, e)
+                    log.warning("Repo Board: comments of %s %s: %s", board.repo, ref(number), e)
                     failed.append(f"{ref(number)}: {str(e) or type(e).__name__}")
             await redraw(user, board.folder_id)
             await tell_chats(user, board)
@@ -347,17 +347,22 @@ class Tools:
 
         return await as_owner(__user__, repo, step)
 
-    async def submit_issue(self, issue: str, repo: str = "", __user__: dict | None = None) -> str:
+    async def submit_issue(
+        self, issue: str = "", repo: str = "", __user__: dict | None = None
+    ) -> str:
         """
         Push the commits in an issue's worktree, open the pull request, and move the issue to
-        in-review. An agent's run does this by itself. Use it when the user finished the work, for
-        example in the chat of a run that stopped. Everything must be committed.
+        in-review. An agent's run does this by itself, and the schedule does it after an agent
+        finished in its chat with the user. Use it when the user finished the work by hand.
+        Everything must be committed.
 
-        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for all issues that an agent finished in its chat.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
         async def step(user, board):
+            if not issue:
+                return await each(user, board, {"ready-for-human": finish, "in-review": finish})
             number = ticket(issue)
             task = await card_of(board, number)
             if is_alive(task):
@@ -381,26 +386,20 @@ class Tools:
         """
 
         async def step(user, board):
-            answer = await each(
-                board, "in-review", lambda task: follow_pull(user, board, task), user
-            )
-            left = await each(board, "done", lambda task: tidy(user, board, task), user)
-            if errors := [a["error"] for a in (answer, left) if a.get("error")]:
-                answer["error"] = "; ".join(errors)
-            return answer
+            return await each(user, board, {"in-review": follow_pull, "done": tidy})
 
         return await as_owner(__user__, repo, step)
 
     async def recover_lost_runs(self, repo: str = "", __user__: dict | None = None) -> str:
         """
-        Find issues whose agent died with Open-WebUI, such as in a restart, and send them to
-        ready-for-human. The schedule does this. It leaves an agent that still works alone.
+        Find issues whose agent died with Open-WebUI, such as in a restart. Finished work becomes a
+        pull request, and the others go to ready-for-human. The schedule does this. It leaves an agent that still works alone.
 
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
         async def step(user, board):
-            return await each(board, "in-progress", lambda task: recover(user, board, task), user)
+            return await each(user, board, {"in-progress": recover})
 
         return await as_owner(__user__, repo, step)
 
@@ -421,8 +420,7 @@ class Tools:
             stopped = {
                 number: task.data[DATA_KEY]["error"]
                 for number, task in tasks.items()
-                if task.status in ("ready-for-agent", "ready-for-human")
-                and task.data[DATA_KEY].get("error")
+                if task.status not in ("done", "wontfix") and task.data[DATA_KEY].get("error")
             }
             shown = {"repo": board.repo, "columns": columns(tasks), "stopped": stopped}
             if board.canvas_id and await Canvases.get_canvas_by_id(board.canvas_id):

@@ -49,4 +49,5 @@ The schedule does these steps by itself. Call them when the user does not want t
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.
 - `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that.
+- If you work in the chat of an issue, commit your work, and end your last message with the pull request's text as the issue's message says. Without that text, the board does not push it.
 - Never merge a pull request of the board: the merge is the user's approval.
