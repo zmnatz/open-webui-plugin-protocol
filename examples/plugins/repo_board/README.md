@@ -99,9 +99,11 @@ Each board has one: a canvas in its folder with the parts of the system. The set
 - Each ticket is a live card, with a dashed line to each part that it touches. The parts take its color and symbol. When tickets share a part, red wins over yellow, and yellow over purple.
 - A ticket touches the parts whose files its worktree changed. Before the first change, the paths that the issue names count.
 - A finished ticket goes off the diagram, and its parts look as before.
+- When an agent's work adds, removes or renames a part, or changes a connection, the agent says so with its pull request. The plugin checks it and draws it before the merge. If the agent made a mistake in it, the tool's status tells it.
+- The folder's instructions tell every other chat in the folder to update the diagram with its work too. The plugin keeps its own block in them, between `<repo-board>` and `</repo-board>`, and your instructions stay.
 - The diagram changes at each sync, and every 30 seconds while an agent works.
 - The plugin puts each area in a frame of its own, and a ticket's card next to the first part that it touches.
-- You can move the elements, and add your own. The plugin changes only its own, and leaves a part where you put it. A new map draws the parts anew.
+- You can move the elements, and add your own. The plugin changes only its own, and leaves a part where you put it. A new map, or a change of the architecture, places the parts anew. The parts of a pull request that is closed without a merge stay until you remove them.
 
 ## The workflow's tools
 
@@ -118,6 +120,7 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Use it after you finished an agent's work. | no: a run does this at its end |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
+| `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
 | `find_repos`, `create_repo_board`, `repo_board_status` | Find a repository, make its board, and show your boards. | no |
 
 `start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.

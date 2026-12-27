@@ -27,7 +27,7 @@ Read the documents and the code first, and change nothing.
 - **Area:** parts that run in the same place have the same one.
 - **Connections:** only those that you saw in the code, with a few words for what goes over the arrow. `dashed` is for asynchronous ones.
 
-The answer lists the files that no part has. Add the source files, and call `map_architecture` with all parts again. Leave out documents and settings. Draw the map again after the structure of the repository changed. Do not change the plugin's elements with `manage_canvas`: a new map replaces them.
+The answer lists the files that no part has. Add the source files, and call `map_architecture` with all parts again. Leave out documents and settings. When you change the code yourself, keep the diagram true: `read_architecture`, then `update_architecture` with only the parts and the connections that are different. The agents of the issues do this by themselves. Do not change the plugin's elements with `manage_canvas`: a new map replaces them.
 
 ## Run it
 
@@ -42,6 +42,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | to stop an agent | `stop_issue` |
 | a pull request from work that they finished by hand | `submit_issue` |
 | a merged pull request to finish its issue | `follow_pull_requests` |
+| the diagram to show a change of the code | `update_architecture` |
 
 - The label on GitHub is the source of truth. Move a card with `move_issue`, not with the task tools.
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.

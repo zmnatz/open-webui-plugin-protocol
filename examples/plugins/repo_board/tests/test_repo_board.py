@@ -45,6 +45,10 @@ for line in sys.stdin:
             if "DIRTY" not in text: git("add", "."); git("commit", "-m", "feat: the work")
         said = "Worked in " + cwd
         if "DESCRIBED" in text: said += '\n\n<pull-request title="feat: say "hoot"">\n## Summary\n\nOwls <b>hoot</b>.\n\n```sh\nmake test\n```\n' + ("\nFixes #12\n" if "FIXES" in text else "") + "</pull-request>\n"
+        if "ARCHITECT" in text:
+            new = {"parts": [{"id": "work", "name": "Work log", "paths": ["work.txt"]}], "connections": [{"from": "nest", "to": "work", "label": "writes"}]}
+            if "WRONG" in text: new["parts"][0]["paths"] = ["nowhere/"]
+            said += "\n\n<architecture>\n" + json.dumps(new) + "\n</architecture>\n"
         send({"method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": said}}}})
         result = {"stopReason": "end_turn"}
     send({"id": m["id"], "result": result})
@@ -528,7 +532,9 @@ def test_the_folder_has_the_label_columns_and_the_machine(board, github):
         "wontfix",
     ]
     assert folder.user_id == board.ada.id
-    assert folder.data == {"machine_id": "box", "working_directory": str(board.checkout)}
+    data = dict(folder.data)
+    assert "<repo-board>" in data.pop("system_prompt")
+    assert data == {"machine_id": "box", "working_directory": str(board.checkout)}
 
 
 def move(board, number, column, user=None):
@@ -793,7 +799,7 @@ def test_a_folder_that_is_there_becomes_the_board(board, github):
     made = board.create(folder="owls")
     assert made["folder"] == f"/folders/{folder.id}", made
     after = run(Folders.get_folder_by_id(folder.id))
-    assert after.name == "Owls" and after.data["system_prompt"] == "Hoot."
+    assert after.name == "Owls" and after.data["system_prompt"].startswith("Hoot.\n\n<repo")
     assert after.data["working_directory"] == str(board.checkout)
     assert [s["id"] for s in after.meta["statuses"]][:2] == ["needs-triage", "needs-info"]
     tasks = run(all_tasks(folder.id))
@@ -1208,6 +1214,91 @@ def test_the_diagram_follows_a_ticket_to_its_merge(board, github):
     github.pulls[kept["pull"]] |= {"state": "closed", "merged": True}
     board.step("follow_pull_requests")
     assert "ticket-1" not in drawing(board)[0]
+
+
+def by_hand(board, *changes):
+    """Changes that a person makes on the board's canvas."""
+    from open_webui.models.canvases import Canvases
+    from open_webui.utils.canvases import write_canvas
+
+    [canvas] = board.owui.run(Canvases.search_canvases(board.ada.id, {})).items
+    board.owui.run(write_canvas(canvas.id, list(changes), board.ada.id))
+
+
+@pytest.mark.parametrize("wrong", [False, True])
+def test_the_work_on_a_ticket_changes_the_diagram(board, github, wrong):
+    """The agent of a ticket gets the diagram, and says which parts it added. They are on the canvas
+    before the merge, with the ticket on them. What a person drew stays. A mistake in it stops
+    nothing, and the status tells it.
+
+    By hand: let an agent work an issue that adds a module, and look at the canvas."""
+    add_files(board, "src/nest/owl.ts", "src/store.ts")
+    parts = [PARTS[1], PARTS[2]]
+    board.create(parts=parts, connections=[LINKS[1]])
+    mine = {"id": "mine", "text": "Mine", "x": -500, "y": 0, "width": 100, "height": 40}
+    arrow = {"id": "my-arrow", "fromNode": "mine", "toNode": "part-nest"}
+    by_hand(board, {"action": "add_node", "node": mine}, {"action": "add_edge", "edge": arrow})
+    github.add(1, "ARCHITECT" + " WRONG" * wrong, "ready-for-agent")
+    board.sync(work=True)
+    kept = board.until(1, "in-review").data["repo_board"]
+    board.owui.run(asyncio.sleep(0.3))
+    prompt = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
+    assert '"src/nest/"' in prompt and '"saves"' in prompt
+    nodes, edges = drawing(board)
+    assert "mine" in nodes and "my-arrow" in edges
+    assert ("part-work" in nodes) != wrong
+    status = board.step("repo_board_status")[0]
+    if wrong:
+        assert "nowhere/" in kept["map_problem"] and "1" in status["not_on_the_canvas"]
+        return
+    assert "not_on_the_canvas" not in status
+    assert nodes["part-work"]["text"] == "Work log\n👁 #1 in review"
+    ends = {(e["fromNode"], e["toNode"]): e.get("label") for e in edges.values()}
+    assert ends["part-nest", "part-work"] == "writes"
+    assert ends["part-nest", "part-store"] == "saves"
+
+
+def test_a_chat_can_update_the_diagram(board, github):
+    """The folder's instructions tell each chat in it to keep the diagram true, beside the user's
+    own instructions. A chat changes only what is different, also for files that are not committed.
+
+    By hand: write instructions for the folder, sync, and read them again. Then change the code in a
+    chat of the folder."""
+    from open_webui.models.folders import Folders, FolderUpdateForm
+
+    add_files(board, "src/nest/owl.ts", "src/store.ts")
+    made = board.create(parts=PARTS[1:], connections=[LINKS[1]])
+    id = made["folder"].split("/")[-1]
+
+    def instructions():
+        folder = board.owui.run(Folders.get_folder_by_id(id))
+        return folder.data["system_prompt"]
+
+    assert (
+        "update_architecture" in instructions() and made["canvas"].split("/")[-1] in instructions()
+    )
+    form = FolderUpdateForm(data={"system_prompt": "Hoot."})
+    board.owui.run(Folders.update_folder_by_id_and_user_id(id, board.ada.id, form))
+    board.step("sync_repo_board")
+    board.step("sync_repo_board")
+    assert instructions().startswith("Hoot.\n\n<repo-board>")
+    assert instructions().count("<repo-board>") == 1
+
+    (board.checkout / "src/moon.ts").write_text("x")  # not committed
+    moon = {"id": "moon", "name": "Moon", "paths": ["src/moon.ts"], "area": "Sky"}
+    arrow = {"from": "moon", "to": "nest", "label": "lights"}
+    answer = board.step("update_architecture", parts=[moon], connections=[arrow], remove=["store"])
+    assert answer["canvas"] == made["canvas"], answer
+    nodes, edges = drawing(board)
+    assert {n for n in nodes if n.startswith("part-")} == {"part-moon", "part-nest"}
+    assert [e["label"] for e in edges.values()] == ["lights"]
+    read = board.step("read_architecture")
+    assert [part["id"] for part in read["parts"]] == ["nest", "moon"]
+    assert read["connections"] == [{**arrow, "dashed": False}]
+    assert (
+        "mars/" in board.step("update_architecture", parts=[{**moon, "paths": ["mars/"]}])["error"]
+    )
+    assert "what changed" in board.step("update_architecture")["error"]
 
 
 def test_the_diagram_is_tidy(board, github):

@@ -73,10 +73,10 @@ class Part(BaseModel):
     """One part of the system, on the architecture diagram."""
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=80, pattern=r"^[^\n]*$")
     paths: list[str] = Field(default_factory=list)  # as in .gitignore: src/game/, src/*.css
     shape: Literal["rectangle", "cylinder", "cloud", "person", "hexagon"] = "rectangle"
-    area: str = ""  # the frame around it
+    area: str = Field(default="", max_length=80, pattern=r"^[^\n]*$")  # the frame around it
 
     @property
     def node(self) -> str:
@@ -553,6 +553,11 @@ class Machine:
         found = await self.git("-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", base)
         return found.splitlines()
 
+    async def working_files(self) -> list[str]:
+        """The files that are in the checkout now, committed or not."""
+        listed = ("ls-files", "--cached", "--others", "--exclude-standard")
+        return (await self.git("-c", "core.quotePath=false", *listed)).splitlines()
+
     async def changed_files(self, issue: int) -> list[str]:
         """What the issue's worktree changed since it left the base branch, committed or not."""
         path = self.board.worktree(issue)
@@ -910,6 +915,40 @@ async def adopt_folder(user, folder: Any, board: Board) -> None:
         if status and status not in ids:
             closest = matching_status(COLUMNS, status_glyph(old, status))
             await Chats.update_chat_folder_status_by_id(chat_id, folder.id, None, closest)
+
+
+DUTY = re.compile(r"\n*<repo-board>.*?</repo-board>", re.DOTALL)
+
+
+async def tell_chats(user, board: Board) -> None:
+    """The folder's instructions, which every chat in it gets, tell to keep the diagram true. Only
+    the board's own block changes: the user's instructions stay. No text of an issue or of an agent
+    goes in here."""
+    from open_webui.models.folders import Folders, FolderUpdateForm
+
+    folder = await Folders.get_folder_by_id_and_user_id(board.folder_id, user.id)
+    if folder is None or not board.canvas_id:
+        return
+    before = (folder.data or {}).get("system_prompt") or ""
+    duty = f"""<repo-board>
+This folder is the Repo Board of {board.repo}. The canvas {board.canvas_id} in it shows the \
+architecture of the repository, and the tickets in work on it.
+
+Keep the canvas true to the work. A change is not finished while the canvas shows the system as it \
+was before. That is so when you add, remove, rename or move a part of the system, change what calls \
+or feeds what, or add source files that no part has. Then update the canvas before you say that you \
+are done:
+
+- With the Repo Board tool: `read_architecture`, then `update_architecture` with only what changed.
+- When you work an issue of the board: as the issue's message says.
+- Otherwise: say in your last message what is to change on the canvas.
+
+Do not draw the parts with `manage_canvas`: the board replaces them.
+</repo-board>"""
+    after = f"{DUTY.sub('', before).strip()}\n\n{duty}".strip()
+    if after != before:
+        form = FolderUpdateForm(data={"system_prompt": after})
+        await Folders.update_folder_by_id_and_user_id(folder.id, user.id, form)
 
 
 async def create_board(user, board: Board, folder_name: str = "", check=None) -> Board:
