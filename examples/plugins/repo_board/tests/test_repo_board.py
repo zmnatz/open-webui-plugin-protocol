@@ -784,6 +784,21 @@ def test_a_start_that_fails_shows_on_the_card(board, github):
     assert board.status()[0]["stopped"] == {}
 
 
+def test_a_deploy_of_new_code_reaches_the_schedule(board):
+    """The schedule goes on with the new code, and not with the code it started with.
+
+    By hand: change the function's code, save it, and look at what the next sync does."""
+    loops = sys.modules["_plugin_jobs_repo_board"].loops
+    before = loops["sync"]
+    api, row = board.owui.client(board.owui.admin), board.plugin.row
+    form = {"id": row.id, "name": row.name, "meta": row.meta.model_dump()}
+    form["content"] = row.content + "\n# a new version\n"
+    api.post("/api/v1/functions/id/repo_board/update", json=form).raise_for_status()
+    board.owui.run(asyncio.sleep(0))
+    assert before.cancelled()
+    assert loops["sync"] is not before
+
+
 def test_the_schedule_says_when_its_tool_is_missing(board, github, caplog):
     """The schedule starts issues with the tool. Without it nothing starts, and the log and the
     card say so.

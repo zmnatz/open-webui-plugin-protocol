@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import Field
 
-from owpp.lib import PLUGIN_ID, PluginScheduledSync, plugin_sync_minutes
+from owpp.lib import PLUGIN_ID, PluginScheduledSync, on, plugin_sync_minutes
 
 from shared import (
     DATA_KEY,
@@ -33,6 +33,12 @@ class Event(PluginScheduledSync):
                 "enable and when valves change. The default comes from REPO_BOARD_SYNC_MINUTES."
             ),
         )
+
+    @on("function.updated", own=True)
+    async def restart(self):
+        """A deploy of new code. Without this, the schedule goes on with the old code until
+        Open-WebUI restarts. The first run waits, so that the new tool is installed by then."""
+        self._schedule()
 
     async def sync(self):
         from open_webui.models.folders import Folders
