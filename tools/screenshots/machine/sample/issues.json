@@ -1,0 +1,27 @@
+{
+  "3": {
+    "title": "Refuse a sighting without a place",
+    "body": "The form sends a sighting with an empty place, and the map cannot show it. `api/sightings.py` must refuse it.",
+    "labels": ["bug", "ready-for-agent"]
+  },
+  "5": {
+    "title": "Send the digest in the reader's language",
+    "body": "`jobs/digest.py` writes English only.",
+    "labels": ["enhancement", "needs-triage"]
+  },
+  "6": {
+    "title": "Show when an owl was seen",
+    "body": "The label on the map has the owl and the place. Add the date. See `web/map.js`.",
+    "labels": ["enhancement", "needs-triage"]
+  },
+  "8": {
+    "title": "Import the sightings of the bird club",
+    "body": "They have a spreadsheet. Which columns does it have?",
+    "labels": ["enhancement", "needs-info"]
+  },
+  "9": {
+    "title": "Renew the contract of the map service",
+    "body": "It ends in March.",
+    "labels": ["ready-for-human"]
+  }
+}

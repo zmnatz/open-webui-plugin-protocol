@@ -1,0 +1,259 @@
+# Repo Board
+
+Shows a GitHub repository's issues as a board in Open-WebUI. The columns are the issue labels. A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
+
+The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. A repository can also have [a tracker of its own](#another-tracker). Your move changes the label at once. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
+
+To add to a ticket, write a comment on its card, then drag the card to **Ready for agent**. The comment goes to the issue, and the agent reads it before it starts. The agent starts at the next sync, which is at most `SYNC_INTERVAL_MINUTES` later. To start it now, ask for `start_issue` in a chat. See [Comments](#comments).
+
+| Column | The issue |
+| --- | --- |
+| Needs triage | is open, and has the label `needs-triage`, no state label, or more than one |
+| Needs info, Ready for agent, Ready for human, In progress, In review | is open, and has the label `needs-info`, `ready-for-agent`, `ready-for-human`, `in-progress` or `in-review` |
+| Done | is closed as completed |
+| Won't fix | is closed as not planned, or has the label `wontfix` |
+
+## Use cases
+
+| You want to | Do this |
+| --- | --- |
+| Get many small fixes done while you do other work | Turn on `WORK_ISSUES`. Label the issues `ready-for-agent`. The agent works them one after the other, and you review the pull requests. |
+| Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
+| Build a feature that is too large for one pull request | Type `/repo-board-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
+| Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
+| Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
+| Answer an agent that stopped with a question | Write a comment on the card, and drag it to **Ready for agent**. Or answer in the chat of the card. |
+| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
+| See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
+| Use a repository whose issues are in Jira | Make the board as usual. The setup writes a command for the tracker. See [Another tracker](#another-tracker). |
+
+Do not use it for an issue that nobody has decided on yet: an agent builds what the text says. Plan it first, or leave it in **Needs info**.
+
+## What it needs
+
+- An admin. The plugin installs a tool, the prompts `/repo-board`, `/repo-board-plan` and `/repo-board-map`, and the skill `repo-board`. They are for admins only, because a board runs commands on a machine.
+- Open-WebUI's **Tasks** on. They are off by default. An admin turns them on in the admin settings, or with `ENABLE_TASKS=true`. Without them, the tool makes no board.
+- Optional: the skills `tdd`, `code-review` and `pr` for the work, and `grilling` and `domain-modeling` for [planning](#plan-tickets). The agent uses them if you have them. The plugin does not install these. They are in [mattpocock/skills](https://github.com/mattpocock/skills).
+- Open-WebUI v0.14.3 or newer, and the permission to use automations.
+- An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
+- The [GitHub CLI](https://cli.github.com) on that machine, signed in (`gh auth login`) as a user who can change the repository's issues and open pull requests.
+- With more than one worker, Redis.
+- Open-WebUI's **tool sandbox** off. The tool needs the server, so it does not load in the sandbox. With the sandbox on, a run that is under way finishes, but the boards do not sync and no issue starts.
+
+## Make a board
+
+1. Start a chat with your coding agent, on the machine that has the checkout. Turn on the **Repo Board** tool.
+2. Type `/repo-board`, and give the name of the repository, or leave it empty to choose one.
+3. The agent finds the repository, its checkout and its base branch, reads where its issues are, reads the code for the [architecture diagram](#the-architecture-diagram), and shows you what it found. Say yes to make the board. The folder then has the cards and the canvas.
+4. Open the folder, then its **Tasks** tab. Under **Display options**, select **Board**. The browser remembers it.
+5. Move an issue to **Ready for agent**. After the next sync, its card has a chat. Open the chat, and answer **start**.
+6. To let agents start by themselves, turn on `WORK_ISSUES` in the function's valves.
+
+### Use a folder that you have
+
+Give `/repo-board` the name of the folder. Its chats, tasks, files and instructions stay, and so do its own machine and directory. These things change:
+
+- Its columns become the issue labels. Your own columns go.
+- Tasks and chats in a column that is gone go to the closest one: from a column of finished work to **Done**, for example.
+- The repository's open issues come in as cards.
+
+The tasks that are in the folder already stay ordinary tasks, without an issue. A task that you add later [becomes an issue](#make-an-issue). If you share the folder, the people who can open it see the issues too.
+
+## Make an issue
+
+- **On the board:** select **New task**, and write a title and a description. The card becomes an issue in its column, and it is assigned to you. To assign new issues to nobody, turn off `ASSIGN_NEW_ISSUES` in the valves.
+- **In a chat:** turn on the **Repo Board** tool, and ask for an issue. The agent shows you the title, the text, the column and the labels, and asks whether they are right. The tool makes nothing at the first call. It gives the agent the labels that the repository has, and refuses others.
+
+**Caution:** the issue is published under your name. Everybody who can see the repository's issues can read it.
+
+### The chat becomes the chat of the ticket
+
+You can ask for the issue in a chat outside the board's folder. After your yes, that chat moves to the folder, onto the card of the new issue. The agent then works the issue there, and knows what you talked about.
+
+- With `WORK_ISSUES` on, the board goes on in the chat by itself when the issue is ready. With it off, tell the agent to start.
+- The work starts after the current turn, in the issue's own worktree. Your checkout stays as it is.
+- To leave the chat where it is, say so when the agent asks. Everybody who can open the board's folder can read the chats in it.
+- A chat belongs to one card. A second issue from the same chat gets a chat of its own. So do the tickets of a [plan](#plan-tickets).
+- In a chat without a coding agent on the board's machine, the work also gets a chat of its own. A chat that uses another machine does not move.
+
+### What the board does with it
+
+- A card for which you choose no column goes to **Needs triage**. To start an agent on it, choose **Ready for agent**.
+- The dialog for a new card has no field for other labels, such as `bug`. Add those on GitHub, or make the issue in a chat. With [another tracker](#another-tracker), the board sets only the column.
+- A new issue cannot start in a column of work that is in progress, in review or finished. Such a card goes to **Needs triage**.
+- After that, the issue is the source of truth. Change its title and its text on GitHub: a sync overwrites a change on the card. To add something, write a comment.
+- If GitHub does not take the issue, the card stays, and the next sync tries again. The status of your boards gives the reason.
+- Only new cards of the board's owner become issues. A card of another person stays an ordinary task, and so does a task that you move to the folder.
+
+## Plan tickets
+
+To go from an idea to tickets, start a chat with your coding agent in the board's folder, turn on the **Repo Board** tool, and type `/repo-board-plan`. Give your idea, or the number of an issue.
+
+1. The agent reads the code and the documents, and interviews you until nothing is left to decide. It uses the skills `grilling` and `domain-modeling`. If you do not have them, it offers to install them.
+2. New words and decisions go into the repository's documents, in a pull request of their own. Merge it before the work starts: an agent sees only what is on the base branch.
+3. The agent breaks the plan into tickets, and shows you all of them. Say yes to make the issues.
+
+You can also start with the skill `grill-with-docs`, and then ask for tickets.
+
+A ticket can wait for others. The board uses GitHub's **blocked by** links for that, also those that you add on GitHub. No agent starts on an issue before all issues that block it are closed. So you can put a whole plan in **Ready for agent**, and the board works it in order as you merge.
+
+## How an issue is worked
+
+### You start the agent
+
+With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `ready-for-agent` issue that the board can work, and that waits for no other issue, gets a chat on its card. The chat has the full task, and it shows as unread.
+
+- To start the agent, answer **start** in the chat. You can also ask something first, or say what to do differently.
+- At the next sync, the issue goes to **In progress**. When the agent has finished, the board pushes the commits and opens the pull request, as in steps 5 to 7 below.
+- You can start more than one. `MAX_RUN_MINUTES` does not apply, and if the agent stops, the issue stays in **In progress**: go on in the chat.
+- If the issue changes before you answer, the next sync brings the change into the chat.
+- If you move the issue to another column, the unused chat and its worktree go. If you delete the chat, it does not come back until you ask for `start_issue` with the issue's number.
+- A sync prepares at most five new chats. The next sync prepares more.
+
+### The board starts the agent
+
+With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` issue, one at a time:
+
+1. It sets the label `in-progress`.
+2. It fetches the base branch, and makes a worktree at `<checkout>-worktrees/issue-<number>`.
+3. It starts a chat of the card in that worktree, with your coding agent. The chat is always in the column of its card.
+4. The agent reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills.
+5. It checks that the agent committed its work, and pushes the branch `agent/issue-<number>`.
+6. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
+7. After you merge, it closes the issue and removes the worktree and the local branch.
+
+When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the card's data, and the tool tells it to you. The plugin never merges.
+
+You can go on with the agent in the issue's chat, for example to answer its question. When the agent finishes the work there, the next sync opens the pull request. The same is true during the review: the agent's new commits go to the open pull request.
+
+To try an issue again, move it back to **Ready for agent**. The agent gets a new chat, and goes on from what is in the worktree.
+
+Everything runs as you, on your machine, with the sign-in that `git` and `gh` have there. Open-WebUI's own Git features use the same one.
+
+**Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run stops at the first question.
+
+## Valves
+
+| Valve | Default | Effect |
+| --- | --- | --- |
+| `WORK_ISSUES` | off | Starts an agent on each ready issue. Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
+| `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
+| `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner. Off, they are assigned to nobody. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
+| `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. |
+| `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues. The default comes from `REPO_BOARD_SYNC_MINUTES`. |
+
+### Share the work
+
+With `WORK_ANY_ISSUE` on, everybody who can label an issue on GitHub can give it to your agent. The valve applies to all boards.
+
+- The agent runs on the machine of the board's owner, with their sign-in. The pull request is theirs, too.
+- Several people can each have a board for one repository. The label `in-progress` keeps the other boards away from an issue that one has started.
+
+**Caution:** on a public repository, anybody can write an issue. Read its text before you label it.
+
+## Another tracker
+
+Some repositories have their issues in another place, such as Jira. The setup reads the repository's own instructions (`AGENTS.md`, `CLAUDE.md`, and the pages that they link to). If they say nothing, the issues are on GitHub.
+
+If they name another tracker, your agent writes a small command for it on your machine, with what the instructions use: a command-line tool, a web API, or an MCP server that you connected to Open-WebUI. The board runs that command in place of `gh` to read, move and comment on issues. The agent first shows you how the tracker's states match the columns. [The skill](skills/repo-board/references/own-tracker.md) says what the command must do.
+
+- Keys such as `OWL-12` work everywhere that a number does.
+- The repository and its pull requests must be on GitHub. The pull request names the issue. After the merge, the board moves the issue to **Done**.
+- The board cannot use a tracker that only your coding agent can reach.
+
+**Caution:** the schedule runs the command every few minutes, with your access. Read it before you say yes.
+
+## Comments
+
+New comments go both ways between an issue and its card.
+
+- **From GitHub:** every comment on an open issue shows on the card at the next sync, with the name of its author. An edit on GitHub shows there too.
+- **To GitHub:** your own comments on the card go to the issue at once, under your name. **Everybody who can see the issue can read them.**
+- Comments of other people on the card stay in Open-WebUI. On GitHub they would be yours, and agents trust your comments.
+- Comments from before the board had this stay in Open-WebUI.
+- If you edit or delete a comment on the card, GitHub keeps it as it was.
+
+Open-WebUI's comments are off by default. An admin turns them on in the settings, or with `ENABLE_COMMENTS=true`. Without them, nothing is copied.
+
+## The architecture diagram
+
+Each board has one: a canvas in its folder with the parts of the system. The setup draws it, so Open-WebUI's canvases must be on. To draw it again, or for a board from an older version, type `/repo-board-map` in a chat with your coding agent. The plugin marks the tickets in work on it:
+
+| Mark | Color | The ticket |
+| --- | --- | --- |
+| ▶ | yellow | is in progress |
+| 👁 | purple | is in review |
+| ✋ | red | stopped, and needs a person |
+
+- Each ticket is a live card, with a dashed line to each part that it touches. The parts take its color and symbol. When tickets share a part, red wins over yellow, and yellow over purple.
+- A ticket touches the parts whose files its worktree changed. Before the first change, the paths that the issue names count.
+- A finished ticket goes off the diagram, and its parts look as before.
+- When an agent's work adds, removes or renames a part, or changes a connection, the agent says so with its pull request. The plugin checks it and draws it before the merge. If the agent made a mistake in it, the tool's status tells it.
+- The folder's instructions tell every other chat in the folder to update the diagram with its work too. The plugin keeps its own block in them, between `<repo-board>` and `</repo-board>`, and your instructions stay.
+- The diagram changes at each sync, and every 30 seconds while an agent works.
+- The plugin puts each area in a frame of its own, and a ticket's card next to the first part that it touches.
+- An arrow can pass behind a card. Move the elements to make it clear.
+- You can move the elements, and add your own. The plugin changes only its own, and leaves a part where you put it. A new map, or a change of the architecture, places the parts anew. The parts of a pull request that is closed without a merge stay until you remove them.
+
+## The workflow's tools
+
+Each step is a method of the **Repo Board** tool. The schedule calls the same methods as you, so a step does the same from a chat and from the schedule.
+
+| Method | What it does | The schedule calls it |
+| --- | --- | --- |
+| `sync_repo_board` | Reads the issues, and puts each card in the column of its label. Copies new [comments](#comments). | yes |
+| `create_issue` | Makes [an issue](#make-an-issue) and its card. The issue can [wait for others](#plan-tickets). | no. For a card that you add, `sync_repo_board` makes the issue. |
+| `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
+| `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
+| `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. | yes |
+| `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. | yes |
+| `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
+| `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes |
+| `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
+| `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
+| `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
+| `find_repos`, `create_repo_board`, `repo_board_status` | Find a repository, make its board, and show your boards. | no |
+
+`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you (unless `WORK_ANY_ISSUE` is on), not blocked by an open issue, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
+
+When no issue can start, the reason is on the cards that wait. Ask for the status of your boards to see it.
+
+## When something does not work
+
+Ask for the status of your boards in a chat with the tool. It gives the reason for each card that waits or stopped.
+
+| You see | Do this |
+| --- | --- |
+| No agent starts | With `WORK_ISSUES` off, open the chat of the card, and answer **start**. The issue must have the label `ready-for-agent`, and it must be assigned to you, or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time. |
+| "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
+| "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
+| An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
+| "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
+| A new card has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
+| A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. |
+| Comments do not arrive | Turn on comments in the admin settings. |
+
+## Test
+
+- `owpp check repo_board --strict` bundles it as `owpp deploy` does and checks it.
+- `owpp test repo_board` runs `tests/` against the real Open-WebUI in process, a real Open Terminal and real git repositories. `gh`, the other tracker and the coding agent are stand-ins.
+- `tools/live/test_repo_board.py` runs in a browser, on a real Open-WebUI with a machine in a container of its own ([the live suite](../../../docs/testing/live.md#this-repositorys-live-suite)). GitHub and the coding agent are stand-ins there, too.
+
+By hand, on a test repository:
+
+1. Make a board with `/repo-board`. The folder has a card for each open issue, and the canvas shows the architecture.
+2. Drag a card to another column. The label of its issue on GitHub changes, and its other labels stay.
+3. Add a card with **New task**, without choosing a column. The repository has a new issue with the label `needs-triage`, and the card has its number.
+4. Write a comment on a card. It is on the issue. Write one on the issue. After a sync, it is on the card.
+5. Label an issue `ready-for-agent`, with `WORK_ISSUES` off. After a sync, its card has an unread chat, and no agent works. Answer **start**. After the agent has finished and the next sync, there is a pull request.
+6. Turn on `WORK_ISSUES`, and label an issue `ready-for-agent`. After a sync, its card is in **In progress**, and has a chat. The canvas marks the parts that change.
+7. Wait for the agent. The card is in **In review**, and the pull request has the agent's text.
+8. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree and the local branch are gone.
+9. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
+10. Type `/repo-board-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
+11. As a user who is not an admin, look for the tool in a chat. It is not there.
+
+## Deploy
+
+- Function type: **event**.
+- `owpp deploy --only repo_board --dry-run`, then without `--dry-run`.

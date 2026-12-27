@@ -21,6 +21,143 @@
     {
       "match": {
         "model": "screenshot-model",
+        "toolName": "create_repo_board",
+        "userMessage": "Yes, make the board",
+        "toolResultContains": "/folders/"
+      },
+      "response": {
+        "content": "The board is ready, with your 5 open issues and the diagram of the architecture. Open the folder **ada/owl-post**, then its **Tasks**, and choose **Board** under **Display options**."
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
+        "toolName": "create_repo_board",
+        "userMessage": "Yes, make the board"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "create_repo_board",
+            "arguments": {
+              "repo": "ada/owl-post",
+              "directory": "/home/user/code/owl-post",
+              "base": "main",
+              "agent_model": "agent:box:acp-scripted:scripted",
+              "parts": [
+                {
+                  "id": "map",
+                  "name": "Map",
+                  "paths": [
+                    "web/map.js",
+                    "web/index.html"
+                  ],
+                  "area": "Browser"
+                },
+                {
+                  "id": "form",
+                  "name": "Report form",
+                  "paths": [
+                    "web/form.js"
+                  ],
+                  "area": "Browser"
+                },
+                {
+                  "id": "api",
+                  "name": "Web API",
+                  "paths": [
+                    "api/server.py"
+                  ],
+                  "area": "Server"
+                },
+                {
+                  "id": "sightings",
+                  "name": "Sightings",
+                  "paths": [
+                    "api/sightings.py"
+                  ],
+                  "area": "Server"
+                },
+                {
+                  "id": "digest",
+                  "name": "Weekly digest",
+                  "paths": [
+                    "jobs/"
+                  ],
+                  "area": "Server"
+                },
+                {
+                  "id": "db",
+                  "name": "Database",
+                  "paths": [
+                    "db/"
+                  ],
+                  "area": "Server",
+                  "shape": "cylinder"
+                }
+              ],
+              "connections": [
+                {
+                  "from": "map",
+                  "to": "api",
+                  "label": "reads"
+                },
+                {
+                  "from": "form",
+                  "to": "api",
+                  "label": "reports"
+                },
+                {
+                  "from": "api",
+                  "to": "sightings"
+                },
+                {
+                  "from": "sightings",
+                  "to": "db",
+                  "label": "stores"
+                },
+                {
+                  "from": "digest",
+                  "to": "sightings",
+                  "label": "reads"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
+        "toolName": "find_repos",
+        "userMessage": "Set up a Repo Board for the repository",
+        "toolResultContains": "ada/owl-post"
+      },
+      "response": {
+        "content": "I found **ada/owl-post**, and read its code. This is what I would set up:\n\n| | |\n| --- | --- |\n| Checkout | `/home/user/code/owl-post` |\n| Base branch | `main` |\n| Issues | on GitHub |\n| Coding agent | Scripted agent, on Workstation |\n| Starts right away | #3 Refuse a sighting without a place |\n| Parts of the diagram | Map, Report form, Web API, Sightings, Weekly digest, Database |\n\n`main` is not protected, so only my instructions keep an agent from pushing to it.\n\nShall I make the board?"
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
+        "toolName": "find_repos",
+        "userMessage": "Set up a Repo Board for the repository"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "find_repos",
+            "arguments": {
+              "query": "owl"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "model": "screenshot-model",
         "toolName": "read_excalidraw",
         "userMessage": "Read the drawing, add one box, replace everything with two boxes, then delete the second box.",
         "hasToolResult": false

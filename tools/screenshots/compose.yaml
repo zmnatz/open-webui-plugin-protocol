@@ -27,7 +27,7 @@ services:
       DEFAULT_INTERFACE_SETTINGS: '{"iframeSandboxAllowSameOrigin": true}'
       # Read by examples/plugins/mcpo_sync, whose MCPO_BASE_URL default is http://mcpo:8000.
       MCPO_API_KEY: mcpo-key
-    depends_on: [static]
+    depends_on: [static, machine]
 
   static:
     # Fixed files for what the examples talk to besides a model (nginx.conf): a LiteLLM
@@ -42,3 +42,14 @@ services:
     networks:
       default:
         aliases: [gateway, mcpo, git]
+
+  machine:
+    # A person's machine, for examples/plugins/repo_board: a real Open Terminal and real git, with
+    # stand-ins for GitHub's CLI and for the coding agent (machine/). No port of it is published:
+    # tools/screenshots/repo_board.py connects Open-WebUI to it for its own tests only.
+    image: ghcr.io/open-webui/open-terminal:0.19.4-slim
+    environment:
+      OPEN_TERMINAL_API_KEY: machine-key
+      OPEN_TERMINAL_ACP_AGENTS: '{"scripted": {"name": "Scripted", "command": "python3 /machine/agent.py"}}'
+      PATH: /machine/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+    volumes: ["./machine:/machine:ro"]
