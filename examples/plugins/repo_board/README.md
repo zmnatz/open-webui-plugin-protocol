@@ -40,6 +40,7 @@ Everything runs as you: your GitHub connection, your machine, and your git crede
 - An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
 - For a connection that may only read: the [GitHub CLI](https://cli.github.com) on that machine ([how it is used](#a-connection-that-may-only-read)).
 - With more than one worker, Redis.
+- Open-WebUI's **tool sandbox** off. The tool needs the server, so it does not load in the sandbox. With the sandbox on, a run that is under way finishes, but the boards do not sync and no issue starts.
 
 ## A connection that may only read
 
@@ -58,7 +59,23 @@ The plugin first makes each change through the MCP connection. If GitHub refuses
 3. The agent finds the repository, its checkout and its base branch, and shows you what it found. Say yes to make the board.
 4. Open the folder's **Tasks**, and select **Board**. The browser remembers it.
 
-The tool can also search GitHub for a repository, tell you the status of your boards, and sync them.
+## The workflow's tools
+
+Each step is a method of the **Repo Board** tool. The schedule calls the same methods as you, so a step does the same from a chat and from the schedule.
+
+| Method | What it does | The schedule calls it |
+| --- | --- | --- |
+| `sync_repo_board` | Reads the issues, and puts each card in the column of its label. | yes |
+| `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. | yes |
+| `recover_lost_runs` | Sends an issue whose agent died with Open-WebUI to `ready-for-human`. | yes |
+| `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. | yes, with `WORK_ISSUES` on |
+| `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Use it after you finished an agent's work. | no: a run does this at its end |
+| `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
+| `find_repos`, `create_repo_board`, `repo_board_status` | Find a repository, make its board, and show your boards. | no |
+
+`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
+
+When no issue can start, the reason is on the cards that wait. Ask for the status of your boards to see it.
 
 ## Test
 

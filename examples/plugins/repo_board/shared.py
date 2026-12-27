@@ -28,6 +28,7 @@ COLUMNS = [
 ]
 STATE_LABELS = [column["id"] for column in COLUMNS if column["id"] != "done"]
 DATA_KEY = "repo_board"  # what a task's `data` keeps about its issue
+LOST_AFTER = 300  # a run with no sign of life for this many seconds died with its process
 
 
 # How a tracker says that this connection may not write: GitHub's status, or no such tool, which is
@@ -39,6 +40,23 @@ REFUSED = re.compile(
 
 class BoardError(Exception):
     """Something the user can act on: its text is shown to them."""
+
+
+class WorkSettings(BaseModel):
+    """The function's valves that the tool obeys, too."""
+
+    WORK_ISSUES: bool = Field(
+        default=False,
+        description=(
+            "Let agents work the issues labelled ready-for-agent. Off, the boards only show "
+            "the issues."
+        ),
+    )
+    MAX_RUN_MINUTES: int = Field(
+        default=120,
+        ge=1,
+        description="Hand an issue to a person when its agent is not done after this long.",
+    )
 
 
 class Board(BaseModel):
@@ -169,8 +187,8 @@ async def owner_request(user):
     return request
 
 
-async def call_mcp(user, server: str, tool: str, **arguments: Any) -> Any:
-    """One tool of an MCP server that the user is connected to, without a model."""
+async def call_tool(user, source: dict, **arguments: Any) -> Any:
+    """One tool that the user has access to, called as them and without a model."""
     from open_webui.utils.oauth import get_system_oauth_token
     from open_webui.utils.tools import call_tool_source
 
@@ -183,8 +201,13 @@ async def call_mcp(user, server: str, tool: str, **arguments: Any) -> Any:
         "__event_call__": None,
         "__oauth_token__": await get_system_oauth_token(request, user),
     }
-    source = {"type": "mcp", "server_id": server, "name": tool}
     return await call_tool_source(request, user, source, arguments, extra, {})
+
+
+async def call_mcp(user, server: str, tool: str, **arguments: Any) -> Any:
+    """One tool of an MCP server that the user is connected to."""
+    source = {"type": "mcp", "server_id": server, "name": tool}
+    return await call_tool(user, source, **arguments)
 
 
 async def search_repos(user, query: str, everywhere: bool, server: str = "github") -> list[dict]:
@@ -254,8 +277,10 @@ class Tracker:
         login, me = login.splitlines()[-1].strip() if login else "", await self.me()
         return "" if login.lower() == me.lower() else f"gh is signed in as {login}, not {me}."
 
-    @staticmethod
-    def _issue(raw: dict) -> Issue:
+    def _issue(self, raw: Any) -> Issue:
+        if not isinstance(raw, dict) or "number" not in raw:
+            raise BoardError(f"{self.board.server} did not answer with an issue.")
+
         def names(items, key):
             return [i if isinstance(i, str) else i.get(key, "") for i in items or []]
 
@@ -265,7 +290,9 @@ class Tracker:
             body=raw.get("body") or "",
             state=(raw.get("state") or "open").lower(),
             state_reason=(raw.get("state_reason") or "").lower(),
-            url=raw.get("html_url") or "",
+            # The list of issues leaves it out.
+            url=raw.get("html_url")
+            or f"https://github.com/{self.board.repo}/issues/{raw['number']}",
             labels=names(raw.get("labels"), "name"),
             assignees=names(raw.get("assignees"), "login"),
         )
@@ -286,7 +313,9 @@ class Tracker:
             after = {"after": info["endCursor"]}
 
     async def issue(self, number: int) -> Issue:
-        return self._issue(await self._repo("issue_read", method="get", issue_number=number))
+        found = await self._repo("issue_read", method="get", issue_number=number)
+        # GitHub's server answers {"issue": {...}}, and older ones the issue itself.
+        return self._issue(found.get("issue", found) if isinstance(found, dict) else found)
 
     async def comments(self, number: int) -> list[dict]:
         found = await self._repo(
@@ -329,7 +358,8 @@ class Tracker:
     async def open_pull(self, issue: Issue, branch: str) -> int:
         """Opens the pull request, or finds the one that is open for the branch."""
         found = await self._repo("list_pull_requests", state="open", head=f"{self.owner}:{branch}")
-        pulls = found if isinstance(found, list) else (found or {}).get("pull_requests") or []
+        # GitHub's server answers {"results": [...]}, and older ones the list itself.
+        pulls = found if isinstance(found, list) else (found or {}).get("results") or []
         for pull in pulls:
             if (pull.get("head") or {}).get("ref") == branch:
                 return pull["number"]
