@@ -45,6 +45,7 @@ nav = [
     { "Each kind of plugin" = "testing/kinds.md" },
     { "The test harness" = "testing/harness.md" },
     { "On a real Open-WebUI" = "testing/live.md" },
+    { "Trying a change live" = "testing/try-a-change.md" },
     { "In CI" = "testing/ci.md" },
   ] },
   { "Commands" = [

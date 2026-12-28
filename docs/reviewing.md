@@ -44,17 +44,17 @@ To run the live suite too, see [this repository's live suite](testing/live.md#th
 
 ## 4. See it work on a live Open-WebUI
 
-The unit tests run on the test harness, which fakes some parts of Open-WebUI ([what the harness fakes](testing/harness.md#what-the-harness-fakes)). So for a change to a plugin, do these steps. For a throwaway instance, see [trying things out](testing/live.md#trying-things-out).
+The unit tests run on the test harness, which fakes some parts of Open-WebUI ([what the harness fakes](testing/harness.md#what-the-harness-fakes)). So for a change to a plugin, do these steps.
 
-**Caution: use a test instance, never production.** A deploy changes the functions on the instance.
+**Caution: use a test instance, never production** ([which instance](testing/try-a-change.md#which-instance)).
 
-1. List what a deploy would change: `uv run owpp deploy --dir examples/plugins --only <id> --dry-run`.
-2. Run the same command without `--dry-run` ([`owpp deploy`](commands/deploy.md)).
-3. Open the [test catalogue](reference/test-catalogue.md) at that plugin.
-4. Do the **By hand** steps of the tests that the change touches. Before a release, do all of them.
-5. Do the steps in the `## Test` list of the plugin's README.
-6. Disable the function.
-7. Make sure that its tools and skills are gone, and that its routes and static files answer 404.
+1. Deploy the plugin from the branch of the change ([the loop](testing/try-a-change.md#the-loop)).
+2. Open the [test catalogue](reference/test-catalogue.md) at that plugin.
+3. Do the **By hand** steps of the tests that the change touches. Before a release, do all of them.
+4. Do the steps in the `## Test` list of the plugin's README.
+5. Disable the function.
+6. Make sure that its tools and skills are gone, and that its routes and static files answer 404.
+7. If you used your own test instance, [go back to the released version](testing/try-a-change.md#go-back-to-the-released-version). Then enable the function.
 
 ## 5. Check what you are trusting
 

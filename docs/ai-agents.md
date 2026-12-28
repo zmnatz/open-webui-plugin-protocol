@@ -60,7 +60,8 @@ Use the owpp skill (`npx skills add zmnatz/open-webui-plugin-protocol@owpp`); wi
 https://zmnatz.github.io/open-webui-plugin-protocol/llms-full.txt first.
 Create plugins with `uvx owpp create --spec <file>`, give every change a new version with
 `uvx owpp version <id> patch|minor|major`, and deploy only after `uvx owpp deploy --dry-run`
-has been read to me.
+has been read to me. To try an unreleased change, use a throwaway Open-WebUI
+(`uvx --from 'owpp[live]' owpp live --up`), never production.
 ```
 
 ## No MCP server

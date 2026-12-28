@@ -223,6 +223,7 @@ owpp deploy --managed-by git:you/your-repo  # a second repository on the same in
 
 ## Related
 
+- [Trying a change live](../testing/try-a-change.md): deploy an unreleased change to a test instance, and go back.
 - [`owpp check`](check.md): what the action runs before it deploys.
 - [`owpp pull`](pull.md): move pinned commits before a deploy.
 - [`owpp version`](version.md): give a change a new version.
