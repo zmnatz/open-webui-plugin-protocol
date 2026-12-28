@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **Each test run left folders in the temp directory.** The test harness now removes its `owpp-open-webui-*` and `owpp-aimock-*` folders when the test process ends, also with `-n auto`. You can delete the ones that earlier runs left ([#330](https://github.com/zmnatz/open-webui-plugin-protocol/issues/330)).
+
 ## 0.13.3 (2026-12-28)
 
 ### New Features

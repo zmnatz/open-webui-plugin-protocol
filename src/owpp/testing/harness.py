@@ -26,6 +26,7 @@ What the harness fakes, so a test can control and see it:
 from __future__ import annotations
 
 import asyncio
+import atexit
 import contextlib
 import importlib
 import inspect
@@ -85,6 +86,8 @@ class _Runtime:
         from .wheel import open_webui_dir
 
         self.data_dir = Path(tempfile.mkdtemp(prefix="owpp-open-webui-")).resolve()
+        # Most processes end without shut_down(): only a fresh Open-WebUI calls it.
+        atexit.register(shutil.rmtree, self.data_dir, ignore_errors=True)
         self.static_dir = self.data_dir / "static"
         # Open-WebUI's web app, as far as a plugin sees it: its index.html, served at every path
         # nothing else answers. Put back before each test, as a plugin may write to it.
