@@ -6,6 +6,7 @@ folder. Run them alone with `uv run pytest tests/integration`."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -99,3 +100,13 @@ def test_its_readme_shows_how_to_test_and_deploy_it(name):
 @pytest.mark.parametrize("name", NAMES)
 def test_it_has_unit_tests(name):
     assert list((EXAMPLES / name / "tests").glob("test_*.py")), f"{name}/tests/ has no tests"
+
+
+def test_the_live_tests_are_marked_with_examples_that_exist():
+    """A wrong id would never run on a change to its example (tools/affected_tests.py)."""
+    marks = {
+        name
+        for path in (EXAMPLES.parents[1] / "tools" / "live").glob("test_*.py")
+        for name in re.findall(r'mark\.example\("([^"]*)"\)', path.read_text())
+    }
+    assert marks and marks <= set(NAMES)

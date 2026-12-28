@@ -19,34 +19,63 @@ spec.loader.exec_module(affected_tests)
 ALL = ["owls", "owls_two"]
 
 
+LIVE = {"owls"}  # owls_two has no live tests
+EVERY = ["all"]
+
+
 @pytest.mark.parametrize(
-    ("files", "owpp", "integration", "tests", "check"),
+    ("files", "owpp", "integration", "tests", "check", "live"),
     [
         # An example: its own tests, and the checks over every example. Not owpp's tests.
-        (["examples/plugins/owls/function.py"], False, True, ["owls"], ["owls"]),
-        (["examples/plugins/owls/tests/test_owls.py"], False, True, ["owls"], ["owls"]),
-        (["examples/plugins/owls/skills/x/SKILL.md"], False, True, ["owls"], ["owls"]),
-        (["examples/plugins/owls/README.md"], False, True, [], []),
-        (["examples/plugins/removed/function.py"], False, True, [], []),
-        (["examples/legacy/old/function.py"], False, False, [], []),
+        (["examples/plugins/owls/function.py"], False, True, ["owls"], ["owls"], ["owls"]),
+        (["examples/plugins/owls_two/tool.py"], False, True, ["owls_two"], ["owls_two"], []),
+        (["examples/plugins/owls/tests/test_owls.py"], False, True, ["owls"], ["owls"], []),
+        (["examples/plugins/owls/skills/x/SKILL.md"], False, True, ["owls"], ["owls"], ["owls"]),
+        (["examples/plugins/owls/README.md"], False, True, [], [], []),
+        (["examples/plugins/removed/function.py"], False, True, [], [], []),
+        (["examples/legacy/old/function.py"], False, False, [], [], []),
         # Only owpp: no example's tests.
-        (["tests/test_bundle.py"], True, False, [], []),
-        (["docs/faq.md", "README.md"], True, False, [], []),
-        (["src/owpp/wizard.py"], True, False, [], []),
-        (["src/owpp/lint.py"], True, False, [], ALL),
+        (["tests/test_bundle.py"], True, False, [], [], []),
+        (["docs/faq.md", "README.md"], True, False, [], [], []),
+        (["src/owpp/wizard.py"], True, False, [], [], []),
+        (["src/owpp/lint.py"], True, False, [], ALL, []),
+        # The live suite itself, and what it runs on.
+        (["src/owpp/live/command.py"], True, False, [], [], EVERY),
+        (["tools/live/test_live.py"], True, False, [], [], EVERY),
+        (["tools/screenshots/aimock/models.json"], True, False, [], [], EVERY),
+        ([".github/workflows/live.yml"], True, False, [], [], EVERY),
+        (["tools/screenshots/shots_owls.py"], True, False, [], [], []),
         # Both. owpp's own tests include tests/integration/.
-        (["docs/faq.md", "examples/plugins/owls/tool.py"], True, False, ["owls"], ["owls"]),
-        (["src/owpp/testing/harness.py"], True, False, ALL, ALL),
-        (["src/owpp/runtime/lib/plugin_jobs.py"], True, False, ALL, ALL),
-        (["uv.lock"], True, False, ALL, ALL),
-        ([".github/workflows/ci.yml"], True, False, ALL, ALL),
-        (["something_new.cfg"], True, False, ALL, ALL),
-        (["examples/something_new.yaml"], True, False, ALL, ALL),
-        ([], False, False, [], []),
+        (["docs/x.md", "examples/plugins/owls/a.py"], True, False, ["owls"], ["owls"], ["owls"]),
+        (["src/owpp/testing/harness.py"], True, False, ALL, ALL, EVERY),
+        (["src/owpp/runtime/lib/plugin_jobs.py"], True, False, ALL, ALL, EVERY),
+        (["uv.lock"], True, False, ALL, ALL, EVERY),
+        ([".github/workflows/ci.yml"], True, False, ALL, ALL, []),
+        (["something_new.cfg"], True, False, ALL, ALL, EVERY),
+        (["examples/something_new.yaml"], True, False, ALL, ALL, EVERY),
+        ([], False, False, [], [], []),
     ],
 )
-def test_a_change_runs_only_the_tests_it_can_break(files, owpp, integration, tests, check):
-    assert affected_tests.plan(files, ALL) == affected_tests.Plan(owpp, integration, tests, check)
+def test_a_change_runs_only_the_tests_it_can_break(files, owpp, integration, tests, check, live):
+    expected = affected_tests.Plan(owpp, integration, tests, check, live)
+    assert affected_tests.plan(files, ALL, LIVE) == expected
+
+
+def live_tests(*args) -> str:
+    """What pytest collects in the live suite."""
+    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+    done = subprocess.run(
+        [*command, "tools/live", *args], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    return done.stdout
+
+
+def test_the_live_suite_runs_only_the_tests_of_the_examples_it_is_given():
+    some = live_tests("--examples", "vision_router stale_data")
+    assert "test_an_inlet_can_send" in some and "installed_and_active[stale_data]" in some
+    assert "test_repo_board" not in some and "[page_banners]" not in some
+    assert "test_the_scripted_model" not in some  # about owpp, not an example
+    assert "test_the_scripted_model" in live_tests()
 
 
 def imported_by(module: Path) -> set[Path]:
@@ -115,7 +144,7 @@ def test_the_changed_files_are_those_since_the_branch_left(tmp_path):
 
 
 def test_the_commands_name_the_examples():
-    commands = affected_tests.Plan(False, True, ["owls"], ALL).commands()
+    commands = affected_tests.Plan(False, True, ["owls"], ALL, ["owls"]).commands()
     assert commands == [
         "uv run pytest -n auto tests/integration",
         "uv run owpp test --dir examples/plugins owls -- -n auto",

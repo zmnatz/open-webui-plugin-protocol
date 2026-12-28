@@ -108,14 +108,18 @@ python3 tools/affected_tests.py origin/develop
 
 CI uses the same script on each pull request and each push, with these rules:
 
-| The change | owpp's tests | The examples' tests |
-| --- | --- | --- |
-| An example | Only `tests/integration/` | Only those of that example |
-| Only the `README.md` or `CHANGELOG.md` of an example | Only `tests/integration/` | None |
-| Tests, docs, skills or tools of owpp | All | None |
-| A command that no example uses, such as `src/owpp/wizard.py` | All | None |
-| What only `owpp check` uses, such as `src/owpp/lint.py` | All | None, but `owpp check` reads all examples |
-| All other files, such as the harness, the runtime, the bundler or `uv.lock` | All | All |
+| The change | owpp's tests | The examples' tests | The live suite |
+| --- | --- | --- | --- |
+| An example | Only `tests/integration/` | Only those of that example | Only the tests of that example, if it has some |
+| Only the tests of an example | Only `tests/integration/` | Only those of that example | None |
+| Only the `README.md` or `CHANGELOG.md` of an example | Only `tests/integration/` | None | None |
+| Tests, docs, skills or tools of owpp | All | None | None |
+| The live suite, or what it runs on: `tools/live/`, `tools/screenshots/` (not `shots_*.py`), `src/owpp/live/` | All | None, or all for a file that the test harness also uses | All |
+| A command that no example uses, such as `src/owpp/wizard.py` | All | None | None |
+| What only `owpp check` uses, such as `src/owpp/lint.py` | All | None, but `owpp check` reads all examples | None |
+| All other files, such as the harness, the runtime, the bundler or `uv.lock` | All | All | All |
+
+The script does not print the command for the live suite, because the suite needs Docker. CI runs it.
 
 If you add a file that only owpp's tests use, add it to the lists in the script. Until then, a change to it runs everything.
 

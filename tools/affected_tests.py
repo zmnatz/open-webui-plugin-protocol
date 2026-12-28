@@ -4,7 +4,7 @@
     python3 tools/affected_tests.py --github origin/develop   # the same, as outputs for ci.yml
 
 It compares the files as they are now with the commit where this branch left <commit>. The rules
-are in `plan`. A file that no rule names runs everything, so a new kind of file is never missed.
+are in `plan`. The first form leaves the live suite (tools/live) to CI: it needs Docker. A file that no rule names runs everything, so a new kind of file is never missed.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = "examples/plugins"
+ALL = "all"
 
 # Parts of owpp that no example's tests run: commands that write or read plugin folders.
 # tests/test_affected_tests.py checks that the test harness imports none of them, nor CHECKERS.
@@ -39,6 +40,8 @@ OWPP_ONLY = re.compile(
     r"|LICENSE$|action\.yml$|zensical\.toml$|\.gitignore$"
 )
 EVERYTHING = {".github/workflows/ci.yml", "tools/affected_tests.py"}
+# What the live suite runs on, besides owpp and the examples. The screenshots' own scripts are not.
+LIVE = re.compile(r"tools/(live|screenshots)/(?!shots_)|\.github/workflows/live\.yml$")
 # No test reads these files of an example. tests/integration/ does.
 PAGES = {"README.md", "CHANGELOG.md"}
 
@@ -49,6 +52,7 @@ class Plan:
     integration: bool  # tests/integration/ alone
     tests: list[str]  # the examples whose tests run
     check: list[str]  # the examples that `owpp check` reads
+    live: list[str]  # the examples whose live tests run, or [ALL]
 
     def commands(self) -> list[str]:
         out = []
@@ -69,6 +73,7 @@ class Plan:
             f"integration={json.dumps(self.integration)}",
             f"tests={' '.join(self.tests)}",
             f"check={' '.join(self.check)}",
+            f"live={' '.join(self.live)}",
             f"examples={json.dumps(bool(self.integration or self.tests or self.check))}",
         ]
 
@@ -78,9 +83,19 @@ def example_ids(root: Path) -> list[str]:
     return sorted(name for name in found if re.fullmatch(r"[a-z0-9_]+", name))
 
 
-def plan(files: list[str], examples: list[str]) -> Plan:
-    """The tests for a change of `files`, in a repository with these `examples`."""
-    owpp = integration = False
+def with_live_tests(root: Path) -> set[str]:
+    """The examples that a test in tools/live is marked with."""
+    found: set[str] = set()
+    for path in (root / "tools/live").glob("test_*.py"):
+        found.update(re.findall(r'mark\.example\("([a-z0-9_]+)"\)', path.read_text()))
+    return found
+
+
+def plan(files: list[str], examples: list[str], live_tested: set[str]) -> Plan:
+    """The tests for a change of `files`, in a repository with these `examples`, of which those in
+    `live_tested` have live tests."""
+    owpp = integration = all_live = False
+    live: set[str] = set()
     tests: set[str] = set()
     check: set[str] = set()
     for file in files:
@@ -92,14 +107,24 @@ def plan(files: list[str], examples: list[str]) -> Plan:
             if folder in examples and inside not in PAGES:  # one that was removed has no tests
                 tests.add(folder)
                 check.add(folder)
+                if not inside.startswith("tests/"):
+                    live.update({folder} & live_tested)
             continue
         owpp = True
+        all_live = all_live or bool(LIVE.match(file)) or file.startswith("src/owpp/live/")
         if file in COMMANDS or (file not in EVERYTHING and OWPP_ONLY.match(file)):
             continue
         check.update(examples)
         if file not in CHECKERS:
             tests.update(examples)
-    return Plan(owpp, integration and not owpp, sorted(tests), sorted(check))
+            all_live = all_live or file != ".github/workflows/ci.yml"
+    return Plan(
+        owpp,
+        integration and not owpp,
+        sorted(tests),
+        sorted(check),
+        [ALL] if all_live else sorted(live),
+    )
 
 
 def changed_files(root: Path, commit: str) -> list[str] | None:
@@ -132,7 +157,7 @@ def main(argv: list[str]) -> int:
     if files is None:
         print(f"git has no commit {argv[-1]!r} to compare with: everything runs", file=sys.stderr)
         files = ["pyproject.toml"]
-    chosen = plan(files, examples)
+    chosen = plan(files, examples, with_live_tests(ROOT))
     print("\n".join(chosen.outputs() if github else chosen.commands()))
     return 0
 
