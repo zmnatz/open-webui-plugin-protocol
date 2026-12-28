@@ -87,7 +87,7 @@ Write the prose in `docs/`, except [blog posts](#writing-a-blog-post), in Simpli
 1. Write the test first, with its docstring.
 2. Run it, and see it fail: `uv run pytest -k <name>`, or `uv run owpp test --dir examples/plugins <id> -- -k <name>`.
 3. Change the code until the test passes.
-4. Run what CI runs ([reviewing, step 3](reviewing.md#3-run-it-yourself)).
+4. Run the tests that your change can break ([what to run before you push](#what-to-run-before-you-push)).
 5. If you changed a plugin, deploy it to a test instance ([reviewing, step 4](reviewing.md#4-see-it-work-on-a-live-open-webui)).
 6. Do its **By hand** steps on that instance.
 7. Update the guide and the changelog.
@@ -97,6 +97,21 @@ Write the prose in `docs/`, except [blog posts](#writing-a-blog-post), in Simpli
 11. Fix each failure that the pull request's [live suite](testing/live.md#this-repositorys-live-suite) reports.
 
 `.github/workflows/sandbox-parity.yml` runs the parity script every week on Open-WebUI's `dev` branch. The run fails when the script finds a difference.
+
+## What to run before you push
+
+CI runs every test on each pull request, on two versions of Python. So do not run every test on your machine for each change. Run the ones in this table:
+
+| You changed | Run |
+| --- | --- |
+| An example | `uv run owpp test --dir examples/plugins <id>`, `uv run owpp check --strict --dir examples/plugins <id>` and `uv run pytest tests/integration` |
+| One part of `src/owpp/` | Its test files: `uv run pytest tests/test_<part>.py` |
+| Code that all plugins use: `src/owpp/testing/`, `src/owpp/runtime/` or the bundler | All tests: `uv run pytest -n auto`, then `uv run owpp test --dir examples/plugins -- -n auto` |
+| Only docs | `uv run --group docs python tools/build_docs.py` |
+
+For every change to code, also run `uv run ruff check .` and `uv run ruff format --check .`. They take a few seconds.
+
+When a CI job fails, run only the test that failed: add `-k <name>` to the command. The `test` jobs run owpp's own tests, and the `examples` jobs run the tests of the examples.
 
 ## Commit messages
 

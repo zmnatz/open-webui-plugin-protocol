@@ -56,7 +56,7 @@ Done when the pull request's live suite passes.
 - **A new example has a blog post**, in the same pull request: `docs/blog/<name>.md` and its picture ([writing a blog post](../contributing.md#writing-a-blog-post)). Add it to `docs/blog/index.md` and to the Blog section of `zensical.toml`. A change to an existing example updates its post, if it has one: what the post says must still be true, the valves table must list each valve with its default, and a new feature that readers want gets a line.
 - `uv run --group docs python tools/build_docs.py` builds the docs site with the new page and its screenshots; a broken link, or an example the menu leaves out, fails it. The button to the example's built function is added by the same build; nothing to write.
 
-Done when a new example has its blog post, the post of a changed example matches the plugin, the docs build passes, and `uv run pytest -n auto` and `uv run owpp test --dir examples/plugins -- -n auto` pass.
+Done when a new example has its blog post, the post of a changed example matches the plugin, the docs build passes, and [what to run before you push](../contributing.md#what-to-run-before-you-push) passes. CI runs the other tests.
 
 ## 7. Release it
 

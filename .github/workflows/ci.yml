@@ -5,19 +5,23 @@ on:
   pull_request:
 jobs:
   test:
-    name: ${{ matrix.name }}
+    # owpp's own tests (`test`) and the example plugins' (`examples`) run side by side: each takes
+    # minutes, and neither needs the other.
+    name: ${{ matrix.suite }}${{ matrix.version.suffix }}
     strategy:
       fail-fast: false
       matrix:
-        # Each Python of PYTHONS in tools/sync_open_webui.py. `test` is the image's.
-        include:
-          - name: test
-            python: "3.12"
-          - name: test-3.13
-            python: "3.13"
+        suite: [test, examples]
+        # Each Python of PYTHONS in tools/sync_open_webui.py. The one without a suffix is the
+        # image's.
+        version:
+          - python: "3.12"
+            suffix: ""
+          - python: "3.13"
+            suffix: "-3.13"
     runs-on: ubuntu-latest
     env:
-      UV_PYTHON: ${{ matrix.python }}
+      UV_PYTHON: ${{ matrix.version.python }}
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
@@ -26,20 +30,28 @@ jobs:
         with:
           path: ~/.cache/owpp
           key: owpp-open-webui-${{ hashFiles('src/owpp/testing/pin.py') }}
-      # What owpp reads from git for the examples' pinned `source:`, keyed on the pins.
+      # What owpp reads from git for the examples' pinned `source:`, keyed on the pins. Only the
+      # jobs that read all of it: the first job to finish saves the cache for the others.
       - uses: actions/cache@v4
+        if: matrix.suite == 'examples'
         with:
           path: examples/.owpp/store
           key: owpp-store-${{ hashFiles('examples/plugins/**/plugin.yaml') }}
       - run: uv sync
       - name: The Open-WebUI pin matches upstream's slim lock
+        if: matrix.suite == 'test'
         run: python3 tools/sync_open_webui.py --check
       - run: uv run ruff check .
+        if: matrix.suite == 'test'
       - run: uv run ruff format --check .
+        if: matrix.suite == 'test'
       - run: uv run pytest -n auto
+        if: matrix.suite == 'test'
       - name: Run the example plugins' tests the way a plugin repository would
+        if: matrix.suite == 'examples'
         run: uv run owpp test --dir examples/plugins -- -n auto
       - name: Check the examples against their real upstream sources
+        if: matrix.suite == 'examples'
         run: uv run owpp check --strict --dir examples/plugins
   package:
     runs-on: ubuntu-latest

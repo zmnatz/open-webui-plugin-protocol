@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **A plugin test sometimes failed with `database is locked`.** This could occur in a test that gives `owui.add_file`, `add_chat`, `add_note` or `grant_chat` something that Open-WebUI sets itself, such as `created_at`. The harness now lets a background task of Open-WebUI finish first ([#325](https://github.com/zmnatz/open-webui-plugin-protocol/issues/325)).
+- **A test that stopped during a chat with a coding agent took 5 seconds to close.** Now it takes about half a second.
+
 ## 0.13.3 (2026-12-28)
 
 ### New Features
