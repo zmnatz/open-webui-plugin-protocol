@@ -10,6 +10,7 @@
 
 ### Changes
 
+- **A trial Home Assistant integration for Open WebUI Portal.** It puts live dashboards on Portal screens, by voice or chat. It is not part of the `owpp` package ([home-assistant/](home-assistant/README.md), [#336](https://github.com/zmnatz/open-webui-plugin-protocol/issues/336)).
 - **How to try a change on a running Open-WebUI in seconds.** A new page gives the steps from an edit to a test instance with `owpp deploy --only`, with no CI run and no new pin. It also gives the way back to the released version, also when a different repository pins the plugins. The `owpp` skill tells agents the same ([trying a change live](docs/testing/try-a-change.md), [#328](https://github.com/zmnatz/open-webui-plugin-protocol/issues/328)).
 - **A plugin whose bundled code changes gets at least a new patch version, also when only owpp changed it.** This replaces what 0.13.3 said. A release of owpp now does this for the example plugins. For your own plugins, the steps to upgrade owpp tell you which ones need it. A change of only the guide at the top of a bundle needs no new version ([upgrading](docs/upgrading.md#steps), [#329](https://github.com/zmnatz/open-webui-plugin-protocol/issues/329)).
 

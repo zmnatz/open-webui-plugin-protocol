@@ -1,0 +1,78 @@
+{
+  "config": {
+    "abort": {
+      "reauth_successful": "The API key was updated.",
+      "reconfigure_successful": "The connection was updated."
+    },
+    "error": {
+      "cannot_connect": "Could not reach a Portal server at this address.",
+      "invalid_auth": "Portal refused this API key.",
+      "invalid_url": "Enter an address that starts with http:// or https://."
+    },
+    "step": {
+      "reauth_confirm": {
+        "title": "New API key needed",
+        "description": "Portal no longer accepts the saved key. Create a new one in Portal's Admin, under API Keys.",
+        "data": { "api_key": "API key" }
+      },
+      "reconfigure": {
+        "data": { "api_key": "API key", "url": "Portal address" }
+      },
+      "user": {
+        "description": "In Portal's Admin, under API Keys, create a key and select the viewers Home Assistant may use.",
+        "data": { "api_key": "API key", "url": "Portal address" },
+        "data_description": {
+          "api_key": "A key for selected viewers is enough. The admin key also works, and adds new viewers on its own, but it can manage all of Portal.",
+          "url": "The address you open on your screens."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": { "connected": { "name": "Connected" } },
+    "button": { "clear": { "name": "Clear screen" } },
+    "notify": { "message": { "name": "Message" } },
+    "sensor": { "dashboard": { "name": "Dashboard" } }
+  },
+  "services": {
+    "delete_dashboard": {
+      "name": "Delete dashboard",
+      "description": "Deletes a saved dashboard and clears the screens that show it.",
+      "fields": {
+        "name": { "name": "Name", "description": "The dashboard to delete." }
+      }
+    },
+    "make_dashboard": {
+      "name": "Make dashboard",
+      "description": "Saves a dashboard, replacing one with the same name, and shows it on the chosen screens.",
+      "fields": {
+        "clock": { "name": "Clock", "description": "Show the time." },
+        "device_id": {
+          "name": "Screens",
+          "description": "Where to show it. Leave empty to only save it."
+        },
+        "entities": {
+          "name": "Entities",
+          "description": "What to show, one tile each."
+        },
+        "html": {
+          "name": "HTML",
+          "description": "Your own page instead of tiles. Elements with a data-entity attribute show that entity's live state."
+        },
+        "name": {
+          "name": "Name",
+          "description": "The dashboard's name, also its title."
+        },
+        "note": { "name": "Note", "description": "Text above the tiles." }
+      }
+    },
+    "show_dashboard": {
+      "name": "Show dashboard",
+      "description": "Shows a saved dashboard.",
+      "fields": {
+        "device_id": { "name": "Screens", "description": "Where to show it." },
+        "name": { "name": "Name", "description": "The dashboard to show." }
+      }
+    }
+  }
+}
