@@ -59,6 +59,7 @@ A function that owpp deployed is a bundle. It holds owpp's [libraries](../librar
 
 | In the bundle | In the new folder |
 | --- | --- |
+| [the guide](../bundling.md#the-guide-at-the-top), and the mark above a single `function.py` or `tool.py` | nothing |
 | a library (`# end plugin ... library`) | a name in `include:` (not for a library that the plugin's files or another library turn on) |
 | the data of a library | `templates/`, `static/`, `assets/`, `config.yaml`, and the `jobs:`, `static:` and `assets:` settings that are not the defaults |
 | the runtime's tool | `tool.py` and `tool:` (its header keys, `include:`, `access:`, `valves:`) |

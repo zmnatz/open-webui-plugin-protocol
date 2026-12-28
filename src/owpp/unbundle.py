@@ -12,6 +12,8 @@ Assets Protocol) put into it taken back out.
   only when they are byte-identical to owpp's copy, as the protocol requires: they become
   `include:` too. A different copy is the plugin's own code, and stays.
 
+- **owpp's guide** (owpp.guide) below the header, and the label above a plugin's only file.
+
 What is left is the plugin's own code. Nothing else is changed.
 """
 
@@ -22,13 +24,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .embedding import RESOURCE_KINDS, runtime_data, runtime_start
-from .layout import ADD_BASES, data_line, read_data, take_blocks
+from .layout import ADD_BASES, take_blocks, take_label, without_guide
 from .libraries import (
     BY_NAME,
     LIBRARIES,
     VENDORED,
     Library,
     _text,
+    block_data,
+    block_kinds,
     held_by,
     to_include,
 )
@@ -51,17 +55,6 @@ class Unbundled:
     artifacts: list[dict] = field(default_factory=list)
     prompts: list[dict] = field(default_factory=list)
     models: list[dict] = field(default_factory=list)
-
-
-def _lines(lib: Library, n: int = 3) -> str:
-    return "".join(_text(lib).splitlines(keepends=True)[:n])
-
-
-def _data(lib: Library, block: str) -> Any:
-    """The data `fill` put into a library's block, or None when it has none."""
-    line = data_line(_text(lib), lib.placeholder) if lib.placeholder else None
-    m = line.search(block) if line else None
-    return read_data(m) if m else None
 
 
 def _protocol_body(lib: Library) -> str:
@@ -87,7 +80,7 @@ def _restore_bases(code: str) -> str:
 def unbundle(content: str) -> Unbundled:
     """`content` without owpp's libraries and runtime, and the protocol's byte-identical blocks
     (see the module's docstring)."""
-    code, held = content, {kind: [] for kind in RESOURCE_KINDS}
+    code, held = without_guide(content), {kind: [] for kind in RESOURCE_KINDS}
     at = runtime_start(code)
     if at >= 0:
         held = runtime_data(code[at:])
@@ -96,11 +89,11 @@ def unbundle(content: str) -> Unbundled:
     found: list[str] = []
     data: dict[str, Any] = {}
     # A library's block is known by its first lines and its end line.
-    blocks, code = take_blocks(code, [(_lines(lib), lib.end) for lib in LIBRARIES])
+    blocks, code = take_blocks(code, block_kinds())
     for i, block in blocks:
         lib = LIBRARIES[i]
         found.append(lib.name)
-        if (value := _data(lib, block)) is not None:
+        if (value := block_data(lib, block)[1]) is not None:
             data[lib.name] = value
     for name in VENDORED:
         lib = BY_NAME[name]
@@ -109,4 +102,5 @@ def unbundle(content: str) -> Unbundled:
             code = code.replace(body, "")
             found.append(name)
     found = [lib.name for lib in LIBRARIES if lib.name in found]
+    code = take_label(code)
     return Unbundled(code, to_include(found, held_by(data)), data, found=found, **held)

@@ -2,6 +2,9 @@
 
 - **The header** is the docstring a bundle starts with. `from __future__` lines come right after
   it, then each library's **block**: a newline and the library's text, up to its end line.
+- **The guide** is the block of comments between the header and those lines, from GUIDE_START to
+  GUIDE_END (owpp.guide writes it). It is added last, and read past first.
+- **A label** is the comment line above each of the plugin's own files.
 - **A data line** is the line of a block, or of the runtime, that loads what the bundle carries,
   as a string literal holding JSON. The file it comes from gives the literal's place with a
   placeholder, so that what is written and what is read cannot differ.
@@ -24,6 +27,57 @@ _FUTURES = re.compile(f"(?:{_FUTURE})*")
 _FUTURE_LINE = re.compile(f"^{_FUTURE}", re.MULTILINE)
 # A string literal as json_literal writes it (one line), as a regex group.
 _LITERAL = r'("(?:[^"\\\n]|\\.)*")'
+
+
+# ---- the guide ----------------------------------------------------------------------
+
+GUIDE_START = "# ============ HOW TO READ AND CHECK THIS FILE (written by owpp) ============\n"
+GUIDE_END = "# ============ end of owpp's guide ============\n"
+_COMMENTS = re.compile(r"(?:#[^\r\n]*\n)*")
+
+
+def split_guide(code: str) -> tuple[str, str, str]:
+    """`code` as (its header, its guide, the rest). The header and the guide are "" when it has
+    none. A guide of an upstream function, not written by owpp, is a part of the rest. An owpp
+    bundle used as upstream code has its own guide below the one it was given: both are taken."""
+    header = HEADER.match(code)
+    at = start = header.end() if header else 0
+    while code.startswith(GUIDE_START, at):
+        guide = _COMMENTS.match(code, at).group()
+        end = guide.find("\n" + GUIDE_END)
+        if end < 0:  # code between the two lines: not a guide, and never skipped
+            break
+        at += end + 1 + len(GUIDE_END)
+    return code[:start], code[start:at], code[at:]
+
+
+def without_guide(code: str) -> str:
+    """`code` as it is without owpp's guide."""
+    header, _, rest = split_guide(code)
+    return header + rest
+
+
+# ---- labels -------------------------------------------------------------------------
+
+_LABEL = r"# ---- ((?:function|tool|shared|(?:shared|events)/\w+)\.py) ----\n"
+LABEL = re.compile(f"^{_LABEL}", re.MULTILINE)
+_LABELLED = re.compile(rf"(?:{_FUTURE}|\s)*{_LABEL}")
+_ONLY_LABEL = re.compile(rf"((?:{_FUTURE})*)\n?# ---- (?:function|tool)\.py ----\n")
+
+
+def add_label(file: str, code: str) -> str:
+    """`code`, the text of `file`, below its label. A file that starts with one already
+    (`owpp import` writes several files into one) keeps it."""
+    return code if _LABELLED.match(code) else f"\n# ---- {file} ----\n{code}"
+
+
+def take_label(code: str) -> str:
+    """`code` without the label of function.py or tool.py right after its header, when that is
+    its only file: the reverse of add_label. With more files, the labels tell them apart."""
+    header = HEADER.match(code)
+    at = header.end() if header else 0
+    only = _ONLY_LABEL.match(code, at)
+    return code[:at] + only.group(1) + code[only.end() :] if only else code
 
 
 # ---- blocks -------------------------------------------------------------------------
@@ -54,6 +108,17 @@ def add_blocks(code: str, texts: Sequence[str]) -> str:
     if not header:
         return futures + "".join(text + "\n" for text in texts) + rest
     return header.group() + futures + "".join("\n" + text for text in texts) + rest
+
+
+def block_text(text: str) -> str:
+    """The block add_blocks writes for a library's `text`."""
+    return "\n" + text
+
+
+def header_end(code: str) -> int:
+    """The index after the header and its `from __future__` lines: where the blocks start."""
+    header = HEADER.match(code)
+    return _FUTURES.match(code, header.end() if header else 0).end()
 
 
 def take_blocks(code: str, kinds: Sequence[tuple[str, str]]) -> tuple[list[tuple[int, str]], str]:

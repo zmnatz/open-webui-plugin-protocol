@@ -30,6 +30,7 @@ from owpp.bundle import (
 from owpp.deploy import MANAGED_BY, Result, plan_deploy, render_report
 from owpp.embedding import runtime_start
 from owpp.errors import OwppError
+from owpp.layout import without_guide
 from owpp.openwebui import FunctionMeta
 from owpp.protocol import VERSION
 from owpp.sandbox import sandbox_problem
@@ -152,7 +153,7 @@ class TestFunctionFolders:
             "# note\ntitle: Demo\nglobal: true\ndescription: One line.\n",
             {"function.py": "A = 1\n", "page.html": "<p>x</p>\n"},
         )
-        bundled = bundle_function(dir_ / "demo")
+        bundled = without_guide(bundle_function(dir_ / "demo"))
         assert bundled.startswith(
             '"""\ntitle: Demo\nglobal: true\ndescription: One line.\n"""\n\nimport re as _re'
         )
@@ -1086,7 +1087,7 @@ class TestAssets:
 
     def test_the_protocol_blocks_come_in_by_themselves_in_the_right_order(self, plugin):
         (fn,) = load_function_files(self.make(plugin))
-        c = fn.content
+        c = without_guide(fn.content)
         for end in (
             "end shared asset block",
             "end plugin core library",
@@ -1219,7 +1220,7 @@ class TestConfig:
     def test_embeds_the_parsed_file_before_the_code(self, plugin):
         d = self.make(plugin, "retries: 3\nservers:\n  a: {name: A}\n")
         (fn,) = load_function_files(d)
-        assert fn.content.count("end plugin config library") == 1
+        assert without_guide(fn.content).count("end plugin config library") == 1
         assert fn.content.index("def plugin_config(") < fn.content.index("class Event:")
         m = re.search(r'_CONFIG = _json\.loads\((".*")\)\n', fn.content)
         assert json.loads(json.loads(m.group(1))) == {"retries": 3, "servers": {"a": {"name": "A"}}}
@@ -1348,7 +1349,7 @@ class TestIncludeLibraries:
         self, mk, tmp_path
     ):
         (fn,) = load_function_files(mk("function: {title: T}\ninclude: [jobs, routes]\n"))
-        c = fn.content
+        c = without_guide(fn.content)
         assert c.count("end plugin core library") == 1
         assert c.index("end plugin core library") < c.index("def plugin_mount(")
         assert c.index("end plugin core library") < c.index("async def plugin_claim(")

@@ -72,6 +72,16 @@ def without_runtime_data(content: str) -> str:
     return content[: m.start()] + content[m.end() :] if m else content
 
 
+def runtime_text_start(content: str) -> int:
+    """The index where the runtime that ends `content` starts, when it is exactly this owpp's
+    whatever data it carries, else -1."""
+    m = _find_data(content)
+    if not m:
+        return -1
+    text = fill(_source(), _PLACEHOLDER, m.group(1))
+    return len(content) - len(text) if content.endswith(text) else -1
+
+
 def runtime_start(content: str) -> int:
     """The index where the runtime appended to `content` starts, or -1 when it has none."""
     return content.find(_banner())

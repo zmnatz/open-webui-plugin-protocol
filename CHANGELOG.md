@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.3 (2026-12-28)
+
+### New Features
+
+- **Every function and tool starts with a guide to its own code.** Open a function in Open-WebUI, and the first lines say what it does, which parts are the plugin's own code, what it adds to Open-WebUI, and where it uses `subprocess`, `https://`, `eval(` and other texts to check. owpp writes the guide, so plugin authors do nothing. A tool gets a shorter one ([the guide](docs/bundling.md#the-guide-at-the-top), [how to use it](docs/reviewing.md#read-the-guide-of-a-bundle), [#322](https://github.com/zmnatz/open-webui-plugin-protocol/issues/322)).
+
+### Changes
+
+- **Your functions and tools show as changed on the first deploy after this upgrade.** Each one gets the guide, and a comment above each of its files (`# ---- function.py ----`). The code that runs is the same, so you do not have to give them a new version. A later upgrade of owpp also updates each function, because the guide names the owpp version.
+
 ## 0.13.2 (2026-12-27)
 
 ### New Features

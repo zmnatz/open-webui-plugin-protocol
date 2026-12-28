@@ -44,7 +44,8 @@ from .embedding import RESOURCE_KINDS, embed_runtime
 from .errors import OwppError
 from .events import problem_with
 from .flatten import EVENTS, FILE_TOKEN, flatten, label, own_modules
-from .layout import ADD_BASES, CLASS_WITH_BASES
+from .guide import Own, add_guide, upstream_file
+from .layout import ADD_BASES, CLASS_WITH_BASES, add_label
 from .libraries import (
     BY_NAME,
     FROM_RUNTIME,
@@ -393,6 +394,12 @@ def _plugin_resources(plugin: ResolvedPlugin) -> dict:
     for t in tools:
         if not t["self"] and sandbox is not True:
             t["content"] = embed_runtime(t["content"], ids)
+        if not t["self"]:
+            upstream = upstream_file(parts.tool_file) if parts.tool_file else None
+            own = _STUB if sandbox is True else upstream
+            t["content"] = _with_guide(t["content"], folder, "tool", own)
+            if t.get("stub"):
+                t["stub"] = _with_guide(t["stub"], folder, "tool", _STUB)
     return res
 
 
@@ -907,9 +914,11 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
                 "function.py "
                 "(an Event class); the generated parent can only be one of them"
             )
-        code = render_header(folder, keys) + _ASSETS_ONLY_EVENT
+        code = render_header(folder, keys) + add_label("function.py", _ASSETS_ONLY_EVENT)
     elif not _has_code(folder, "function") and has_resources:
-        code = render_header(folder, keys) + _stub_parent(res, calls is not None)
+        code = render_header(folder, keys) + add_label(
+            "function.py", _stub_parent(res, calls is not None)
+        )
     else:
         code, from_lib = _bundle_code(folder, "function", keys)
         _refuse_direct_mounts(folder, code)
@@ -933,7 +942,24 @@ def bundle_function(plugin: Path | str | ResolvedPlugin) -> str | None:
         if not parts.function:  # an upstream function stays verbatim
             code = _inject_valves(code, res)
         code = embed_runtime(code, res)
-    return code
+    if parts.function_file:
+        own = upstream_file(parts.function_file)
+    else:
+        parent = _stub_parent(res, calls is not None) if has_resources else _ASSETS_ONLY_EVENT
+        own = Own(generated=_plain_class_line(parent))
+    return _with_guide(code, folder, "function", own)
+
+
+def _with_guide(code: str, folder: Path, kind: str, own: Own | None = None) -> str:
+    description = text_of(parse_frontmatter(code).get("description"))
+    return add_guide(code, folder.name, kind, own, description)
+
+
+_STUB = Own(
+    "stub of tool.py",
+    "owpp wrote it from the plugin's code. Each method only answers that its call is recorded: "
+    "the function makes the call",
+)
 
 
 def _plain_class_line(code: str) -> str:
