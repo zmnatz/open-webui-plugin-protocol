@@ -105,6 +105,7 @@ A function differs if its code, marker, description, source commits or `requires
 
 - It applies Open-WebUI's import rewrite to the two copies. Open-WebUI changes some import prefixes, such as `from utils` to `from open_webui.utils`.
 - It ignores line endings and space at the end of the file.
+- It includes [the guide](../bundling.md#the-guide-at-the-top), so a deploy also updates a function when only its guide differs. The report then shows no changed part.
 
 The comparison then examines the function, each tool and each skill apart, because each one has its own version. [`owpp check --since`](check.md#a-change-needs-a-new-version) uses the same comparison for two bundles from git.
 

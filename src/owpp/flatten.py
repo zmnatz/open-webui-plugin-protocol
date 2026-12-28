@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .errors import OwppError
-from .layout import hoist_future
+from .layout import add_label, hoist_future
 from .manifest import read_text
 
 SHARED = "shared"
@@ -246,9 +246,9 @@ def flatten(folder: Path, name: str, lib: dict[str, str]) -> tuple[str, dict[str
     for file in files:
         from_lib |= {n: f"{file.path}:{line}" for n, line in file.from_lib.items()}
         code = _drop(file.text, file.drop)
-        if "." in file.module:  # who reads the bundle sees where a part comes from
-            code = f"# ---- {file.label} ----\n{code.strip(chr(10))}\n\n\n"
-        parts.append(code)
+        if file is not files[-1]:
+            code = f"{code.strip(chr(10))}\n\n\n"
+        parts.append(add_label(file.label, code))  # who reads the bundle sees where it comes from
     code = "".join(parts)
     if len(parts) > 1:  # `from __future__` must come before the first file's code
         code = "".join(hoist_future(code))

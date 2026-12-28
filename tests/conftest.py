@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import contextlib
+import json
+import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from fake_open_webui import FakeOpenWebUI, serve
 
 from owpp.bundle import load_function_files
-from owpp.embedding import runtime_data, runtime_start
+from owpp.embedding import RESOURCE_KINDS, runtime_data, runtime_start
+from owpp.layout import GUIDE_END, split_guide, without_guide
 from owpp.openwebui import MANAGED_BY
 from owpp.sources import SHA40, Sources
+from owpp.unbundle import unbundle
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -277,3 +282,91 @@ def open_webui():
             return fake
 
         yield make
+
+
+# ---- the guide at the top of a bundle (owpp.guide) ----------------------------------------
+
+_LITERAL = re.compile(r'(?<=_json\.loads\()"(?:[^"\\\n]|\\.)*"(?=\))')
+
+
+@dataclass
+class Guide:
+    """A bundle's guide as a reader takes it: its text, whose code each part is, and the places
+    the search table gives for each text (none for one that is found nowhere)."""
+
+    text: str
+    parts: dict[str, str]
+    table: dict[str, list[str]]
+
+
+def read_guide(code: str) -> Guide:
+    header, text, _ = split_guide(code)
+    assert header and text, "no guide below the header"
+    assert all(line.startswith("#") for line in text.splitlines())
+    listed = re.findall(r"^# +\d+\. (owpp|PLUGIN) +([^:\n]+)", text, re.M)
+    parts = {name: whose for whose, name in listed}
+    table: dict[str, list[str]] = {}
+    found = text.split("Found only in\n")[1].split("#\n#   Found nowhere:")[0]
+    for line in found.splitlines():
+        searched, places = re.fullmatch(r"#   (\S*) +(\S.*)", line).groups()
+        if searched:
+            row = table.setdefault(searched, [])
+        row += [p.strip() for p in places.split(",") if p.strip()]
+    if "Found nowhere:" in text:
+        nowhere = text.split("Found nowhere:\n")[1].split("\n#\n")[0].split(GUIDE_END)[0]
+        table |= {searched: [] for searched in nowhere.replace("#", " ").split()}
+    return Guide(text, parts, table)
+
+
+def check_searches(code: str) -> Guide:
+    """Repeat each search of a bundle's guide, as a reader would, and fail when its table is not
+    what the searches find. The parts are found by the texts the guide gives for them."""
+    guide = read_guide(code)
+    header, _, below = split_guide(code)
+    low = below.lower()
+    spans: dict[str, tuple[int, int]] = {}
+    at = 0
+    jumps = re.findall(
+        r"^# +\d+\. \w+ +([^:\n]+)(?:(?!^# +\d+\. )[\s\S])*?^# +(starts|ends) at: +(.+)$",
+        guide.text,
+        re.M,
+    )
+    assert [name for name, *_ in jumps] == list(guide.parts)
+    for i, (name, how, text) in enumerate(jumps):
+        hit = low.find(text.lower())
+        assert hit >= at, f"the first hit of {text!r} is not in {name}"
+        if how == "ends":
+            spans[name] = (at, at := below.index("\n", hit) + 1)
+        else:
+            following = jumps[i + 1][2].lower() if i + 1 < len(jumps) else None
+            end = below.rindex("\n", 0, low.find(following)) if following else len(below)
+            spans[name] = (at, at := end)
+    places = {name: _LITERAL.sub('""', below[a:b]) for name, (a, b) in spans.items()}
+    places["docstring header"] = header
+    own = unbundle(code)
+    for kind in RESOURCE_KINDS:
+        for item in getattr(own, kind):
+            plain = {k: without_guide(v) if isinstance(v, str) else v for k, v in item.items()}
+            places[f"{kind[:-1]} {item['id']}"] = json.dumps(plain, ensure_ascii=False)
+    for library, data in own.data.items():
+        if library == "tool_calls":
+            places[f"real tool {data['tool']}"] = data["code"]
+        elif library == "config":
+            places["config.yaml"] = json.dumps(data, ensure_ascii=False)
+        elif library in ("static", "templates", "assets"):
+            if library == "static":
+                places["static library"] += json.dumps(data | {"files": {}}, ensure_ascii=False)
+            for path, file in (data if library == "templates" else data["files"]).items():
+                places[f"{library}/{path}"] = json.dumps({path: file}, ensure_ascii=False)
+    assert len(guide.table) > 20
+    for text, listed in guide.table.items():
+        found = {name for name, inside in places.items() if text.lower() in inside.lower()}
+        for many in [p for p in listed if p.endswith(" files)")]:
+            folder, count = re.fullmatch(r"(\w+/) \((\d+) of its \d+ files\)", many).groups()
+            inside = {name for name in found if name.startswith(folder)}
+            assert len(inside) == int(count), text
+            found = found - inside | {many}
+        assert found == set(listed), f"{text!r} is in {sorted(found)}, not in {listed}"
+        # The search itself, on the text as it is: nothing the names above do not account for.
+        assert (text.lower() in (header + below).lower()) == bool(listed), text
+    return guide

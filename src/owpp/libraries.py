@@ -25,7 +25,7 @@ import yaml
 from . import envtemplate
 from .errors import OwppError
 from .flatten import defined, strip_relative_imports
-from .layout import HEADER, add_blocks, fill, json_literal
+from .layout import HEADER, add_blocks, block_text, data_line, fill, json_literal, read_data
 from .manifest import (
     coalesce,
     files_of,
@@ -57,6 +57,8 @@ class Library:
     file: str
     # The library's last line, `# --- <end> ---`: code that already has it is not given it again.
     end: str
+    # What it does, in one line, for the guide at the top of a bundle (owpp.guide).
+    about: str
     # Libraries it is built on, added with it.
     pulls_in: tuple[str, ...] = ()
     # A library that must be in the bundle already (it is not added: the plugin asks for it).
@@ -322,22 +324,74 @@ def _write_config(plugin: str, data: dict) -> tuple[dict[str, str | bytes], dict
 # first because the Shared Assets Protocol wants it above the shared asset block.
 LIBRARIES: tuple[Library, ...] = (
     # The bundle's own identity, and the shared decision every ownership guard makes.
-    Library("identity", "plugin_identity", "end plugin identity library", always=True),
-    Library("managed", "plugin_managed", "end plugin managed library", always=True),
-    Library("json_fetch", "plugin_json_fetch", "end plugin json fetch library"),
+    Library(
+        "identity",
+        "plugin_identity",
+        "end plugin identity library",
+        "this function's or tool's own kind and id",
+        always=True,
+    ),
+    Library(
+        "managed",
+        "plugin_managed",
+        "end plugin managed library",
+        "decides which entries of a list the plugin may change",
+        always=True,
+    ),
+    Library(
+        "json_fetch",
+        "plugin_json_fetch",
+        "end plugin json fetch library",
+        "reads a JSON document over HTTP",
+    ),
     # A file on the container's disk, such as a mounted config file, read at run time.
-    Library("files", "plugin_files", "end plugin files library"),
-    Library("origin", "plugin_origin", "end plugin origin library"),
-    Library("live_reload", "live_reload", "end live reload block", needs="shared_assets"),
-    Library("shared_assets", "shared_assets", "end shared asset block"),
+    Library(
+        "files", "plugin_files", "end plugin files library", "reads a file from the server's disk"
+    ),
+    Library(
+        "origin", "plugin_origin", "end plugin origin library", "the digest of a plugin folder"
+    ),
+    Library(
+        "live_reload",
+        "live_reload",
+        "end live reload block",
+        "open pages reload when a shared asset changes (Shared Assets Protocol)",
+        needs="shared_assets",
+    ),
+    Library(
+        "shared_assets",
+        "shared_assets",
+        "end shared asset block",
+        "the script and stylesheet that plugins share (Shared Assets Protocol)",
+    ),
     # Function id, app, is-it-enabled, stored valves: what most others build on.
-    Library("core", "plugin_core", "end plugin core library", ("identity",)),
-    Library("routes", "plugin_routes", "end plugin routes library", ("core",), on_when="static/"),
-    Library("events", "plugin_events", "end plugin events library", ("core",)),
+    Library(
+        "core",
+        "plugin_core",
+        "end plugin core library",
+        "the app, whether the function is on, its valves, the environment",
+        ("identity",),
+    ),
+    Library(
+        "routes",
+        "plugin_routes",
+        "end plugin routes library",
+        "adds the plugin's routes, behind a sign-in check",
+        ("core",),
+        on_when="static/",
+    ),
+    Library(
+        "events",
+        "plugin_events",
+        "end plugin events library",
+        "calls the plugin's handlers of Open-WebUI's events",
+        ("core",),
+    ),
     Library(
         "jobs",
         "plugin_jobs",
         "end plugin jobs library",
+        "background and repeating work",
         ("events",),  # its mixin is a PluginEvents class
         on_when="jobs:",
         placeholder="__JOBS_DATA__",
@@ -345,14 +399,26 @@ LIBRARIES: tuple[Library, ...] = (
         read=_read_jobs,
         write=_write_jobs,
     ),
-    Library("chat_data", "plugin_chat_data", "end plugin chat data library"),
+    Library(
+        "chat_data",
+        "plugin_chat_data",
+        "end plugin chat data library",
+        "saves JSON values with a chat",
+    ),
     # Tell the open pages of a plugin that something changed, across workers with Redis.
-    Library("pubsub", "plugin_pubsub", "end plugin pubsub library", ("core",)),
+    Library(
+        "pubsub",
+        "plugin_pubsub",
+        "end plugin pubsub library",
+        "tells open pages that something changed",
+        ("core",),
+    ),
     # A `sandbox: true` tool's calls, which the function makes with the real tool.py.
     Library(
         "tool_calls",
         "plugin_tool_calls",
         "end plugin tool calls library",
+        "makes the calls of the plugin's sandboxed tool",
         ("chat_data",),
         on_when="tool.sandbox",
         placeholder="__TOOL_CALLS_DATA__",
@@ -362,6 +428,7 @@ LIBRARIES: tuple[Library, ...] = (
         "static",
         "plugin_static",
         "end plugin static library",
+        "serves the files of static/",
         ("core", "routes"),  # it mounts its files with plugin_mount
         on_when="static/",
         placeholder="__STATIC_DATA__",
@@ -374,6 +441,7 @@ LIBRARIES: tuple[Library, ...] = (
         "templates",
         "plugin_templates",
         "end plugin templates library",
+        "holds the files of templates/, which nothing serves",
         on_when="templates/",
         placeholder="__TEMPLATES_DATA__",
         data_needs="templates/",
@@ -386,6 +454,7 @@ LIBRARIES: tuple[Library, ...] = (
         "assets",
         "plugin_assets",
         "end plugin assets library",
+        "publishes loader.js and custom.css to every page",
         # Its mixin is a PluginEvents class; it publishes into the shared asset registry.
         ("events", "shared_assets"),
         on_when="assets/",
@@ -399,6 +468,7 @@ LIBRARIES: tuple[Library, ...] = (
         "config",
         "plugin_config",
         "end plugin config library",
+        "holds the settings of config.yaml",
         ("core",),
         on_when="config.yaml",
         placeholder="__CONFIG_DATA__",
@@ -458,6 +528,26 @@ def to_include(libs: list[str], held: set[str]) -> list[str]:
 def _text(lib: Library) -> str:
     text = re.sub(r"\A(#.*\n)+\n*", "", read_text(LIB_DIR / f"{lib.file}.py"))
     return strip_relative_imports(text, f"runtime/lib/{lib.file}.py")
+
+
+def block_kinds() -> list[tuple[str, str]]:
+    """What a library's block is known by (take_blocks), in the order of LIBRARIES."""
+    return [("".join(_text(lib).splitlines(keepends=True)[:3]), lib.end) for lib in LIBRARIES]
+
+
+def block_data(lib: Library, block: str) -> tuple[str, Any]:
+    """The data `fill` put into a library's block, as the literal in the text and as it is.
+    ("", None) when it has none."""
+    line = data_line(_text(lib), lib.placeholder) if lib.placeholder else None
+    m = line.search(block) if line else None
+    return (m.group(1), read_data(m)) if m else ("", None)
+
+
+def is_unchanged(lib: Library, block: str) -> bool:
+    """Whether a block is exactly this owpp's copy of `lib`, whatever data it carries."""
+    literal, _ = block_data(lib, block)
+    text = fill(_text(lib), lib.placeholder, literal) if literal else _text(lib)
+    return block == block_text(text)
 
 
 def always_text() -> str:
@@ -528,6 +618,8 @@ def link(
                 # of the function's own (take_blocks): JSON writes their `e` as \u0065 too.
                 for other in LIBRARIES:
                     literal = literal.replace(other.end, "\\\\u0065" + other.end[1:])
+                # And its labels, which would be found before those of the function's own files.
+                literal = literal.replace("# ---- ", "\\\\u0023 ---- ")
             text = fill(text, lib.placeholder, literal)
         add.append(text)
     out = add_blocks(code, add)
