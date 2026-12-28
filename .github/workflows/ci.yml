@@ -99,6 +99,18 @@ jobs:
         run: uvx --from dist/*.whl owpp check --dir examples/plugins mcpo_sync
       - name: The built wheel carries owpp live's stack
         run: uvx --from dist/*.whl python -c "from owpp.live.stack import COMPOSE, DEFAULT_FIXTURES; assert COMPOSE.is_file() and (DEFAULT_FIXTURES / 'models.json').is_file()"
+  example-versions:
+    # A release gives each example whose build it changes a new version
+    # (docs/contributing.md#releasing). A fix pushed to the branch can change one more.
+    if: >-
+      github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 } # the tags, and the examples as they were published
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --frozen --no-dev python tools/example_versions.py --check
   release:
     # A release or hotfix pull request into main (docs/contributing.md#releasing): checks now what
     # releasing needs after the merge, that v<__version__> is new and CHANGELOG.md has a dated

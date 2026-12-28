@@ -17,8 +17,12 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 4. **Check:** run `uvx owpp@0.13.3 check --strict`. It bundles each plugin as the deploy does.
 5. **Do a dry run:** run `owpp deploy --dry-run` against your instance. It shows the functions, tools and skills that the new bundles will update.
-6. **Commit** the pin and the manifest changes together.
-7. **Deploy.**
+6. **Give a new version to each plugin whose code changed.** The report of the dry run names it: `code changed, still 1.0.0` or `changed, still 1.0.0`.
+    - For the function, run `owpp version <id> patch -m "Built with owpp <version>"`.
+    - For a tool that has its own version, also run `owpp version <id> patch --tool`. The version of the function must change too.
+    - If the report shows `would update` with no changed part, do nothing. Only [the guide](bundling.md#the-guide-at-the-top) or the data that the deploy records changed.
+7. **Commit** the pin, the manifest changes and the new versions together.
+8. **Deploy.**
 
 `migrate` changes only what each version step changes, and it keeps comments and layout. It lists each file that it writes, and it does not change a manifest that is already at the current version.
 

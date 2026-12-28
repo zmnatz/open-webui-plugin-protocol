@@ -1,11 +1,12 @@
 """Prepare a release or hotfix branch: the version, the changelog and the docs' version pins.
 
-    python tools/release.py prepare minor            # or patch, major, or 0.5.0
-    python tools/release.py prepare patch --hotfix   # on a hotfix branch cut from main
+    uv run python tools/release.py prepare minor            # or patch, major, or 0.5.0
+    uv run python tools/release.py prepare patch --hotfix   # on a hotfix branch cut from main
 
 Sets `__version__` in `src/owpp/__init__.py`, turns `## Unreleased` in CHANGELOG.md into
 `## <version> (<date>)`, and moves every pin of the old version in the docs (`owpp@`, `owpp==`,
-the action's `@v`, the README's status line) to the new one. Prints the new version.
+the action's `@v`, the README's status line) to the new one. Gives each example whose build changed
+a new version (`tools/example_versions.py`). Prints the new version.
 
 A release needs an `## Unreleased` section with entries. A hotfix starts from main, which has
 none, so `--hotfix` adds an empty dated section for the fix's entries instead; until they are
@@ -106,7 +107,14 @@ def main(argv: list[str]) -> int:
     p.add_argument("--hotfix", action="store_true", help="add a dated changelog section if none")
     p.add_argument("--date", default=datetime.date.today().isoformat(), help="default: today")
     args = parser.parse_args(argv)
-    print(prepare(ROOT, args.version, args.date, args.hotfix))
+    new = prepare(ROOT, args.version, args.date, args.hotfix)
+    # Imported here: it needs owpp itself, which the rest of this script does not.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from example_versions import bump_changed  # noqa: PLC0415
+
+    for line in bump_changed(ROOT, args.date):
+        print(line, file=sys.stderr)
+    print(new)  # alone on stdout: the release workflow reads it
     return 0
 
 

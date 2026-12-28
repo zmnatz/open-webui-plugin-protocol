@@ -182,7 +182,7 @@ To make a release:
 
 An agent stops when the pull request is open and green, and gives its link. It never merges a pull request that cuts a version, and never pushes a release tag. This rule also applies to [a hotfix](#a-hotfix) and to [an example](#release-an-example).
 
-In step 2, `.github/workflows/release.yml` creates `release/<version>` from `develop`, prepares it with `tools/release.py`, and opens its pull request into `main`. The script sets `__version__` in `src/owpp/__init__.py`. It turns `## Unreleased` in `CHANGELOG.md` into `## <version> (<date>)`. It also moves the version pins in the README, the docs and the skills. To prepare a branch by hand instead, run `python tools/release.py prepare <version>` on it.
+In step 2, `.github/workflows/release.yml` creates `release/<version>` from `develop`, prepares it with `tools/release.py`, and opens its pull request into `main`. The script sets `__version__` in `src/owpp/__init__.py`. It turns `## Unreleased` in `CHANGELOG.md` into `## <version> (<date>)`. It also moves the version pins in the README, the docs and the skills. Then it gives [a new version to each example whose build changed](#a-new-build-gets-a-new-version). To prepare a branch by hand instead, run `uv run python tools/release.py prepare <version>` on it.
 
 CI's `release` job checks a `release/` or `hotfix/` pull request into `main` as publishing will. `v<__version__>` must not be a tag yet, and the changelog must have a dated section for it, with entries.
 
@@ -194,12 +194,36 @@ After the merge, these steps are automatic:
 
 If the merge-back cannot merge (usually a conflict in `CHANGELOG.md`, when `develop` has new entries), the run fails. It leaves the pull request open, with the steps to resolve it on a branch cut from `main`. GitHub's **Resolve conflicts** works on that branch, but not on `main` itself. To try again, run **Actions > merge-back > Run workflow**.
 
+### A new build gets a new version
+
+A release of owpp can change the bundle of an example whose own files did not change. Then the example gets at least a new patch version, with an entry in its own `CHANGELOG.md`.
+
+`tools/example_versions.py` does this. It builds each example two times:
+
+- with the owpp release before this one, from the files of the example's last published version;
+- with the owpp of the branch, from the files of the branch.
+
+It compares the code of the two bundles as [`owpp check --since`](commands/check.md#a-change-needs-a-new-version) does:
+
+- [The guide](bundling.md#the-guide-at-the-top) is not part of the comparison. Thus a new owpp version number alone changes no example.
+- A new feature of owpp changes only the examples whose bundle contains it.
+- An example that already has a new version keeps it.
+
+`tools/release.py` runs the script when it prepares the branch. On a `release/` or `hotfix/` branch, do these steps:
+
+1. After each fix that you push to `src/owpp/` or to an example, run `uv run python tools/example_versions.py`. CI's `example-versions` job fails if a version is missing.
+2. Read the new entry of each example. If the example's own files changed too, say what changed.
+3. If the change of an example needs more than a patch, [set the version](#release-an-example) by hand.
+
+After the merge-back, `example-release.yml` publishes each example that got a new version. It waits until PyPI has the new owpp.
+
 ### A hotfix
 
 1. Run **Actions > release > Run workflow** with **kind** set to `hotfix` and the version set to `patch`.
 2. Push the fix and its changelog entry to the `hotfix/<version>` branch.
-3. Mark the pull request ready.
-4. A maintainer merges it into `main` in GitHub, with a merge commit.
+3. Give [a new version to each example whose build changed](#a-new-build-gets-a-new-version).
+4. Mark the pull request ready.
+5. A maintainer merges it into `main` in GitHub, with a merge commit.
 
 In step 1, the workflow creates the branch from `main`, adds an empty dated changelog section, and opens a draft pull request. The steps after the merge are those of a release.
 
@@ -211,6 +235,7 @@ An example plugin has its own version, and you can release it without a release 
 | --- | --- |
 | A fix or a feature in an existing example only | On its own, with the steps below |
 | An example that needs a change in `src/owpp/` | With the next release of owpp. Do not change its `version` before that. |
+| A change in `src/owpp/` that changes the bundle of an example | With the next release of owpp, [which sets the version](#a-new-build-gets-a-new-version) |
 | A new example | With the next release of owpp, at `0.1.0` |
 | Docs or tests of an example only | No release. Do not change its `version`. |
 

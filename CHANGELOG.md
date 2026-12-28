@@ -11,6 +11,7 @@
 ### Changes
 
 - **How to try a change on a running Open-WebUI in seconds.** A new page gives the steps from an edit to a test instance with `owpp deploy --only`, with no CI run and no new pin. It also gives the way back to the released version, also when a different repository pins the plugins. The `owpp` skill tells agents the same ([trying a change live](docs/testing/try-a-change.md), [#328](https://github.com/zmnatz/open-webui-plugin-protocol/issues/328)).
+- **A plugin whose bundled code changes gets at least a new patch version, also when only owpp changed it.** This replaces what 0.13.3 said. A release of owpp now does this for the example plugins. For your own plugins, the steps to upgrade owpp tell you which ones need it. A change of only the guide at the top of a bundle needs no new version ([upgrading](docs/upgrading.md#steps), [#329](https://github.com/zmnatz/open-webui-plugin-protocol/issues/329)).
 
 ## 0.13.3 (2026-12-28)
 
