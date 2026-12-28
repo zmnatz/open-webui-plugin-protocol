@@ -238,7 +238,7 @@ def test_a_sandboxed_artifact_page_reaches_the_plugins_script_in_the_app(user, a
             lambda r: asked.append(r.status) if "/theme-gallery/themes/harbor" in r.url else None,
         )
         user.goto(f"{url()}/library/artifacts")
-        user.get_by_text("Themes", exact=True).first.click()
+        user.get_by_role("link", name="Themes", exact=True).click()
         # By title: while a theme is applied, the page also has the hidden designer's frame.
         page = user.frame_locator('iframe[title="Themes"]').frame_locator("iframe")
         harbor = page.get_by_role("button", name="Harbor")

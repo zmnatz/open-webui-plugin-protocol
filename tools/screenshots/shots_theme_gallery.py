@@ -18,7 +18,7 @@ def sample_themes(api):
 def test_the_gallery_lists_the_repositorys_themes(user, shot):
     """By hand: as a user, open Library > Artifacts > Themes. The page lists the themes."""
     user.goto(f"{URL}/library/artifacts")
-    user.get_by_text("Themes", exact=True).first.click()
+    user.get_by_role("link", name="Themes", exact=True).click()
     page = user.frame_locator("iframe").frame_locator("iframe")  # the sandbox, then the page
     page.get_by_role("button", name="Lagoon").wait_for()
     shot(
