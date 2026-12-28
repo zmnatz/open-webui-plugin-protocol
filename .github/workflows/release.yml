@@ -1,8 +1,8 @@
 name: release
 # Starts a release or a hotfix (docs/contributing.md#releasing). Run by hand: Actions > release >
 # Run workflow. zmnatz/github-workflows cuts release/<version> from develop (or hotfix/<version> from
-# main), prepares it with tools/release.py (the version, the dated changelog section, the docs' pins),
-# and opens its pull request into main.
+# main), prepares it with tools/release.py (the version, the dated changelog section, the docs' pins,
+# a new version for each example whose build changed), and opens its pull request into main.
 on:
   workflow_dispatch:
     inputs:
@@ -25,7 +25,11 @@ jobs:
     with:
       version: ${{ inputs.version }}
       kind: ${{ inputs.kind }}
-      prepare-command: python3 tools/release.py prepare "$HOW" $([ "$KIND" = hotfix ] && echo --hotfix)
+      # The script builds the examples, so it needs owpp's dependencies. The shared workflow has no uv,
+      # but GitHub's runner has pipx.
+      prepare-command: >-
+        pipx run uv run --frozen --no-dev python tools/release.py prepare "$HOW"
+        $([ "$KIND" = hotfix ] && echo --hotfix)
       notes-command: python3 tools/release_notes.py "v$VERSION"
     secrets:
       RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}

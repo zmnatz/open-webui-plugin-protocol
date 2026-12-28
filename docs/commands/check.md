@@ -193,6 +193,8 @@ The check bundles every plugin as it was at that git ref (with `git archive`) an
 
 A plugin that did not exist at that ref needs nothing.
 
+The owpp that runs the check builds the two bundles. So the check does not find a change that comes from an upgrade of owpp ([upgrading](../upgrading.md#steps)).
+
 The upstream sets the version of code that a plugin takes verbatim from a `source:`. In a plugin with a `source:`, these parts are verbatim:
 
 - The function or the tool, when its section has `file:`.
