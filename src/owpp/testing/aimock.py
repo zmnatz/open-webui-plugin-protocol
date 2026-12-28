@@ -87,6 +87,7 @@ class Aimock:
         self.port = port
         self.url = f"http://127.0.0.1:{port}"
         self._process: subprocess.Popen | None = None
+        self._folder: Path | None = None  # its fixtures and its log, while it runs
         self._name = f"owpp-harness-aimock-{os.getpid()}-{port}"
 
     @property
@@ -96,18 +97,19 @@ class Aimock:
     def start(self, timeout: float = 120) -> None:
         if self.running:
             return
+        self.stop()  # one that ended by itself left its folder
         runner = pick_runner()
-        folder = Path(tempfile.mkdtemp(prefix="owpp-aimock-"))
-        (folder / "none.json").write_text('{"fixtures": []}\n')
-        log = open(folder / "aimock.log", "w")  # noqa: SIM115 (lives as long as aimock)
-        self._process = subprocess.Popen(
-            _command(runner, self.port, folder, self._name),
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-        )
-        self._runner = runner
         atexit.register(self.stop)
+        self._folder = folder = Path(tempfile.mkdtemp(prefix="owpp-aimock-"))
+        (folder / "none.json").write_text('{"fixtures": []}\n')
+        with open(folder / "aimock.log", "w") as log:  # aimock has its own handle on it
+            self._process = subprocess.Popen(
+                _command(runner, self.port, folder, self._name),
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+            )
+        self._runner = runner
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self._process.poll() is not None:
@@ -123,8 +125,14 @@ class Aimock:
         raise RuntimeError(f"aimock ({runner}) did not answer on {self.url} in {timeout:.0f}s")
 
     def stop(self) -> None:
-        if self._process is None:
-            return
+        """Stop aimock, if it runs, and remove its folder."""
+        if self._process is not None:
+            self._stop_process()
+        if self._folder is not None:
+            shutil.rmtree(self._folder, ignore_errors=True)
+            self._folder = None
+
+    def _stop_process(self) -> None:
         if getattr(self, "_runner", None) == "docker":
             docker = shutil.which("docker") or "docker"
             subprocess.run([docker, "rm", "-f", self._name], capture_output=True, check=False)

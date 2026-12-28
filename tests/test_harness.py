@@ -199,6 +199,56 @@ def test_caplog_works_in_the_first_test_that_starts_open_webui(pytester):
     pytester.runpytest_subprocess().assert_outcomes(passed=1)
 
 
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_a_test_process_leaves_no_folder_in_the_temp_directory(pytester, workers):
+    """Open-WebUI's data folder and aimock's folder are gone when the process that made them
+    ends: pytest's own, or each of xdist's workers. Python's temp directory is one of this
+    test's, so other runs on this machine do not count; aimock's runner keeps the system's."""
+    temp = pytester.mkdir("temp")
+    pytester.makeconftest(f"import tempfile\n\ntempfile.tempdir = {str(temp)!r}\n")
+    pytester.makepyfile(
+        """
+        import tempfile
+        from pathlib import Path
+
+        import pytest
+
+        @pytest.mark.parametrize("n", [1, 2])
+        def test_folders(owui, n):
+            owui.model_reply = "blue"
+            temp = Path(tempfile.gettempdir())
+            assert list(temp.glob("owpp-open-webui-*")) and list(temp.glob("owpp-aimock-*"))
+        """
+    )
+    # `--dist each` runs the tests in every worker, so both start an Open-WebUI.
+    dist = ["--dist", "each", "-n", workers] if workers != "0" else []
+    result = pytester.runpytest_subprocess(*dist)
+    result.assert_outcomes(passed=2 * max(1, int(workers)))
+    assert [p.name for p in temp.glob("owpp-*")] == []
+
+
+def test_a_fresh_open_webui_leaves_no_folder_of_the_one_it_replaced(pytester):
+    """`fresh=True` stops the old Open-WebUI and its aimock: their folders go at once."""
+    temp = pytester.mkdir("temp")
+    pytester.makeconftest(f"import tempfile\n\ntempfile.tempdir = {str(temp)!r}\n")
+    pytester.makepyfile(
+        """
+        import tempfile
+        from pathlib import Path
+
+        from owpp.testing import Harness
+
+        def test_folders():
+            with Harness() as owui:
+                owui.model_reply = "blue"
+            with Harness(fresh=True) as owui:
+                left = [p.resolve() for p in Path(tempfile.gettempdir()).glob("owpp-*")]
+                assert left == [owui.data_dir]
+        """
+    )
+    pytester.runpytest_subprocess().assert_outcomes(passed=1)
+
+
 @pytest.fixture
 def open_webui_started():
     """This process's Open-WebUI, started. Ask for it before `pytester`: pytester puts
