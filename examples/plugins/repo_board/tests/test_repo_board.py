@@ -27,7 +27,7 @@ KEY = "terminal-key"
 
 # An agent that speaks ACP. What it does with an issue is in the issue's title.
 AGENT = r"""
-import json, subprocess, sys, time
+import json, os, subprocess, sys, time
 cwd = "."
 def send(m): print(json.dumps({"jsonrpc": "2.0", **m}), flush=True)
 def git(*a): subprocess.run(["git", "-C", cwd, "-c", "user.name=Agent", "-c", "user.email=a@example.com", *a], check=True, capture_output=True)
@@ -42,7 +42,9 @@ for line in sys.stdin:
     elif method == "session/prompt":
         text = "".join(p.get("text", "") for p in params["prompt"])
         if "HANG" in text: time.sleep(600)
-        if "SLOW" in text: time.sleep(4)
+        for _ in range(3000 if "SLOW" in text else 0):  # until Setup.go_on(), a minute at most
+            if os.path.exists(cwd + "/../../go-on"): break
+            time.sleep(0.02)
         if "NOTHING" not in text:
             open(cwd + "/work.txt", "w").write(text)
             if "DIRTY" not in text: git("add", "."); git("commit", "-m", "feat: the work")
@@ -453,11 +455,15 @@ class Setup:
         kept = [(t, (t.data or {}).get("repo_board") or {}) for t in self.owui.run(read())]
         return {data["issue"]: task for task, data in kept if data.get("issue")}
 
+    def go_on(self):
+        """The agent of a SLOW issue finishes its work. Until then it waits."""
+        (self.checkout.parent / "go-on").touch()
+
     def until(self, number, *columns, seconds=45):
         """Let Open-WebUI run until the issue has one of these labels, and its card shows it."""
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
-            self.owui.run(asyncio.sleep(0.2))
+            self.owui.run(asyncio.sleep(0.05))
             card = self.cards()[number]
             if card.status in columns and card.data["repo_board"].get("alive") is None:
                 return card
@@ -465,7 +471,22 @@ class Setup:
 
 
 @pytest.fixture
-def board(owui, github, terminal, checkout):
+def quick_looks(monkeypatch):
+    """The plugin looks at a chat once a second until its turn ends. Here it looks more often. Only
+    these sleeps of the plugin are shorter, and none of Open-WebUI's. They stay well above the time
+    without news (0.05 s) after which the harness stops waiting for the background."""
+    sleep = asyncio.sleep
+
+    def shorter(delay, result=None):
+        caller = sys._getframe(1).f_globals.get("__name__") or ""
+        ours = caller.startswith(("function_repo_board", "tool_repo_board"))
+        return sleep(0.2 if ours and delay == 1 else delay, result)
+
+    monkeypatch.setattr(asyncio, "sleep", shorter)
+
+
+@pytest.fixture
+def board(owui, github, terminal, checkout, quick_looks):
     return Setup(owui, github, terminal, checkout)
 
 
@@ -950,7 +971,7 @@ def test_the_chat_that_made_a_ticket_works_it(board, github):
 
     answer = board.start(chat_id=chat)
     assert answer["chat"] == f"/c/{chat}" and "End the turn" in answer["next"]
-    board.owui.run(asyncio.sleep(2))
+    board.owui.run(asyncio.sleep(1))  # the plugin looked at the chat, and more than once
     assert board.cards()[1].status == "in-progress"
     tree = board.checkout.parent / "owls-worktrees/issue-1"
     assert not (tree / "work.txt").exists()  # the turn that asked goes on
@@ -1516,6 +1537,7 @@ def test_the_chats_are_in_the_column_of_their_card(board, github):
     board.make()
     board.sync(work=True)
     assert column() == "in-progress"
+    board.go_on()
     pull = board.until(1, "in-review").data["repo_board"]["pull"]
     assert column() == "in-review"
     github.pulls[pull] |= {"state": "closed", "merged": True}
@@ -1832,6 +1854,7 @@ def test_a_chat_starts_an_issue_and_the_run_goes_on(board, github):
     board.owui.run(Tools.update_tool_by_id("repo_board", changed, user_id=board.ada.id))
     board.owui.app.state.TOOLS.pop("repo_board", None)
     gc.collect()
+    board.go_on()
     assert board.until(2, "in-review", "ready-for-human").status == "in-review"
     assert github.pulls.keys() == {100, 101}
 
@@ -1855,6 +1878,7 @@ def test_a_stopped_chat_does_not_stop_the_run(board, github):
             await call
 
     board.owui.run(ask_and_stop())
+    board.go_on()
     assert board.until(1, "in-review", "ready-for-human").status == "in-review"
 
 
@@ -1927,6 +1951,7 @@ def test_the_tool_sandbox_stops_new_starts_but_not_a_run(board, github, caplog):
     board.sync(work=True)
     assert board.cards()[1].status == "in-progress"
     board.owui.config["tools.sandbox.enable"] = True
+    board.go_on()
     assert board.until(1, "in-review", "ready-for-human").status == "in-review"
     board.owui.run(board.plugin.instance.sync())
     assert "tool sandbox must be off" in caplog.text

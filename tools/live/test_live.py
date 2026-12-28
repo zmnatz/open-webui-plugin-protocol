@@ -35,15 +35,23 @@ def live_tool(api):
     api("DELETE", "/api/v1/functions/id/live_tool/delete")
 
 
-def test_the_deployed_functions_are_installed_and_active(api):
+@pytest.mark.parametrize(
+    "plugin",
+    [
+        pytest.param("stale_data", marks=pytest.mark.example("stale_data")),
+        pytest.param("page_banners", marks=pytest.mark.example("page_banners")),
+        pytest.param("function_updates", marks=pytest.mark.example("function_updates")),
+    ],
+)
+def test_the_deployed_functions_are_installed_and_active(api, plugin):
     status, functions = api("GET", "/api/v1/functions/")
     assert status == 200
     by_id = {f["id"]: f for f in functions}
-    for plugin in ("stale_data", "page_banners", "function_updates"):
-        assert plugin in by_id, f"{plugin} was not deployed"
-        assert by_id[plugin]["is_active"], f"{plugin} is not active"
+    assert plugin in by_id, f"{plugin} was not deployed"
+    assert by_id[plugin]["is_active"], f"{plugin} is not active"
 
 
+@pytest.mark.example("function_updates")
 def test_function_updates_is_admin_only(api, user_api):
     """function_updates locks its page and action routes to admins."""
     assert _get("/function-updates")[0] == 401
@@ -104,6 +112,7 @@ def test_a_deployed_tool_is_offered_to_the_model_and_the_model_calls_it(user_api
     assert any("live_echo" in names for names in offered), offered
 
 
+@pytest.mark.example("clear_thinking_tags")
 def test_an_outlet_turns_unfinished_reasoning_into_the_answer(user_api):
     """POST /api/chat/completed runs the outlets. A reply that ends in reasoning with no answer
     comes back as a message, in `output` (what 0.12+ renders) and in `content`."""
@@ -131,6 +140,7 @@ def test_an_outlet_turns_unfinished_reasoning_into_the_answer(user_api):
     assert last["output"][-1]["type"] == "message"
 
 
+@pytest.mark.example("vision_router")
 def test_an_inlet_can_send_a_message_with_an_image_to_another_model(api, user_api):
     """The vision_router filter's valve names a model; a message with an image is then sent to it
     (aimock's journal records the model it was asked for), and one without is not."""

@@ -14,6 +14,7 @@ import pytest
 from owpp.deploy import deploy
 from owpp.sources import Sources
 from owpp.testing import Harness
+from owpp.testing.wheel import cache_dir
 
 pytest_plugins = ["pytester"]
 
@@ -89,7 +90,14 @@ def test_a_fresh_harness_is_a_new_open_webui(tmp_path):
         assert owui.load(folder).type == "filter"
 
 
-def test_the_fresh_open_webui_marker_gives_a_test_a_new_open_webui(pytester):
+@pytest.fixture
+def kept_open_webui_code(monkeypatch):
+    """Child processes use this run's copy of Open-WebUI's code. `pytester` gives them a home
+    folder of their own, and without this each one downloads the code again."""
+    monkeypatch.setenv("OWPP_CACHE_DIR", str(cache_dir()))
+
+
+def test_the_fresh_open_webui_marker_gives_a_test_a_new_open_webui(kept_open_webui_code, pytester):
     pytester.makepyfile(
         """
         import pytest
@@ -181,7 +189,7 @@ def test_what_stand_ins_do_not_hold_is_fetched_through_the_harnesss_sources(tmp_
     assert calls == [("https://example.com/other.git", PINNED, ("event.py",))]
 
 
-def test_caplog_works_in_the_first_test_that_starts_open_webui(pytester):
+def test_caplog_works_in_the_first_test_that_starts_open_webui(kept_open_webui_code, pytester):
     """Open-WebUI removes every handler of the root logger when it starts, so whichever test
     started it saw no logs. In a process of its own, where Open-WebUI has not started yet."""
     pytester.makepyfile(
@@ -200,7 +208,9 @@ def test_caplog_works_in_the_first_test_that_starts_open_webui(pytester):
 
 
 @pytest.mark.parametrize("workers", ["0", "2"])
-def test_a_test_process_leaves_no_folder_in_the_temp_directory(pytester, workers):
+def test_a_test_process_leaves_no_folder_in_the_temp_directory(
+    kept_open_webui_code, pytester, workers
+):
     """Open-WebUI's data folder and aimock's folder are gone when the process that made them
     ends: pytest's own, or each of xdist's workers. Python's temp directory is one of this
     test's, so other runs on this machine do not count; aimock's runner keeps the system's."""
@@ -227,7 +237,7 @@ def test_a_test_process_leaves_no_folder_in_the_temp_directory(pytester, workers
     assert [p.name for p in temp.glob("owpp-*")] == []
 
 
-def test_a_fresh_open_webui_leaves_no_folder_of_the_one_it_replaced(pytester):
+def test_a_fresh_open_webui_leaves_no_folder_of_the_one_it_replaced(kept_open_webui_code, pytester):
     """`fresh=True` stops the old Open-WebUI and its aimock: their folders go at once."""
     temp = pytester.mkdir("temp")
     pytester.makeconftest(f"import tempfile\n\ntempfile.tempdir = {str(temp)!r}\n")
@@ -552,6 +562,70 @@ def test_an_event_sink_a_plugin_added_is_gone_in_the_next_harness():
         assert owui is not None
     with Harness():
         assert EVENT_SINKS == before  # noqa: SIM300
+
+
+def test_adding_data_waits_for_a_background_task_to_leave_the_database(monkeypatch):
+    """A background task starts a transaction right after Open-WebUI saved the file, before the
+    harness sets its `created_at`. The task needs the event loop to finish, so the harness must
+    write on that loop too: else SQLite gives up with "database is locked" (#325)."""
+    import asyncio
+    import time
+
+    from sqlalchemy import text
+
+    with Harness() as owui:
+        from open_webui.internal.db import async_engine  # noqa: PLC0415
+        from open_webui.models.files import Files  # noqa: PLC0415
+
+        insert, background = Files.insert_new_file, []
+
+        async def insert_then_busy(*args, **kwargs):
+            saved, writing = await insert(*args, **kwargs), asyncio.Event()
+
+            async def write():
+                async with async_engine.begin() as db:
+                    await db.execute(text("DELETE FROM knowledge_file"))  # takes the write lock
+                    writing.set()
+                    await asyncio.to_thread(time.sleep, 0.3)
+
+            background.append(asyncio.create_task(write()))
+            await writing.wait()
+            return saved
+
+        monkeypatch.setattr(Files, "insert_new_file", insert_then_busy)
+        file = owui.add_file(owui.admin, created_at=1234)
+        assert owui.run(Files.get_file_by_id(file)).created_at == 1234
+        owui.run(asyncio.wait_for(background[0], 5))
+
+
+def test_closing_does_not_wait_for_a_cancelled_tasks_slow_goodbye():
+    """A cancelled chat tells its agent, and waits seconds for an answer. The task that would
+    bring the answer is cancelled too, so closing cancels the wait as well. A short cleanup still
+    runs to its end."""
+    import asyncio
+    import time
+
+    cleaned = []
+
+    async def chat(goodbye):
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            await asyncio.sleep(goodbye)
+            cleaned.append(goodbye)
+
+    with Harness() as owui:
+
+        async def start():
+            tasks = [asyncio.create_task(chat(goodbye)) for goodbye in (0.05, 30)]
+            await asyncio.sleep(0)
+            return tasks
+
+        tasks = owui.run(start())
+        closing = time.monotonic()
+    assert time.monotonic() - closing < 5
+    assert all(task.done() for task in tasks)
+    assert cleaned == [0.05]
 
 
 def test_a_reset_waits_for_open_webuis_own_tasks_to_leave_the_database():
