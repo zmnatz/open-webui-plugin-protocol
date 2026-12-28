@@ -40,6 +40,10 @@ _Avoid_: preset (that is the workspace model), upstream model
 Built-in code owpp links into a plugin's bundle, asked for with `include:` or turned on by what the plugin holds (a `static/` folder, a `config.yaml`). A plugin imports its names from `owpp.lib`.
 _Avoid_: lib, mixin, include
 
+**Guide**:
+The comments at the top of a bundle that say what the file is, what its parts are and what to search for. owpp writes it from the finished bundle; import and the comparison leave it out.
+_Avoid_: header (that is the docstring), manual, README
+
 **Flattening**:
 What the bundler does to a plugin's files, written as ordinary Python: it inlines `shared.py` (or the files of `shared/` and `events/` that are imported) and the libraries above `function.py` (or `tool.py`) and removes the imports of them, so they become the one module Open-WebUI stores.
 _Avoid_: concatenation, inlining

@@ -3,7 +3,7 @@
 The deploy compares a live function with a new bundle, and `owpp check --since` compares two
 bundles from git. Both sides get Open-WebUI's import rewrite first, so a bundle compares the same
 as the copy Open-WebUI stored of it. The function and each item it installs are a part of the
-comparison. The function, its tool and each skill have an old and a new version; artifacts, prompts
+comparison, without owpp's guide, which only describes the rest. The function, its tool and each skill have an old and a new version; artifacts, prompts
 and models have none, and share the function's. What to say about a change, and whose version it is
 to bump, is the caller's.
 """
@@ -16,6 +16,7 @@ from typing import Literal
 
 from .bundle import parse_skill
 from .embedding import runtime_data, without_runtime_data
+from .layout import without_guide
 from .openwebui import upgrade_source
 from .versioning import is_older, version_of
 
@@ -40,7 +41,8 @@ class Part:
 
 @dataclass(frozen=True)
 class Comparison:
-    """What changed from `old` to `new`. `unchanged` holds when the stored code is the same.
+    """What changed from `old` to `new`. `unchanged` holds when the stored code is the same,
+    owpp's guide too, so a deploy writes a guide that changed; no part is then `changed`.
     `parts` has the function first, then the items of each kind, by id. `downgrades` are the
     parts whose version goes back."""
 
@@ -87,8 +89,9 @@ def _norm(s: str) -> str:
 
 
 def _own_code(content: str) -> str:
-    """A function's code without the items it embeds, which are parts of their own."""
-    return without_runtime_data(content)
+    """A function's code without the items it embeds, which are parts of their own, and without the
+    guide, which names them."""
+    return without_runtime_data(without_guide(content))
 
 
 def _by_id(content: str | None, kind: Kind) -> dict[str, dict]:
@@ -96,7 +99,11 @@ def _by_id(content: str | None, kind: Kind) -> dict[str, dict]:
 
 
 def _tools_of(content: str | None) -> dict[str, dict]:
-    return {t["id"]: t for t in runtime_data(content)["tools"] if not t.get("self")}
+    return {
+        t["id"]: t | {key: without_guide(t[key]) for key in ("content", "stub") if t.get(key)}
+        for t in runtime_data(content)["tools"]
+        if not t.get("self")
+    }
 
 
 def _skills_of(content: str | None) -> dict[str, dict]:

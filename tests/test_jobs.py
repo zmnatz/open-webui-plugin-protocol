@@ -11,6 +11,7 @@ from conftest import write_plugin
 
 from owpp.bundle import bundle_function, load_function_files
 from owpp.errors import OwppError
+from owpp.layout import without_guide
 
 HEX = "0" * 32
 
@@ -133,7 +134,7 @@ class TestTheIntervalIsDeclaredInTheManifest:
             },
         )
         (fn,) = load_function_files(tmp_path)
-        c = fn.content
+        c = without_guide(fn.content)
         for end in (
             "end plugin core library",
             "end plugin events library",

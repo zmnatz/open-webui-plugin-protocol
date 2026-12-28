@@ -13,6 +13,7 @@ from conftest import write_plugin
 from owpp.bundle import bundle_function, load_function_files
 from owpp.errors import OwppError
 from owpp.events import LEGACY_EVENTS
+from owpp.layout import without_guide
 
 HEX = "0" * 32
 
@@ -337,7 +338,7 @@ class TestWhatOwppCheckRefuses:
 
     def test_the_library_brings_core_in_for_function_id_and_app(self, tmp_path):
         (fn,) = self.bundle(tmp_path, "class Event(PluginEvents):\n    pass\n")
-        c = fn.content
+        c = without_guide(fn.content)
         assert c.count("end plugin core library") == 1 and c.count("end plugin events library") == 1
         assert c.index("end plugin core library") < c.index("class PluginEvents:")
 
@@ -355,7 +356,7 @@ class TestTheLibraryMixinsAreEventsClasses:
             },
         )
         (fn,) = load_function_files(tmp_path)
-        c = fn.content
+        c = without_guide(fn.content)
         for end in (
             "end plugin core library",
             "end plugin events library",
@@ -374,10 +375,9 @@ class TestTheLibraryMixinsAreEventsClasses:
             folder, {"plugin.yaml": "function:\n  title: T\n", "assets/custom.css": "a{}\n"}
         )
         (fn,) = load_function_files(tmp_path)
-        assert fn.content.count("end plugin events library") == 1
-        assert fn.content.index("end plugin events library") < fn.content.index(
-            "class PluginAssets(PluginEvents):"
-        )
+        c = without_guide(fn.content)
+        assert c.count("end plugin events library") == 1
+        assert c.index("end plugin events library") < c.index("class PluginAssets(PluginEvents):")
 
     @pytest.mark.parametrize(
         ("base", "files"),

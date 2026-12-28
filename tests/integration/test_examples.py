@@ -9,13 +9,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from conftest import fake_sources
+from conftest import check_searches, fake_sources, read_guide
 
 from owpp.bundle import bundle_function, load_function_files
-from owpp.check import check_bundle
+from owpp.check import bundle_parts, check_bundle
 from owpp.importer import import_code
 from owpp.lint import lint_notes, lint_plugin
 from owpp.manifest import read_manifest
+from owpp.openwebui import upgrade_source
 from owpp.sources import Sources
 from owpp.testing import Harness, plugin_source
 
@@ -42,6 +43,16 @@ def test_every_example_bundles(bundles):
 @pytest.mark.parametrize("name", LOCAL)
 def test_a_local_example_compiles_without_undefined_names(bundles, name):
     assert check_bundle(bundles[name].content, f"{name}.py") is None
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_guide_of_the_function_and_its_tool_is_true(bundles, name):
+    """Each bundle starts with a guide below its header, and each search in its table finds the
+    text only where the table says, in the code and in what the bundle carries as JSON."""
+    for part, code in bundle_parts(bundles[name]):
+        guide = check_searches(code)
+        assert read_guide(upgrade_source(code)).text == guide.text  # as Open-WebUI stores it
+        assert ("WHAT IT ADDS" in guide.text) != part.startswith("tool ")
 
 
 @pytest.mark.parametrize("name", NAMES)

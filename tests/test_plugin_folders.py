@@ -66,6 +66,7 @@ def test_each_file_goes_above_the_files_that_import_it(plugin):
         "# ---- shared/board.py ----",
         "# ---- events/cards.py ----",
         "# ---- events/comments.py ----",
+        "# ---- function.py ----",
     ]
     assert fn.content.index("class Comments") < fn.content.index("class Event:")
     assert "from shared" not in fn.content and "from events" not in fn.content

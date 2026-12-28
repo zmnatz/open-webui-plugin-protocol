@@ -64,6 +64,22 @@ The unit tests run on the test harness, which fakes some parts of Open-WebUI ([w
 - **A `guard=` mount replaces the sign-in check.** `owpp check` does not list it, so search the code for it, and read [what it must verify](libraries.md#the-one-exception-guard).
 - Check everything else in [security](project/security.md).
 
+### Read the guide of a bundle
+
+Each bundle starts with [a guide](bundling.md#the-guide-at-the-top) to its code. Use it when you review a function or a tool as one file.
+
+**Caution: the guide is not a proof.** A person can edit the guide of a stored function. Code can also hide what it does from a search.
+
+1. Write the bundle to a file: `uv run owpp bundle <id> new.py --dir <plugins folder>`.
+2. Copy the code of the function from Open-WebUI into `live.py`.
+3. If the versions must be the same, compare the two files. Only [the lines that Open-WebUI rewrites](commands/deploy.md#what-a-deploy-does) can differ.
+4. Read the guide in `new.py`.
+5. Read each part that the guide marks `PLUGIN`. Search for the text below its name to go to it.
+6. Make sure that you agree with each line of **What it adds to Open-WebUI**.
+7. Go to each place in the table of **How to check it**. Make sure that the plugin needs what the code does there.
+
+To review a new version, write the bundles of the two versions to files. Compare their tables first: a new text or a new place shows where to look.
+
 ## 6. Approve
 
 Approve when all of these are true:

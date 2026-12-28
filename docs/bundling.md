@@ -7,15 +7,40 @@ Open-WebUI keeps each function and each tool as one string of code. For this rea
 owpp always puts the parts of a bundle in this order. You do not number or name files to control it.
 
 1. **Docstring header**, from the keys of `function:` (or `tool:`) in the manifest.
-2. **`from __future__` lines** from lower in the code. owpp moves them here, because they are a SyntaxError after other code.
-3. **Libraries**, in the order of the [library catalogue](libraries.md). These are the ones in `include:`, the ones that the plugin's contents turn on, and the ones that those need. owpp does not add a library whose end marker is already in the code (an upstream function with its own copy).
-4. **`shared.py`**, if there is one, or the files of [`shared/` and `events/`](#code-in-folders) that the next file needs.
-5. **`function.py`** (or **`tool.py`**).
-6. **The plugin runtime**, if the plugin has a tool or skills. It holds the tools and skills as a JSON literal.
+2. **[The guide](#the-guide-at-the-top)**, as `#` comments.
+3. **`from __future__` lines** from lower in the code. owpp moves them here, because they are a SyntaxError after other code.
+4. **Libraries**, in the order of the [library catalogue](libraries.md). These are the ones in `include:`, the ones that the plugin's contents turn on, and the ones that those need. owpp does not add a library whose end marker is already in the code (an upstream function with its own copy).
+5. **`shared.py`**, if there is one, or the files of [`shared/` and `events/`](#code-in-folders) that the next file needs.
+6. **`function.py`** (or **`tool.py`**).
+7. **The plugin runtime**, if the plugin has a tool or skills. It holds the tools and skills as a JSON literal.
+
+The bundler marks where each file of the plugin starts, for example `# ---- function.py ----`.
 
 With `function: {file}` or `tool: {file}`, owpp uses the upstream file, with its own header, and adds no `shared.py`. It still adds the libraries and the runtime to a function. It adds only the runtime to a tool.
 
 A function bundle and a tool bundle are separate Open-WebUI modules. They share code through `shared.py`: each gets a copy. Where they must share state, they use `sys.modules`, as the `chat_data` library does for temporary chats.
+
+## The guide at the top
+
+A bundle is long. So owpp writes a guide into it, for a person who opens the file in Open-WebUI or compares two versions. [Reviewing](reviewing.md#read-the-guide-of-a-bundle) tells you how to use it.
+
+| Section | What it says | Function | Tool |
+| --- | --- | --- | --- |
+| What this is | The description, the owpp version and the plugin folder | Yes | Yes |
+| The parts, in file order | Each part, with a text to search for. `PLUGIN` marks the plugin's own code, and `owpp` marks code from owpp. | Yes | Yes |
+| What it adds to Open-WebUI | The hooks, events, routes, static files, jobs, tools, skills and other items, and who can use them | Yes | No |
+| How to check it | A table of texts such as `subprocess` and `https://`, with the only places that have them | Yes | Yes |
+| How to check a change | What to compare, and the command that builds the same file again | Yes | No |
+
+- owpp reads these facts from the finished bundle. It leaves out what the code does not show.
+- owpp gives the mark `owpp` only to a library or a runtime that is exactly its own copy. It also gives it to a `function.py` that it generated.
+- The searches ignore upper and lower case. They also find text in the JSON that the file carries, and the table names the file or item there.
+- The guide of a tool is also in the JSON of its function. There, owpp writes the searched texts with a JSON escape, so a search of the function does not find them.
+- Upstream code stays as it is below the guide, with its own comments.
+- With [`sandbox: true`](plugin-format.md#tool), the stub tool has a guide. The real tool, which the function carries, has none.
+- A loose `<id>.py` file has no guide, because owpp does not bundle it.
+
+You cannot change or turn off the guide. The deploy [compares it apart from the code](commands/deploy.md#what-a-deploy-does).
 
 ## The community site line
 
@@ -82,7 +107,7 @@ class Event(Cards, Comments):
     pass
 ```
 
-The bundler puts each file above the files that import it, and marks where it starts (`# ---- events/cards.py ----`). The rules for `shared.py` apply to these files too, and there are some more:
+The bundler puts each file above the files that import it. The rules for `shared.py` apply to these files too, and there are some more:
 
 - **Import from the file, not from the folder:** `from shared.board import follow_card`.
 - **Import each file somewhere.** A file that nothing imports is not in the bundle, and its handlers do not run. `owpp check` gives a warning for it.
