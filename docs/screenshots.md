@@ -69,6 +69,8 @@ On GitHub, `.github/workflows/screenshots.yml` takes them on each push to `devel
 | `shot(page, plugin, name, caption, illustrates=[...])` | Saves `docs/screenshots/<plugin>/<name>.png` and records it. `illustrates` names plugin tests, and the test catalogue shows the picture under them. |
 | `send(page, text)` (imported from `conftest`) | Types a message into the chat and sends it when the input holds all of it. |
 
+To click a row of a list, find it by its role: `get_by_role("link", name="Stale Data", exact=True)`. Do not use `get_by_text(...).first`. Open-WebUI keeps the Home tab in the page when it is hidden. Its activity feed can contain the same text, before the row.
+
 To type a chat message, use `send`, not `page.keyboard.type`. Since v0.13.5, the chat input accepts text while the page still loads, and can lose some of it. Do not put apostrophes in the message ([why](testing/live.md#tests-in-the-browser)).
 
 ## What it found
