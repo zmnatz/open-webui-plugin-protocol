@@ -162,7 +162,7 @@ aimock keeps a **journal** of every request, at `GET http://127.0.0.1:4010/__aim
 
 ## This repository's live suite
 
-This repository tests its examples with `owpp live`. The workflow `.github/workflows/live.yml` runs on every pull request, every push to `main` and `develop`, and every `v*` tag.
+This repository tests its examples with `owpp live`. The workflow `.github/workflows/live.yml` runs on every pull request, every push to `main` and `develop`, and every `v*` tag. On a pull request or a push, it runs only [the tests that the change can break](../contributing.md#what-to-run-before-you-push). On a tag, it runs all of them.
 
 You do not have to run the suite before you commit or push. The pull request runs it. You can run it on your computer when a change needs it, for example to find the cause of a failure.
 
@@ -180,7 +180,13 @@ uv run python tools/screenshots/run.py --live
 
 `run.py` is `owpp live` with these parts. Its `--up` and `--keep` flags work as in `owpp live`. It needs Docker and Chromium (`uv run playwright install chromium`). To run it without the `docker` group, see [taking screenshots](../screenshots.md#taking-them). `uv run pytest` does not collect these tests. The workflow runs the suite on the pinned Open-WebUI release.
 
-The workflow has two jobs. `live` runs the full suite with Open-WebUI's tool sandbox off. `live-sandbox` runs the browser tests that call a tool, with the sandbox on. To run those tests with the sandbox on, set `OWPP_LIVE_TOOL_SANDBOX`:
+To run only the tests of some examples, give their ids:
+
+```sh
+uv run python tools/screenshots/run.py --live -- --examples "vision_router repo_board"
+```
+
+The suite runs with Open-WebUI's tool sandbox off. To run the browser tests that call a tool with the sandbox on, set `OWPP_LIVE_TOOL_SANDBOX`:
 
 ```sh
 OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k "chat_page or open_editor"
@@ -198,7 +204,7 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_theme_designer_pros_designer_is_for_admins` | A route marked `PluginAdmin` refuses a user who is not an admin, on the real server. |
 | `test_theme_designer_pros_save_reaches_a_signed_out_page` | A page with no session immediately gets what `theme_designer_pro` saves. |
 | `test_theme_designer_pros_launcher_and_skill_reach_a_user` | A user who is not an admin gets a tool and a skill that an event function installs. |
-| `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) In the `live-sandbox` job, the tool runs in the tool sandbox. |
+| `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) |
 | `test_the_chat_page_makes_every_drawing_call_the_model_asks_for` | In the browser, one reply reads, changes, replaces and deletes in the drawing. The model reads the real result of each call before it asks for the next. |
 | `test_the_open_editor_shows_the_drawing_after_the_models_changes` | In the browser, the editor opens in the Artifacts panel. After the model's changes in a later reply, the editor's poll shows the new drawing. |
 | `test_the_chat_makes_the_board_with_its_diagram` | In the browser, `/repo-board` runs, and the model makes the board in the chat. The folder has its columns, cards, machine and canvas. |
@@ -209,15 +215,16 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_an_answer_in_a_prepared_chat_starts_the_agent` | With `WORK_ISSUES` off, a ready issue gets a chat that waits. An answer in the chat page starts the coding agent, and the board opens the pull request. |
 | `test_the_schedule_works_an_issue_until_its_merge` | The schedule starts a coding agent on a machine in another container. The result is a pull request, and its merge cleans up. |
 
-The four `theme_designer_pro` tests and the three Excalidraw tests in the browser are skipped, because those plugins are [legacy examples](../examples/index.md). So the `live-sandbox` job runs no test.
+The four `theme_designer_pro` tests and the three Excalidraw tests in the browser are skipped, because those plugins are [legacy examples](../examples/index.md). The Excalidraw tests are the only ones for the tool sandbox. So no job in CI runs the suite with the sandbox on.
 
 To add a test:
 
 1. Use [the fixtures](#the-fixtures).
 2. For a test of the API, write it in a file in `tools/live/`.
 3. For a test in the browser, write it in `test_in_the_browser.py`, or in a file beside it.
+4. For a test of an example, mark it with the example's id: `@pytest.mark.example("vision_router")`. CI then runs it when that example changes.
 
-A test and a screenshot script often follow the same **By hand** steps. The test asserts the steps on every pull request. The script takes pictures of them during a screenshot run.
+A test and a screenshot script often follow the same **By hand** steps. The test asserts the steps in CI. The script takes pictures of them during a screenshot run.
 
 ### What the first runs found
 

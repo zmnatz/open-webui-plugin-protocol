@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixes
+
+- **A plugin test sometimes failed with `database is locked`.** This could occur in a test that gives `owui.add_file`, `add_chat`, `add_note` or `grant_chat` something that Open-WebUI sets itself, such as `created_at`. The harness now lets a background task of Open-WebUI finish first ([#325](https://github.com/zmnatz/open-webui-plugin-protocol/issues/325)).
+- **A test that stopped during a chat with a coding agent took 5 seconds to close.** Now it takes about half a second.
+- **Each test run left folders in the temp directory.** The test harness now removes its `owpp-open-webui-*` and `owpp-aimock-*` folders when the test process ends, also with `-n auto`. You can delete the ones that earlier runs left ([#330](https://github.com/zmnatz/open-webui-plugin-protocol/issues/330)).
+
 ### Changes
 
 - **How to try a change on a running Open-WebUI in seconds.** A new page gives the steps from an edit to a test instance with `owpp deploy --only`, with no CI run and no new pin. It also gives the way back to the released version, also when a different repository pins the plugins. The `owpp` skill tells agents the same ([trying a change live](docs/testing/try-a-change.md), [#328](https://github.com/zmnatz/open-webui-plugin-protocol/issues/328)).

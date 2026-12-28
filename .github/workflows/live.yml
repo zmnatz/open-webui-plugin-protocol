@@ -1,9 +1,8 @@
 name: live
 # The live suite (docs/testing/live.md): `owpp live` deploys examples/plugins to a real Open-WebUI
 # (the version the protocol targets, -slim) with aimock as its models and nginx serving fixed files,
-# then asserts on what it does (tools/live), over the API and in Chromium. Runs on every pull
-# request and push to main, like ci. The live-sandbox job runs the chat page tests again with
-# Open-WebUI's tool sandbox on (tools/screenshots/compose.yaml).
+# then asserts on what it does (tools/live), over the API and in Chromium. Like ci, it
+# runs only the tests that a change can break (tools/affected_tests.py).
 on:
   push:
     branches: [main, develop]
@@ -13,18 +12,24 @@ on:
 permissions:
   contents: read
 jobs:
+  affected:
+    # Which live tests the change can break: `all`, or the examples it touches that have some. A
+    # tag, a run by hand and a new branch have no commit to compare with, and run all of them.
+    runs-on: ubuntu-latest
+    outputs:
+      live: ${{ steps.plan.outputs.live }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -o pipefail
+          python3 tools/affected_tests.py --github "$BASE" | tee -a "$GITHUB_OUTPUT"
   live:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: live
-            sandbox: "false"
-            args: ""
-          - name: live-sandbox
-            sandbox: "true"
-            args: -- -k "chat_page or open_editor"
+    needs: affected
+    if: needs.affected.outputs.live != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -55,6 +60,9 @@ jobs:
           files="-f src/owpp/live/compose.yaml -f tools/screenshots/compose.yaml"
           docker compose $files pull
           docker save --output ~/images.tar $(docker compose $files config --images)
-      - run: uv run python tools/screenshots/run.py --live ${{ matrix.args }}
+      - if: needs.affected.outputs.live == 'all'
+        run: uv run python tools/screenshots/run.py --live
+      - if: needs.affected.outputs.live != 'all'
         env:
-          OWPP_LIVE_TOOL_SANDBOX: ${{ matrix.sandbox }}
+          LIVE: ${{ needs.affected.outputs.live }}
+        run: uv run python tools/screenshots/run.py --live -- --examples "$LIVE"

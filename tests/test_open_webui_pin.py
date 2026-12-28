@@ -105,4 +105,5 @@ def test_the_supported_pythons_are_a_range_without_gaps():
     end = sync.next_minor(sync.PYTHONS[-1])
     assert project["requires-python"] == f">={sync.PYTHONS[0]},<{end}"
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    assert re.findall(r'python: "([\d.]+)"', ci) == list(sync.PYTHONS)
+    matrices = [re.findall(r"[\d.]+", found) for found in re.findall(r"python: \[(.+)\]", ci)]
+    assert matrices == [list(sync.PYTHONS)] * 2  # owpp's tests, and the examples'

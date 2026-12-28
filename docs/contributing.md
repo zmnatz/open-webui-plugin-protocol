@@ -87,7 +87,7 @@ Write the prose in `docs/`, except [blog posts](#writing-a-blog-post), in Simpli
 1. Write the test first, with its docstring.
 2. Run it, and see it fail: `uv run pytest -k <name>`, or `uv run owpp test --dir examples/plugins <id> -- -k <name>`.
 3. Change the code until the test passes.
-4. Run what CI runs ([reviewing, step 3](reviewing.md#3-run-it-yourself)).
+4. Run the tests that your change can break ([what to run before you push](#what-to-run-before-you-push)).
 5. If you changed a plugin, deploy it to a test instance ([trying a change live](testing/try-a-change.md)).
 6. Do its **By hand** steps on that instance.
 7. Update the guide and the changelog.
@@ -97,6 +97,37 @@ Write the prose in `docs/`, except [blog posts](#writing-a-blog-post), in Simpli
 11. Fix each failure that the pull request's [live suite](testing/live.md#this-repositorys-live-suite) reports.
 
 `.github/workflows/sandbox-parity.yml` runs the parity script every week on Open-WebUI's `dev` branch. The run fails when the script finds a difference.
+
+## What to run before you push
+
+A change does not need every test. `tools/affected_tests.py` compares your files with `develop`, and prints the commands for the tests that your change can break:
+
+```sh
+python3 tools/affected_tests.py origin/develop
+```
+
+CI uses the same script on each pull request and each push, with these rules:
+
+| The change | owpp's tests | The examples' tests | The live suite |
+| --- | --- | --- | --- |
+| An example | Only `tests/integration/` | Only those of that example | Only the tests of that example, if it has some |
+| Only the tests of an example | Only `tests/integration/` | Only those of that example | None |
+| Only the `README.md` or `CHANGELOG.md` of an example | Only `tests/integration/` | None | None |
+| Tests, docs, skills or tools of owpp | All | None | None |
+| The live suite, or what it runs on: `tools/live/`, `tools/screenshots/` (not `shots_*.py`), `src/owpp/live/` | All | None, or all for a file that the test harness also uses | All |
+| A command that no example uses, such as `src/owpp/wizard.py` | All | None | None |
+| What only `owpp check` uses, such as `src/owpp/lint.py` | All | None, but `owpp check` reads all examples | None |
+| All other files, such as the harness, the runtime, the bundler or `uv.lock` | All | All | All |
+
+The script does not print the command for the live suite, because the suite needs Docker. CI runs it.
+
+If you add a file that only owpp's tests use, add it to the lists in the script. Until then, a change to it runs everything.
+
+1. While you work, run only the tests of the part that you change: `uv run pytest tests/test_<part>.py`.
+2. Before you push, run the commands that the script prints. If it prints the tests of all examples, you can leave those to CI.
+3. For a change to code, also run `uv run ruff check .` and `uv run ruff format --check .`.
+4. For a change to the docs, also run `uv run --group docs python tools/build_docs.py`.
+5. When a CI job fails, run only the test that failed: add `-k <name>` to the command.
 
 ## Commit messages
 

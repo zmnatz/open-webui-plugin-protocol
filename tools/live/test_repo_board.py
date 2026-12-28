@@ -18,6 +18,8 @@ from owpp.live.pages import sign_in
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "screenshots"))
 from repo_board import CHECKOUT, REPO, Stage  # noqa: E402
 
+pytestmark = pytest.mark.example("repo_board")
+
 
 @pytest.fixture(scope="module")
 def stage(browser, admin_account):
