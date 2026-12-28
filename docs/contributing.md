@@ -100,18 +100,30 @@ Write the prose in `docs/`, except [blog posts](#writing-a-blog-post), in Simpli
 
 ## What to run before you push
 
-CI runs every test on each pull request, on two versions of Python. So do not run every test on your machine for each change. Run the ones in this table:
+A change does not need every test. `tools/affected_tests.py` compares your files with `develop`, and prints the commands for the tests that your change can break:
 
-| You changed | Run |
-| --- | --- |
-| An example | `uv run owpp test --dir examples/plugins <id>`, `uv run owpp check --strict --dir examples/plugins <id>` and `uv run pytest tests/integration` |
-| One part of `src/owpp/` | Its test files: `uv run pytest tests/test_<part>.py` |
-| Code that all plugins use: `src/owpp/testing/`, `src/owpp/runtime/` or the bundler | All tests: `uv run pytest -n auto`, then `uv run owpp test --dir examples/plugins -- -n auto` |
-| Only docs | `uv run --group docs python tools/build_docs.py` |
+```sh
+python3 tools/affected_tests.py origin/develop
+```
 
-For every change to code, also run `uv run ruff check .` and `uv run ruff format --check .`. They take a few seconds.
+CI uses the same script on each pull request and each push, with these rules:
 
-When a CI job fails, run only the test that failed: add `-k <name>` to the command. The `test` jobs run owpp's own tests, and the `examples` jobs run the tests of the examples.
+| The change | owpp's tests | The examples' tests |
+| --- | --- | --- |
+| An example | Only `tests/integration/` | Only those of that example |
+| Only the `README.md` or `CHANGELOG.md` of an example | Only `tests/integration/` | None |
+| Tests, docs, skills or tools of owpp | All | None |
+| A command that no example uses, such as `src/owpp/wizard.py` | All | None |
+| What only `owpp check` uses, such as `src/owpp/lint.py` | All | None, but `owpp check` reads all examples |
+| All other files, such as the harness, the runtime, the bundler or `uv.lock` | All | All |
+
+If you add a file that only owpp's tests use, add it to the lists in the script. Until then, a change to it runs everything.
+
+1. While you work, run only the tests of the part that you change: `uv run pytest tests/test_<part>.py`.
+2. Before you push, run the commands that the script prints. If it prints the tests of all examples, you can leave those to CI.
+3. For a change to code, also run `uv run ruff check .` and `uv run ruff format --check .`.
+4. For a change to the docs, also run `uv run --group docs python tools/build_docs.py`.
+5. When a CI job fails, run only the test that failed: add `-k <name>` to the command.
 
 ## Commit messages
 
