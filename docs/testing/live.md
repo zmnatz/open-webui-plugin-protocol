@@ -6,11 +6,7 @@ The [test harness](harness.md) runs Open-WebUI's code, but [it fakes some parts]
 
 The docstring of every test ends with **By hand** steps, which show the same behaviour on a live Open-WebUI ([describe every test](writing.md#describe-every-test)). The README's `## Test` list collects them. Do them before a release, and after a change to how the plugin works with Open-WebUI.
 
-**Caution:** Do not deploy to the instance that people use. A plugin runs inside Open-WebUI with admin rights.
-
-1. Deploy the plugin to a test instance, in one of these ways:
-    - Start a throwaway one with [`owpp live --up`](#trying-things-out), which deploys the plugins.
-    - On your own test instance, run `owpp deploy --only <id> --dry-run` ([deploy](../commands/deploy.md)). Read the list of changes. Then run the same command without `--dry-run`.
+1. Deploy the plugin to a test instance ([trying a change live](try-a-change.md)).
 2. Do the steps in the README's `## Test` list as an admin.
 3. Do them again as a user who is not an admin.
 4. In the pull request, write which steps you did ([reviewing a change](../reviewing.md)).
@@ -126,7 +122,7 @@ Then do what you need:
 
 - **Sign in** at http://127.0.0.1:3000 with one of the accounts, and do the **By hand** steps of a plugin.
 - **Run the tests:** export the variables that the command printed. Then run `uvx --from 'owpp[live]' pytest live/` as often as you want.
-- **Deploy a change:** set the two `OPEN_WEBUI_*` variables that the command printed. Then run `owpp deploy --only <id>`.
+- **Deploy a change:** see [the loop](try-a-change.md#the-loop).
 - **Add a model answer:** add an aimock fixture to `live/aimock/models.json`, above the fixture that matches everything. Then run `docker restart owpp-live-aimock-1`.
 - **See what Open-WebUI sent to the model:** run `curl 'http://127.0.0.1:4010/__aimock/journal?path=/v1/chat/completions'`. This is the quickest way to test an inlet.
 - **Stop the stack:** run `owpp live --down`.
@@ -290,4 +286,4 @@ To try the examples by hand:
 
 1. Run `uv run python tools/screenshots/run.py --up`.
 2. Continue as in [trying things out](#trying-things-out). Here, the aimock fixtures are in `tools/screenshots/aimock/models.json`.
-3. To deploy a change, use `uv run owpp deploy --dir examples/plugins --only <id>`.
+3. To deploy a change, see [the loop](try-a-change.md#the-loop).

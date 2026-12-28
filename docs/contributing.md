@@ -88,7 +88,7 @@ Write the prose in `docs/`, except [blog posts](#writing-a-blog-post), in Simpli
 2. Run it, and see it fail: `uv run pytest -k <name>`, or `uv run owpp test --dir examples/plugins <id> -- -k <name>`.
 3. Change the code until the test passes.
 4. Run the tests that your change can break ([what to run before you push](#what-to-run-before-you-push)).
-5. If you changed a plugin, deploy it to a test instance ([reviewing, step 4](reviewing.md#4-see-it-work-on-a-live-open-webui)).
+5. If you changed a plugin, deploy it to a test instance ([trying a change live](testing/try-a-change.md)).
 6. Do its **By hand** steps on that instance.
 7. Update the guide and the changelog.
 8. Check this site: `uv run --group docs python tools/build_docs.py`. A broken link fails the build.

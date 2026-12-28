@@ -65,7 +65,7 @@ For a check that these cannot do, the function uses the `user` that it gets.
 4. Add tests ([writing a test](testing/writing.md)). Test through the [test harness](testing/harness.md), or test pure logic with `plugin_source()`.
 5. Put each Open-WebUI import inside the function that uses it.
 6. Write the README ([below](#documentation-the-readme-every-plugin-has)). Add to it the checks to do on a live instance. `owpp init` starts a README with the required sections.
-7. Run `owpp deploy --only <id> --dry-run`.
+7. Try it on a test instance ([trying a change live](testing/try-a-change.md)).
 8. Deploy, or merge the change if CI deploys.
 
 ## Documentation: the README every plugin has
