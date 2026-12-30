@@ -160,7 +160,8 @@ def test_the_schedule_works_an_issue_until_its_merge(stage, admin):
     and the worktree and the branch are gone.
 
     By hand: turn on WORK_ISSUES, with an issue that has the label ready-for-agent. When its card is
-    in In review, open the chat of the card. Merge the pull request, and wait for the next sync."""
+    in In review, open the chat of the card: its last reply ends with a fold for the pull request, and
+    shows no tags. Merge the pull request, and wait for the next sync."""
     stage.valves(WORK_ISSUES=True)
     card = stage.wait_for(3, "in-review")
     pulls = stage.github["pulls"].items()
@@ -172,6 +173,10 @@ def test_the_schedule_works_an_issue_until_its_merge(stage, admin):
     # The page keeps other chats of the folder open, too, in tabs.
     chat = admin.get_by_role("region", name="Chat Conversation")
     chat.get_by_text("The tests pass, and my review found nothing to fix.").wait_for()
+    # Open-WebUI prints a tag that it does not know. It folds these.
+    chat.get_by_role("button", name=f"Pull request: {pull['title']}").first.wait_for()
+    chat.get_by_role("button", name="Issue #3: ").first.wait_for()
+    assert "<details" not in chat.inner_text() and "<summary" not in chat.inner_text()
 
     stage.run("gh", "pr", "merge", number)
     stage.sync()
