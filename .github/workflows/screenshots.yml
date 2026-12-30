@@ -4,7 +4,9 @@ name: screenshots
 # Chromium. It uploads docs/screenshots/ as an artifact to review and commit. Runs on each push to
 # develop (CI's dev build) and by hand (Actions > screenshots > Run workflow, e.g. on a release
 # branch). Heavy (Docker images, a browser), so on a pull request only when it changes the pinned
-# Open-WebUI version (src/owpp/testing/pin.py, which tools/sync_open_webui.py writes).
+# Open-WebUI version (src/owpp/testing/pin.py, which tools/sync_open_webui.py writes). Never for a
+# merge-back of main into develop: a release takes them on its own branch, and after a hotfix the
+# next push to develop does.
 on:
   push:
     branches: [develop]
@@ -15,6 +17,15 @@ permissions:
   contents: read
 jobs:
   screenshots:
+    # A merge-back comes from main, or from chore/merge-back-<version> after a conflict (the name that
+    # zmnatz/github-workflows' gitflow-merge-back.yml gives). On a push, only GitHub's merge message
+    # names the branch. fromJSON makes the newline that ends that name.
+    if: >-
+      github.head_ref != 'main' &&
+      !startsWith(github.head_ref, 'chore/merge-back-') &&
+      !(startsWith(github.event.head_commit.message, 'Merge pull request #') &&
+        (contains(github.event.head_commit.message, format(' from {0}/main{1}', github.repository_owner, fromJSON('"\n"'))) ||
+         contains(github.event.head_commit.message, format(' from {0}/chore/merge-back-', github.repository_owner))))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
