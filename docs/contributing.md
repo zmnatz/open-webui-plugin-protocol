@@ -23,7 +23,7 @@ The triage labels are `needs-triage`, `needs-info`, `ready-for-agent`, `ready-fo
 | A docstring on each plugin test | In the test: what it checks, then `By hand:` steps ([describe every test](testing/writing.md#describe-every-test)) | A reviewer repeats the steps on a live Open-WebUI. The [test catalogue](reference/test-catalogue.md) is built from them. |
 | The guide | `docs/` | Change it when behaviour or a command changes. Write it in [Simplified Technical English](#writing-the-guide). |
 | A blog post, for a new example plugin. For a changed one, an update of its post | `docs/blog/` ([writing a blog post](#writing-a-blog-post)) | It tells people that the example exists, and why they want it. |
-| A changelog entry | For [an example released on its own](#release-an-example), its own `CHANGELOG.md`. Otherwise the root `CHANGELOG.md`, in the section of the next version (`## Unreleased` until the release) | It says in one sentence what users will notice. The details belong in the docs. |
+| A changelog entry | For a change to [an existing example](#release-an-example), its own `CHANGELOG.md`. Otherwise the root `CHANGELOG.md`. Put it in the section of the next version (`## Unreleased` until the release) | It says in one sentence what users will notice. The details belong in the docs. |
 | A review of the docs around it | The pages that the change touches, and the ones next to them | For an issue labelled `documentation`: apply the [home page rule](#writing-the-guide). Fix what no longer matches the code. |
 | A commit message that says why | git, with a [conventional-commit prefix](#commit-messages) | A reviewer reads it with the diff. |
 
@@ -196,7 +196,7 @@ If the merge-back cannot merge (usually a conflict in `CHANGELOG.md`, when `deve
 
 ### A new build gets a new version
 
-A release of owpp can change the bundle of an example whose own files did not change. Then the example gets at least a new patch version, with an entry in its own `CHANGELOG.md`.
+A release of owpp gives a new version to each example whose bundle changed since its last release. All changes of an example ship with one new version. The bundle can also change when only owpp changed.
 
 `tools/example_versions.py` does this. It builds each example two times:
 
@@ -209,11 +209,16 @@ It compares the code of the two bundles as [`owpp check --since`](commands/check
 - A new feature of owpp changes only the examples whose bundle contains it.
 - An example that already has a new version keeps it.
 
+The new version is a patch. The script writes the changelog of the example:
+
+- If entries wait under `## Unreleased`, that heading becomes the new version and its date.
+- If no entries wait, the script adds an entry that names the owpp version.
+
 `tools/release.py` runs the script when it prepares the branch. On a `release/` or `hotfix/` branch, do these steps:
 
 1. After each fix that you push to `src/owpp/` or to an example, run `uv run python tools/example_versions.py`. CI's `example-versions` job fails if a version is missing.
-2. Read the new entry of each example. If the example's own files changed too, say what changed.
-3. If the change of an example needs more than a patch, [set the version](#release-an-example) by hand.
+2. Read the new entry of each example. If the example's own files changed too, make sure that it says what changed.
+3. If the changes of an example need [more than a patch](#release-an-example), correct the version in `plugin.yaml` and in the changelog.
 
 After the merge-back, `example-release.yml` publishes each example that got a new version. It waits until PyPI has the new owpp.
 
@@ -229,33 +234,40 @@ In step 1, the workflow creates the branch from `main`, adds an empty dated chan
 
 ### Release an example
 
-An example plugin has its own version, and you can release it without a release of owpp. First, choose how the change ships:
+An example plugin has its own version. Its changes wait in `develop`, and ship together:
 
 | The change | How it ships |
 | --- | --- |
-| A fix or a feature in an existing example only | On its own, with the steps below |
-| An example that needs a change in `src/owpp/` | With the next release of owpp. Do not change its `version` before that. |
+| A fix or a feature in an existing example | With the next release of owpp, [which sets the version](#a-new-build-gets-a-new-version) |
 | A change in `src/owpp/` that changes the bundle of an example | With the next release of owpp, [which sets the version](#a-new-build-gets-a-new-version) |
 | A new example | With the next release of owpp, at `0.1.0` |
-| Docs or tests of an example only | No release. Do not change its `version`. |
+| Docs or tests of an example only | No release |
 
-Then choose the new version:
+In the pull request that changes the plugin:
+
+1. Do not change its `version`.
+2. Add the entry under `## Unreleased` in the plugin's own `CHANGELOG.md`, not in the root one. If the heading is not there, add it above the last version.
+3. If a user can lose a setting, say so in the entry.
+4. Update the plugin's README, and its blog post if it has one.
+
+The release chooses the new version from all changes that waited:
 
 - **Patch** (`0.5.1` to `0.5.2`): a setting that did not work as its docs say now works.
 - **Minor** (`0.5.1` to `0.6.0`): a new valve, key or behaviour, or a change that users must act on.
 
-Do this in the pull request that changes the plugin:
+#### Release an example before owpp
+
+If the changes of an example cannot wait for owpp, a maintainer can decide to release it alone. The example must work with the owpp that is on PyPI. Do this in a pull request of its own:
 
 1. Set the new `version` in the plugin's `plugin.yaml`.
-2. Add a `## <version> (<date>)` section to the plugin's own `CHANGELOG.md`, not to the root one. If a user can lose a setting, say so.
-3. Update the plugin's README, and its blog post if it has one.
-4. Read the notes as the release will show them: `python3 tools/example_release.py notes <id>`.
-5. Make sure that only the examples to release are listed: `python3 tools/example_release.py changed origin/develop`.
+2. Change `## Unreleased` in the plugin's own `CHANGELOG.md` to `## <version> (<date>)`.
+3. Read the notes as the release will show them: `python3 tools/example_release.py notes <id>`.
+4. Make sure that only the examples to release are listed: `python3 tools/example_release.py changed origin/develop`.
 
     **Caution: the merge publishes the release.** Each example whose `version` changed gets one.
 
-6. A maintainer merges the pull request into `develop` in GitHub.
-7. Make sure that the **example-release** run is green, and that the release is on the repository's **Releases** page.
+5. A maintainer merges the pull request into `develop` in GitHub.
+6. Make sure that the **example-release** run is green, and that the release is on the repository's **Releases** page.
 
 `.github/workflows/example-release.yml` tests the plugin with the owpp that is on PyPI. Then it makes the tag `examples/<id>/v<version>` and a GitHub release, with the changelog section and the built function. Let the workflow make the tag: a tag that starts with `v` publishes owpp.
 

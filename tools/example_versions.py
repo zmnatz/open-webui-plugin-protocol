@@ -8,6 +8,9 @@ example twice, and compares the code: as it was published, with the owpp release
 and as it is now, with this owpp. The comparison is `owpp check --since`'s, so owpp's guide, which
 names the owpp version in every bundle, does not count.
 
+The changes of an example wait under `## Unreleased` in its CHANGELOG.md. They get the new version and
+the date.
+
 `tools/release.py prepare` does this too. Run it again after a fix on the branch
 (docs/contributing.md#releasing). It needs the git tags, and owpp installed from this checkout.
 """
@@ -17,6 +20,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -96,6 +100,16 @@ def without_new_version(old: str, new: str, plugin_id: str, manifest: dict) -> l
     return parts
 
 
+def date_unreleased(changelog: Path, version: str, today: str, write: bool = True) -> bool:
+    """Gives the changes that waited under `## Unreleased` their version. False if there are none."""
+    text = changelog.read_text() if changelog.is_file() else ""
+    waiting = re.search(r"^## Unreleased[ \t]*\n(?=\s*(?!## )\S)", text, re.M)
+    if waiting and write:
+        heading = f"## {version} ({today})\n"
+        changelog.write_text(text[: waiting.start()] + heading + text[waiting.end() :])
+    return bool(waiting)
+
+
 def bump_changed(root: Path, today: str, write: bool = True) -> list[str]:
     """Gives each changed example its patch versions and a changelog entry, unless `write` is off.
     Returns a line for each: its id and its parts."""
@@ -114,6 +128,8 @@ def bump_changed(root: Path, today: str, write: bool = True) -> list[str]:
             old = build(old_owpp, old_folder.parent, plugin_id)
             new = build(root / "src", plugins, plugin_id)
             done = []
+            changelog = path.parent / "CHANGELOG.md"
+            waiting = date_unreleased(changelog, "", today, write=False)
             for part in without_new_version(old, new, plugin_id, read_manifest(path.parent)):
                 kind, _, item = part.partition(" ")
                 if write:
@@ -125,10 +141,18 @@ def bump_changed(root: Path, today: str, write: bool = True) -> list[str]:
                         skill=skill,
                         message=note,
                         today=today,
+                        changelog=not waiting,
                     )
                     done.append(f"{part} {bumped.old} -> {bumped.new}")
                 else:
                     done.append(part)
+            version = function_key(path.read_text(), "version")
+            if waiting and version != function_key(
+                (old_folder / "plugin.yaml").read_text(), "version"
+            ):
+                date_unreleased(changelog, version, today, write)
+                if not any(line.startswith("function") for line in done):  # set by hand
+                    done.append(f"changelog {version}" if write else "changelog")
             if done:
                 lines.append(f"{plugin_id}: {', '.join(done)}")
     return lines
@@ -143,7 +167,7 @@ def main(argv: list[str]) -> int:
     lines = bump_changed(ROOT, datetime.date.today().isoformat(), write=not args.check)
     if args.check and lines:
         print(
-            "This release changes the build of these examples, but not their version. Run "
+            "This release changes these examples, but not their version or their changelog. Run "
             "`uv run python tools/example_versions.py`, and commit the result:",
             file=sys.stderr,
         )
