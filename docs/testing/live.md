@@ -268,11 +268,12 @@ The examples also call services that are not models. One `nginx` server answers 
 
 ### A machine: Open Terminal
 
-[`repo_board`](../examples/repo_board.md) works on a machine with a checkout and a coding agent. The `machine` service in `tools/screenshots/compose.yaml` is a real Open Terminal with real git. The folder `tools/screenshots/machine/` has the rest:
+[`repo_board`](../examples/repo_board.md) works on a machine with a checkout and a coding agent. The `machine` service in `tools/screenshots/compose.yaml` is a real Open Terminal with real git and the real GitHub CLI. The folder `tools/screenshots/machine/` has the rest:
 
 | File | Is |
 | --- | --- |
-| `bin/gh` | A stand-in for GitHub and its CLI. `gh reset` makes the repository and its issues anew. |
+| `bin/gh` | Starts the real `gh`, with settings that send all its requests to `github.py`. `run.py` downloads the pinned version of `gh`. |
+| `github.py` | A stand-in for GitHub. `python3 /machine/github.py reset` starts it, or makes the repository and its issues anew. It uses `fake_github.py` of the plugin's own tests. |
 | `agent.py` | A stand-in for the coding agent. It speaks the Agent Client Protocol, and commits a fixed change for each issue. |
 | `sample/` | The repository and its issues. |
 

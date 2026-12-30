@@ -1,9 +1,8 @@
 """Repo Board on the test harness, with a real Open Terminal (which `uvx` runs), real git
-repositories, a `gh` that stands in for GitHub's, and a scripted agent that stands in for
-Claude Code. Run with `owpp test repo_board`."""
+repositories and the real GitHub CLI, which talks to a stand-in for GitHub (fake_github.py). A scripted
+agent stands in for Claude Code. Run with `owpp test repo_board`."""
 
 import asyncio
-import base64
 import gc
 import json
 import os
@@ -11,14 +10,23 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fake_github import (  # noqa: E402
+    FakeGitHub,
+    Server,
+    configure_gh,
+    gh_script,
+    installed_gh,
+)
 
 OPEN_TERMINAL = "open-terminal==0.19.4"
 PLUGIN = Path(__file__).parent.parent
@@ -57,17 +65,6 @@ for line in sys.stdin:
         send({"method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": said}}}})
         result = {"stopReason": "end_turn"}
     send({"id": m["id"], "result": result})
-"""
-
-
-# `gh`, as far as the board uses it. It never leaves this machine: it asks the GitHub stand-in.
-GH = r"""#!{python}
-import json, sys, urllib.request
-body = sys.stdin.read() if "--input" in sys.argv else ""
-data = json.dumps({{"arguments": sys.argv[1:], "body": body}}).encode()
-answer = json.load(urllib.request.build_opener(urllib.request.ProxyHandler({{}})).open("{url}", data))
-print(answer["output"])
-sys.exit(answer["code"])
 """
 
 
@@ -125,201 +122,52 @@ def wait_for(url: str, headers: dict | None = None):
             time.sleep(0.05)
 
 
-class GitHub:
-    """GitHub, as far as the board uses it through `gh api`: the paths, and the fields of the answers,
-    are those of the REST API."""
+class GitHub(FakeGitHub):
+    """The stand-in, with the shorthands of these tests. Its `gh` is signed in, until `sign_out`."""
 
-    def __init__(self):
-        import uvicorn
-        from starlette.applications import Starlette
-        from starlette.responses import JSONResponse
-        from starlette.routing import Route
-
-        self.reset()
-
-        async def gh(request):
-            asked = await request.json()
-            output, code = self.gh(asked["arguments"], asked["body"])
-            return JSONResponse({"output": output, "code": code})
-
-        port = free_port()
-        self.url = f"http://127.0.0.1:{port}/gh"
-        app = Starlette(routes=[Route("/gh", gh, methods=["POST"])])
-        self.server = uvicorn.Server(
-            uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
-        )
-        threading.Thread(target=self.server.run, daemon=True).start()
-        wait_for(self.url)
+    def __init__(self, home: Path):
+        self.home, self.gh = home, installed_gh()
+        super().__init__(REPO)
+        server = Server(self, home / "socket")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.close = server.shutdown
 
     def reset(self):
-        self.issues, self.comments, self.pulls = {}, {}, {}
-        self.moves, self.said, self.writes = [], [], []
-        self.refuse_pulls = self.strange = self.read_only = False
-        self.lose_answer = self.cut = False
-        self.refuse_label, self.ignore_assignees = "", False
+        super().reset()
         self.labels = {"bug": "Something is broken", "Owls": None, "needs-triage": "Look at it"}
-        self.drop_labels = False
-        self.blocked_by, self.refuse_block = {}, False
-        self.comment_reads = []
-        self.login = "ada"
-        self.repos, self.searches = [], []
+        self.first_pull = 100
+        configure_gh(self.home / "gh", self.home / "socket")
+        self.command()
 
-    def gh(self, arguments, body) -> tuple[str, int]:
-        """What `gh` prints, and its exit code."""
-        if not self.login:
-            return "To get started with GitHub CLI, please run: gh auth login", 4
-        assert arguments[0] == "api"
-        if "-X" in arguments:
-            method, path = arguments[2:4]
-            assert arguments[4:] == ["--input", "-", "--jq", ".html_url"]
-            return self.write(method, path, json.loads(body))
-        path, jq, program = arguments[-3:]
-        assert jq == "--jq" and program.endswith('(tojson | @base64)), "repo-board:end"')
-        url = urlsplit(path)
-        query = dict(parse_qsl(url.query))
-        assert ("--paginate" in arguments) == ("per_page" in query)
-        answer = self.read(url.path, query)
-        if answer is None:
-            return "gh: Not Found (HTTP 404)", 1
-        lines = [
-            "repo-board:" + base64.b64encode(json.dumps(item).encode()).decode()
-            for item in (answer if isinstance(answer, list) else [answer])
-        ]
-        end = [] if self.cut else ["repo-board:end"]
-        return "\n".join([*lines, *end, "hint: gh has something to say"]), 0
+    def command(self, *, cut=False):
+        """The `gh` on the machine's PATH. With `cut`, the end of what it prints gets lost."""
+        path = self.home / "bin/gh"
+        path.parent.mkdir(exist_ok=True)
+        real = gh_script(self.gh, self.home / "gh")
+        if cut:
+            (self.home / "real-gh").write_text(real)
+            (self.home / "real-gh").chmod(0o755)
+            real = f"#!/bin/sh\n{self.home}/real-gh \"$@\" | sed '$d'\n"
+        path.write_text(real)
+        path.chmod(0o755)
 
-    def read(self, path, query):
-        if path == "user":
-            return {"login": self.login}
-        if path == "search/repositories":
-            self.searches.append((query["q"], query.get("sort", "")))
-            return {"total_count": len(self.repos), "items": self.repos}
-        what = path.removeprefix(f"repos/{REPO}/").split("/")
-        if what == ["issues"]:
-            if self.strange:
-                return {"message": "Try again later"}
-            shown = [i for i in map(self.issue, self.issues) if i["state"] == query["state"]]
-            # GitHub lists the pull requests here, too.
-            return shown + [{**pull, "pull_request": {"url": ""}} for pull in self.pulls.values()]
-        if what == ["labels"]:
-            return [{"name": name, "description": about} for name, about in self.labels.items()]
-        if what == ["pulls"]:
-            return [p for p in self.pulls.values() if p["state"] == query["state"]]
-        number = int(what[1])
-        if what[0] == "pulls":
-            return self.pulls.get(number)
-        if what[2:] == ["comments"]:
-            self.comment_reads.append(number)
-            return self.comments.get(number, [])
-        return self.issue(number) if number in self.issues else None
-
-    def issue(self, number) -> dict:
-        issue = self.issues[number]
-        by = [self.issues[n]["state"].lower() for n in self.blocked_by.get(number, [])]
-        return issue | {
-            "id": 9000 + number,
-            "issue_dependencies_summary": {
-                "blocked_by": by.count("open"),
-                "total_blocked_by": len(by),
-            },
-            "state": issue["state"].lower(),
-            "state_reason": (issue["state_reason"] or "").lower() or None,
-            "labels": [{"name": label} for label in issue["labels"]],
-            "assignees": [{"login": login} for login in issue["assignees"]],
-        }
-
-    def write(self, method, path, body) -> tuple[str, int]:
-        what = path.removeprefix(f"repos/{REPO}/").split("/")
-        if self.read_only or (what == ["pulls"] and self.refuse_pulls):
-            return "gh: Resource not accessible by personal access token (HTTP 403)", 1
-        self.writes.append((method, "/".join(what)))
-        if what == ["pulls"]:
-            return self.make_pull(body["title"], body["head"], body["base"], body["body"]), 0
-        if what == ["issues"]:
-            number = max(self.issues, default=0) + 1
-            kept = body["labels"][-1:] if self.drop_labels else body["labels"]
-            self.add(number, body["title"], *kept, body=body["body"])
-            self.issues[number]["assignees"] = body["assignees"]
-            if self.lose_answer:
-                return "gh: timeout", 1
-            return self.issues[number]["html_url"], 0
-        number = int(what[1])
-        if self.refuse_label and self.refuse_label in body.get("labels", []):
-            return "gh: Server Error (HTTP 502)", 1
-        if what[2:] == ["assignees"]:
-            others = [
-                x for x in self.issues[number]["assignees"] if x.lower() != self.login.lower()
-            ]
-            assert body == {"assignees": [self.login]}
-            if not self.ignore_assignees:  # as GitHub does for a user who cannot be assigned
-                self.issues[number]["assignees"] = others + (
-                    [self.login] if method == "POST" else []
-                )
-            return self.issues[number]["html_url"], 0
-        if what[2:] == ["dependencies", "blocked_by"]:
-            if self.refuse_block:
-                return "gh: Server Error (HTTP 502)", 1
-            self.blocked_by.setdefault(number, []).append(body["issue_id"] - 9000)
-            return self.issues[number]["html_url"], 0
-        if what[2:] == ["comments"]:
-            self.said.append((number, body["body"]))
-            url = self.say(number, body["body"])
-            return ("gh: timeout", 1) if self.lose_answer else (url, 0)
-        self.issues[number] |= body
-        self.moves.append((number, body["labels"]))
-        return self.issues[number]["html_url"], 0
-
-    def say(self, number, body, login="ada", association="OWNER") -> str:
-        """A comment on the issue. Returns its URL."""
-        id = 5000 + sum(map(len, self.comments.values()))
-        url = f"https://github.com/{REPO}/issues/{number}#issuecomment-{id}"
-        self.comments.setdefault(number, []).append(
-            {
-                "id": id,
-                "body": body,
-                "author_association": association,
-                "user": {"login": login},
-                "created_at": "2026-12-27T15:13:55Z",
-                "html_url": url,
-            }
-        )
-        self.issues[number]["updated_at"] = f"after comment {id}"
-        return url
-
-    def make_pull(self, title, head, base, body) -> str:
-        number = 100 + len(self.pulls)
-        self.pulls[number] = {
-            "number": number,
-            "title": title,
-            "body": body,
-            "state": "open",
-            "merged": False,
-            "head": {"ref": head, "sha": ""},
-            "base": {"ref": base},
-        }
-        return f"https://github.com/{REPO}/pull/{number}"
+    def sign_out(self):
+        (self.home / "gh/hosts.yml").unlink()
 
     def add(
-        self, number, title="An issue", *labels, state="OPEN", reason="", mine=True, body="Do it"
+        self, number, title="An issue", *labels, reason=None, mine=True, body="Do it", **fields
     ):
-        self.issues[number] = {
-            "number": number,
-            "title": title,
-            "body": body,
-            "state": state,
-            "state_reason": reason,
-            "html_url": f"https://github.com/{REPO}/issues/{number}",
-            "labels": list(labels),
-            "assignees": ["ada"] if mine else [],
-            "updated_at": "2026-12-27T15:00:00Z",
-        }
+        fields = {"assignees": ["ada"] if mine else [], "state": "OPEN", **fields}
+        super().add(number, title, *labels, body=body, state_reason=reason, **fields)
 
 
 @pytest.fixture(scope="session")
 def github_server():
-    server = GitHub()
-    yield server
-    server.server.should_exit = True
+    # Not in pytest's folder: the path of a socket must be short.
+    with tempfile.TemporaryDirectory(prefix="gh-", dir="/tmp") as home:
+        server = GitHub(Path(home))
+        yield server
+        server.close()
 
 
 @pytest.fixture
@@ -337,14 +185,11 @@ def terminal(tmp_path_factory, github_server):
         )
     home = tmp_path_factory.mktemp("terminal")
     (home / "agent.py").write_text(AGENT)
-    (home / "bin").mkdir()
-    (home / "bin/gh").write_text(GH.format(python=sys.executable, url=github_server.url))
-    (home / "bin/gh").chmod(0o755)
     port = free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "OPEN_TERMINAL"))}
     env |= {
         "HOME": str(home),
-        "PATH": f"{home / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "PATH": f"{github_server.home / 'bin'}{os.pathsep}{os.environ['PATH']}",
         "UV_CACHE_DIR": subprocess.run(
             ["uv", "cache", "dir"], check=True, capture_output=True, text=True
         ).stdout.strip(),
@@ -1599,7 +1444,7 @@ def test_the_text_of_an_issue_is_never_part_of_a_command(board, github):
     board.sync(work=True)
     card = board.until(8, "in-review", "ready-for-human")
     assert card.status == "in-review", card.data
-    assert card.title == f"#8 {title}" and "\x1b[31mRed" in card.description
+    assert card.title == f"#8 {title}" and "^[[31mRed" in card.description  # as gh shows it
     pull = github.pulls[card.data["repo_board"]["pull"]]
     assert (pull["title"], pull["head"]["ref"]) == (title, "agent/issue-8")
     assert [method for method, _ in github.writes] == ["PATCH", "POST", "PATCH"]
@@ -1611,7 +1456,7 @@ def test_without_a_sign_in_no_board_is_made(board, github):
     By hand: run `gh auth logout` on the machine, and make a board."""
     from open_webui.models.folders import Folders
 
-    github.login = ""
+    github.sign_out()
     assert "gh auth login" in board.create()["error"]
     assert board.owui.run(Folders.get_folders_by_user_id(board.ada.id)) == []
 
@@ -1622,7 +1467,7 @@ def test_a_sign_in_that_is_gone_starts_no_agent(board, github):
     By hand: run `gh auth logout` on the machine of a board, and sync."""
     github.add(8, "Work", "ready-for-agent")
     board.make()
-    github.login = ""
+    github.sign_out()
     board.sync(work=True)
     assert board.cards()[8].status == "ready-for-agent"
     assert not (board.checkout.parent / "owls-worktrees").exists()
@@ -2163,7 +2008,8 @@ def test_an_answer_that_is_not_the_issues_is_an_error(board, github):
     By hand: this needs a GitHub that answers with something else."""
     github.strange = True
     assert "did not answer with an issue" in board.create()["error"]
-    github.strange, github.cut = False, True
+    github.strange = False
+    github.command(cut=True)
     assert "no full answer" in board.create()["error"]
 
 
@@ -2680,7 +2526,7 @@ def test_repositories_can_be_searched(board, github):
         ("user:ada fork:true", "updated"),
         ("org:owls", ""),
     ]
-    github.login = ""
+    github.sign_out()
     assert "GitHub could not be searched" in board.find(query="owls")["error"]
 
 

@@ -30,6 +30,14 @@ EVERY = ["all"]
         (["examples/plugins/owls/function.py"], False, True, ["owls"], ["owls"], ["owls"]),
         (["examples/plugins/owls_two/tool.py"], False, True, ["owls_two"], ["owls_two"], []),
         (["examples/plugins/owls/tests/test_owls.py"], False, True, ["owls"], ["owls"], []),
+        (
+            ["examples/plugins/repo_board/tests/fake_github.py"],
+            False,
+            True,
+            [],
+            [],
+            [],
+        ),  # no such example
         (["examples/plugins/owls/skills/x/SKILL.md"], False, True, ["owls"], ["owls"], ["owls"]),
         (["examples/plugins/owls/README.md"], False, True, [], [], []),
         (["examples/plugins/removed/function.py"], False, True, [], [], []),
@@ -150,3 +158,9 @@ def test_the_commands_name_the_examples():
         "uv run owpp test --dir examples/plugins owls -- -n auto",
         "uv run owpp check --strict --dir examples/plugins owls owls_two",
     ]
+
+
+def test_a_test_file_that_the_live_suite_has_too_runs_its_live_tests():
+    [file] = affected_tests.LIVE_IN_EXAMPLES
+    assert (ROOT / file).is_file()
+    assert affected_tests.plan([file], ["repo_board"], {"repo_board"}).live == ["repo_board"]

@@ -247,7 +247,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 ## Test
 
 - `owpp check repo_board --strict` bundles it as `owpp deploy` does and checks it.
-- `owpp test repo_board` runs `tests/` against the real Open-WebUI in process, a real Open Terminal and real git repositories. `gh`, the other tracker and the coding agent are stand-ins.
+- `owpp test repo_board` runs `tests/` against the real Open-WebUI in process, a real Open Terminal, real git repositories and the real GitHub CLI. GitHub, the other tracker and the coding agent are stand-ins. `gh` reaches only the stand-in. If you do not have the pinned version of `gh`, the tests download it.
 - `tools/live/test_repo_board.py` runs in a browser, on a real Open-WebUI with a machine in a container of its own ([the live suite](../../../docs/testing/live.md#this-repositorys-live-suite)). GitHub and the coding agent are stand-ins there, too.
 
 By hand, on a test repository:
