@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import time
 from collections.abc import Callable
@@ -162,6 +163,24 @@ class Board(BaseModel):
 
     def worktree(self, issue: Ticket) -> str:
         return f"{self.directory}-worktrees/issue-{issue}"
+
+    def caches(self, issue: Ticket) -> str:
+        """The package caches of the issue's agent. The board deletes them."""
+        return f"{self.directory}-caches/issue-{issue}"
+
+    def temp(self, issue: Ticket) -> str:
+        """Its temporary files. The path is short: a Unix socket's path has a low limit."""
+        return f"/tmp/repo-board-{self._checkout}-{issue}"
+
+    def project(self, issue: Ticket) -> str:
+        """The name that its Docker objects have, as a Compose project or as a label."""
+        name = re.sub(r"[^a-z0-9_-]", "-", self.repo.split("/")[1].lower())
+        return f"repo-board-{name}-{self._checkout}-{issue}".lower()
+
+    @property
+    def _checkout(self) -> str:
+        """Tells apart two checkouts on one machine."""
+        return hashlib.sha256(self.directory.encode()).hexdigest()[:8]
 
 
 def ticket(value: Any) -> Ticket:
