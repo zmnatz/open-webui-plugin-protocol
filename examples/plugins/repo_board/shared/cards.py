@@ -47,7 +47,7 @@ async def new_cards(folder_id: str) -> list[Any]:
 async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
     """Make the card match the issue. The issue wins: a card that somebody moved by hand goes back,
     unless the move is still on its way to the issue. The card keeps the column that the issue had,
-    which is how a move by hand shows."""
+    which is how a move by hand shows. It does the same for whether the issue is the owner's."""
     from open_webui.models.tasks import TaskForm, Tasks
 
     wanted = {
@@ -55,30 +55,29 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
         "description": f"{issue.url}\n\n{issue.body}".strip(),
         "status": issue.column,
     }
+    known = {"column": issue.column, "blocked": issue.blocked, "mine": issue.mine}
     if task is None:
         form = TaskForm(
             folder_id=board.folder_id,
-            data={
-                DATA_KEY: {
-                    "issue": issue.number,
-                    "column": issue.column,
-                    "blocked": issue.blocked,
-                }
-            },
+            assignee_id=user.id if issue.mine else None,
+            data={DATA_KEY: {"issue": issue.number, **known}},
             **wanted,
         )
         return await Tasks.insert_new_task(user.id, form, COLUMNS)
     async with claimed(f"card:{task.id}"):
         task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
         kept = task.data[DATA_KEY]
+        wanted["assignee_id"] = assignee(user, task, issue.mine)
         changes: dict[str, Any] = {k: v for k, v in wanted.items() if getattr(task, k) != v}
-        if kept.get("column") != issue.column:
-            changes["data"] = {**task.data, DATA_KEY: {**kept, "column": issue.column}}
-        elif moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY:
+        news = {k: v for k, v in known.items() if (kept.get(k) or 0) != v}
+        if news:
+            changes["data"] = {**task.data, DATA_KEY: {**kept, **news}}
+        if "column" not in news and moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY:
             changes.pop("status", None)
-        if (kept.get("blocked") or 0) != issue.blocked:
-            data = changes.get("data") or task.data
-            changes["data"] = {**data, DATA_KEY: {**data[DATA_KEY], "blocked": issue.blocked}}
+        # A task does not say when it was assigned, only when it last changed.
+        recent = now() - task.updated_at < ON_ITS_WAY
+        if "mine" not in news and assigned_by_hand(user, task) and recent:
+            changes.pop("assignee_id", None)
         if "description" in changes and "description" in task.data:
             # The page's own copy of the text, which it would show in the place of the new one.
             data = changes.get("data") or task.data
@@ -96,11 +95,29 @@ def moved_by_hand(task: Any) -> bool:
     return (task.data[DATA_KEY].get("column") or task.status) != task.status
 
 
-async def put_back(user, task: Any) -> None:
-    """Undo a move by hand."""
+def assignee(user, task: Any, mine: bool) -> str | None:
+    """Who the card is assigned to when the issue is the owner's, or is not. The board does not know
+    who the other users are in the tracker, so one of them stays on a card that is not the owner's."""
+    if mine:
+        return user.id
+    return None if task.assignee_id == user.id else task.assignee_id
+
+
+def assigned_by_hand(user, task: Any) -> bool:
+    """Whether the card became the owner's, or stopped being theirs, since the last sync."""
+    return (task.assignee_id == user.id) != bool(task.data[DATA_KEY].get("mine"))
+
+
+async def put_back(user, task: Any, *what: str) -> None:
+    """Undo a change by hand of the card's `status` or `assignee_id`."""
     from open_webui.models.tasks import Tasks
 
-    change = {"status": task.data[DATA_KEY]["column"]}
+    kept = task.data[DATA_KEY]
+    old = {
+        "status": kept.get("column") or task.status,
+        "assignee_id": assignee(user, task, bool(kept.get("mine"))),
+    }
+    change = {field: old[field] for field in what}
     task = await Tasks.update_task(task.id, user.id, change, COLUMNS)
     await place_chats(user, task)
     await tell_browsers(user, task)

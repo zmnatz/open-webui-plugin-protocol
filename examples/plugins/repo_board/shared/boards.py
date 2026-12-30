@@ -69,7 +69,8 @@ class WorkSettings(BaseModel):
     ASSIGN_NEW_ISSUES: bool = Field(
         default=True,
         description=(
-            "Assign the issues that a board makes to its owner. Off, they are assigned to nobody. "
+            "Assign the issues that a board makes to its owner, if the card has no other assignee. "
+            "Off, they are assigned to nobody, unless the owner assigned the card to themselves. "
             "With WORK_ANY_ISSUE off, most boards leave these alone until you assign them."
         ),
     )
@@ -190,7 +191,7 @@ class Issue(BaseModel):
     state_reason: str = ""
     url: str = ""
     labels: list[str] = Field(default_factory=list)
-    assignees: list[str] = Field(default_factory=list)
+    mine: bool = False  # it is assigned to the board's owner
     updated: str = ""  # also changes with a new comment
     blocked: int = 0  # how many open issues must be done first
     at: str = ""  # its column, from a tracker of the repository's own, which has no state labels

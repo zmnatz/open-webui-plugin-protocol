@@ -91,6 +91,7 @@ elif do == "create":
     new = "OWL-%d" % (len(issues) + 100)
     issues[new] = {{"id": new, "title": os.environ["REPO_BOARD_TITLE"], "body": os.environ["REPO_BOARD_BODY"], "url": "", "column": id, "mine": True, "comments": []}}
     print(json.dumps({{"id": new}}))
+elif do == "assign": issues[id]["mine"] = os.environ["REPO_BOARD_ASSIGN"] == "yes"
 elif do == "block": issues[id].setdefault("by", []).append(rest[0])
 elif do == "move":
     if rest[0] != "needs-info": issues[id]["column"] = rest[0]  # its workflow does not allow that one
@@ -155,7 +156,7 @@ class GitHub:
         self.moves, self.said, self.writes = [], [], []
         self.refuse_pulls = self.strange = self.read_only = False
         self.lose_answer = self.cut = False
-        self.refuse_label = ""
+        self.refuse_label, self.ignore_assignees = "", False
         self.labels = {"bug": "Something is broken", "Owls": None, "needs-triage": "Look at it"}
         self.drop_labels = False
         self.blocked_by, self.refuse_block = {}, False
@@ -245,6 +246,16 @@ class GitHub:
         number = int(what[1])
         if self.refuse_label and self.refuse_label in body.get("labels", []):
             return "gh: Server Error (HTTP 502)", 1
+        if what[2:] == ["assignees"]:
+            others = [
+                x for x in self.issues[number]["assignees"] if x.lower() != self.login.lower()
+            ]
+            assert body == {"assignees": [self.login]}
+            if not self.ignore_assignees:  # as GitHub does for a user who cannot be assigned
+                self.issues[number]["assignees"] = others + (
+                    [self.login] if method == "POST" else []
+                )
+            return self.issues[number]["html_url"], 0
         if what[2:] == ["dependencies", "blocked_by"]:
             if self.refuse_block:
                 return "gh: Server Error (HTTP 502)", 1
@@ -646,13 +657,10 @@ def test_a_new_card_that_got_no_issue_is_tried_again(board, github):
     assert "cards_without_an_issue" not in board.status()[0]
 
 
-def test_only_the_owners_new_cards_become_issues(board, github):
-    """The issue would be the owner's, and agents trust those. Another person's card stays a task.
-
-    By hand: share the folder with another user, and let them add a card."""
+def add_writer(board):
+    """Another user, who can change the cards of the board."""
     from open_webui.models.access_grants import AccessGrants
 
-    board.make()
     bob = board.owui.add_user("Bob")
     folder = board.owui.run(folder_of(board))
     grants = [
@@ -660,7 +668,15 @@ def test_only_the_owners_new_cards_become_issues(board, github):
         for p in ("read", "write")
     ]
     board.owui.run(AccessGrants.set_access_grants("folder", folder, grants))
-    add_card(board, "Bob's idea", user=bob)
+    return bob
+
+
+def test_only_the_owners_new_cards_become_issues(board, github):
+    """The issue would be the owner's, and agents trust those. Another person's card stays a task.
+
+    By hand: share the folder with another user, and let them add a card."""
+    board.make()
+    add_card(board, "Bob's idea", user=add_writer(board))
     board.step("sync_repo_board")
     assert not github.issues and not board.cards()
 
@@ -815,6 +831,131 @@ def test_a_board_can_work_everybodys_issues(board, github):
     board.owui.set_valves("repo_board", WORK_ISSUES=True, WORK_ANY_ISSUE=True)
     board.until(2, "in-review")
     assert {number for number, _ in github.moves} == {2}
+
+
+def assign(board, number, person, user=None):
+    """Choose the assignee of a card, as the browser does, and let the plugin follow."""
+    api = board.owui.client(user or board.ada)
+    url = f"/api/v1/tasks/id/{board.cards()[number].id}/update"
+    api.post(url, json={"assignee_id": person.id if person else None}).raise_for_status()
+    settle(board)
+
+
+def test_a_card_assigned_to_the_owner_assigns_the_issue(board, github):
+    """The owner assigns a card to themselves, and the issue is theirs on GitHub, so an agent starts
+    on it. The issue's other assignees and its labels stay. Unassigning goes to GitHub, too.
+
+    By hand: assign a card in Ready for agent to yourself, and look at the issue's assignees."""
+    github.add(1, "Work", "ready-for-agent", "bug", mine=False)
+    github.issues[1]["assignees"] = ["bram"]
+    board.make()
+    assert board.cards()[1].assignee_id is None
+    assert "assigned to you" in board.start()["not_started"]
+    assign(board, 1, board.ada)
+    assert github.issues[1]["assignees"] == ["bram", "ada"]
+    board.step("sync_repo_board")
+    assert board.cards()[1].assignee_id == board.ada.id
+    assert board.start()["waiting_for_you"].keys() == {"1"}
+    assign(board, 1, None)
+    assert github.issues[1]["assignees"] == ["bram"]
+    board.step("sync_repo_board")
+    assert board.cards()[1].assignee_id is None
+    assert github.issues[1]["labels"] == ["ready-for-agent", "bug"] and github.moves == []
+
+
+def test_a_card_shows_whether_the_issue_is_the_owners(board, github):
+    """The issue wins: a card gets and loses its owner as the assignee when that changes on GitHub.
+    GitHub's logins have no case.
+
+    By hand: assign an issue to yourself on GitHub, and sync. Then unassign it, and sync."""
+    github.add(1, "Mine", "needs-info")
+    github.issues[1]["assignees"] = ["Ada"]
+    github.add(2, "Nobody's", "needs-info", mine=False)
+    board.make()
+
+    def owners():
+        return {n: c.assignee_id for n, c in board.cards().items()}
+
+    assert owners() == {1: board.ada.id, 2: None}
+    github.issues[1]["assignees"], github.issues[2]["assignees"] = [], ["ada"]
+    board.step("sync_repo_board")
+    assert owners() == {1: None, 2: board.ada.id}
+    assert github.writes == []
+
+
+def test_a_card_can_be_another_persons(board, github):
+    """The board does not know who another user is on GitHub. When the owner gives a card to them, the
+    issue is not the owner's any more, and the card keeps its assignee.
+
+    By hand: share the folder, and assign your card to the other user."""
+    github.add(1, "Work", "needs-info")
+    board.make()
+    bob = add_writer(board)
+    assign(board, 1, bob)
+    assert github.issues[1]["assignees"] == []
+    board.step("sync_repo_board")
+    assert board.cards()[1].assignee_id == bob.id
+
+
+def test_only_the_owner_assigns_an_issue(board, github):
+    """An agent can start on an issue that is the owner's. So when another person assigns a card to
+    the owner, or takes it from them, the card goes back.
+
+    By hand: share the folder with another user, and let them assign a card to you."""
+    github.add(1, "Nobody's", "ready-for-agent", mine=False)
+    github.add(2, "Mine", "needs-info")
+    board.make()
+    bob = add_writer(board)
+    assign(board, 1, board.ada, user=bob)
+    assign(board, 2, bob, user=bob)
+    assert github.writes == []
+    assert {n: c.assignee_id for n, c in board.cards().items()} == {1: None, 2: board.ada.id}
+
+
+def test_an_assignment_that_github_ignores_is_undone(board, github):
+    """GitHub gives no error for a user who cannot be assigned. The board looks, puts the card back,
+    and the status says why. The next one that works clears that.
+
+    By hand: not to be done."""
+    github.add(1, "Work", "needs-info", mine=False)
+    board.make()
+    github.ignore_assignees = True
+    assign(board, 1, board.ada)
+    assert board.cards()[1].assignee_id is None
+    assert "#1 is still not assigned to you" in board.status()[0]["stopped"]["1"]
+    github.ignore_assignees = False
+    assign(board, 1, board.ada)
+    assert board.cards()[1].assignee_id == board.ada.id and not board.status()[0]["stopped"]
+
+
+def test_an_issue_is_assigned_from_a_chat(board, github):
+    """The tool assigns an issue to the user, and takes it from them.
+
+    By hand: ask in a chat with the tool to assign an issue to you."""
+    github.add(1, "Work", "needs-info", mine=False)
+    board.make()
+    assert board.step("assign_issue", issue="#1") == {"issue": 1, "assigned_to_you": True}
+    assert github.issues[1]["assignees"] == ["ada"]
+    assert board.cards()[1].assignee_id == board.ada.id
+    answer = board.step("assign_issue", issue="1", to_me=False)
+    assert answer == {"issue": 1, "assigned_to_you": False}
+    assert github.issues[1]["assignees"] == [] and board.cards()[1].assignee_id is None
+
+
+def test_the_assignee_of_a_new_card_decides(board, github):
+    """The person chosen for a new card wins over ASSIGN_NEW_ISSUES. The issue is the owner's if that
+    is the owner, and nobody's if it is another user.
+
+    By hand: turn the valve off, and add a card that is assigned to you."""
+    board.make()
+    bob = add_writer(board)
+    add_card(board, "Bob's", assignee_id=bob.id)
+    board.owui.set_valves("repo_board", ASSIGN_NEW_ISSUES=False)
+    add_card(board, "Mine", assignee_id=board.ada.id)
+    assert [github.issues[n]["assignees"] for n in (1, 2)] == [[], ["ada"]]
+    board.step("sync_repo_board")
+    cards = board.cards()
+    assert [cards[n].assignee_id for n in (1, 2)] == [bob.id, board.ada.id]
 
 
 def chat_of(board, number):
@@ -2412,6 +2553,25 @@ def test_a_new_card_goes_to_the_own_tracker(board, github, own_tracker):
     add_card(board, "Later")
     [why] = board.status()[0]["cards_without_an_issue"].values()
     assert "did not say which issue" in why
+
+
+def test_a_card_assigns_the_issue_in_the_own_tracker(board, own_tracker):
+    """The command assigns the issue to the user. An older one cannot: the card goes back, and the
+    status says so.
+
+    By hand: assign a card of such a board to yourself, and look in the tracker."""
+    command, issues = own_tracker
+    board.create(tracker=command)
+    assert board.cards()["OWL-9"].assignee_id == board.ada.id
+    assign(board, "OWL-2", board.ada)
+    assert issues()["OWL-2"]["mine"] is True
+    assign(board, "OWL-2", None)
+    assert issues()["OWL-2"]["mine"] is False
+    script = Path(command)
+    script.write_text(script.read_text().replace('do == "assign"', 'do == "nothing"'))
+    assign(board, "OWL-2", board.ada)
+    assert board.cards()["OWL-2"].assignee_id is None
+    assert "OWL-2 is still not assigned to you" in board.status()[0]["stopped"]["OWL-2"]
 
 
 def test_a_ticket_waits_in_the_own_tracker(board, own_tracker):

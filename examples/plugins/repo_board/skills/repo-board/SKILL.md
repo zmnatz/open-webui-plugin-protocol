@@ -44,6 +44,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | the newest issues, labels and comments | `sync_repo_board` |
 | a new issue | `create_issue`. With `blocked_by`, it waits until those issues are closed. |
 | an issue in another column | `move_issue` |
+| an issue assigned to them, or not any more | `assign_issue`. Assigning the card by hand does the same. |
 | an agent on an issue now | `start_issue` |
 | to stop an agent | `stop_issue` |
 | a pull request from work that they finished by hand | `submit_issue` |
@@ -57,6 +58,6 @@ The schedule does these steps by itself. Call them when the user does not want t
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.
 - `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that. When the valve `WORK_ISSUES` is off, the issue gets a prepared chat instead, and the agent starts when the user answers there. Give the user the link, and do not answer for them.
-- When the valve `ASSIGN_NEW_ISSUES` is off, a new issue is assigned to nobody. Unless `WORK_ANY_ISSUE` is on, most boards leave it alone until they assign it.
+- When the valve `ASSIGN_NEW_ISSUES` is off, a new issue is assigned to nobody. Unless `WORK_ANY_ISSUE` is on, most boards leave it alone until they assign it: on its card, with `assign_issue`, or on GitHub.
 - If you work in the chat of an issue, commit your work, and end your last message with the pull request's text as the issue's message says. Without that text, the board does not push it.
 - Never merge a pull request of the board: the merge is the user's approval.
