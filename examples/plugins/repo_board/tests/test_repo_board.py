@@ -2128,24 +2128,90 @@ def test_the_chat_shows_no_raw_markup(board, github):
     ]
 
 
-def test_a_reply_in_the_older_form_still_counts(board, github):
-    """A chat from before 0.1.1 asks for other tags. Its agent can finish after the update.
+MAP = json.dumps({"parts": [{"id": "work", "name": "Work log", "paths": ["src/"]}]})
+OLDER = f"""Done.
 
-    By hand: prepare a chat with 0.1.0, update the plugin, and answer start."""
+<pull-request title="feat: say "hoot"">
+They hoot.
+</pull-request>
+
+<architecture>
+{MAP}
+</architecture>
+"""
+# The text writes about folds, and the agent goes on after it.
+AROUND = f"""Done.
+
+<details type="pull_request">
+<summary>Pull request: feat: say &quot;hoot&quot;</summary>
+
+They hoot. A `<details>` folds:
+
+```html
+<details type="pull_request">
+<summary>Pull request: no</summary>
+```
+
+</details>
+
+For you only.
+
+<details>
+<summary>Log</summary>
+
+secret
+
+</details>
+
+<details type="architecture">
+<summary>Changes to the architecture diagram</summary>
+
+{MAP}
+
+</details>
+"""
+
+
+# A code block that the agent did not close: the text goes to the first end.
+UNCLOSED = AROUND.replace("</summary>\n```", "</summary>")
+
+
+@pytest.mark.parametrize("reply", [OLDER, AROUND, UNCLOSED], ids=["older", "around", "unclosed"])
+def test_the_board_reads_the_blocks_of_a_reply(board, github, reply):
+    """A chat from before 0.1.1 asks for other tags, and its agent can finish after the update. What an
+    agent writes outside the block of the pull request stays in the chat.
+
+    By hand: prepare a chat with 0.1.0, update the plugin, and answer start. In another chat, ask the
+    agent for a note and a log after the text of the pull request."""
     add_files(board, "src/nest/owl.ts")
     board.create(parts=[PARTS[1]])
     github.add(1, "NOTHING yet", "ready-for-agent")
     board.sync(work=True)
     board.until(1, "ready-for-human")
     commit(board, 1, "the work")
-    new = {"parts": [{"id": "work", "name": "Work log", "paths": ["src/"]}]}
-    text = '<pull-request title="feat: say "hoot"">\nThey hoot.\n</pull-request>'
-    later_turn(board, 1, f"Done.\n\n{text}\n\n<architecture>\n{json.dumps(new)}\n</architecture>\n")
+    later_turn(board, 1, reply)
     board.owui.run(board.plugin.instance.sync())
     assert board.cards()[1].status == "in-review"
     [pull] = github.pulls.values()
-    assert pull["title"] == 'feat: say "hoot"' and "\n\nThey hoot.\n\n" in pull["body"]
+    assert pull["title"] == 'feat: say "hoot"' and "\n\nThey hoot." in pull["body"]
+    assert "For you only" not in pull["body"] and "secret" not in pull["body"]
+    assert ("Pull request: no" in pull["body"]) == (reply != OLDER)
     assert "part-work" in drawing(board)[0]
+
+
+def test_an_issue_that_writes_about_folds_stays_in_its_own(board, github):
+    """Open-WebUI counts each `<details>`, also in code. One without its end would break the fold of the
+    issue, so it is escaped. A fold that is whole stays as it is.
+
+    By hand: work an issue whose text has `</details>` in code, and open its chat."""
+    whole = "<details>\n<summary>Log</summary>\n\nhoot\n\n</details>"
+    github.add(1, "Owls", "ready-for-agent", body="Close `</details>` first")
+    github.say(1, whole)
+    board.make()
+    board.sync(work=True)
+    board.until(1, "in-review")
+    prompt = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
+    assert "Close `&lt;/details>` first" in prompt and whole in prompt
 
 
 def test_work_that_the_agent_finished_in_a_later_turn(board, github):

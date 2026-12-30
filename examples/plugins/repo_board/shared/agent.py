@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from typing import Any
@@ -41,7 +42,7 @@ say how, use the `code-review` skill if you have it. Fix what the review finds.
 after the commits were checked.
 5. End your last message with the text of the pull request, in Markdown, \
 in this form. Keep the first two lines and the last line as they are, except for the title, and do \
-not indent them:
+not indent them. If the text has folds of its own, close each one:
 
 <details type="pull_request">
 <summary>Pull request: the title</summary>
@@ -121,37 +122,66 @@ def prompt_for(
         diagram=json.dumps(diagram, ensure_ascii=False),
         number=issue.number,
         ref=ref(issue.number),
-        title=issue.title,
-        body=issue.body or "(no description)",
-        comments="".join(COMMENT.format(text=text) for text in trusted if text),
+        title=in_a_fold(issue.title),
+        body=in_a_fold(issue.body or "(no description)"),
+        comments="".join(COMMENT.format(text=in_a_fold(text)) for text in trusted if text),
     )
 
 
-# What the agent writes at the end of its reply. A block goes to its last `</details>` before the next
-# one: the text of a pull request can have folds of its own.
-UNTIL_NEXT = r'(?:(?!^<details type="(?:pull_request|architecture)">).)*'
+def last_block(text: str, kind: str) -> tuple[str, str] | None:
+    """The title and the content of the last block of a kind, `pull_request` or `architecture`, that
+    the agent wrote in a reply."""
+    start = re.compile(
+        rf'^<details type="{kind}"[^>\n]*>\s*<summary>([^\n]*)</summary>', re.MULTILINE
+    )
+    last, at = None, 0
+    while found := start.search(text, at):
+        at = end = end_of_fold(text, found.end())
+        if end < 0:
+            break
+        title = html.unescape(found[1]).removeprefix("Pull request:").strip()
+        last = title, text[found.end() : end].strip()
+    if last:
+        return last
+    # The form of 0.1.0: a chat from then can still end with it.
+    tag = kind.replace("_", "-")
+    older = rf'^<{tag}(?: title="([^\n]*)")?>[ \t]*\n(.*?)^</{tag}>'
+    blocks = re.findall(older, text, re.DOTALL | re.MULTILINE)
+    return (blocks[-1][0].strip(), blocks[-1][1].strip()) if blocks else None
 
 
-def compiled(*patterns: str) -> list[re.Pattern]:
-    return [re.compile(pattern, re.DOTALL | re.MULTILINE) for pattern in patterns]
+def end_of_fold(text: str, at: int) -> int:
+    """Where the `</details>` of the fold is that is open here, or -1. Only a tag at the start of a line
+    counts, and not in a code block: a text can have folds of its own, and can write about them."""
+    depth, fence = 1, ""
+    for line in re.finditer(
+        r"^(?:(```+|~~~+)|<details\b[^\n]*|</details>)", text[at:], re.MULTILINE
+    ):
+        if mark := line[1]:
+            if not fence:
+                fence = mark
+            elif mark.startswith(fence):
+                fence = ""
+        elif not fence:
+            if line[0] == "</details>":
+                depth -= 1
+            elif "</details>" not in line[0]:
+                depth += 1
+            if not depth:
+                return at + line.start()
+    first = re.compile(r"^</details>", re.MULTILINE).search(text, at)
+    return first.start() if first else -1  # something in it was not closed
 
 
-# Each with the form of 0.1.0 second: a chat from then can still end with it.
-PULL_TEXT = compiled(
-    r'^<details type="pull_request">[ \t]*\n<summary>(?:Pull request:)?(?P<title>[^\n]*)</summary>'
-    rf"[ \t]*\n(?P<body>{UNTIL_NEXT})^</details>",
-    r'^<pull-request(?: title="(?P<title>[^\n]*)")?>[ \t]*\n(?P<body>.*?)^</pull-request>',
-)
-MAP_TEXT = compiled(
-    r'^<details type="architecture">[ \t]*\n(?:<summary>[^\n]*</summary>[ \t]*\n)?\s*'
-    r"(?:```(?:json)?[ \t]*\n)?(?P<map>.*?)(?:^```\s*)?^</details>",
-    r"^<architecture>[ \t]*\n(?P<map>.*?)^</architecture>",
-)
-
-
-def last_match(text: str, forms: list[re.Pattern]) -> re.Match | None:
-    """The last block in the text, in the first form that it has."""
-    return next((found[-1] for form in forms if (found := list(form.finditer(text)))), None)
+def in_a_fold(text: str) -> str:
+    """The text, so that it cannot end or break the fold that it is put in. Open-WebUI counts each
+    `<details` and `</details>`, also in code, and decodes what is escaped."""
+    depth = 0
+    for tag in re.findall(r"</?details", text):
+        depth += 1 if tag == "<details" else -1
+        if depth < 0:
+            break
+    return re.sub(r"<(?=/?details)", "&lt;", text) if depth else text
 
 
 async def finished_turn(chat_id: str | None) -> str:
@@ -163,17 +193,16 @@ async def finished_turn(chat_id: str | None) -> str:
     history = (chat.chat.get("history") or {}) if chat else {}
     last = (history.get("messages") or {}).get(history.get("currentId")) or {}
     done = last.get("role") == "assistant" and last.get("done") and not last.get("error")
-    return last["id"] if done and last_match(last.get("content") or "", PULL_TEXT) else ""
+    return last["id"] if done and last_block(last.get("content") or "", "pull_request") else ""
 
 
 async def pull_text(chat_id: str | None) -> tuple[str, str]:
     """The title and the text of the pull request. Both are empty when the agent wrote none."""
-    found = await latest(chat_id, PULL_TEXT)
-    return ((found["title"] or "").strip(), found["body"].strip()) if found else ("", "")
+    return await latest(chat_id, "pull_request") or ("", "")
 
 
-async def latest(chat_id: str | None, forms: list[re.Pattern]) -> re.Match | None:
-    """The last block of these forms, in the latest reply of the card's chat that has one."""
+async def latest(chat_id: str | None, kind: str) -> tuple[str, str] | None:
+    """The last block of a kind, in the latest reply of the card's chat that has one."""
     from open_webui.models.chats import Chats
 
     chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
@@ -182,7 +211,7 @@ async def latest(chat_id: str | None, forms: list[re.Pattern]) -> re.Match | Non
     while at in messages:
         message = messages[at]
         text = message.get("content") if message.get("role") == "assistant" else ""
-        if found := last_match(text or "", forms):
+        if found := last_block(text or "", kind):
             return found
         at = message.get("parentId")
     return None

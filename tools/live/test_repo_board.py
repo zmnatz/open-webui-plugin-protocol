@@ -156,7 +156,8 @@ def test_an_answer_in_a_prepared_chat_starts_the_agent(stage, admin):
 
 def test_the_schedule_works_an_issue_until_its_merge(stage, admin):
     """The schedule starts the agent in a chat of the card, in a worktree. The board pushes the
-    commit and opens the pull request with the agent's text. After the merge, the issue is closed,
+    commit and opens the pull request with the agent's text. The chat page folds that text and the issue,
+    and shows no raw tags. After the merge, the issue is closed,
     and the worktree and the branch are gone.
 
     By hand: turn on WORK_ISSUES, with an issue that has the label ready-for-agent. When its card is
