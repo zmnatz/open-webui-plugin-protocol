@@ -25,6 +25,7 @@ loads Excalidraw from esm.sh, so it needs internet access.
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -69,10 +70,28 @@ def owpp_live_args(args: argparse.Namespace) -> list[str]:
     ]
 
 
+def fetch_gh() -> None:
+    """The GitHub CLI for the machine (compose.yaml), which has Linux and the processor of Docker."""
+    sys.path.insert(0, str(ROOT / "examples/plugins/repo_board/tests"))
+    from fake_github import architecture, download_gh
+
+    asked = ["docker", "version", "--format", "{{.Server.Arch}}"]
+    try:
+        said = subprocess.run(asked, capture_output=True, text=True).stdout.strip()
+    except FileNotFoundError:  # owpp live says what is missing
+        return
+    folder = HERE / "machine" / ".gh"
+    program = download_gh(folder, "linux", architecture(said))
+    link = folder / "gh"
+    link.unlink(missing_ok=True)
+    link.symlink_to(program.name)
+
+
 def main(argv: list[str] | None = None) -> int:
     from owpp.cli import console_main
 
     args = parse_args(argv)
+    fetch_gh()
     sys.argv = ["owpp", *owpp_live_args(args)]
     return console_main()
 

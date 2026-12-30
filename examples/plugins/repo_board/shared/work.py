@@ -344,7 +344,7 @@ async def can_start(
             return [], f"{ref(number)} is in {issues[0].column}, not in ready-for-agent."
         return [], "No issue has the label ready-for-agent."
     if only_mine:
-        ready = await tracker_of(user, board).mine(ready)
+        ready = [issue for issue in ready if issue.mine]
         if not ready:
             what = f"{ref(number)} is not" if number is not None else "No ready issue is"
             return [], f"{what} assigned to you, and the board works only your issues."

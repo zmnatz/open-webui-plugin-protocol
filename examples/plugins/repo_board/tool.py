@@ -393,6 +393,29 @@ class Tools:
 
         return await as_owner(__user__, repo, step)
 
+    async def assign_issue(
+        self, issue: str, to_me: bool = True, repo: str = "", __user__: dict | None = None
+    ) -> str:
+        """
+        Assign an issue of a board to the user, or take it from them. Its other assignees stay. Most
+        boards work only the user's own issues, so an agent can start on a ready-for-agent issue soon
+        after. Assigning the card by hand does the same.
+
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param to_me: False to take the issue from the user.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            number = ticket(issue)
+            task = await card_of(board, number)
+            assigned = await tracker_of(user, board).assign(number, to_me)
+            await note(user, task.id, error=None)
+            await show_issue(user, board, assigned, task)
+            return {"issue": number, "assigned_to_you": assigned.mine}
+
+        return await as_owner(__user__, repo, step)
+
     async def sync_issue_comments(
         self, issue: str, repo: str = "", __user__: dict | None = None
     ) -> str:

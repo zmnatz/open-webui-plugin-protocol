@@ -43,12 +43,15 @@ services:
         aliases: [gateway, mcpo, git]
 
   machine:
-    # A person's machine, for examples/plugins/repo_board: a real Open Terminal and real git, with
-    # stand-ins for GitHub's CLI and for the coding agent (machine/). No port of it is published:
+    # A person's machine, for examples/plugins/repo_board: a real Open Terminal and real git and
+    # the real GitHub CLI (run.py fetches it), with stand-ins for GitHub and for the coding agent
+    # (machine/). GitHub is the one of the plugin's own tests. No port of it is published:
     # tools/screenshots/repo_board.py connects Open-WebUI to it for its own tests only.
     image: ghcr.io/open-webui/open-terminal:0.19.4-slim
     environment:
       OPEN_TERMINAL_API_KEY: machine-key
       OPEN_TERMINAL_ACP_AGENTS: '{"scripted": {"name": "Scripted", "command": "python3 /machine/agent.py"}}'
       PATH: /machine/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-    volumes: ["./machine:/machine:ro"]
+    volumes:
+      - ./machine:/machine:ro
+      - ../../examples/plugins/repo_board/tests/fake_github.py:/fake_github/fake_github.py:ro

@@ -121,7 +121,7 @@ def test_comments_go_both_ways_in_the_browser(stage, admin):
 
     stage.wait(said, "the comment never came to the issue")
     assert said() == ["I asked them for a price."]
-    stage.run("gh", "say", "9", "bram", "They want twice as much.")
+    stage.on_github("say", "9", "bram", "They want twice as much.")
     stage.sync()
     admin.get_by_text("They want twice as much.").first.wait_for(timeout=30_000)
     assert said() == ["I asked them for a price.", "They want twice as much."]  # none came back
@@ -179,7 +179,7 @@ def test_the_schedule_works_an_issue_until_its_merge(stage, admin):
     chat.get_by_role("button", name="Issue #3: ").first.wait_for()
     assert "<details" not in chat.inner_text() and "<summary" not in chat.inner_text()
 
-    stage.run("gh", "pr", "merge", number)
+    stage.on_github("merge", number)
     stage.sync()
     stage.wait_for(3, "done")
     assert stage.github["issues"]["3"]["state"] == "closed"

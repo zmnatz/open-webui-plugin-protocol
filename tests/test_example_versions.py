@@ -129,6 +129,35 @@ def test_an_example_whose_own_code_changed_gets_a_version_and_a_new_example_does
     assert versions(repo, "new") == ["0.1.0"]
 
 
+def test_the_changes_that_waited_ship_with_one_new_version(repo):
+    plain = repo / "examples/plugins/plain"
+    released = "## 1.0.0 (2026-12-01)\n\nFirst version.\n"
+    waiting = "- **A fix.**\n- Another fix.\n"
+    changelog = f"# Plain changelog\n\n## Unreleased\n\n{waiting}\n{released}"
+    (plain / "CHANGELOG.md").write_text(changelog)
+    assert example_versions.bump_changed(repo, TODAY) == []  # its code is the same: it waits on
+    assert (plain / "CHANGELOG.md").read_text() == changelog
+
+    (plain / "function.py").write_text(FILTER + "\nCHANGED = True\n")
+    assert example_versions.bump_changed(repo, TODAY) == ["plain: function 1.0.0 -> 1.0.1"]
+    dated = changelog.replace("## Unreleased", f"## 1.0.1 ({TODAY})")
+    assert (plain / "CHANGELOG.md").read_text() == dated
+    assert example_versions.bump_changed(repo, TODAY) == []
+
+
+def test_a_version_set_by_hand_gets_the_changes_that_waited(repo):
+    plain = repo / "examples/plugins/plain"
+    (plain / "function.py").write_text(FILTER + "\nCHANGED = True\n")
+    (plain / "plugin.yaml").write_text(PLUGINS["plain/plugin.yaml"].replace("1.0.0", "1.1.0"))
+    (plain / "CHANGELOG.md").write_text("# Plain changelog\n\n## Unreleased\n\n- New.\n")
+    assert example_versions.bump_changed(repo, TODAY, write=False) == ["plain: changelog"]
+    assert example_versions.bump_changed(repo, TODAY) == ["plain: changelog 1.1.0"]
+    assert (plain / "CHANGELOG.md").read_text() == (
+        f"# Plain changelog\n\n## 1.1.0 ({TODAY})\n\n- New.\n"
+    )
+    assert example_versions.bump_changed(repo, TODAY, write=False) == []
+
+
 def test_an_example_released_on_its_own_is_compared_with_that_release(repo):
     set_owpp_version(repo, "0.4.0")
     manifest = repo / "examples/plugins/tooled/plugin.yaml"
