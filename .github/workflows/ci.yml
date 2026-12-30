@@ -4,20 +4,67 @@ on:
     branches: [main, develop]
   pull_request:
 jobs:
+  affected:
+    # Which tests the change can break: owpp's own (`test`), and those of the examples it touches
+    # (`examples`). A commit that git does not have (a new branch) runs everything.
+    runs-on: ubuntu-latest
+    outputs:
+      owpp: ${{ steps.plan.outputs.owpp }}
+      integration: ${{ steps.plan.outputs.integration }}
+      tests: ${{ steps.plan.outputs.tests }}
+      check: ${{ steps.plan.outputs.check }}
+      examples: ${{ steps.plan.outputs.examples }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -o pipefail
+          python3 tools/affected_tests.py --github "$BASE" | tee -a "$GITHUB_OUTPUT"
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: The Open-WebUI pin matches upstream's slim lock
+        run: python3 tools/sync_open_webui.py --check
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
   test:
-    name: ${{ matrix.name }}
+    needs: affected
+    if: needs.affected.outputs.owpp == 'true'
     strategy:
       fail-fast: false
       matrix:
-        # Each Python of PYTHONS in tools/sync_open_webui.py. `test` is the image's.
-        include:
-          - name: test
-            python: "3.12"
-          - name: test-3.13
-            python: "3.13"
+        python: ["3.12", "3.13"] # PYTHONS in tools/sync_open_webui.py
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      # The Open-WebUI code the test harness runs (owpp.testing.wheel), keyed on its pin.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/owpp
+          key: owpp-open-webui-${{ hashFiles('src/owpp/testing/pin.py') }}
+      - run: uv sync
+      - run: uv run pytest -n auto
+  examples:
+    needs: affected
+    if: needs.affected.outputs.examples == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"] # PYTHONS in tools/sync_open_webui.py
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      TESTS: ${{ needs.affected.outputs.tests }}
+      CHECK: ${{ needs.affected.outputs.check }}
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
@@ -32,15 +79,16 @@ jobs:
           path: examples/.owpp/store
           key: owpp-store-${{ hashFiles('examples/plugins/**/plugin.yaml') }}
       - run: uv sync
-      - name: The Open-WebUI pin matches upstream's slim lock
-        run: python3 tools/sync_open_webui.py --check
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run pytest -n auto
+      - name: The checks over every example (the test job includes them)
+        if: needs.affected.outputs.integration == 'true'
+        run: uv run pytest -n auto tests/integration
+      # $TESTS and $CHECK are lists of ids, so they have no quotes.
       - name: Run the example plugins' tests the way a plugin repository would
-        run: uv run owpp test --dir examples/plugins -- -n auto
+        if: env.TESTS != ''
+        run: uv run owpp test --dir examples/plugins $TESTS -- -n auto
       - name: Check the examples against their real upstream sources
-        run: uv run owpp check --strict --dir examples/plugins
+        if: env.CHECK != ''
+        run: uv run owpp check --strict --dir examples/plugins $CHECK
   package:
     runs-on: ubuntu-latest
     steps:
@@ -51,6 +99,18 @@ jobs:
         run: uvx --from dist/*.whl owpp check --dir examples/plugins mcpo_sync
       - name: The built wheel carries owpp live's stack
         run: uvx --from dist/*.whl python -c "from owpp.live.stack import COMPOSE, DEFAULT_FIXTURES; assert COMPOSE.is_file() and (DEFAULT_FIXTURES / 'models.json').is_file()"
+  example-versions:
+    # A release gives each example whose build it changes a new version
+    # (docs/contributing.md#releasing). A fix pushed to the branch can change one more.
+    if: >-
+      github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 } # the tags, and the examples as they were published
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --frozen --no-dev python tools/example_versions.py --check
   release:
     # A release or hotfix pull request into main (docs/contributing.md#releasing): checks now what
     # releasing needs after the merge, that v<__version__> is new and CHANGELOG.md has a dated

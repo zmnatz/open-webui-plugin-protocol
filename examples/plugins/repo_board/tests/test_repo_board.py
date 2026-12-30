@@ -1,24 +1,33 @@
 """Repo Board on the test harness, with a real Open Terminal (which `uvx` runs), real git
-repositories, a `gh` that stands in for GitHub's, and a scripted agent that stands in for
-Claude Code. Run with `owpp test repo_board`."""
+repositories and the real GitHub CLI, which talks to a stand-in for GitHub (fake_github.py). A scripted
+agent stands in for Claude Code. Run with `owpp test repo_board`."""
 
 import asyncio
-import base64
 import gc
+import hashlib
 import json
 import os
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fake_github import (  # noqa: E402
+    FakeGitHub,
+    Server,
+    configure_gh,
+    gh_script,
+    installed_gh,
+)
 
 OPEN_TERMINAL = "open-terminal==0.19.4"
 PLUGIN = Path(__file__).parent.parent
@@ -27,7 +36,7 @@ KEY = "terminal-key"
 
 # An agent that speaks ACP. What it does with an issue is in the issue's title.
 AGENT = r"""
-import json, subprocess, sys, time
+import json, os, subprocess, sys, time
 cwd = "."
 def send(m): print(json.dumps({"jsonrpc": "2.0", **m}), flush=True)
 def git(*a): subprocess.run(["git", "-C", cwd, "-c", "user.name=Agent", "-c", "user.email=a@example.com", *a], check=True, capture_output=True)
@@ -42,27 +51,28 @@ for line in sys.stdin:
     elif method == "session/prompt":
         text = "".join(p.get("text", "") for p in params["prompt"])
         if "HANG" in text: time.sleep(600)
-        if "SLOW" in text: time.sleep(4)
+        for _ in range(3000 if "SLOW" in text else 0):  # until Setup.go_on(), a minute at most
+            if os.path.exists(cwd + "/../../go-on"): break
+            time.sleep(0.02)
         if "NOTHING" not in text:
             open(cwd + "/work.txt", "w").write(text)
             if "DIRTY" not in text: git("add", "."); git("commit", "-m", "feat: the work")
         said = "Worked in " + cwd
-        if "DESCRIBED" in text: said += '\n\n<pull-request title="feat: say "hoot"">\n## Summary\n\nOwls <b>hoot</b>.\n\n```sh\nmake test\n```\n' + ("\nFixes #12\n" if "FIXES" in text else "") + "</pull-request>\n"
+        if "DESCRIBED" in text: said += '\n\n<details type="pull_request">\n<summary>Pull request: feat: say "hoot"</summary>\n\n## Summary\n\nOwls <b>hoot</b>.\n\n<details>\n<summary>Log</summary>\n\nhoot\n\n</details>\n\n```sh\nmake test\n```\n' + ("\nFixes #12\n" if "FIXES" in text else "") + "\n</details>\n"
         if "ARCHITECT" in text:
             new = {"parts": [{"id": "work", "name": "Work log", "paths": ["work.txt"]}], "connections": [{"from": "nest", "to": "work", "label": "writes"}]}
             if "WRONG" in text: new["parts"][0]["paths"] = ["nowhere/"]
-            said += "\n\n<architecture>\n" + json.dumps(new) + "\n</architecture>\n"
+            said += '\n\n<details type="architecture">\n<summary>Changes to the architecture diagram</summary>\n\n```json\n' + json.dumps(new) + "\n```\n\n</details>\n"
         send({"method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": said}}}})
         result = {"stopReason": "end_turn"}
     send({"id": m["id"], "result": result})
 """
 
 
-# `gh`, as far as the board uses it. It never leaves this machine: it asks the GitHub stand-in.
-GH = r"""#!{python}
+# `docker`, as far as the board uses it: objects carry labels, and only labelled ones go.
+DOCKER = r"""#!{python}
 import json, sys, urllib.request
-body = sys.stdin.read() if "--input" in sys.argv else ""
-data = json.dumps({{"arguments": sys.argv[1:], "body": body}}).encode()
+data = json.dumps({{"arguments": sys.argv[1:]}}).encode()
 answer = json.load(urllib.request.build_opener(urllib.request.ProxyHandler({{}})).open("{url}", data))
 print(answer["output"])
 sys.exit(answer["code"])
@@ -89,6 +99,7 @@ elif do == "create":
     new = "OWL-%d" % (len(issues) + 100)
     issues[new] = {{"id": new, "title": os.environ["REPO_BOARD_TITLE"], "body": os.environ["REPO_BOARD_BODY"], "url": "", "column": id, "mine": True, "comments": []}}
     print(json.dumps({{"id": new}}))
+elif do == "assign": issues[id]["mine"] = os.environ["REPO_BOARD_ASSIGN"] == "yes"
 elif do == "block": issues[id].setdefault("by", []).append(rest[0])
 elif do == "move":
     if rest[0] != "needs-info": issues[id]["column"] = rest[0]  # its workflow does not allow that one
@@ -122,9 +133,47 @@ def wait_for(url: str, headers: dict | None = None):
             time.sleep(0.05)
 
 
-class GitHub:
-    """GitHub, as far as the board uses it through `gh api`: the paths, and the fields of the answers,
-    are those of the REST API."""
+class GitHub(FakeGitHub):
+    """The stand-in, with the shorthands of these tests. Its `gh` is signed in, until `sign_out`."""
+
+    def __init__(self, home: Path):
+        self.home, self.gh = home, installed_gh()
+        super().__init__(REPO)
+        server = Server(self, home / "socket")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.close = server.shutdown
+
+    def reset(self):
+        super().reset()
+        self.labels = {"bug": "Something is broken", "Owls": None, "needs-triage": "Look at it"}
+        self.first_pull = 100
+        configure_gh(self.home / "gh", self.home / "socket")
+        self.command()
+
+    def command(self, *, cut=False):
+        """The `gh` on the machine's PATH. With `cut`, the end of what it prints gets lost."""
+        path = self.home / "bin/gh"
+        path.parent.mkdir(exist_ok=True)
+        real = gh_script(self.gh, self.home / "gh")
+        if cut:
+            (self.home / "real-gh").write_text(real)
+            (self.home / "real-gh").chmod(0o755)
+            real = f"#!/bin/sh\n{self.home}/real-gh \"$@\" | sed '$d'\n"
+        path.write_text(real)
+        path.chmod(0o755)
+
+    def sign_out(self):
+        (self.home / "gh/hosts.yml").unlink()
+
+    def add(
+        self, number, title="An issue", *labels, reason=None, mine=True, body="Do it", **fields
+    ):
+        fields = {"assignees": ["ada"] if mine else [], "state": "OPEN", **fields}
+        super().add(number, title, *labels, body=body, state_reason=reason, **fields)
+
+
+class Docker:
+    """Docker, as far as the board uses it: a store of labelled objects, and no shared prune."""
 
     def __init__(self):
         import uvicorn
@@ -134,14 +183,14 @@ class GitHub:
 
         self.reset()
 
-        async def gh(request):
+        async def run(request):
             asked = await request.json()
-            output, code = self.gh(asked["arguments"], asked["body"])
+            output, code = self.run(asked["arguments"])
             return JSONResponse({"output": output, "code": code})
 
         port = free_port()
-        self.url = f"http://127.0.0.1:{port}/gh"
-        app = Starlette(routes=[Route("/gh", gh, methods=["POST"])])
+        self.url = f"http://127.0.0.1:{port}/docker"
+        app = Starlette(routes=[Route("/docker", run, methods=["POST"])])
         self.server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
         )
@@ -149,164 +198,95 @@ class GitHub:
         wait_for(self.url)
 
     def reset(self):
-        self.issues, self.comments, self.pulls = {}, {}, {}
-        self.moves, self.said, self.writes = [], [], []
-        self.refuse_pulls = self.strange = self.read_only = False
-        self.lose_answer = self.cut = False
-        self.refuse_label = ""
-        self.labels = {"bug": "Something is broken", "Owls": None, "needs-triage": "Look at it"}
-        self.drop_labels = False
-        self.blocked_by, self.refuse_block = {}, False
-        self.comment_reads = []
-        self.login = "ada"
-        self.repos, self.searches = [], []
+        self.objects = {}
+        self.seen = []
+        self.fail = False
+        self.in_use_images = set()
+        self.add("image", "pre-existing", {})
 
-    def gh(self, arguments, body) -> tuple[str, int]:
-        """What `gh` prints, and its exit code."""
-        if not self.login:
-            return "To get started with GitHub CLI, please run: gh auth login", 4
-        assert arguments[0] == "api"
-        if "-X" in arguments:
-            method, path = arguments[2:4]
-            assert arguments[4:] == ["--input", "-", "--jq", ".html_url"]
-            return self.write(method, path, json.loads(body))
-        path, jq, program = arguments[-3:]
-        assert jq == "--jq" and program.endswith('(tojson | @base64)), "repo-board:end"')
-        url = urlsplit(path)
-        query = dict(parse_qsl(url.query))
-        assert ("--paginate" in arguments) == ("per_page" in query)
-        answer = self.read(url.path, query)
-        if answer is None:
-            return "gh: Not Found (HTTP 404)", 1
-        lines = [
-            "repo-board:" + base64.b64encode(json.dumps(item).encode()).decode()
-            for item in (answer if isinstance(answer, list) else [answer])
-        ]
-        end = [] if self.cut else ["repo-board:end"]
-        return "\n".join([*lines, *end, "hint: gh has something to say"]), 0
+    def add(self, kind, id, labels):
+        self.objects.setdefault(kind, {})[id] = dict(labels)
 
-    def read(self, path, query):
-        if path == "user":
-            return {"login": self.login}
-        if path == "search/repositories":
-            self.searches.append((query["q"], query.get("sort", "")))
-            return {"total_count": len(self.repos), "items": self.repos}
-        what = path.removeprefix(f"repos/{REPO}/").split("/")
-        if what == ["issues"]:
-            if self.strange:
-                return {"message": "Try again later"}
-            shown = [i for i in map(self.issue, self.issues) if i["state"] == query["state"]]
-            # GitHub lists the pull requests here, too.
-            return shown + [{**pull, "pull_request": {"url": ""}} for pull in self.pulls.values()]
-        if what == ["labels"]:
-            return [{"name": name, "description": about} for name, about in self.labels.items()]
-        if what == ["pulls"]:
-            return [p for p in self.pulls.values() if p["state"] == query["state"]]
-        number = int(what[1])
-        if what[0] == "pulls":
-            return self.pulls.get(number)
-        if what[2:] == ["comments"]:
-            self.comment_reads.append(number)
-            return self.comments.get(number, [])
-        return self.issue(number) if number in self.issues else None
+    def run(self, args) -> tuple[str, int]:
+        self.seen.append(args)
+        labels = []
+        i = 0
+        while i < len(args):
+            if args[i] == "--filter":
+                labels.append(args[i + 1])
+                i += 2
+            elif args[i].startswith("--filter="):
+                labels.append(args[i].split("=", 1)[1])
+                i += 1
+            else:
+                i += 1
+        filters = [f.split("=", 1) for f in labels if f.startswith("label=")]
+        filters = [f[1].split("=", 1) for f in filters]
 
-    def issue(self, number) -> dict:
-        issue = self.issues[number]
-        by = [self.issues[n]["state"].lower() for n in self.blocked_by.get(number, [])]
-        return issue | {
-            "id": 9000 + number,
-            "issue_dependencies_summary": {
-                "blocked_by": by.count("open"),
-                "total_blocked_by": len(by),
-            },
-            "state": issue["state"].lower(),
-            "state_reason": (issue["state_reason"] or "").lower() or None,
-            "labels": [{"name": label} for label in issue["labels"]],
-            "assignees": [{"login": login} for login in issue["assignees"]],
-        }
+        def matching(kind):
+            return [
+                id
+                for id, has in self.objects.get(kind, {}).items()
+                if all(has.get(key) == value for key, value in filters)
+            ]
 
-    def write(self, method, path, body) -> tuple[str, int]:
-        what = path.removeprefix(f"repos/{REPO}/").split("/")
-        if self.read_only or (what == ["pulls"] and self.refuse_pulls):
-            return "gh: Resource not accessible by personal access token (HTTP 403)", 1
-        self.writes.append((method, "/".join(what)))
-        if what == ["pulls"]:
-            return self.make_pull(body["title"], body["head"], body["base"], body["body"]), 0
-        if what == ["issues"]:
-            number = max(self.issues, default=0) + 1
-            kept = body["labels"][-1:] if self.drop_labels else body["labels"]
-            self.add(number, body["title"], *kept, body=body["body"])
-            self.issues[number]["assignees"] = body["assignees"]
-            if self.lose_answer:
-                return "gh: timeout", 1
-            return self.issues[number]["html_url"], 0
-        number = int(what[1])
-        if self.refuse_label and self.refuse_label in body.get("labels", []):
-            return "gh: Server Error (HTTP 502)", 1
-        if what[2:] == ["dependencies", "blocked_by"]:
-            if self.refuse_block:
-                return "gh: Server Error (HTTP 502)", 1
-            self.blocked_by.setdefault(number, []).append(body["issue_id"] - 9000)
-            return self.issues[number]["html_url"], 0
-        if what[2:] == ["comments"]:
-            self.said.append((number, body["body"]))
-            url = self.say(number, body["body"])
-            return ("gh: timeout", 1) if self.lose_answer else (url, 0)
-        self.issues[number] |= body
-        self.moves.append((number, body["labels"]))
-        return self.issues[number]["html_url"], 0
+        if self.fail:
+            return "Cannot connect to the Docker daemon", 1
+        if args[0] == "ps" and "-aq" in args:
+            return "\n".join(matching("container")), 0
+        if args[0] == "images" and "-q" in args:
+            return "\n".join(matching("image")), 0
+        if args[:2] == ["volume", "ls"] and "-q" in args:
+            return "\n".join(matching("volume")), 0
+        if args[:2] == ["network", "ls"] and "-q" in args:
+            return "\n".join(matching("network")), 0
+        if args[:2] == ["buildx", "inspect"]:
+            return args[2], 0 if args[2] in self.objects.get("builder", {}) else 1
+        if args[:2] == ["buildx", "rm"]:
+            del self.objects["builder"][args[2]]
+            return args[2], 0
+        if args[:2] == ["image", "rm"]:
+            ids = [a for a in args[2:] if not a.startswith("-")]
+            used = [id for id in ids if id in self.in_use_images]
+            if used:
+                return f"conflict: image is being used by {', '.join(used)}", 1
+            for id in ids:
+                self.objects.get("image", {}).pop(id, None)
+            return "\n".join(ids), 0
+        if args[0] == "rm":
+            ids = [a for a in args[1:] if not a.startswith("-")]
+            for id in ids:
+                self.objects.get("container", {}).pop(id, None)
+            return "\n".join(ids), 0
+        if args[:2] in (["volume", "rm"], ["network", "rm"]):
+            kind = args[0]
+            ids = [a for a in args[2:] if not a.startswith("-")]
+            for id in ids:
+                self.objects.get(kind, {}).pop(id, None)
+            return "\n".join(ids), 0
+        return f"docker: unsupported command {' '.join(args)}", 1
 
-    def say(self, number, body, login="ada", association="OWNER") -> str:
-        """A comment on the issue. Returns its URL."""
-        id = 5000 + sum(map(len, self.comments.values()))
-        url = f"https://github.com/{REPO}/issues/{number}#issuecomment-{id}"
-        self.comments.setdefault(number, []).append(
-            {
-                "id": id,
-                "body": body,
-                "author_association": association,
-                "user": {"login": login},
-                "created_at": "2026-12-27T15:13:55Z",
-                "html_url": url,
-            }
-        )
-        self.issues[number]["updated_at"] = f"after comment {id}"
-        return url
 
-    def make_pull(self, title, head, base, body) -> str:
-        number = 100 + len(self.pulls)
-        self.pulls[number] = {
-            "number": number,
-            "title": title,
-            "body": body,
-            "state": "open",
-            "merged": False,
-            "head": {"ref": head, "sha": ""},
-            "base": {"ref": base},
-        }
-        return f"https://github.com/{REPO}/pull/{number}"
+@pytest.fixture(scope="session")
+def docker_server():
+    server = Docker()
+    yield server
+    server.server.should_exit = True
 
-    def add(
-        self, number, title="An issue", *labels, state="OPEN", reason="", mine=True, body="Do it"
-    ):
-        self.issues[number] = {
-            "number": number,
-            "title": title,
-            "body": body,
-            "state": state,
-            "state_reason": reason,
-            "html_url": f"https://github.com/{REPO}/issues/{number}",
-            "labels": list(labels),
-            "assignees": ["ada"] if mine else [],
-            "updated_at": "2026-12-27T15:00:00Z",
-        }
+
+@pytest.fixture
+def docker(docker_server):
+    docker_server.reset()
+    return docker_server
 
 
 @pytest.fixture(scope="session")
 def github_server():
-    server = GitHub()
-    yield server
-    server.server.should_exit = True
+    # Not in pytest's folder: the path of a socket must be short.
+    with tempfile.TemporaryDirectory(prefix="gh-", dir="/tmp") as home:
+        server = GitHub(Path(home))
+        yield server
+        server.close()
 
 
 @pytest.fixture
@@ -316,7 +296,7 @@ def github(github_server):
 
 
 @pytest.fixture(scope="session")
-def terminal(tmp_path_factory, github_server):
+def terminal(tmp_path_factory, github_server, docker_server):
     uvx = shutil.which("uvx")
     if not uvx:
         pytest.fail(
@@ -325,13 +305,16 @@ def terminal(tmp_path_factory, github_server):
     home = tmp_path_factory.mktemp("terminal")
     (home / "agent.py").write_text(AGENT)
     (home / "bin").mkdir()
-    (home / "bin/gh").write_text(GH.format(python=sys.executable, url=github_server.url))
-    (home / "bin/gh").chmod(0o755)
+    (home / "bin/docker").write_text(DOCKER.format(python=sys.executable, url=docker_server.url))
+    (home / "bin/docker").chmod(0o755)
     port = free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "OPEN_TERMINAL"))}
     env |= {
         "HOME": str(home),
-        "PATH": f"{home / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        # Both stand-ins come first: the board must never reach the Docker of this machine.
+        "PATH": os.pathsep.join(
+            [str(home / "bin"), str(github_server.home / "bin"), os.environ["PATH"]]
+        ),
         "UV_CACHE_DIR": subprocess.run(
             ["uv", "cache", "dir"], check=True, capture_output=True, text=True
         ).stdout.strip(),
@@ -453,11 +436,15 @@ class Setup:
         kept = [(t, (t.data or {}).get("repo_board") or {}) for t in self.owui.run(read())]
         return {data["issue"]: task for task, data in kept if data.get("issue")}
 
+    def go_on(self):
+        """The agent of a SLOW issue finishes its work. Until then it waits."""
+        (self.checkout.parent / "go-on").touch()
+
     def until(self, number, *columns, seconds=45):
         """Let Open-WebUI run until the issue has one of these labels, and its card shows it."""
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
-            self.owui.run(asyncio.sleep(0.2))
+            self.owui.run(asyncio.sleep(0.05))
             card = self.cards()[number]
             if card.status in columns and card.data["repo_board"].get("alive") is None:
                 return card
@@ -465,8 +452,27 @@ class Setup:
 
 
 @pytest.fixture
-def board(owui, github, terminal, checkout):
-    return Setup(owui, github, terminal, checkout)
+def quick_looks(monkeypatch):
+    """The plugin looks at a chat once a second until its turn ends. Here it looks more often. Only
+    these sleeps of the plugin are shorter, and none of Open-WebUI's. They stay well above the time
+    without news (0.05 s) after which the harness stops waiting for the background."""
+    sleep = asyncio.sleep
+
+    def shorter(delay, result=None):
+        caller = sys._getframe(1).f_globals.get("__name__") or ""
+        ours = caller.startswith(("function_repo_board", "tool_repo_board"))
+        return sleep(0.2 if ours and delay == 1 else delay, result)
+
+    monkeypatch.setattr(asyncio, "sleep", shorter)
+
+
+@pytest.fixture
+def board(owui, github, terminal, checkout, quick_looks):
+    yield Setup(owui, github, terminal, checkout)
+    # The board makes an issue's temporary folder in /tmp, outside this test's own folder.
+    name = hashlib.sha256(str(checkout).encode()).hexdigest()[:8]
+    for folder in Path("/tmp").glob(f"repo-board-{name}-*"):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def test_the_columns_are_the_issues_labels(board, github):
@@ -625,13 +631,10 @@ def test_a_new_card_that_got_no_issue_is_tried_again(board, github):
     assert "cards_without_an_issue" not in board.status()[0]
 
 
-def test_only_the_owners_new_cards_become_issues(board, github):
-    """The issue would be the owner's, and agents trust those. Another person's card stays a task.
-
-    By hand: share the folder with another user, and let them add a card."""
+def add_writer(board):
+    """Another user, who can change the cards of the board."""
     from open_webui.models.access_grants import AccessGrants
 
-    board.make()
     bob = board.owui.add_user("Bob")
     folder = board.owui.run(folder_of(board))
     grants = [
@@ -639,7 +642,15 @@ def test_only_the_owners_new_cards_become_issues(board, github):
         for p in ("read", "write")
     ]
     board.owui.run(AccessGrants.set_access_grants("folder", folder, grants))
-    add_card(board, "Bob's idea", user=bob)
+    return bob
+
+
+def test_only_the_owners_new_cards_become_issues(board, github):
+    """The issue would be the owner's, and agents trust those. Another person's card stays a task.
+
+    By hand: share the folder with another user, and let them add a card."""
+    board.make()
+    add_card(board, "Bob's idea", user=add_writer(board))
     board.step("sync_repo_board")
     assert not github.issues and not board.cards()
 
@@ -796,6 +807,131 @@ def test_a_board_can_work_everybodys_issues(board, github):
     assert {number for number, _ in github.moves} == {2}
 
 
+def assign(board, number, person, user=None):
+    """Choose the assignee of a card, as the browser does, and let the plugin follow."""
+    api = board.owui.client(user or board.ada)
+    url = f"/api/v1/tasks/id/{board.cards()[number].id}/update"
+    api.post(url, json={"assignee_id": person.id if person else None}).raise_for_status()
+    settle(board)
+
+
+def test_a_card_assigned_to_the_owner_assigns_the_issue(board, github):
+    """The owner assigns a card to themselves, and the issue is theirs on GitHub, so an agent starts
+    on it. The issue's other assignees and its labels stay. Unassigning goes to GitHub, too.
+
+    By hand: assign a card in Ready for agent to yourself, and look at the issue's assignees."""
+    github.add(1, "Work", "ready-for-agent", "bug", mine=False)
+    github.issues[1]["assignees"] = ["bram"]
+    board.make()
+    assert board.cards()[1].assignee_id is None
+    assert "assigned to you" in board.start()["not_started"]
+    assign(board, 1, board.ada)
+    assert github.issues[1]["assignees"] == ["bram", "ada"]
+    board.step("sync_repo_board")
+    assert board.cards()[1].assignee_id == board.ada.id
+    assert board.start()["waiting_for_you"].keys() == {"1"}
+    assign(board, 1, None)
+    assert github.issues[1]["assignees"] == ["bram"]
+    board.step("sync_repo_board")
+    assert board.cards()[1].assignee_id is None
+    assert github.issues[1]["labels"] == ["ready-for-agent", "bug"] and github.moves == []
+
+
+def test_a_card_shows_whether_the_issue_is_the_owners(board, github):
+    """The issue wins: a card gets and loses its owner as the assignee when that changes on GitHub.
+    GitHub's logins have no case.
+
+    By hand: assign an issue to yourself on GitHub, and sync. Then unassign it, and sync."""
+    github.add(1, "Mine", "needs-info")
+    github.issues[1]["assignees"] = ["Ada"]
+    github.add(2, "Nobody's", "needs-info", mine=False)
+    board.make()
+
+    def owners():
+        return {n: c.assignee_id for n, c in board.cards().items()}
+
+    assert owners() == {1: board.ada.id, 2: None}
+    github.issues[1]["assignees"], github.issues[2]["assignees"] = [], ["ada"]
+    board.step("sync_repo_board")
+    assert owners() == {1: None, 2: board.ada.id}
+    assert github.writes == []
+
+
+def test_a_card_can_be_another_persons(board, github):
+    """The board does not know who another user is on GitHub. When the owner gives a card to them, the
+    issue is not the owner's any more, and the card keeps its assignee.
+
+    By hand: share the folder, and assign your card to the other user."""
+    github.add(1, "Work", "needs-info")
+    board.make()
+    bob = add_writer(board)
+    assign(board, 1, bob)
+    assert github.issues[1]["assignees"] == []
+    board.step("sync_repo_board")
+    assert board.cards()[1].assignee_id == bob.id
+
+
+def test_only_the_owner_assigns_an_issue(board, github):
+    """An agent can start on an issue that is the owner's. So when another person assigns a card to
+    the owner, or takes it from them, the card goes back.
+
+    By hand: share the folder with another user, and let them assign a card to you."""
+    github.add(1, "Nobody's", "ready-for-agent", mine=False)
+    github.add(2, "Mine", "needs-info")
+    board.make()
+    bob = add_writer(board)
+    assign(board, 1, board.ada, user=bob)
+    assign(board, 2, bob, user=bob)
+    assert github.writes == []
+    assert {n: c.assignee_id for n, c in board.cards().items()} == {1: None, 2: board.ada.id}
+
+
+def test_an_assignment_that_github_ignores_is_undone(board, github):
+    """GitHub gives no error for a user who cannot be assigned. The board looks, puts the card back,
+    and the status says why. The next one that works clears that.
+
+    By hand: not to be done."""
+    github.add(1, "Work", "needs-info", mine=False)
+    board.make()
+    github.ignore_assignees = True
+    assign(board, 1, board.ada)
+    assert board.cards()[1].assignee_id is None
+    assert "#1 is still not assigned to you" in board.status()[0]["stopped"]["1"]
+    github.ignore_assignees = False
+    assign(board, 1, board.ada)
+    assert board.cards()[1].assignee_id == board.ada.id and not board.status()[0]["stopped"]
+
+
+def test_an_issue_is_assigned_from_a_chat(board, github):
+    """The tool assigns an issue to the user, and takes it from them.
+
+    By hand: ask in a chat with the tool to assign an issue to you."""
+    github.add(1, "Work", "needs-info", mine=False)
+    board.make()
+    assert board.step("assign_issue", issue="#1") == {"issue": 1, "assigned_to_you": True}
+    assert github.issues[1]["assignees"] == ["ada"]
+    assert board.cards()[1].assignee_id == board.ada.id
+    answer = board.step("assign_issue", issue="1", to_me=False)
+    assert answer == {"issue": 1, "assigned_to_you": False}
+    assert github.issues[1]["assignees"] == [] and board.cards()[1].assignee_id is None
+
+
+def test_the_assignee_of_a_new_card_decides(board, github):
+    """The person chosen for a new card wins over ASSIGN_NEW_ISSUES. The issue is the owner's if that
+    is the owner, and nobody's if it is another user.
+
+    By hand: turn the valve off, and add a card that is assigned to you."""
+    board.make()
+    bob = add_writer(board)
+    add_card(board, "Bob's", assignee_id=bob.id)
+    board.owui.set_valves("repo_board", ASSIGN_NEW_ISSUES=False)
+    add_card(board, "Mine", assignee_id=board.ada.id)
+    assert [github.issues[n]["assignees"] for n in (1, 2)] == [[], ["ada"]]
+    board.step("sync_repo_board")
+    cards = board.cards()
+    assert [cards[n].assignee_id for n in (1, 2)] == [bob.id, board.ada.id]
+
+
 def chat_of(board, number):
     from open_webui.models.chats import Chats
 
@@ -950,7 +1086,7 @@ def test_the_chat_that_made_a_ticket_works_it(board, github):
 
     answer = board.start(chat_id=chat)
     assert answer["chat"] == f"/c/{chat}" and "End the turn" in answer["next"]
-    board.owui.run(asyncio.sleep(2))
+    board.owui.run(asyncio.sleep(1))  # the plugin looked at the chat, and more than once
     assert board.cards()[1].status == "in-progress"
     tree = board.checkout.parent / "owls-worktrees/issue-1"
     assert not (tree / "work.txt").exists()  # the turn that asked goes on
@@ -962,7 +1098,7 @@ def test_the_chat_that_made_a_ticket_works_it(board, github):
     card = board.until(1, "in-review", "ready-for-human")
     assert (card.status, card.data["repo_board"]["chat"]) == ("in-review", chat), card.data
     work = (tree / "work.txt").read_text()
-    assert "Do barn owls hoot?" in work and '<issue number="1">' in work
+    assert "Do barn owls hoot?" in work and '<details type="issue" number="1">' in work
     assert not (board.checkout / "work.txt").exists()
     assert [pull["title"] for pull in github.pulls.values()] == ['feat: say "hoot"']
 
@@ -1281,6 +1417,166 @@ async def all_tasks(folder_id):
         return [TaskModel.model_validate(row) for row in rows]
 
 
+LABEL, COMPOSE = "com.open-webui.repo-board", "com.docker.compose.project"
+
+
+def worked(board, github, docker, *numbers) -> dict:
+    """Issues that an agent worked to a pull request, with what such work leaves behind. Returns,
+    by number, the card's data, the worktree, the issue's own folders and its Docker name."""
+    for number in numbers:
+        github.add(number, "Work", "ready-for-agent")
+    board.make()
+    left = {}
+    for number in numbers:
+        board.sync(work=True)
+        kept = board.until(number, "in-review").data["repo_board"]
+        tree = board.checkout.parent / f"owls-worktrees/issue-{number}"
+        prompt = (tree / "work.txt").read_text()
+        temp = Path(prompt.split("TMPDIR=")[1].split("`")[0])
+        project = prompt.split("COMPOSE_PROJECT_NAME=")[1].split("`")[0]
+        caches = board.checkout.parent / f"owls-caches/issue-{number}"
+        assert f"UV_CACHE_DIR={caches.resolve()}/uv" in prompt or f"{caches}/uv" in prompt
+        for folder in (caches / "uv", temp):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "downloaded").write_text("x")
+        for kind in ("container", "network", "volume", "image"):
+            docker.add(kind, f"{kind}-{number}", {LABEL: project})
+        docker.add("volume", f"compose-{number}", {COMPOSE: project})
+        docker.add("builder", project, {})
+        left[number] = {"kept": kept, "tree": tree, "folders": (caches, temp), "project": project}
+    return left
+
+
+def close_pull(board, github, work, number, merged):
+    pull = github.pulls[work["kept"]["pull"]]
+    pull |= {"state": "closed", "merged": merged}
+    origin = board.checkout.parent / "ada/owls.git"
+    pull["head"]["sha"] = git(origin, "rev-parse", f"agent/issue-{number}")
+
+
+def tidy_up(board):
+    board.step("sync_repo_board")
+    return board.step("follow_pull_requests")
+
+
+def left_of(board) -> dict:
+    return board.status()[0].get("left_on_your_machine", {})
+
+
+def docker_objects(docker) -> set:
+    return {id for objects in docker.objects.values() for id in objects}
+
+
+@pytest.mark.parametrize("end", ["merged", "pull request closed", "issue closed"])
+def test_the_work_that_is_over_leaves_nothing(board, github, docker, end):
+    """After a merge, a close without a merge, and a close of the issue, the worktree, the issue's
+    own folders and its Docker objects go. A shared cache, an image that was there before and the
+    work of another issue stay.
+
+    By hand: work an issue that builds a Docker image, end it, and look on the machine after a
+    sync."""
+    shared = board.checkout.parent / "shared-cache"
+    shared.mkdir()
+    work = worked(board, github, docker, 12, 13)
+    mine, other = work[12], work[13]
+    if end == "issue closed":
+        github.issues[12] |= {"state": "CLOSED", "state_reason": "NOT_PLANNED"}
+    else:
+        close_pull(board, github, mine, 12, end == "merged")
+    tidy_up(board)
+
+    assert left_of(board) == {}
+    assert not mine["tree"].exists()
+    assert not any(folder.exists() for folder in mine["folders"])
+    assert other["tree"].exists() and shared.exists()
+    stays = docker_objects(docker)
+    assert "pre-existing" in stays and "image-13" in stays and other["project"] in stays
+    assert not {id for id in stays if id.endswith("-12")} and mine["project"] not in stays
+    assert not any("prune" in arguments for arguments in docker.seen)
+    # The local branch goes only with a merge: else another try can go on from it.
+    branches = git(board.checkout, "branch", "--list", "agent/issue-12")
+    assert bool(branches) == (end != "merged")
+
+
+def test_after_a_run_only_the_caches_go(board, github, docker):
+    """An issue in review is not over: its agent can go on in the worktree. Its caches and temporary
+    files go once the run has ended.
+
+    By hand: let an agent finish, sync, and look at the folders."""
+    work = worked(board, github, docker, 12)[12]
+    tidy_up(board)
+    assert work["tree"].exists()
+    assert not any(folder.exists() for folder in work["folders"])
+    assert "container-12" in docker_objects(docker)
+    assert board.cards()[12].status == "in-review"
+
+
+@pytest.mark.parametrize("what", ["commit", "file"])
+def test_a_worktree_with_work_that_is_not_pushed_stays(board, github, docker, what):
+    """The status says that it stays, and why. The rest goes.
+
+    By hand: commit in the worktree without a push, close the pull request, and ask for the status
+    of your boards."""
+    work = worked(board, github, docker, 12)[12]
+    close_pull(board, github, work, 12, merged=False)
+    (work["tree"] / "mine.txt").write_text("mine")
+    if what == "commit":
+        git(work["tree"], "add", ".")
+        git(work["tree"], "commit", "-m", "only here")
+    tidy_up(board)
+
+    assert (work["tree"] / "mine.txt").exists()
+    why = "not pushed" if what == "commit" else "not committed"
+    assert why in left_of(board)["12"]
+    assert not any(folder.exists() for folder in work["folders"])
+    assert "container-12" not in docker_objects(docker)
+
+
+def test_a_cleanup_that_failed_is_tried_again(board, github, docker):
+    """While Docker does not answer, its objects stay, and the status says so. The next sync tries
+    again.
+
+    By hand: stop Docker, merge a pull request, sync, start Docker, and sync."""
+    work = worked(board, github, docker, 12)[12]
+    close_pull(board, github, work, 12, merged=True)
+    docker.fail = True
+    tidy_up(board)
+    assert "Cannot connect" in left_of(board)["12"]
+    assert "container-12" in docker_objects(docker)
+
+    docker.fail = False
+    tidy_up(board)
+    assert left_of(board) == {}
+    assert "container-12" not in docker_objects(docker)
+
+
+def test_a_closed_pull_request_that_is_opened_again_is_still_followed(board, github, docker):
+    """The board goes on to look at a closed pull request, so a later merge finishes the issue.
+
+    By hand: close a pull request, sync, open it again, merge it, and sync."""
+    work = worked(board, github, docker, 12)[12]
+    close_pull(board, github, work, 12, merged=False)
+    tidy_up(board)
+    assert board.cards()[12].status == "ready-for-human"
+    github.pulls[work["kept"]["pull"]]["merged"] = True
+    tidy_up(board)
+    assert board.cards()[12].status == "done"
+
+
+def test_an_image_in_use_stays_and_the_status_says_so(board, github, docker):
+    """Docker refuses to remove an image that something uses. It stays, and the rest goes.
+
+    By hand: start a container of your own from the issue's image, then merge."""
+    work = worked(board, github, docker, 12)[12]
+    close_pull(board, github, work, 12, merged=True)
+    docker.in_use_images.add("image-12")
+    tidy_up(board)
+    assert "image-12" in docker_objects(docker)
+    assert "container-12" not in docker_objects(docker)
+    assert "being used" in left_of(board)["12"]
+    assert not work["tree"].exists()
+
+
 def test_an_issue_goes_from_ready_to_merged(board, github):
     """The agent works in a worktree of the latest base, in a chat of the card. The plugin pushes
     its commit and opens the pull request. The merge finishes the issue and removes the worktree.
@@ -1352,11 +1648,14 @@ def test_a_merge_that_closed_the_issue_is_tidied_up(board, github, dirty):
     assert board.step("follow_pull_requests") == {"moved": {}}
     assert tree.exists() == dirty
     assert bool(git(board.checkout, "branch", "--list", "agent/*")) == dirty
-    assert board.cards()[12].data["repo_board"]["tidied"] == kept["pull"]
+    data = board.cards()[12].data["repo_board"]
+    assert bool(data.get("cleaned")) != dirty
+    assert ("not committed" in (data.get("left") or "")) == dirty
 
 
 NOTE = "> *This was generated by AI (Repo Board).*"
-SUMMARY = "## Summary\n\nOwls <b>hoot</b>.\n\n```sh\nmake test\n```"
+LOG = "<details>\n<summary>Log</summary>\n\nhoot\n\n</details>"  # a fold of its own, as templates have
+SUMMARY = f"## Summary\n\nOwls <b>hoot</b>.\n\n{LOG}\n\n```sh\nmake test\n```"
 
 
 @pytest.mark.parametrize(
@@ -1384,7 +1683,7 @@ def test_the_agent_writes_the_text_of_the_pull_request(board, github, title, pul
     pull = github.pulls[card.data["repo_board"]["pull"]]
     assert pull["title"] == pull_title
     assert pull["body"] == body
-    assert pull["body"].endswith(NOTE) and "pull-request" not in pull["body"]
+    assert pull["body"].endswith(NOTE) and "pull_request" not in pull["body"]
     prompt = (board.checkout.parent / "owls-worktrees/issue-12/work.txt").read_text()
     assert "pull request template" in prompt and "`pr` skill" in prompt
 
@@ -1436,7 +1735,7 @@ def test_the_text_of_an_issue_is_never_part_of_a_command(board, github):
     board.sync(work=True)
     card = board.until(8, "in-review", "ready-for-human")
     assert card.status == "in-review", card.data
-    assert card.title == f"#8 {title}" and "\x1b[31mRed" in card.description
+    assert card.title == f"#8 {title}" and "^[[31mRed" in card.description  # as gh shows it
     pull = github.pulls[card.data["repo_board"]["pull"]]
     assert (pull["title"], pull["head"]["ref"]) == (title, "agent/issue-8")
     assert [method for method, _ in github.writes] == ["PATCH", "POST", "PATCH"]
@@ -1448,7 +1747,7 @@ def test_without_a_sign_in_no_board_is_made(board, github):
     By hand: run `gh auth logout` on the machine, and make a board."""
     from open_webui.models.folders import Folders
 
-    github.login = ""
+    github.sign_out()
     assert "gh auth login" in board.create()["error"]
     assert board.owui.run(Folders.get_folders_by_user_id(board.ada.id)) == []
 
@@ -1459,7 +1758,7 @@ def test_a_sign_in_that_is_gone_starts_no_agent(board, github):
     By hand: run `gh auth logout` on the machine of a board, and sync."""
     github.add(8, "Work", "ready-for-agent")
     board.make()
-    github.login = ""
+    github.sign_out()
     board.sync(work=True)
     assert board.cards()[8].status == "ready-for-agent"
     assert not (board.checkout.parent / "owls-worktrees").exists()
@@ -1516,6 +1815,7 @@ def test_the_chats_are_in_the_column_of_their_card(board, github):
     board.make()
     board.sync(work=True)
     assert column() == "in-progress"
+    board.go_on()
     pull = board.until(1, "in-review").data["repo_board"]["pull"]
     assert column() == "in-review"
     github.pulls[pull] |= {"state": "closed", "merged": True}
@@ -1832,6 +2132,7 @@ def test_a_chat_starts_an_issue_and_the_run_goes_on(board, github):
     board.owui.run(Tools.update_tool_by_id("repo_board", changed, user_id=board.ada.id))
     board.owui.app.state.TOOLS.pop("repo_board", None)
     gc.collect()
+    board.go_on()
     assert board.until(2, "in-review", "ready-for-human").status == "in-review"
     assert github.pulls.keys() == {100, 101}
 
@@ -1855,6 +2156,7 @@ def test_a_stopped_chat_does_not_stop_the_run(board, github):
             await call
 
     board.owui.run(ask_and_stop())
+    board.go_on()
     assert board.until(1, "in-review", "ready-for-human").status == "in-review"
 
 
@@ -1927,6 +2229,7 @@ def test_the_tool_sandbox_stops_new_starts_but_not_a_run(board, github, caplog):
     board.sync(work=True)
     assert board.cards()[1].status == "in-progress"
     board.owui.config["tools.sandbox.enable"] = True
+    board.go_on()
     assert board.until(1, "in-review", "ready-for-human").status == "in-review"
     board.owui.run(board.plugin.instance.sync())
     assert "tool sandbox must be off" in caplog.text
@@ -1996,7 +2299,8 @@ def test_an_answer_that_is_not_the_issues_is_an_error(board, github):
     By hand: this needs a GitHub that answers with something else."""
     github.strange = True
     assert "did not answer with an issue" in board.create()["error"]
-    github.strange, github.cut = False, True
+    github.strange = False
+    github.command(cut=True)
     assert "no full answer" in board.create()["error"]
 
 
@@ -2062,7 +2366,130 @@ def commit(board, number, message) -> str:
     return git(tree, "rev-parse", "HEAD")
 
 
-FINISHED = 'Done.\n\n<pull-request title="feat: owls">\nThey hoot.\n</pull-request>\n'
+FINISHED = """Done.
+
+<details type="pull_request">
+<summary>Pull request: feat: owls</summary>
+
+They hoot.
+
+</details>
+"""
+
+
+def test_the_chat_shows_no_raw_markup(board, github):
+    """Open-WebUI prints a tag that it does not know, and folds `<details>`. So the task, and what
+    the agent is told to write, have no other tag at the start of a line.
+
+    By hand: open the chat of an issue that an agent worked. The task ends with folds for the diagram,
+    the issue and each comment. The last reply ends with a fold for the pull request."""
+    add_files(board, "src/nest/owl.ts")
+    board.create(parts=[PARTS[1]])
+    github.add(1, "Owls", "ready-for-agent", body="Teach them")
+    github.say(1, "Barn owls too.")
+    board.sync(work=True)
+    board.until(1, "in-review")
+    prompt = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
+    tags = [line for line in prompt.splitlines() if line.startswith("<")]
+    # Open-WebUI folds only this form: each tag on a line of its own, the summary right after.
+    folds = [tags[i : i + 3] for i in range(0, len(tags), 3)]
+    for start, summary, end in folds:
+        assert start.startswith("<details type=") and end == "</details>"
+        assert summary.startswith("<summary>") and summary.endswith("</summary>")
+        assert f"\n\n{start}\n{summary}\n\n" in prompt
+    assert [summary for _, summary, _ in folds] == [
+        "<summary>Pull request: the title</summary>",
+        "<summary>Changes to the architecture diagram</summary>",
+        "<summary>The architecture diagram</summary>",
+        "<summary>Issue #1: Owls</summary>",
+        "<summary>Comment</summary>",
+    ]
+
+
+MAP = json.dumps({"parts": [{"id": "work", "name": "Work log", "paths": ["src/"]}]})
+OLDER = f"""Done.
+
+<pull-request title="feat: say "hoot"">
+They hoot.
+</pull-request>
+
+<architecture>
+{MAP}
+</architecture>
+"""
+# The text writes about folds, and the agent goes on after it.
+AROUND = f"""Done.
+
+<details type="pull_request">
+<summary>Pull request: feat: say &quot;hoot&quot;</summary>
+
+They hoot. A `<details>` folds:
+
+```html
+<details type="pull_request">
+<summary>Pull request: no</summary>
+```
+
+</details>
+
+For you only.
+
+<details>
+<summary>Log</summary>
+
+secret
+
+</details>
+
+<details type="architecture">
+<summary>Changes to the architecture diagram</summary>
+
+{MAP}
+
+</details>
+"""
+
+
+# A code block that the agent did not close: the text goes to the first end.
+UNCLOSED = AROUND.replace("</summary>\n```", "</summary>")
+
+
+@pytest.mark.parametrize("reply", [OLDER, AROUND, UNCLOSED], ids=["older", "around", "unclosed"])
+def test_the_board_reads_the_blocks_of_a_reply(board, github, reply):
+    """A chat from before 0.1.1 asks for other tags, and its agent can finish after the update. What an
+    agent writes outside the block of the pull request stays in the chat.
+
+    By hand: prepare a chat with 0.1.0, update the plugin, and answer start. In another chat, ask the
+    agent for a note and a log after the text of the pull request."""
+    add_files(board, "src/nest/owl.ts")
+    board.create(parts=[PARTS[1]])
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    commit(board, 1, "the work")
+    later_turn(board, 1, reply)
+    board.owui.run(board.plugin.instance.sync())
+    assert board.cards()[1].status == "in-review"
+    [pull] = github.pulls.values()
+    assert pull["title"] == 'feat: say "hoot"' and "\n\nThey hoot." in pull["body"]
+    assert "For you only" not in pull["body"] and "secret" not in pull["body"]
+    assert ("Pull request: no" in pull["body"]) == (reply != OLDER)
+    assert "part-work" in drawing(board)[0]
+
+
+def test_an_issue_that_writes_about_folds_stays_in_its_own(board, github):
+    """Open-WebUI counts each `<details>`, also in code. One without its end would break the fold of the
+    issue, so it is escaped. A fold that is whole stays as it is.
+
+    By hand: work an issue whose text has `</details>` in code, and open its chat."""
+    whole = "<details>\n<summary>Log</summary>\n\nhoot\n\n</details>"
+    github.add(1, "Owls", "ready-for-agent", body="Close `</details>` first")
+    github.say(1, whole)
+    board.make()
+    board.sync(work=True)
+    board.until(1, "in-review")
+    prompt = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
+    assert "Close `&lt;/details>` first" in prompt and whole in prompt
 
 
 def test_work_that_the_agent_finished_in_a_later_turn(board, github):
@@ -2157,7 +2584,8 @@ def test_an_issue_can_be_started_again(board, github, tree):
 
 
 def test_a_pull_request_closed_without_a_merge_goes_to_a_person(board, github):
-    """The issue is not finished, and the worktree stays.
+    """The issue is not finished. Its work is over, so the worktree goes, and the branch stays for
+    another try.
 
     By hand: close the pull request, and sync."""
     github.add(5, "Work", "ready-for-agent")
@@ -2167,7 +2595,8 @@ def test_a_pull_request_closed_without_a_merge_goes_to_a_person(board, github):
     github.pulls[pull]["state"] = "closed"
     board.sync()
     assert board.cards()[5].status == "ready-for-human"
-    assert (board.checkout.parent / "owls-worktrees/issue-5").is_dir()
+    assert not (board.checkout.parent / "owls-worktrees/issue-5").exists()
+    assert git(board.checkout, "branch", "--list", "agent/issue-5")
 
 
 @pytest.fixture
@@ -2263,6 +2692,25 @@ def test_a_new_card_goes_to_the_own_tracker(board, github, own_tracker):
     add_card(board, "Later")
     [why] = board.status()[0]["cards_without_an_issue"].values()
     assert "did not say which issue" in why
+
+
+def test_a_card_assigns_the_issue_in_the_own_tracker(board, own_tracker):
+    """The command assigns the issue to the user. An older one cannot: the card goes back, and the
+    status says so.
+
+    By hand: assign a card of such a board to yourself, and look in the tracker."""
+    command, issues = own_tracker
+    board.create(tracker=command)
+    assert board.cards()["OWL-9"].assignee_id == board.ada.id
+    assign(board, "OWL-2", board.ada)
+    assert issues()["OWL-2"]["mine"] is True
+    assign(board, "OWL-2", None)
+    assert issues()["OWL-2"]["mine"] is False
+    script = Path(command)
+    script.write_text(script.read_text().replace('do == "assign"', 'do == "nothing"'))
+    assign(board, "OWL-2", board.ada)
+    assert board.cards()["OWL-2"].assignee_id is None
+    assert "OWL-2 is still not assigned to you" in board.status()[0]["stopped"]["OWL-2"]
 
 
 def test_a_ticket_waits_in_the_own_tracker(board, own_tracker):
@@ -2371,7 +2819,7 @@ def test_repositories_can_be_searched(board, github):
         ("user:ada fork:true", "updated"),
         ("org:owls", ""),
     ]
-    github.login = ""
+    github.sign_out()
     assert "GitHub could not be searched" in board.find(query="owls")["error"]
 
 

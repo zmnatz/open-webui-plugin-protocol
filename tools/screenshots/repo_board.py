@@ -48,7 +48,7 @@ class Stage:
         assistant |= {"meta": {"toolIds": ["repo_board"]}, "params": {"function_calling": "native"}}
         self.ask("POST", "/api/v1/models/create", assistant)
         self.run("rm", "-f", "/tmp/hold")
-        self.run("gh", "reset")
+        self.run("python3", "/machine/github.py", "reset")
         return self
 
     def __exit__(self, *_) -> None:
@@ -84,7 +84,11 @@ class Stage:
     @property
     def github(self) -> dict:
         """What the stand-in for GitHub has: its issues, comments and pull requests, by number."""
-        return json.loads(self.run("cat", "/home/user/.github.json"))
+        return json.loads(self.on_github("state"))
+
+    def on_github(self, *command: str) -> str:
+        """What another person does on GitHub's pages: `say` or `merge` (machine/github.py)."""
+        return self.run("python3", "/machine/github.py", *command)
 
     def hold(self) -> None:
         """The agent waits before it ends, until `release`."""

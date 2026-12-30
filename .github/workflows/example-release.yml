@@ -58,12 +58,24 @@ jobs:
           python3 tools/example_release.py notes "$ID" > notes.md
           echo "tag=$(python3 tools/example_release.py tag "$ID")" >> "$GITHUB_OUTPUT"
           echo "title=$(python3 tools/example_release.py title "$ID")" >> "$GITHUB_OUTPUT"
+      # develop's version is the last release. After a release of owpp, the merge-back starts this
+      # before PyPI has that version, and an older owpp would build another bundle.
+      - name: Wait until PyPI has the released owpp
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/owpp/__init__.py)
+          echo "OWPP=owpp[test]==$version" >> "$GITHUB_ENV"
+          for _ in $(seq 40); do
+            if uvx --refresh-package owpp --from "owpp==$version" owpp --version; then exit 0; fi
+            sleep 30
+          done
+          echo "::error::PyPI has no owpp $version: publish it, then run this workflow by hand for $ID"
+          exit 1
       # develop can have owpp code that is not released, and the people who take the example don't.
       - name: It works with the released owpp
         run: |
-          uvx --from 'owpp[test]' owpp check --strict --dir examples/plugins "$ID"
-          uvx --from 'owpp[test]' owpp test --dir examples/plugins "$ID"
-          uvx --from 'owpp[test]' owpp bundle --dir examples/plugins "$ID" "$RUNNER_TEMP/$ID.py"
+          uvx --refresh-package owpp --from "$OWPP" owpp check --strict --dir examples/plugins "$ID"
+          uvx --from "$OWPP" owpp test --dir examples/plugins "$ID"
+          uvx --from "$OWPP" owpp bundle --dir examples/plugins "$ID" "$RUNNER_TEMP/$ID.py"
       # Not --latest: that stays owpp's own release. An existing tag fails here.
       - env:
           GH_TOKEN: ${{ github.token }}

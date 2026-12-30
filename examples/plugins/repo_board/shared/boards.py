@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import time
 from collections.abc import Callable
@@ -69,7 +70,8 @@ class WorkSettings(BaseModel):
     ASSIGN_NEW_ISSUES: bool = Field(
         default=True,
         description=(
-            "Assign the issues that a board makes to its owner. Off, they are assigned to nobody. "
+            "Assign the issues that a board makes to its owner, if the card has no other assignee. "
+            "Off, they are assigned to nobody, unless the owner assigned the card to themselves. "
             "With WORK_ANY_ISSUE off, most boards leave these alone until you assign them."
         ),
     )
@@ -162,6 +164,24 @@ class Board(BaseModel):
     def worktree(self, issue: Ticket) -> str:
         return f"{self.directory}-worktrees/issue-{issue}"
 
+    def caches(self, issue: Ticket) -> str:
+        """The package caches of the issue's agent. The board deletes them."""
+        return f"{self.directory}-caches/issue-{issue}"
+
+    def temp(self, issue: Ticket) -> str:
+        """Its temporary files. The path is short: a Unix socket's path has a low limit."""
+        return f"/tmp/repo-board-{self._checkout}-{issue}"
+
+    def project(self, issue: Ticket) -> str:
+        """The name that its Docker objects have, as a Compose project or as a label."""
+        name = re.sub(r"[^a-z0-9_-]", "-", self.repo.split("/")[1].lower())
+        return f"repo-board-{name}-{self._checkout}-{issue}".lower()
+
+    @property
+    def _checkout(self) -> str:
+        """Tells apart two checkouts on one machine."""
+        return hashlib.sha256(self.directory.encode()).hexdigest()[:8]
+
 
 def ticket(value: Any) -> Ticket:
     """The issue that a person or a tracker means: 12, "12", "#12" or "OWL-12"."""
@@ -190,7 +210,7 @@ class Issue(BaseModel):
     state_reason: str = ""
     url: str = ""
     labels: list[str] = Field(default_factory=list)
-    assignees: list[str] = Field(default_factory=list)
+    mine: bool = False  # it is assigned to the board's owner
     updated: str = ""  # also changes with a new comment
     blocked: int = 0  # how many open issues must be done first
     at: str = ""  # its column, from a tracker of the repository's own, which has no state labels

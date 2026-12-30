@@ -197,7 +197,7 @@ You edit these in the files, because they depend on what the plugin does:
 
 1. Run `owpp check my_plugin --strict`. It passes immediately. Keep it clean.
 2. Run `uvx --python 3.12 --from 'owpp[test]' owpp test my_plugin` to run the tests that the wizard wrote.
-3. Run `owpp deploy --only my_plugin --dry-run`, then run it again without `--dry-run`.
+3. Deploy it to a test instance ([trying a change live](testing/try-a-change.md)).
 4. Follow the [authoring guide](authoring.md): its conventions and its checklist.
 
 ```sh

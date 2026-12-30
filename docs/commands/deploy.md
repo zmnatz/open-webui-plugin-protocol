@@ -155,7 +155,7 @@ Dry run at the latest commits: Open-WebUI functions
 To get this report in CI on a schedule:
 
 ```yaml
-- uses: zmnatz/open-webui-plugin-protocol@v0.13.3
+- uses: zmnatz/open-webui-plugin-protocol@v0.13.4
   with:
     url: https://chat.example.com
     api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
@@ -223,6 +223,7 @@ owpp deploy --managed-by git:you/your-repo  # a second repository on the same in
 
 ## Related
 
+- [Trying a change live](../testing/try-a-change.md): deploy an unreleased change to a test instance, and go back.
 - [`owpp check`](check.md): what the action runs before it deploys.
 - [`owpp pull`](pull.md): move pinned commits before a deploy.
 - [`owpp version`](version.md): give a change a new version.

@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from shared.agent import MAP_TEXT, latest
+from shared.agent import latest
 from shared.boards import (
     DATA_KEY,
     Board,
@@ -240,19 +240,20 @@ async def change_map(user, board: Board, change: dict, more: list[str]) -> dict:
 async def map_work(user, board: Board, issue: Ticket, task: Any) -> None:
     """What the agent of a ticket says that it changed in the architecture. A mistake in it stops
     nothing: the card keeps why, and the status tells it."""
-    found = await latest(task.data[DATA_KEY].get("chat"), MAP_TEXT)
-    if not found or task.data[DATA_KEY].get("mapped") == found["map"]:
+    found = await latest(task.data[DATA_KEY].get("chat"), "architecture")
+    if not found or task.data[DATA_KEY].get("mapped") == found[1]:
         return
+    changes = re.sub(r"^```\w*\n|\n```$", "", found[1])
     problem = None
     try:
         # Loaded again: a run can be older than the diagram.
         board = next(b for b in await load_boards(user.id) if b.folder_id == board.folder_id)
         files = await Machine(user, board).changed_files(issue)
-        await change_map(user, board, json.loads(found["map"]), files)
+        await change_map(user, board, json.loads(changes), files)
     except Exception as e:
         problem = str(e) or type(e).__name__
         log.warning("Repo Board: the diagram has no changes of %s", ref(issue), exc_info=True)
-    await note(user, task.id, mapped=found["map"], map_problem=problem)
+    await note(user, task.id, mapped=found[1], map_problem=problem)
 
 
 def touched(board: Board, task: Any) -> list[Part]:

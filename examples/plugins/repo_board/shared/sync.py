@@ -60,7 +60,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
 
 
 async def assign_new() -> bool:
-    """Whether a new issue is assigned to the board's owner."""
+    """Whether a new issue is assigned to the board's owner, when nobody chose an assignee."""
     return (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).ASSIGN_NEW_ISSUES
 
 
@@ -69,13 +69,14 @@ async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list
     from open_webui.models.tasks import Tasks
 
     tracker = tracker_of(user, board)
-    made, mine, body = None, await assign_new(), task.description or ""
+    made, body = None, task.description or ""
+    mine = task.assignee_id == user.id if task.assignee_id else await assign_new()
     if task.data[DATA_KEY]["new"] == "tried":  # maybe it did arrive, and only the answer got lost
         known = await board_tasks(board.folder_id)
         same = [i for i in issues if i.title == task.title.strip() and i.number not in known]
         # Anybody can have an issue with this title. One that is not assigned shows by its text.
         if mine:
-            same = await tracker.mine(same) if same else []
+            same = [i for i in same if i.mine]
         else:
             same = [i for i in same if i.body.split() == body.split()]
         made = next(iter(same), None)
@@ -88,6 +89,8 @@ async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list
     now = await Tasks.get_task_by_id(task.id)
     if now and now.status != task.status:  # its event came before the card had an issue
         made = await tracker.move(made, now.status)
+    if now and now.assignee_id != task.assignee_id:
+        made = await tracker.assign(made.number, now.assignee_id == user.id)
     return [*(i for i in issues if i.number != made.number), made]
 
 

@@ -45,7 +45,9 @@ async def make_offer(user, board: Board, issue: Issue, task: Any, prompt: str) -
         offer=reply,
         offered=issue.updated,
         question=question["id"],
+        worked=True,
         **dict.fromkeys(("error", "pull", "stop", "files", "turn")),
+        **dict.fromkeys(("closed", "cleaned", "spent", "left")),
     )
     return chat
 
@@ -75,7 +77,10 @@ async def withdraw(user, board: Board, task: Any, worktree: bool = True) -> None
         await sio.emit("events", event, room=f"user:{user.id}")
     await note(user, task.id, chat=None, offer=None)
     if worktree:
+        machine = Machine(user, board)
         try:
-            await Machine(user, board).remove_unused(kept["issue"])
+            await machine.remove_unused(kept["issue"])
+            await machine.remove_folders(kept["issue"])
         except BoardError as e:  # it is only in the way of nobody
+            await note(user, task.id, spent=True)  # the next sync tries the folders again
             log.info("Repo Board: kept the worktree of %s: %s", ref(kept["issue"]), e)

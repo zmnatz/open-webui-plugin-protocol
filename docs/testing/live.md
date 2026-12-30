@@ -6,11 +6,7 @@ The [test harness](harness.md) runs Open-WebUI's code, but [it fakes some parts]
 
 The docstring of every test ends with **By hand** steps, which show the same behaviour on a live Open-WebUI ([describe every test](writing.md#describe-every-test)). The README's `## Test` list collects them. Do them before a release, and after a change to how the plugin works with Open-WebUI.
 
-**Caution:** Do not deploy to the instance that people use. A plugin runs inside Open-WebUI with admin rights.
-
-1. Deploy the plugin to a test instance, in one of these ways:
-    - Start a throwaway one with [`owpp live --up`](#trying-things-out), which deploys the plugins.
-    - On your own test instance, run `owpp deploy --only <id> --dry-run` ([deploy](../commands/deploy.md)). Read the list of changes. Then run the same command without `--dry-run`.
+1. Deploy the plugin to a test instance ([trying a change live](try-a-change.md)).
 2. Do the steps in the README's `## Test` list as an admin.
 3. Do them again as a user who is not an admin.
 4. In the pull request, write which steps you did ([reviewing a change](../reviewing.md)).
@@ -126,7 +122,7 @@ Then do what you need:
 
 - **Sign in** at http://127.0.0.1:3000 with one of the accounts, and do the **By hand** steps of a plugin.
 - **Run the tests:** export the variables that the command printed. Then run `uvx --from 'owpp[live]' pytest live/` as often as you want.
-- **Deploy a change:** set the two `OPEN_WEBUI_*` variables that the command printed. Then run `owpp deploy --only <id>`.
+- **Deploy a change:** see [the loop](try-a-change.md#the-loop).
 - **Add a model answer:** add an aimock fixture to `live/aimock/models.json`, above the fixture that matches everything. Then run `docker restart owpp-live-aimock-1`.
 - **See what Open-WebUI sent to the model:** run `curl 'http://127.0.0.1:4010/__aimock/journal?path=/v1/chat/completions'`. This is the quickest way to test an inlet.
 - **Stop the stack:** run `owpp live --down`.
@@ -166,7 +162,7 @@ aimock keeps a **journal** of every request, at `GET http://127.0.0.1:4010/__aim
 
 ## This repository's live suite
 
-This repository tests its examples with `owpp live`. The workflow `.github/workflows/live.yml` runs on every pull request, every push to `main` and `develop`, and every `v*` tag.
+This repository tests its examples with `owpp live`. The workflow `.github/workflows/live.yml` runs on every pull request, every push to `main` and `develop`, and every `v*` tag. On a pull request or a push, it runs only [the tests that the change can break](../contributing.md#what-to-run-before-you-push). On a tag, it runs all of them.
 
 You do not have to run the suite before you commit or push. The pull request runs it. You can run it on your computer when a change needs it, for example to find the cause of a failure.
 
@@ -184,7 +180,13 @@ uv run python tools/screenshots/run.py --live
 
 `run.py` is `owpp live` with these parts. Its `--up` and `--keep` flags work as in `owpp live`. It needs Docker and Chromium (`uv run playwright install chromium`). To run it without the `docker` group, see [taking screenshots](../screenshots.md#taking-them). `uv run pytest` does not collect these tests. The workflow runs the suite on the pinned Open-WebUI release.
 
-The workflow has two jobs. `live` runs the full suite with Open-WebUI's tool sandbox off. `live-sandbox` runs the browser tests that call a tool, with the sandbox on. To run those tests with the sandbox on, set `OWPP_LIVE_TOOL_SANDBOX`:
+To run only the tests of some examples, give their ids:
+
+```sh
+uv run python tools/screenshots/run.py --live -- --examples "vision_router repo_board"
+```
+
+The suite runs with Open-WebUI's tool sandbox off. To run the browser tests that call a tool with the sandbox on, set `OWPP_LIVE_TOOL_SANDBOX`:
 
 ```sh
 OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k "chat_page or open_editor"
@@ -202,7 +204,7 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_theme_designer_pros_designer_is_for_admins` | A route marked `PluginAdmin` refuses a user who is not an admin, on the real server. |
 | `test_theme_designer_pros_save_reaches_a_signed_out_page` | A page with no session immediately gets what `theme_designer_pro` saves. |
 | `test_theme_designer_pros_launcher_and_skill_reach_a_user` | A user who is not an admin gets a tool and a skill that an event function installs. |
-| `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) In the `live-sandbox` job, the tool runs in the tool sandbox. |
+| `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) |
 | `test_the_chat_page_makes_every_drawing_call_the_model_asks_for` | In the browser, one reply reads, changes, replaces and deletes in the drawing. The model reads the real result of each call before it asks for the next. |
 | `test_the_open_editor_shows_the_drawing_after_the_models_changes` | In the browser, the editor opens in the Artifacts panel. After the model's changes in a later reply, the editor's poll shows the new drawing. |
 | `test_the_chat_makes_the_board_with_its_diagram` | In the browser, `/repo-board` runs, and the model makes the board in the chat. The folder has its columns, cards, machine and canvas. |
@@ -211,17 +213,18 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_a_card_added_on_the_board_becomes_an_issue` | In the browser, the dialog for a new card offers **Needs triage**. The card becomes an issue, and its page shows the link. |
 | `test_comments_go_both_ways_in_the_browser` | A comment on the page of a card goes to the issue, and one on the issue comes to the open page. |
 | `test_an_answer_in_a_prepared_chat_starts_the_agent` | With `WORK_ISSUES` off, a ready issue gets a chat that waits. An answer in the chat page starts the coding agent, and the board opens the pull request. |
-| `test_the_schedule_works_an_issue_until_its_merge` | The schedule starts a coding agent on a machine in another container. The result is a pull request, and its merge cleans up. |
+| `test_the_schedule_works_an_issue_until_its_merge` | The schedule starts a coding agent on a machine in another container. The result is a pull request, and its merge cleans up. The chat page folds the text of the pull request and shows no raw tags. |
 
-The four `theme_designer_pro` tests and the three Excalidraw tests in the browser are skipped, because those plugins are [legacy examples](../examples/index.md). So the `live-sandbox` job runs no test.
+The four `theme_designer_pro` tests and the three Excalidraw tests in the browser are skipped, because those plugins are [legacy examples](../examples/index.md). The Excalidraw tests are the only ones for the tool sandbox. So no job in CI runs the suite with the sandbox on.
 
 To add a test:
 
 1. Use [the fixtures](#the-fixtures).
 2. For a test of the API, write it in a file in `tools/live/`.
 3. For a test in the browser, write it in `test_in_the_browser.py`, or in a file beside it.
+4. For a test of an example, mark it with the example's id: `@pytest.mark.example("vision_router")`. CI then runs it when that example changes.
 
-A test and a screenshot script often follow the same **By hand** steps. The test asserts the steps on every pull request. The script takes pictures of them during a screenshot run.
+A test and a screenshot script often follow the same **By hand** steps. The test asserts the steps in CI. The script takes pictures of them during a screenshot run.
 
 ### What the first runs found
 
@@ -265,11 +268,12 @@ The examples also call services that are not models. One `nginx` server answers 
 
 ### A machine: Open Terminal
 
-[`repo_board`](../examples/repo_board.md) works on a machine with a checkout and a coding agent. The `machine` service in `tools/screenshots/compose.yaml` is a real Open Terminal with real git. The folder `tools/screenshots/machine/` has the rest:
+[`repo_board`](../examples/repo_board.md) works on a machine with a checkout and a coding agent. The `machine` service in `tools/screenshots/compose.yaml` is a real Open Terminal with real git and the real GitHub CLI. The folder `tools/screenshots/machine/` has the rest:
 
 | File | Is |
 | --- | --- |
-| `bin/gh` | A stand-in for GitHub and its CLI. `gh reset` makes the repository and its issues anew. |
+| `bin/gh` | Starts the real `gh`, with settings that send all its requests to `github.py`. `run.py` downloads the pinned version of `gh`. |
+| `github.py` | A stand-in for GitHub. `python3 /machine/github.py reset` starts it, or makes the repository and its issues anew. It uses `fake_github.py` of the plugin's own tests. |
 | `agent.py` | A stand-in for the coding agent. It speaks the Agent Client Protocol, and commits a fixed change for each issue. |
 | `sample/` | The repository and its issues. |
 
@@ -283,4 +287,4 @@ To try the examples by hand:
 
 1. Run `uv run python tools/screenshots/run.py --up`.
 2. Continue as in [trying things out](#trying-things-out). Here, the aimock fixtures are in `tools/screenshots/aimock/models.json`.
-3. To deploy a change, use `uv run owpp deploy --dir examples/plugins --only <id>`.
+3. To deploy a change, see [the loop](try-a-change.md#the-loop).

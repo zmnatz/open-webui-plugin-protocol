@@ -27,6 +27,7 @@ from shared.boards import (
     ref,
 )
 from shared.cards import board_tasks, note, show_issue
+from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files, redraw
 from shared.github import Pulls
 from shared.homes import home_of, work_at_home
@@ -89,7 +90,7 @@ async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> No
     tracker = tracker_of(user, board)
     moved = await tracker.move(issue, "ready-for-human")
     # Only now: until the label moved, `recover` tries again.
-    task = await note(user, task.id, alive=None)
+    task = await note(user, task.id, alive=None, spent=True)  # its caches can go
     await show_issue(user, board, moved, task)
     text = "The agent stopped before this was done. A person needs to look at it."
     try:
@@ -104,46 +105,28 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     the column that the issue moved to, or ""."""
     kept = task.data[DATA_KEY]
     if not kept.get("pull"):
-        return ""
-    tracker = tracker_of(user, board)
+        return await tidy(user, board, task)
     pull = await Pulls(user, board).read(kept["pull"])
     head = pull.get("head") or {}
-    if head.get("ref") != board.branch(kept["issue"]) or (pull.get("state") or "") == "open":
-        return ""
+    if head.get("ref") != board.branch(kept["issue"]):
+        return await tidy(user, board, task)
+    if (pull.get("state") or "") == "open":
+        if kept.get("closed"):  # somebody opened it again
+            task = await note(user, task.id, closed=None)
+        return await tidy(user, board, task)
+    if not pull.get("merged") and kept.get("closed") == kept["pull"]:  # it went to a person already
+        return await tidy(user, board, task, pull)
+    tracker = tracker_of(user, board)
     issue = await tracker.issue(kept["issue"])
     if not pull.get("merged"):
         task = await note(user, task.id, error="The pull request was closed without a merge.")
-        await show_issue(user, board, await tracker.move(issue, "ready-for-human"), task)
+        task = await show_issue(user, board, await tracker.move(issue, "ready-for-human"), task)
+        # Only now: until the label moved, the next sync tries again.
+        await tidy(user, board, await note(user, task.id, closed=kept["pull"]), pull)
         return "ready-for-human"
     task = await show_issue(user, board, await tracker.move(issue, "done"), task)
     await tidy(user, board, task, pull)
     return "done"
-
-
-async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
-    """Remove the worktree and the branch of a finished issue, once its pull request is merged. GitHub
-    can close the issue at the merge, and then its card is done before the plugin saw the merge."""
-    kept = task.data[DATA_KEY]
-    if not kept.get("pull") or kept.get("tidied") == kept["pull"]:
-        return ""
-    pull = pull or await Pulls(user, board).read(kept["pull"])
-    if (pull.get("state") or "") == "open":
-        return ""
-    head = pull.get("head") or {}
-    machine, issue = Machine(user, board), kept["issue"]
-    try:
-        ours = pull.get("merged") and head.get("ref") == board.branch(issue)
-        there = ours and await machine.has_worktree(issue)
-    except BoardError as e:  # the machine is off, for example: the next sync tries again
-        log.info("Repo Board: %s %s is not tidied up yet: %s", board.repo, ref(issue), e)
-        return ""
-    try:
-        if there:
-            await machine.remove_worktree(issue, head.get("sha") or "")
-    except BoardError as e:
-        log.warning("Repo Board: kept the worktree of %s %s: %s", board.repo, ref(issue), e)
-    await note(user, task.id, tidied=kept["pull"])
-    return ""
 
 
 async def recover(user, board: Board, task: Any) -> str:
@@ -258,7 +241,7 @@ async def review(user, board: Board, issue: Issue, task: Any) -> None:
     if issue.column != "in-review":
         issue = await tracker_of(user, board).move(issue, "in-review")
     # Only now: until the label moved, `recover` tries again.
-    task = await note(user, task.id, alive=None, error=None)
+    task = await note(user, task.id, alive=None, error=None, spent=True)  # its caches can go
     await show_issue(user, board, issue, task)
 
 
@@ -344,7 +327,7 @@ async def can_start(
             return [], f"{ref(number)} is in {issues[0].column}, not in ready-for-agent."
         return [], "No issue has the label ready-for-agent."
     if only_mine:
-        ready = await tracker_of(user, board).mine(ready)
+        ready = [issue for issue in ready if issue.mine]
         if not ready:
             what = f"{ref(number)} is not" if number is not None else "No ready issue is"
             return [], f"{what} assigned to you, and the board works only your issues."
@@ -398,6 +381,8 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 files=None,
                 turn=None,
                 home=None,  # another try gets a chat of its own
+                worked=True,
+                **dict.fromkeys(("closed", "cleaned", "spent", "left")),
             )
             issue = await tracker_of(user, board).move(issue, "in-progress")
         except Exception as e:  # nothing started: say why on the card

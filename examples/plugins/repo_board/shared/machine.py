@@ -6,11 +6,23 @@ import json
 import re
 import shlex
 from base64 import b64decode
+from contextlib import suppress
 from typing import Any
 from urllib.parse import urlencode
 
 from shared.boards import Board, BoardError, NotFinished, Ticket
 from shared.owner import owner_request
+
+# What marks the Docker objects of an issue. Compose sets the second one itself.
+LABEL = "com.open-webui.repo-board"
+COMPOSE = "com.docker.compose.project"
+# How to find each kind of object, and how to remove it. Containers go first: they use the others.
+DOCKER = (
+    (("ps", "-aq"), ("rm", "-f", "-v")),
+    (("network", "ls", "-q"), ("network", "rm")),
+    (("volume", "ls", "-q"), ("volume", "rm")),
+    (("images", "-q"), ("image", "rm")),
+)
 
 # What `gh api` prints: a marked line for each item of the answer. `gh` can print hints too, and a
 # terminal has one output for all. In base64, a terminal changes nothing in the text of an issue.
@@ -116,6 +128,7 @@ class Machine(Shell):
     async def add_worktree(self, issue: Ticket) -> str:
         """A new one from the latest base. What an earlier try left behind stays, to go on from."""
         path, branch, base = self.board.worktree(issue), self.board.branch(issue), self.board.base
+        await self.make_folders(issue)
         await self.git("worktree", "prune")  # forget one whose folder somebody deleted
         await self.git("fetch", "origin", base)
         if await self.has_worktree(issue):
@@ -175,12 +188,68 @@ class Machine(Shell):
         if not await self.has_worktree(issue) or await self.git("status", "--porcelain", cwd=path):
             return
         if await self.git("rev-list", "--count", f"{base}..HEAD", cwd=path) == "0":
-            await self.remove_worktree(issue, await self.git("rev-parse", "HEAD", cwd=path))
+            head = await self.git("rev-parse", "HEAD", cwd=path)
+            await self.git("worktree", "remove", path)
+            if await self.git("rev-parse", self.board.branch(issue)) == head:
+                await self.git("branch", "-D", self.board.branch(issue))
 
-    async def remove_worktree(self, issue: Ticket, merged_sha: str) -> None:
-        """After the merge. Git refuses a worktree with changes, and the branch goes only when all
-        of it was in the pull request."""
-        await self.git("worktree", "remove", self.board.worktree(issue))
-        branch = self.board.branch(issue)
-        if merged_sha and await self.git("rev-parse", branch) == merged_sha:
+    async def remove_worktree(
+        self, issue: Ticket, pull: int | None, pull_head: str, merged: bool
+    ) -> str:
+        """Once the work is over. Returns why the worktree stays, or "". It stays when it has files
+        that are not committed, or commits that are not on the remote. Ignored files, such as `.venv`,
+        go with it. The local branch goes only when all of it was merged."""
+        path, branch = self.board.worktree(issue), self.board.branch(issue)
+        await self.git("worktree", "prune")
+        if await self.run(f"test -e {shlex.quote(path)} && echo yes || true", "test"):
+            if await self.git("status", "--porcelain", cwd=path):
+                return f"The worktree {path} stays: it has files that are not committed."
+            await self.git("fetch", "--prune", "origin")
+            if pull:  # GitHub keeps the commits of a pull request, also without its branch
+                with suppress(BoardError):
+                    await self.git("fetch", "origin", f"refs/pull/{pull}/head")
+            there = ["--remotes=origin", *([pull_head] if pull_head else [])]
+            count = ("rev-list", "--count", "--ignore-missing", "HEAD", "--not", *there)
+            if await self.git(*count, cwd=path) != "0":
+                return f"The worktree {path} stays: it has commits that are not pushed."
+            await self.git("worktree", "remove", path)
+        there = merged and pull_head and await self.git("branch", "--list", branch)
+        if there and await self.git("rev-parse", branch) == pull_head:
             await self.git("branch", "-D", branch)
+        return ""
+
+    async def make_folders(self, issue: Ticket) -> None:
+        caches, temp = self.board.caches(issue), self.board.temp(issue)
+        folders = shlex.join(["mkdir", "-p", f"{caches}/uv", f"{caches}/npm"])
+        await self.run(f"{folders} && {shlex.join(['mkdir', '-p', '-m', '700', temp])}", "mkdir")
+
+    async def remove_folders(self, issue: Ticket) -> None:
+        """The issue's own caches and temporary files. Shared caches are never touched."""
+        folders = [self.board.caches(issue), self.board.temp(issue)]
+        await self.run(shlex.join(["rm", "-rf", "--", *folders]), "rm")
+
+    async def docker(self, *arguments: str) -> str:
+        what = " ".join(a for a in arguments[:2] if not a.startswith("-"))
+        return await self.run(shlex.join(["docker", *arguments]), f"docker {what}")
+
+    async def remove_docker(self, issue: Ticket) -> str:
+        """The containers, networks, volumes, images and build cache of the issue. Returns why
+        something stays, or "". Only what has the issue's name goes: there is no prune."""
+        if not await self.run("command -v docker || true", "command"):
+            return ""
+        project, left = self.board.project(issue), []
+        for find, remove in DOCKER:
+            found = set()
+            for label in (LABEL, COMPOSE):
+                listed = await self.docker(*find, "--filter", f"label={label}={project}")
+                found |= {line for line in listed.splitlines() if line and " " not in line}
+            if found:
+                try:
+                    await self.docker(*remove, *sorted(found))
+                except BoardError as e:  # in use, for example: the others still go
+                    left.append(str(e))
+        # A builder of its own holds the build cache of the issue.
+        inspect = shlex.join(["docker", "buildx", "inspect", project])
+        if await self.run(f"{inspect} >/dev/null 2>&1 && echo yes || true", "docker buildx"):
+            await self.docker("buildx", "rm", project)
+        return " ".join(left)

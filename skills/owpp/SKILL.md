@@ -7,7 +7,7 @@ description: Open-WebUI plugins kept in git with owpp, the Open-WebUI plugin pro
 
 A **plugin** is a folder, `plugins/<id>/`, with a `plugin.yaml`: a function (the parent) and, optionally, a tool, skills, artifacts, prompts and workspace models that the function installs when it is enabled and removes when it is disabled. `owpp` bundles the folder into the single file Open-WebUI stores, tests it against the real Open-WebUI in the test process, and deploys it.
 
-Run it as `uvx owpp <command>` (in scripts and CI, pinned: `uvx owpp@0.13.3`). `uvx owpp <command> --help` is the reference for every flag, and each command has a page at https://zmnatz.github.io/open-webui-plugin-protocol/commands/<command>/. The full documentation is at https://zmnatz.github.io/open-webui-plugin-protocol/, and its whole text, for reading in one go, at https://zmnatz.github.io/open-webui-plugin-protocol/llms-full.txt.
+Run it as `uvx owpp <command>` (in scripts and CI, pinned: `uvx owpp@0.13.4`). `uvx owpp <command> --help` is the reference for every flag, and each command has a page at https://zmnatz.github.io/open-webui-plugin-protocol/commands/<command>/. The full documentation is at https://zmnatz.github.io/open-webui-plugin-protocol/, and its whole text, for reading in one go, at https://zmnatz.github.io/open-webui-plugin-protocol/llms-full.txt.
 
 Every command takes `--dir`: the plugins folder, default [`$OWPP_PLUGINS_DIR`](https://zmnatz.github.io/open-webui-plugin-protocol/environment-variables/#owpp_plugins_dir), else `./plugins`.
 
@@ -17,6 +17,7 @@ Every command takes `--dir`: the plugins folder, default [`$OWPP_PLUGINS_DIR`](h
 | --- | --- |
 | A new plugin | [Create](#create) |
 | Change a plugin that exists | [Change](#change) |
+| See an unreleased change work on a running Open-WebUI | [Try a change live](#try-a-change-live) |
 | A plugin that takes its code from another git repository, or moving it to a newer commit | [From git](#from-git) |
 | Write or fix a plugin's tests | [references/testing.md](references/testing.md) |
 | Tests on a real Open-WebUI (Docker, with aimock as its models): over its API or in the browser | `uvx --from 'owpp[live]' owpp live` runs `live/` (https://zmnatz.github.io/open-webui-plugin-protocol/testing/live/#live-tests-in-your-repository) |
@@ -48,6 +49,19 @@ Done when `uvx owpp check <id> --strict` reports no `FAIL` and no `warn`, and `u
 2. **Give it a new version**: `uvx owpp version <id> patch|minor|major -m "<what changed, for the people who use it>"`. Its tool's version: `--tool`; a skill's: `--skill <name>`. `uvx owpp version` lists them all.
 
 Done when `owpp check <id> --strict` and `owpp test <id>` pass, and `uvx owpp check --since origin/main` (or the branch the change will merge into) reports no `FAIL`: it fails on anything that changed without a new version, and says which `owpp version` command to run.
+
+## Try a change live
+
+The shortest way from an edit to a running Open-WebUI. It needs no commit, CI run, release or new pin.
+
+1. **Choose the instance, never production** (the one people use). Default to a throwaway: `uvx --from 'owpp[live]' owpp live --up` (needs Docker) deploys the plugins and prints the address, the accounts and the two `OPEN_WEBUI_*` variables for `owpp deploy`. If a stack already runs, `owpp live` reuses it: ask first, it may be someone else's. Deploy to any other instance only when the user names it as a test instance.
+2. **Check `OPEN_WEBUI_URL`** before every session of deploys: the shell may hold a real instance's, and the report does not name the instance. Set the variables on the command itself.
+3. **Loop**: edit, `uvx owpp check <id>`, `uvx owpp deploy --only <id> --dry-run`, then the same without `--dry-run`, reload the page, look. Keep the version as it is: the report's `code changed, still 1.2.0` is right here, and a new version makes the way back need `--force`. `--only` prunes nothing, but it bundles the whole folder, so an error in another plugin stops it.
+4. **Go back**: `uvx --from 'owpp[live]' owpp live --down` for the throwaway. On the user's test instance, deploy the released code from a second checkout: `git worktree add --detach ../released <tag or branch>`, then `uvx owpp@<the version that deploys it> deploy --dir ../released/plugins --only <id>`, dry run first. `--force` only if the dry run says the release is `OLDER than the live version`. A plugin with no release: delete its function in Admin Panel > Functions. Valves changed by hand and data the plugin wrote stay.
+
+**Plugins pinned in another repository**: the pin does not change, and that repository's next deploy puts the pinned code back, which is also the way back (its deploy workflow, or `owpp deploy --only <id>` from its checkout). Use its marker (`OWPP_MANAGED_BY`), so its next full deploy removes a plugin it does not pin. A newer version on the instance than the pin stops that repository's whole deploy. Its local settings (`function.valves`, `global`, `tool:`, `models`, `config.yaml`) are not in your checkout: deploy a copy of the plugin that has them, or the instance's valves can be overwritten.
+
+Done when the change was seen working, the instance is back on the released version (or the user wants to keep the change there), and the plugin then goes through [Change](#change), step 2.
 
 ## From git
 

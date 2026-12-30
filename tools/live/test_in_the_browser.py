@@ -180,6 +180,7 @@ def wait_for(page, check, failure) -> None:
     raise AssertionError(failure)
 
 
+@pytest.mark.example("function_updates")
 def test_function_updates_check_and_force_update_in_browser(admin, api):
     """On /function-updates, Check now detects a newer upstream version and Force update installs
     it on the real Open-WebUI.
@@ -219,6 +220,7 @@ def test_function_updates_check_and_force_update_in_browser(admin, api):
         api("POST", "/api/v1/functions/id/function_updates/valves/update", before)
 
 
+@pytest.mark.example("theme_gallery")
 def test_a_sandboxed_artifact_page_reaches_the_plugins_script_in_the_app(user, api):
     """theme_gallery: a click in the gallery's sandboxed page reaches assets/loader.js in
     Open-WebUI's page, which asks the plugin's route for the theme as the signed-in user, and the
@@ -236,7 +238,7 @@ def test_a_sandboxed_artifact_page_reaches_the_plugins_script_in_the_app(user, a
             lambda r: asked.append(r.status) if "/theme-gallery/themes/harbor" in r.url else None,
         )
         user.goto(f"{url()}/library/artifacts")
-        user.get_by_text("Themes", exact=True).first.click()
+        user.get_by_role("link", name="Themes", exact=True).click()
         # By title: while a theme is applied, the page also has the hidden designer's frame.
         page = user.frame_locator('iframe[title="Themes"]').frame_locator("iframe")
         harbor = page.get_by_role("button", name="Harbor")

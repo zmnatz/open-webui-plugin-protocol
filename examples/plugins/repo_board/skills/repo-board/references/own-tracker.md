@@ -25,6 +25,7 @@ It runs in the checkout. It prints one JSON object on each line, and nothing els
 | `comments ID` | reads its comments, the oldest first | a comment on each line |
 | `move ID COLUMN` | changes its state. `done` and `wontfix` close it, and the others open it again if it is closed. | nothing |
 | `create COLUMN` | makes an issue in that state. It is assigned to the user, or to nobody when the environment variable `REPO_BOARD_ASSIGN` is `no`. The title is in the environment variable `REPO_BOARD_TITLE`, and the text in `REPO_BOARD_BODY`. | `{"id": …}` of the new issue |
+| `assign ID` | assigns the issue to the user. When the environment variable `REPO_BOARD_ASSIGN` is `no`, it takes the issue from the user. Other assignees stay, if the tracker can have more than one. | nothing |
 | `block ID OTHER` | makes the issue wait for the other one, with the tracker's own link if it has one | nothing |
 | `comment ID` | adds the text in the environment variable `REPO_BOARD_BODY` as a comment of the user | `{"id": …}` of the new comment |
 
@@ -34,6 +35,6 @@ It runs in the checkout. It prints one JSON object on each line, and nothing els
 
 ## Try it
 
-Run `list`, `get` and `comments` and look at the answers. Do not try `create`, `block`, `move` or `comment` on a real issue without asking the user. Then give the script's absolute path to `create_repo_board` as `tracker`. The tool runs `list` before it makes the board, and says what does not fit.
+Run `list`, `get` and `comments` and look at the answers. Do not try `create`, `assign`, `block`, `move` or `comment` on a real issue without asking the user. Then give the script's absolute path to `create_repo_board` as `tracker`. The tool runs `list` before it makes the board, and says what does not fit.
 
 Pull requests stay on GitHub, through `gh`. Their text names the issue. After the merge, the board moves the issue to `done`.

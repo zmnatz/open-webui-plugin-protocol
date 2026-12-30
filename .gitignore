@@ -8,4 +8,5 @@ site/
 build/
 tools/screenshots/failures/
 tools/live/failures/
+tools/screenshots/machine/.gh/
 .owpp/

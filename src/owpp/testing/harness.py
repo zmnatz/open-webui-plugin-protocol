@@ -26,6 +26,7 @@ What the harness fakes, so a test can control and see it:
 from __future__ import annotations
 
 import asyncio
+import atexit
 import contextlib
 import importlib
 import inspect
@@ -85,6 +86,8 @@ class _Runtime:
         from .wheel import open_webui_dir
 
         self.data_dir = Path(tempfile.mkdtemp(prefix="owpp-open-webui-")).resolve()
+        # Most processes end without shut_down(): only a fresh Open-WebUI calls it.
+        atexit.register(shutil.rmtree, self.data_dir, ignore_errors=True)
         self.static_dir = self.data_dir / "static"
         # Open-WebUI's web app, as far as a plugin sees it: its index.html, served at every path
         # nothing else answers. Put back before each test, as a plugin may write to it.
@@ -269,12 +272,17 @@ class _Runtime:
         shutil.rmtree(self.data_dir, ignore_errors=True)
 
     def stop_tasks(self) -> None:
-        """Cancel the tasks a test left running (a repeating job, a page's stream)."""
-        pending = [t for t in asyncio.all_tasks(self.loop) if not t.done() and t not in self._tasks]
-        for task in pending:
-            task.cancel()
-        if pending:
-            self.loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+        """Cancel the tasks a test left running (a repeating job, a page's stream). One that still
+        cleans up after `_GOODBYE` seconds is cancelled again: a chat tells its agent that it
+        stops and waits 5 seconds for the answer, which a task cancelled here would bring."""
+        pending = {t for t in asyncio.all_tasks(self.loop) if not t.done() and t not in self._tasks}
+        while pending:
+            for task in pending:
+                task.cancel()
+            done, pending = self.loop.run_until_complete(asyncio.wait(pending, timeout=_GOODBYE))
+            for task in done:  # looked at, so asyncio does not log it
+                if not task.cancelled():
+                    task.exception()
 
     async def _background_asleep(self, budget: float = 10.0) -> None:
         """Wait until Open-WebUI's own tasks sleep between two polls. One in the middle of a
@@ -371,6 +379,7 @@ class _Runtime:
 
 
 _SLEEPING = object()
+_GOODBYE = 0.5  # seconds a cancelled task gets to clean up
 
 
 def _handling_event(task: asyncio.Task) -> bool:
@@ -907,12 +916,18 @@ class Harness:
         return fid
 
     def _update_row(self, table: str, id: str, values: dict) -> None:
-        from open_webui.internal.db import engine
-        from sqlalchemy import MetaData, Table
+        """Written on Open-WebUI's loop: a background task that holds the database's lock needs
+        the loop to release it."""
+        from open_webui.internal.db import async_engine
 
-        t = Table(table, MetaData(), autoload_with=engine)
-        with engine.begin() as conn:
-            conn.execute(t.update().where(t.c.id == id).values(**values))
+        _, tables = self._rt._tables()
+        (t,) = (t for t in tables if t.name == table)
+
+        async def update():
+            async with async_engine.begin() as conn:
+                await conn.execute(t.update().where(t.c.id == id).values(**values))
+
+        self.run(update())
 
     # ---- the tables ------------------------------------------------------------------------
 

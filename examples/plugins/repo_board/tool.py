@@ -24,6 +24,7 @@ from shared.boards import (
     ticket,
 )
 from shared.cards import board_tasks, new_cards, note, show_issue
+from shared.cleanup import tidy
 from shared.diagram import (
     MARKS,
     architecture,
@@ -42,7 +43,7 @@ from shared.owner import owner_of
 from shared.setup import create_board
 from shared.sync import make_ticket, sync_board, sync_comments
 from shared.tracker import tracker_of
-from shared.work import each, follow_pull, go_on, is_alive, recover, start, submit, tidy
+from shared.work import each, follow_pull, go_on, is_alive, recover, start, submit
 
 log = logging.getLogger(__name__)
 
@@ -393,6 +394,29 @@ class Tools:
 
         return await as_owner(__user__, repo, step)
 
+    async def assign_issue(
+        self, issue: str, to_me: bool = True, repo: str = "", __user__: dict | None = None
+    ) -> str:
+        """
+        Assign an issue of a board to the user, or take it from them. Its other assignees stay. Most
+        boards work only the user's own issues, so an agent can start on a ready-for-agent issue soon
+        after. Assigning the card by hand does the same.
+
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param to_me: False to take the issue from the user.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            number = ticket(issue)
+            task = await card_of(board, number)
+            assigned = await tracker_of(user, board).assign(number, to_me)
+            await note(user, task.id, error=None)
+            await show_issue(user, board, assigned, task)
+            return {"issue": number, "assigned_to_you": assigned.mine}
+
+        return await as_owner(__user__, repo, step)
+
     async def sync_issue_comments(
         self, issue: str, repo: str = "", __user__: dict | None = None
     ) -> str:
@@ -486,15 +510,18 @@ class Tools:
 
     async def follow_pull_requests(self, repo: str = "", __user__: dict | None = None) -> str:
         """
-        Look at the pull requests of a board's issues in review. A merged one finishes its issue,
-        and removes the worktree and the local branch. One that was closed without a merge sends
-        its issue to ready-for-human. The schedule does this. It never merges.
+        Look at the pull requests of a board's issues. A merged one finishes its issue. One that was
+        closed without a merge sends its issue to ready-for-human. It also removes what the work
+        that is over left on the machine: the worktree, the issue's caches and its Docker objects.
+        The schedule does this. It never merges.
 
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
         async def step(user, board):
-            return await each(user, board, {"in-review": follow_pull, "done": tidy})
+            steps = {column["id"]: tidy for column in COLUMNS}
+            steps |= {"in-review": follow_pull, "ready-for-human": follow_pull}
+            return await each(user, board, steps)
 
         return await as_owner(__user__, repo, step)
 
@@ -559,5 +586,11 @@ class Tools:
             }
             if behind:
                 shown["not_on_the_canvas"] = behind
+            if left := {
+                number: task.data[DATA_KEY]["left"]
+                for number, task in tasks.items()
+                if task.data[DATA_KEY].get("left")
+            }:
+                shown["left_on_your_machine"] = left
             result.append(shown)
         return json.dumps(result, ensure_ascii=False)

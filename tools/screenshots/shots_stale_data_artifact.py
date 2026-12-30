@@ -9,7 +9,8 @@ def test_the_artifact_opens_from_the_library(admin, shot):
     """By hand: as an admin, open /library/artifacts, then Stale Data. The page lists three
     sample items."""
     admin.goto(f"{URL}/library/artifacts")
-    admin.get_by_text("Stale Data", exact=True).first.click()
+    # By role: the hidden Home tab can list the tool of the stale_data plugin, also "Stale Data".
+    admin.get_by_role("link", name="Stale Data", exact=True).click()
     page = admin.frame_locator("iframe").frame_locator("iframe")  # the sandbox, then the page
     page.get_by_text("budget-2024.xlsx").wait_for()
     shot(

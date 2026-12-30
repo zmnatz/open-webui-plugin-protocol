@@ -22,10 +22,11 @@ The pull request's checks run `.github/workflows/ci.yml`, `docs.yml` and `live.y
 | `owpp test --dir examples/plugins` | Each example plugin passes its own tests on the test harness ([testing](testing.md)). |
 | `owpp check --strict --dir examples/plugins` | Every example bundles and compiles with its pinned upstream sources, with no undefined names and no warnings. |
 | `uv build`, then the wheel runs `owpp check` | The package for PyPI carries the runtime and the files of `owpp live`, and works. |
+| `tools/example_versions.py --check`, on a release or a hotfix | Each example whose build changed has [a new version](contributing.md#a-new-build-gets-a-new-version). |
 | `tools/build_docs.py` | This site builds. No link or heading that it points to is missing, and the menu lists every example. |
 | `tools/screenshots/run.py --live` | The [live suite](testing/live.md#this-repositorys-live-suite) passes on a real Open-WebUI. |
 
-`ci.yml` runs the first four checks on Python 3.12, the Python of the pinned Open-WebUI, and on Python 3.13.
+`ci.yml` runs the tests and `owpp check` on Python 3.12, the Python of the pinned Open-WebUI, and on Python 3.13. It runs only [the tests that the change can break](contributing.md#what-to-run-before-you-push). So a skipped `test` or `examples` job is not an error.
 
 ## 3. Run it yourself
 
@@ -44,17 +45,17 @@ To run the live suite too, see [this repository's live suite](testing/live.md#th
 
 ## 4. See it work on a live Open-WebUI
 
-The unit tests run on the test harness, which fakes some parts of Open-WebUI ([what the harness fakes](testing/harness.md#what-the-harness-fakes)). So for a change to a plugin, do these steps. For a throwaway instance, see [trying things out](testing/live.md#trying-things-out).
+The unit tests run on the test harness, which fakes some parts of Open-WebUI ([what the harness fakes](testing/harness.md#what-the-harness-fakes)). So for a change to a plugin, do these steps.
 
-**Caution: use a test instance, never production.** A deploy changes the functions on the instance.
+**Caution: use a test instance, never production** ([which instance](testing/try-a-change.md#which-instance)).
 
-1. List what a deploy would change: `uv run owpp deploy --dir examples/plugins --only <id> --dry-run`.
-2. Run the same command without `--dry-run` ([`owpp deploy`](commands/deploy.md)).
-3. Open the [test catalogue](reference/test-catalogue.md) at that plugin.
-4. Do the **By hand** steps of the tests that the change touches. Before a release, do all of them.
-5. Do the steps in the `## Test` list of the plugin's README.
-6. Disable the function.
-7. Make sure that its tools and skills are gone, and that its routes and static files answer 404.
+1. Deploy the plugin from the branch of the change ([the loop](testing/try-a-change.md#the-loop)).
+2. Open the [test catalogue](reference/test-catalogue.md) at that plugin.
+3. Do the **By hand** steps of the tests that the change touches. Before a release, do all of them.
+4. Do the steps in the `## Test` list of the plugin's README.
+5. Disable the function.
+6. Make sure that its tools and skills are gone, and that its routes and static files answer 404.
+7. If you used your own test instance, [go back to the released version](testing/try-a-change.md#go-back-to-the-released-version). Then enable the function.
 
 ## 5. Check what you are trusting
 
