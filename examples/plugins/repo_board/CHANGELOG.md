@@ -1,6 +1,6 @@
 # Repo Board changelog
 
-## Unreleased
+## 0.2.0 (2026-12-30)
 
 - **Assign a card to yourself, and the issue is assigned to you.** Before, only the card changed, and no agent started until you also assigned the issue on GitHub. Unassigning works in the same way ([assign an issue](README.md#assign-an-issue), [#339](https://github.com/zmnatz/open-webui-plugin-protocol/issues/339)).
 - **A card shows when its issue is assigned to you.** The issue wins: if you assigned a card to yourself before this version, but not its issue, the first sync removes that. Assign the card again.

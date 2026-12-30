@@ -1,5 +1,0 @@
-# Pins the Home Assistant version it was made for.
-pytest-homeassistant-custom-component
-gazetteer-matcher
-hassil
-home-assistant-intents
