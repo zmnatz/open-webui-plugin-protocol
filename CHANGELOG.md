@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **CI takes no screenshots when `main` merges back into `develop`.** A release takes them on its own branch ([taking them](docs/screenshots.md#taking-them), [#346](https://github.com/zmnatz/open-webui-plugin-protocol/issues/346)).
+
 ## 0.13.4 (2026-12-30)
 
 ### Fixes
