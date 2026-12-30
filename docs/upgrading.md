@@ -6,16 +6,16 @@ owpp copies the runtime and the libraries into each bundle, so a new owpp change
 
 Caution: move all the pins before you migrate (CI, the action, your own computer). An older owpp refuses a manifest with a newer protocol.
 
-1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.13.3`, `uv tool install owpp==0.13.3`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.13.3`.
-2. **See what the migration changes:** run `uvx owpp@0.13.3 migrate --dry-run`.
-3. **Migrate the manifests:** run `uvx owpp@0.13.3 migrate`. To migrate only some plugins, give their ids.
+1. **Move the pin.** Change the version in each place where you run owpp: `uvx owpp@0.13.4`, `uv tool install owpp==0.13.4`, or the action's `uses: zmnatz/open-webui-plugin-protocol@v0.13.4`.
+2. **See what the migration changes:** run `uvx owpp@0.13.4 migrate --dry-run`.
+3. **Migrate the manifests:** run `uvx owpp@0.13.4 migrate`. To migrate only some plugins, give their ids.
 
     ```sh
-    uvx owpp@0.13.3 migrate --dry-run
-    uvx owpp@0.13.3 migrate
+    uvx owpp@0.13.4 migrate --dry-run
+    uvx owpp@0.13.4 migrate
     ```
 
-4. **Check:** run `uvx owpp@0.13.3 check --strict`. It bundles each plugin as the deploy does.
+4. **Check:** run `uvx owpp@0.13.4 check --strict`. It bundles each plugin as the deploy does.
 5. **Do a dry run:** run `owpp deploy --dry-run` against your instance. It shows the functions, tools and skills that the new bundles will update.
 6. **Give a new version to each plugin whose code changed.** The report of the dry run names it: `code changed, still 1.0.0` or `changed, still 1.0.0`.
     - For the function, run `owpp version <id> patch -m "Built with owpp <version>"`.
