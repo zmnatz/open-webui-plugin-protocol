@@ -4,6 +4,7 @@ agent stands in for Claude Code. Run with `owpp test repo_board`."""
 
 import asyncio
 import gc
+import hashlib
 import json
 import os
 import shutil
@@ -65,6 +66,16 @@ for line in sys.stdin:
         send({"method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": said}}}})
         result = {"stopReason": "end_turn"}
     send({"id": m["id"], "result": result})
+"""
+
+
+# `docker`, as far as the board uses it: objects carry labels, and only labelled ones go.
+DOCKER = r"""#!{python}
+import json, sys, urllib.request
+data = json.dumps({{"arguments": sys.argv[1:]}}).encode()
+answer = json.load(urllib.request.build_opener(urllib.request.ProxyHandler({{}})).open("{url}", data))
+print(answer["output"])
+sys.exit(answer["code"])
 """
 
 
@@ -161,6 +172,114 @@ class GitHub(FakeGitHub):
         super().add(number, title, *labels, body=body, state_reason=reason, **fields)
 
 
+class Docker:
+    """Docker, as far as the board uses it: a store of labelled objects, and no shared prune."""
+
+    def __init__(self):
+        import uvicorn
+        from starlette.applications import Starlette
+        from starlette.responses import JSONResponse
+        from starlette.routing import Route
+
+        self.reset()
+
+        async def run(request):
+            asked = await request.json()
+            output, code = self.run(asked["arguments"])
+            return JSONResponse({"output": output, "code": code})
+
+        port = free_port()
+        self.url = f"http://127.0.0.1:{port}/docker"
+        app = Starlette(routes=[Route("/docker", run, methods=["POST"])])
+        self.server = uvicorn.Server(
+            uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+        )
+        threading.Thread(target=self.server.run, daemon=True).start()
+        wait_for(self.url)
+
+    def reset(self):
+        self.objects = {}
+        self.seen = []
+        self.fail = False
+        self.in_use_images = set()
+        self.add("image", "pre-existing", {})
+
+    def add(self, kind, id, labels):
+        self.objects.setdefault(kind, {})[id] = dict(labels)
+
+    def run(self, args) -> tuple[str, int]:
+        self.seen.append(args)
+        labels = []
+        i = 0
+        while i < len(args):
+            if args[i] == "--filter":
+                labels.append(args[i + 1])
+                i += 2
+            elif args[i].startswith("--filter="):
+                labels.append(args[i].split("=", 1)[1])
+                i += 1
+            else:
+                i += 1
+        filters = [f.split("=", 1) for f in labels if f.startswith("label=")]
+        filters = [f[1].split("=", 1) for f in filters]
+
+        def matching(kind):
+            return [
+                id
+                for id, has in self.objects.get(kind, {}).items()
+                if all(has.get(key) == value for key, value in filters)
+            ]
+
+        if self.fail:
+            return "Cannot connect to the Docker daemon", 1
+        if args[0] == "ps" and "-aq" in args:
+            return "\n".join(matching("container")), 0
+        if args[0] == "images" and "-q" in args:
+            return "\n".join(matching("image")), 0
+        if args[:2] == ["volume", "ls"] and "-q" in args:
+            return "\n".join(matching("volume")), 0
+        if args[:2] == ["network", "ls"] and "-q" in args:
+            return "\n".join(matching("network")), 0
+        if args[:2] == ["buildx", "inspect"]:
+            return args[2], 0 if args[2] in self.objects.get("builder", {}) else 1
+        if args[:2] == ["buildx", "rm"]:
+            del self.objects["builder"][args[2]]
+            return args[2], 0
+        if args[:2] == ["image", "rm"]:
+            ids = [a for a in args[2:] if not a.startswith("-")]
+            used = [id for id in ids if id in self.in_use_images]
+            if used:
+                return f"conflict: image is being used by {', '.join(used)}", 1
+            for id in ids:
+                self.objects.get("image", {}).pop(id, None)
+            return "\n".join(ids), 0
+        if args[0] == "rm":
+            ids = [a for a in args[1:] if not a.startswith("-")]
+            for id in ids:
+                self.objects.get("container", {}).pop(id, None)
+            return "\n".join(ids), 0
+        if args[:2] in (["volume", "rm"], ["network", "rm"]):
+            kind = args[0]
+            ids = [a for a in args[2:] if not a.startswith("-")]
+            for id in ids:
+                self.objects.get(kind, {}).pop(id, None)
+            return "\n".join(ids), 0
+        return f"docker: unsupported command {' '.join(args)}", 1
+
+
+@pytest.fixture(scope="session")
+def docker_server():
+    server = Docker()
+    yield server
+    server.server.should_exit = True
+
+
+@pytest.fixture
+def docker(docker_server):
+    docker_server.reset()
+    return docker_server
+
+
 @pytest.fixture(scope="session")
 def github_server():
     # Not in pytest's folder: the path of a socket must be short.
@@ -177,7 +296,7 @@ def github(github_server):
 
 
 @pytest.fixture(scope="session")
-def terminal(tmp_path_factory, github_server):
+def terminal(tmp_path_factory, github_server, docker_server):
     uvx = shutil.which("uvx")
     if not uvx:
         pytest.fail(
@@ -185,11 +304,17 @@ def terminal(tmp_path_factory, github_server):
         )
     home = tmp_path_factory.mktemp("terminal")
     (home / "agent.py").write_text(AGENT)
+    (home / "bin").mkdir()
+    (home / "bin/docker").write_text(DOCKER.format(python=sys.executable, url=docker_server.url))
+    (home / "bin/docker").chmod(0o755)
     port = free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "OPEN_TERMINAL"))}
     env |= {
         "HOME": str(home),
-        "PATH": f"{github_server.home / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        # Both stand-ins come first: the board must never reach the Docker of this machine.
+        "PATH": os.pathsep.join(
+            [str(home / "bin"), str(github_server.home / "bin"), os.environ["PATH"]]
+        ),
         "UV_CACHE_DIR": subprocess.run(
             ["uv", "cache", "dir"], check=True, capture_output=True, text=True
         ).stdout.strip(),
@@ -343,7 +468,11 @@ def quick_looks(monkeypatch):
 
 @pytest.fixture
 def board(owui, github, terminal, checkout, quick_looks):
-    return Setup(owui, github, terminal, checkout)
+    yield Setup(owui, github, terminal, checkout)
+    # The board makes an issue's temporary folder in /tmp, outside this test's own folder.
+    name = hashlib.sha256(str(checkout).encode()).hexdigest()[:8]
+    for folder in Path("/tmp").glob(f"repo-board-{name}-*"):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def test_the_columns_are_the_issues_labels(board, github):
@@ -1288,6 +1417,166 @@ async def all_tasks(folder_id):
         return [TaskModel.model_validate(row) for row in rows]
 
 
+LABEL, COMPOSE = "com.open-webui.repo-board", "com.docker.compose.project"
+
+
+def worked(board, github, docker, *numbers) -> dict:
+    """Issues that an agent worked to a pull request, with what such work leaves behind. Returns,
+    by number, the card's data, the worktree, the issue's own folders and its Docker name."""
+    for number in numbers:
+        github.add(number, "Work", "ready-for-agent")
+    board.make()
+    left = {}
+    for number in numbers:
+        board.sync(work=True)
+        kept = board.until(number, "in-review").data["repo_board"]
+        tree = board.checkout.parent / f"owls-worktrees/issue-{number}"
+        prompt = (tree / "work.txt").read_text()
+        temp = Path(prompt.split("TMPDIR=")[1].split("`")[0])
+        project = prompt.split("COMPOSE_PROJECT_NAME=")[1].split("`")[0]
+        caches = board.checkout.parent / f"owls-caches/issue-{number}"
+        assert f"UV_CACHE_DIR={caches.resolve()}/uv" in prompt or f"{caches}/uv" in prompt
+        for folder in (caches / "uv", temp):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "downloaded").write_text("x")
+        for kind in ("container", "network", "volume", "image"):
+            docker.add(kind, f"{kind}-{number}", {LABEL: project})
+        docker.add("volume", f"compose-{number}", {COMPOSE: project})
+        docker.add("builder", project, {})
+        left[number] = {"kept": kept, "tree": tree, "folders": (caches, temp), "project": project}
+    return left
+
+
+def close_pull(board, github, work, number, merged):
+    pull = github.pulls[work["kept"]["pull"]]
+    pull |= {"state": "closed", "merged": merged}
+    origin = board.checkout.parent / "ada/owls.git"
+    pull["head"]["sha"] = git(origin, "rev-parse", f"agent/issue-{number}")
+
+
+def tidy_up(board):
+    board.step("sync_repo_board")
+    return board.step("follow_pull_requests")
+
+
+def left_of(board) -> dict:
+    return board.status()[0].get("left_on_your_machine", {})
+
+
+def docker_objects(docker) -> set:
+    return {id for objects in docker.objects.values() for id in objects}
+
+
+@pytest.mark.parametrize("end", ["merged", "pull request closed", "issue closed"])
+def test_the_work_that_is_over_leaves_nothing(board, github, docker, end):
+    """After a merge, a close without a merge, and a close of the issue, the worktree, the issue's
+    own folders and its Docker objects go. A shared cache, an image that was there before and the
+    work of another issue stay.
+
+    By hand: work an issue that builds a Docker image, end it, and look on the machine after a
+    sync."""
+    shared = board.checkout.parent / "shared-cache"
+    shared.mkdir()
+    work = worked(board, github, docker, 12, 13)
+    mine, other = work[12], work[13]
+    if end == "issue closed":
+        github.issues[12] |= {"state": "CLOSED", "state_reason": "NOT_PLANNED"}
+    else:
+        close_pull(board, github, mine, 12, end == "merged")
+    tidy_up(board)
+
+    assert left_of(board) == {}
+    assert not mine["tree"].exists()
+    assert not any(folder.exists() for folder in mine["folders"])
+    assert other["tree"].exists() and shared.exists()
+    stays = docker_objects(docker)
+    assert "pre-existing" in stays and "image-13" in stays and other["project"] in stays
+    assert not {id for id in stays if id.endswith("-12")} and mine["project"] not in stays
+    assert not any("prune" in arguments for arguments in docker.seen)
+    # The local branch goes only with a merge: else another try can go on from it.
+    branches = git(board.checkout, "branch", "--list", "agent/issue-12")
+    assert bool(branches) == (end != "merged")
+
+
+def test_after_a_run_only_the_caches_go(board, github, docker):
+    """An issue in review is not over: its agent can go on in the worktree. Its caches and temporary
+    files go once the run has ended.
+
+    By hand: let an agent finish, sync, and look at the folders."""
+    work = worked(board, github, docker, 12)[12]
+    tidy_up(board)
+    assert work["tree"].exists()
+    assert not any(folder.exists() for folder in work["folders"])
+    assert "container-12" in docker_objects(docker)
+    assert board.cards()[12].status == "in-review"
+
+
+@pytest.mark.parametrize("what", ["commit", "file"])
+def test_a_worktree_with_work_that_is_not_pushed_stays(board, github, docker, what):
+    """The status says that it stays, and why. The rest goes.
+
+    By hand: commit in the worktree without a push, close the pull request, and ask for the status
+    of your boards."""
+    work = worked(board, github, docker, 12)[12]
+    close_pull(board, github, work, 12, merged=False)
+    (work["tree"] / "mine.txt").write_text("mine")
+    if what == "commit":
+        git(work["tree"], "add", ".")
+        git(work["tree"], "commit", "-m", "only here")
+    tidy_up(board)
+
+    assert (work["tree"] / "mine.txt").exists()
+    why = "not pushed" if what == "commit" else "not committed"
+    assert why in left_of(board)["12"]
+    assert not any(folder.exists() for folder in work["folders"])
+    assert "container-12" not in docker_objects(docker)
+
+
+def test_a_cleanup_that_failed_is_tried_again(board, github, docker):
+    """While Docker does not answer, its objects stay, and the status says so. The next sync tries
+    again.
+
+    By hand: stop Docker, merge a pull request, sync, start Docker, and sync."""
+    work = worked(board, github, docker, 12)[12]
+    close_pull(board, github, work, 12, merged=True)
+    docker.fail = True
+    tidy_up(board)
+    assert "Cannot connect" in left_of(board)["12"]
+    assert "container-12" in docker_objects(docker)
+
+    docker.fail = False
+    tidy_up(board)
+    assert left_of(board) == {}
+    assert "container-12" not in docker_objects(docker)
+
+
+def test_a_closed_pull_request_that_is_opened_again_is_still_followed(board, github, docker):
+    """The board goes on to look at a closed pull request, so a later merge finishes the issue.
+
+    By hand: close a pull request, sync, open it again, merge it, and sync."""
+    work = worked(board, github, docker, 12)[12]
+    close_pull(board, github, work, 12, merged=False)
+    tidy_up(board)
+    assert board.cards()[12].status == "ready-for-human"
+    github.pulls[work["kept"]["pull"]]["merged"] = True
+    tidy_up(board)
+    assert board.cards()[12].status == "done"
+
+
+def test_an_image_in_use_stays_and_the_status_says_so(board, github, docker):
+    """Docker refuses to remove an image that something uses. It stays, and the rest goes.
+
+    By hand: start a container of your own from the issue's image, then merge."""
+    work = worked(board, github, docker, 12)[12]
+    close_pull(board, github, work, 12, merged=True)
+    docker.in_use_images.add("image-12")
+    tidy_up(board)
+    assert "image-12" in docker_objects(docker)
+    assert "container-12" not in docker_objects(docker)
+    assert "being used" in left_of(board)["12"]
+    assert not work["tree"].exists()
+
+
 def test_an_issue_goes_from_ready_to_merged(board, github):
     """The agent works in a worktree of the latest base, in a chat of the card. The plugin pushes
     its commit and opens the pull request. The merge finishes the issue and removes the worktree.
@@ -1359,7 +1648,9 @@ def test_a_merge_that_closed_the_issue_is_tidied_up(board, github, dirty):
     assert board.step("follow_pull_requests") == {"moved": {}}
     assert tree.exists() == dirty
     assert bool(git(board.checkout, "branch", "--list", "agent/*")) == dirty
-    assert board.cards()[12].data["repo_board"]["tidied"] == kept["pull"]
+    data = board.cards()[12].data["repo_board"]
+    assert bool(data.get("cleaned")) != dirty
+    assert ("not committed" in (data.get("left") or "")) == dirty
 
 
 NOTE = "> *This was generated by AI (Repo Board).*"
@@ -2293,7 +2584,8 @@ def test_an_issue_can_be_started_again(board, github, tree):
 
 
 def test_a_pull_request_closed_without_a_merge_goes_to_a_person(board, github):
-    """The issue is not finished, and the worktree stays.
+    """The issue is not finished. Its work is over, so the worktree goes, and the branch stays for
+    another try.
 
     By hand: close the pull request, and sync."""
     github.add(5, "Work", "ready-for-agent")
@@ -2303,7 +2595,8 @@ def test_a_pull_request_closed_without_a_merge_goes_to_a_person(board, github):
     github.pulls[pull]["state"] = "closed"
     board.sync()
     assert board.cards()[5].status == "ready-for-human"
-    assert (board.checkout.parent / "owls-worktrees/issue-5").is_dir()
+    assert not (board.checkout.parent / "owls-worktrees/issue-5").exists()
+    assert git(board.checkout, "branch", "--list", "agent/issue-5")
 
 
 @pytest.fixture

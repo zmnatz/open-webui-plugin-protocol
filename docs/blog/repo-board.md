@@ -20,7 +20,7 @@ Every few minutes, the plugin looks for an issue that's ready. Then it:
 4. pushes the branch and opens a pull request, with a description that the agent wrote by your repository's own guidelines;
 5. waits for you.
 
-Once you've merged, it closes the issue and cleans up after itself.
+Once you've merged, it closes the issue and cleans up after itself: the worktree, the caches and the Docker objects that belong to that issue, and nothing else on your machine.
 
 It uses the `git` and `gh` you already have on your machine, signed in as you. There's no bot account and no token to paste anywhere.
 
