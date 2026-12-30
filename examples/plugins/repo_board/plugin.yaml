@@ -3,7 +3,7 @@ include: [core]
 function:
   title: Repo Board
   author: zmnatz
-  version: 0.1.0
+  version: 0.1.1
   required_open_webui_version: 0.14.3
   license: MIT
   description: Shows a repository's issues as a board whose columns are the issue labels, and works the issues labelled ready-for-agent in chats of their own.

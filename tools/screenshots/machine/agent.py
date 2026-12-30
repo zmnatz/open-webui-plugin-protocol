@@ -11,7 +11,9 @@ from pathlib import Path
 
 PULL = """
 
-<pull-request title="{title}">
+<details type="pull_request">
+<summary>Pull request: {title}</summary>
+
 ## Summary
 
 {summary}
@@ -19,7 +21,8 @@ PULL = """
 ## Evidence
 
 `python3 -m unittest` passes.
-</pull-request>
+
+</details>
 """
 
 # The issue: a file, what to replace in it, and the pull request.
@@ -69,7 +72,7 @@ def say(session, text):
 
 
 def work(cwd, session, prompt):
-    number = prompt.partition('<issue number="')[2].partition('"')[0]
+    number = prompt.partition('<details type="issue" number="')[2].partition('"')[0]
     if number in ASKS and ANSWER not in prompt:
         return say(session, ASKS[number])
     todo = WORK[number]

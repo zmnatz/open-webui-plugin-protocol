@@ -117,7 +117,7 @@ With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` is
 1. It sets the label `in-progress`.
 2. It fetches the base branch, and makes a worktree at `<checkout>-worktrees/issue-<number>`.
 3. It starts a chat of the card in that worktree, with your coding agent. The chat is always in the column of its card.
-4. The agent reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills.
+4. The agent reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills. The text is a folded section at the end of its reply: click it to read it.
 5. It checks that the agent committed its work, and pushes the branch `agent/issue-<number>`.
 6. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
 7. After you merge, it closes the issue and removes the worktree and the local branch.
@@ -247,7 +247,7 @@ By hand, on a test repository:
 4. Write a comment on a card. It is on the issue. Write one on the issue. After a sync, it is on the card.
 5. Label an issue `ready-for-agent`, with `WORK_ISSUES` off. After a sync, its card has an unread chat, and no agent works. Answer **start**. After the agent has finished and the next sync, there is a pull request.
 6. Turn on `WORK_ISSUES`, and label an issue `ready-for-agent`. After a sync, its card is in **In progress**, and has a chat. The canvas marks the parts that change.
-7. Wait for the agent. The card is in **In review**, and the pull request has the agent's text.
+7. Wait for the agent. The card is in **In review**, and the pull request has the agent's text. In the chat of the card, that text is a folded section, and no tags show.
 8. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree and the local branch are gone.
 9. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
 10. Type `/repo-board-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
