@@ -41,6 +41,7 @@ The board uses GitHub's **blocked by** links. An open issue that waits for anoth
 | Build a feature that is too large for one pull request | Type `/banjo-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
+| Answer an agent that asks something | Answer in the chat of the card, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Write a comment on the card, and drag it to **Ready for agent**. Or answer in the chat of the card. |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
@@ -137,7 +138,7 @@ With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `r
 
 - To start the agent, answer **start** in the chat. You can also ask something first, or say what to do differently.
 - The issue goes to **In progress** at once. When the agent has finished, the board pushes the commits and opens the pull request, as in steps 5 to 8 below.
-- You can start more than one. `MAX_RUN_MINUTES` does not apply, and if the agent stops, the issue stays in **In progress**: go on in the chat.
+- You can start more than one. `MAX_RUN_MINUTES` and `WAIT_FOR_ANSWER_MINUTES` do not apply, and if the agent stops, the issue stays in **In progress**: go on in the chat.
 - If the issue changes before you answer, the next sync brings the change into the chat.
 - If you move the issue to another column, or it becomes blocked, the unused chat and its worktree go. If you delete the chat, it does not come back until you ask for `start_issue` with the issue's number.
 - A sync prepares at most five new chats. The next sync prepares more.
@@ -163,7 +164,23 @@ To try an issue again, move it back to **Ready for agent**. The agent gets a new
 
 Everything runs as you, on your machine, with the sign-in that `git` and `gh` have there. Open-WebUI's own Git features use the same one.
 
-**Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run stops at the first question.
+**Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run waits for [your approval](#the-agent-asks-you).
+
+### The agent asks you
+
+The agent asks only when your answer changes what it builds. In a run that the board started, it waits for your answer in its chat. It also waits there when a tool needs your approval.
+
+1. Ask for the status of your boards. It shows each agent that waits, for what, for how many minutes, and the link to the chat.
+2. Open the chat, and answer the question or approve the tool. The same agent goes on, up to the pull request.
+
+These rules apply while an agent waits:
+
+- The issue stays in **In progress**. The time does not count for `MAX_RUN_MINUTES`, and no time limit ends the wait. To end it, ask for `stop_issue`.
+- For `WAIT_FOR_ANSWER_MINUTES`, no other issue starts. After that, the next ready issue starts at the next sync.
+- If that agent also asks something, it holds the board in the same way. So more than one agent can wait for you.
+- Your answer goes to the agent at once, also when another agent works. The board cannot hold your answer back. Then two agents work at the same time, each in its own worktree. When you answer several agents, all of them work.
+- No other issue starts while an agent works. So the board goes back to one agent as they finish.
+- If Open-WebUI restarts, the agent that waits is gone, and an answer does not reach it any more. The issue goes to **Ready for human** after about five minutes, and the status gives the question as the reason. The comment on the issue does not have the question.
 
 ### Up to date with the base
 
@@ -235,7 +252,7 @@ To connect it:
 These rules apply:
 
 - When deliveries arrive, the schedule reads GitHub only once an hour. GitHub does not send a lost delivery again, and this finds what was lost.
-- After a step that failed, the schedule reads GitHub at its next turn, and tries again.
+- After a step that failed, the schedule reads GitHub at its next turn, and tries again. It also reads GitHub when an agent has [waited](#the-agent-asks-you) for `WAIT_FOR_ANSWER_MINUTES`.
 - If the hourly sync finds that GitHub's last delivery failed, or that the webhook is gone, the board goes back to `SYNC_INTERVAL_MINUTES`. The next delivery that arrives ends this.
 - A delivery does not report CI. While a [low-stakes](#low-stakes) pull request waits for CI, the schedule reads GitHub at each turn.
 - A board with [another tracker](#another-tracker) reads that tracker at each turn. Its webhook reports the pull requests.
@@ -276,7 +293,8 @@ The status of your boards lists what is left, and why. The next sync tries again
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the card has no other assignee. Off, they are assigned to nobody, unless you assigned the card to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MERGE_LOW_STAKES` | on | Merges the pull request of an issue with the label `low-stakes` after CI passes. See [Low stakes](#low-stakes). Off, the board never merges. |
-| `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. |
+| `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. The time that the agent waits for you does not count. |
+| `WAIT_FOR_ANSWER_MINUTES` | `15` | Starts the next ready issue when an agent has [waited for you](#the-agent-asks-you) this long. With `0`, it starts at the next sync. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues, if the board has no working [webhook](#webhook). The default comes from `REPO_BOARD_SYNC_MINUTES`. |
 
 ### Share the work
@@ -345,7 +363,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a card to yourself, or unassign it |
 | `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. [Removes](#what-the-board-removes) what finished work left. | yes |
-| `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. | yes |
+| `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. | yes |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
 | `submit_issue` | [Rebases](#up-to-date-with-the-base) and pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a card |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
@@ -354,7 +372,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
 | `find_repos`, `create_board`, `board_status` | Find a repository, make its board, and show your boards. | no |
 
-`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you (unless `WORK_ANY_ISSUE` is on), not blocked by an open issue, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
+`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you (unless `WORK_ANY_ISSUE` is on), not blocked by an open issue, and the only one in work. The exception is an agent that [waits for you](#the-agent-asks-you). It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
 
 When no issue can start, the reason is on the cards that wait. Ask for the status of your boards to see it.
 
@@ -366,7 +384,8 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 
 | You see | Do this |
 | --- | --- |
-| No agent starts | With `WORK_ISSUES` off, open the chat of the card, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time. |
+| No agent starts | With `WORK_ISSUES` off, open the chat of the card, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
+| An issue stays in **In progress**, and nothing happens | Its agent can wait for you. The status of your boards has the question and the link to the chat. |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
@@ -404,10 +423,12 @@ By hand, on a test repository:
 8. Wait for the agent. The card is in **In review**, and the pull request has the agent's text. In the chat of the card, that text is a folded section, and no tags show.
 9. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
 10. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
-11. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With the label `ready-for-agent` on both, the second one is in **Blocked**. It starts only after the merge of the first one.
-12. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
-13. Remove the webhook. It is gone from the settings of the repository.
-14. As a user who is not an admin, look for the tool in a chat. It is not there.
+11. With `WORK_ISSUES` on, start an issue that leaves a decision open, and tell the agent in the issue to ask. The status shows the question, and the issue stays in **In progress**. Answer in the chat. The same agent goes on, and opens the pull request.
+12. Do that again with two ready issues and `WAIT_FOR_ANSWER_MINUTES` at `1`, and do not answer. The second issue starts after the next sync. Ask to stop the first one. It goes to **Ready for human**.
+13. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With the label `ready-for-agent` on both, the second one is in **Blocked**. It starts only after the merge of the first one.
+14. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
+15. Remove the webhook. It is gone from the settings of the repository.
+16. As a user who is not an admin, look for the tool in a chat. It is not there.
 15. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the card is in **Done**.
 16. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
 17. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.

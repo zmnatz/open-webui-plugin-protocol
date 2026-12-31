@@ -17,11 +17,15 @@ from shared.machine import LABEL
 from shared.owner import owner_request
 from shared.tracker import Remark
 
-ALONE = "Nobody is there to answer questions, so do not ask any."
-TOGETHER = """\
-Your user is in this chat: ask them when a decision is theirs. Work only in `{path}`: if you are in \
+ASKING = """\
+Ask only when the answer changes what you build, and ask everything at one time, before you build on \
+it. Use your tool for questions if you have one: then the work goes on here after the answer. Decide \
+the rest yourself, and say in the text of the pull request what you decided."""
+ALONE = f"Your user does not watch the work, and can take hours to answer a question. {ASKING}"
+TOGETHER = f"""\
+Your user is in this chat. {ASKING} Work only in `{{path}}`: if you are in \
 another directory, go there first. If the branch has no commits of its \
-own, first run `git fetch origin` and `git merge --ff-only origin/{base}`: this chat can have waited \
+own, first run `git fetch origin` and `git merge --ff-only origin/{{base}}`: this chat can have waited \
 for a while."""
 
 # Open-WebUI folds `<details>`, and prints each tag that it does not know as text. So nothing here, and
@@ -252,6 +256,36 @@ def json_in_a_fold(data: dict) -> str:
     `&lt;` would become a tag again."""
     text = json.dumps(data, ensure_ascii=False)
     return re.sub(r"<(?=/?details)|&(?=\w+;|#)", lambda found: f"\\u{ord(found[0]):04x}", text)
+
+
+def open_request(reply: dict) -> dict[str, str] | None:
+    """What the agent waits for in this reply, if it does: a question to the user, or an approval of a
+    tool. Its run goes on by itself once the chat has the answer."""
+    from open_webui.utils.session_records import has_pending_tool_approval
+
+    output = [item for item in reply.get("output") or [] if isinstance(item, dict)]
+    results = [item for item in output if item.get("type") == "function_call_output"]
+    calls = (item for item in reversed(output) if has_pending_tool_approval([item, *results]))
+    call = next(calls, None)
+    if call is None:
+        return None
+    try:
+        asked = json.loads(call.get("arguments") or "{}")
+    except ValueError:
+        asked = {}
+    asked = asked if isinstance(asked, dict) else {}
+    if call.get("name") == "ask_user":
+        kind, questions = "question", asked.get("questions")
+        questions = questions if isinstance(questions, list) else []
+        what = " ".join(str(q.get("question") or "") for q in questions if isinstance(q, dict))
+    else:  # the chat shows the whole call
+        kind, name = "approval", str(call.get("name") or "")
+        if name == "agent_tool":  # some agents do not name the tool
+            about = (asked.get(key) for key in ("title", "reason", "command"))
+            name = str(next((text for text in about if text), name))
+        what = name
+    id = call.get("call_id") or call.get("id")
+    return {"id": id, "for": kind, "what": " ".join(what.split())[:1000]}
 
 
 async def finished_turn(chat_id: str | None) -> str:
