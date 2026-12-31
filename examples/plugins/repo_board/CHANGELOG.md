@@ -10,6 +10,8 @@
 - The time that an agent waits does not count for `MAX_RUN_MINUTES`.
 - The new valve `WAIT_FOR_ANSWER_MINUTES` (default 15) lets the next ready issue start when an agent has waited that long. After your answers, more than one agent can work at the same time.
 - If Open-WebUI restarts while an agent waits, a person gets the issue, with the question as the reason.
+- **When an agent stops because it cannot do an issue, the status of your boards gives its question,** with the choices and what the agent recommends. Before, it only said "The agent made no commits." The comment on the issue stays general ([the agent stops with a question](README.md#the-agent-stops-with-a-question), [#359](https://github.com/zmnatz/open-webui-plugin-protocol/issues/359)).
+- A run that ends with such a question opens no pull request, also when the agent made commits. If the reply has the text of a pull request too, the pull request opens.
 
 ## 0.2.1 (2026-12-30)
 

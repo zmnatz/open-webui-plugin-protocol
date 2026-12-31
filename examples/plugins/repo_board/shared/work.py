@@ -15,6 +15,7 @@ from shared.agent import (
     open_request,
     prompt_for,
     pull_text,
+    question_in,
     set_directory,
     start_chat,
     stop_agent,
@@ -167,6 +168,7 @@ async def recover(user, board: Board, task: Any) -> str:
                 why = f"Open-WebUI stopped while the agent waited for {what}: {waiting['what']}"
         except NotFinished as e:
             why = str(e)
+        why = await question_in(kept.get("chat")) or why
     await hand_over(user, board, issue, task, why)
     return "ready-for-human"
 
@@ -185,8 +187,10 @@ async def finish(user, board: Board, task: Any) -> str:
         await submit(user, board, issue, task)
     except BoardError as e:
         # With the same work it fails again. After anything else, the next sync tries again.
-        tried = {"turn": turn} if isinstance(e, NotFinished) else {}
-        await note(user, task.id, error=str(e), **tried)
+        lacking = isinstance(e, NotFinished)
+        tried = {"turn": turn} if lacking else {}
+        asks = await question_in(kept.get("chat")) if lacking else ""
+        await note(user, task.id, error=asks or str(e), **tried)
         raise
     return "in-review" if issue.column != "in-review" else ""
 
@@ -298,6 +302,7 @@ async def work(
     id, or why there is none. `home` is the chat that the ticket was made in."""
     machine = Machine(user, board)
     chat_id, problem = "", ""  # the chat, once the agent works in it
+    asks = ""  # what the agent wants to know, if it stopped with a question
     beat = asyncio.create_task(heartbeat(user, task.id))
     try:
         prompt = await brief(user, board, issue, task, bool(home))
@@ -315,9 +320,12 @@ async def work(
             started.set_result({"chat": chat_id})
         await wait_for_reply(user, board, issue.number, task.id, chat_id, reply_id, minutes)
         await note_files(user, board, issue.number, task.id)
+        asks = await question_in(chat_id)
+        if asks and not await finished_turn(chat_id):  # its commits, if any, are half of the work
+            raise NotFinished(asks)
         await submit(user, board, issue, await note(user, task.id))
     except Exception as e:
-        problem = str(e) or type(e).__name__
+        problem = (isinstance(e, NotFinished) and asks) or str(e) or type(e).__name__
         if not isinstance(e, BoardError):
             log.exception("Banjo: %s %s failed", board.repo, ref(issue.number))
     finally:
