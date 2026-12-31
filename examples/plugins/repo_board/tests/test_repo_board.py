@@ -4500,6 +4500,203 @@ def test_the_agent_gets_a_failure_in_the_chat(board, github):
     assert len(github.pulls) == 1 and tags(board, 1) == set()
 
 
+def by_itself(board, work=True, **valves) -> None:
+    """Set WORK_ISSUES, without the sync that follows a change of the schedule's own valves."""
+    board.owui.set_valves("repo_board", WORK_ISSUES=work, **valves)
+
+
+@pytest.mark.parametrize("offered", [False, True], ids=["new", "offered-before"])
+def test_the_board_repairs_a_failed_check(board, github, offered):
+    """With WORK_ISSUES on, a failed check starts the agent in the chat of the card. The issue goes to
+    in-progress, nobody is called, and the new commit goes to the open pull request. A chat that already
+    has an offer, from when WORK_ISSUES was off or from an older version, goes on in the same way.
+
+    By hand: turn on WORK_ISSUES, let a check of a pull request fail, and sync. The card goes to In
+    progress, and comes back to In review with a new commit."""
+    number = in_review(board, github)
+    check = github.check(number, "SLOW test", "failure")
+    if offered:
+        tick(board)
+        assert "**start**" in messages(board, 1)[-1]["content"]
+    was, chat, before = github.head(number), chat_of(board, 1).id, len(calls(board, 1))
+    by_itself(board)
+    board.step("follow_pull_requests")
+    assert board.cards()[1].status == "in-progress"
+    assert "in-progress" in github.issues[1]["labels"]
+    assert needs(board) == {} and tags(board, 1) == set()
+    board.go_on()
+    board.until(1, "in-review")
+    settle(board)
+    assert github.head(number) == commit_of(board, 1) != was and len(github.pulls) == 1
+    assert chat_of(board, 1).id == chat and len(calls(board, 1)) == before
+    asked = [m["content"] for m in messages(board, 1) if m["role"] == "user"]
+    assert sum(check["html_url"] in text for text in asked) == 1
+    assert (asked[-1] == "start") == offered
+
+    github.check(number, "test")
+    board.step("follow_pull_requests")
+    assert needs(board)[1][0] == "review"
+    assert "Worked in" in messages(board, 1)[-1]["content"]  # the agent's own reply stays
+
+
+def test_the_board_answers_a_review_by_itself(board, github):
+    """With WORK_ISSUES on, a trusted request for changes starts the agent too.
+
+    By hand: turn on WORK_ISSUES, and ask for changes as a collaborator. Sync."""
+    number = in_review(board, github)
+    github.check(number, "test")
+    github.review(number, "CHANGES_REQUESTED", "Too loud.", association="COLLABORATOR")
+    was = github.head(number)
+    by_itself(board)
+    board.step("follow_pull_requests")
+    board.until(1, "in-review")
+    settle(board)
+    assert github.head(number) != was
+    assert any("Too loud." in m["content"] for m in messages(board, 1) if m["role"] == "user")
+
+
+def test_the_board_does_not_repair_for_ever(board, github):
+    """After three runs in a row that did not make the checks pass, the chat has an offer and the card
+    needs the user. The count starts again when the checks passed.
+
+    By hand: let a check fail that no commit can repair. After the third commit, the board calls you."""
+    number = in_review(board, github)
+    by_itself(board)
+    for _ in range(3):
+        github.check(number, "test", "failure")
+        board.step("follow_pull_requests")
+        board.until(1, "in-review")
+        settle(board)
+    last = github.check(number, "test", "failure")
+    board.step("follow_pull_requests")
+    settle(board)
+    offer = messages(board, 1)[-1]["content"]
+    assert "3 times" in offer and "**start**" in offer
+    assert board.cards()[1].status == "in-review" and needs(board)[1][0] == "failure"
+
+    last["conclusion"] = "success"
+    board.step("follow_pull_requests")
+    last["conclusion"] = "failure"
+    board.step("follow_pull_requests")
+    assert board.cards()[1].status == "in-progress"
+    board.until(1, "in-review")
+
+
+def test_a_repair_that_changes_nothing_needs_the_user(board, github):
+    """The agent found nothing to change, such as for a check that failed by chance. The same failure
+    does not start it again: the card needs the user.
+
+    By hand: let a check fail that has nothing to do with the change. Sync twice after the run."""
+    number = in_review(board, github)
+    github.check(number, "NOTHING", "failure")
+    by_itself(board)
+    board.step("follow_pull_requests")
+    board.until(1, "in-review")
+    settle(board)
+    count = len(messages(board, 1))
+    for _ in range(2):
+        board.step("follow_pull_requests")
+        settle(board)
+    assert len(messages(board, 1)) == count and board.cards()[1].status == "in-review"
+    assert needs(board)[1][0] == "failure"
+
+
+def test_a_repair_that_stops_goes_to_a_person(board, github):
+    """The agent left work that is not committed. The issue goes to a person with the reason, and the
+    pull request stays open.
+
+    By hand: stop the agent with stop_issue while it repairs a check."""
+    number = in_review(board, github)
+    github.check(number, "DIRTY", "failure")
+    by_itself(board)
+    board.step("follow_pull_requests")
+    board.until(1, "ready-for-human")
+    settle(board)
+    assert "did not commit" in needs(board)[1][1] and github.pulls[number]["state"] == "open"
+
+
+def test_a_repair_waits_for_the_agent_at_work(board, github):
+    """A board has one agent at work. A pull request that needs a change waits for it, does not need the
+    user, and comes before the next ready issue.
+
+    By hand: let a check fail while an agent works on another issue, with a third one ready."""
+    number = in_review(board, github)
+    github.add(2, "SLOW", "ready-for-agent")
+    board.step("sync_board")
+    by_itself(board)
+    board.step("start_issue", issue="2")
+    github.check(number, "test", "failure")
+    board.step("follow_pull_requests")
+    assert board.cards()[1].status == "in-review" and needs(board) == {}
+    assert board.status()[0]["repair_waits_for_another_agent"] == [1]
+    github.add(3, "Next", "ready-for-agent")
+    board.go_on()
+    board.until(2, "in-review")
+    settle(board)
+    board.step("follow_pull_requests")
+    assert "repair_waits_for_another_agent" not in board.status()[0]
+    assert "not_started" in board.step("start_issue")
+    board.until(1, "in-review")
+
+
+def test_only_the_owners_issues_are_repaired_by_themselves(board, github):
+    """The owner gave the issue away. The board offers the change, and says why it does not start.
+
+    By hand: unassign yourself from an issue in review, let a check fail, and sync."""
+    number = in_review(board, github)
+    github.issues[1]["assignees"] = []
+    board.step("sync_board")
+    github.check(number, "test", "failure")
+    by_itself(board)
+    board.step("follow_pull_requests")
+    settle(board)
+    assert "not assigned to you" in messages(board, 1)[-1]["content"]
+    assert board.cards()[1].status == "in-review" and board.runs == set()
+
+
+@pytest.mark.parametrize("merged", [True, False], ids=["merged", "closed"])
+@pytest.mark.parametrize("lost", [False, True], ids=["running", "lost"])
+def test_a_repair_ends_with_the_pull_request(board, github, merged, lost):
+    """The user merges or closes the pull request while the agent repairs it. The board opens no second
+    one, also when Open-WebUI restarted during the repair.
+
+    By hand: merge a pull request while its card is in In progress."""
+    number = in_review(board, github)
+    github.check(number, "SLOW", "failure")
+    by_itself(board)
+    board.step("follow_pull_requests")
+    github.pulls[number] |= {"state": "closed", "merged": merged}
+    if lost:
+        lose(board, 1)
+        board.step("recover_lost_runs")
+    else:
+        board.go_on()
+    end = "done" if merged else "ready-for-human"
+    board.until(1, end)
+    settle(board)
+    board.step("submit_issue")
+    assert len(github.pulls) == 1 and board.cards()[1].status == end
+
+
+def test_a_lost_repair_is_not_a_finished_one(board, github):
+    """Open-WebUI restarted while the agent repaired the pull request. Finished work goes to the pull
+    request. Without it, a person gets the issue: the board does not say that it is in review.
+
+    By hand: restart Open-WebUI during a repair."""
+    number = in_review(board, github)
+    github.check(number, "HANG", "failure")
+    by_itself(board)
+    board.step("follow_pull_requests")
+    lose(board, 1)
+    assert board.step("recover_lost_runs") == {"moved": {"1": "ready-for-human"}}
+    assert github.pulls[number]["state"] == "open"
+    commit(board, 1, "a fix")
+    later_turn(board, 1, FINISHED)
+    board.step("submit_issue")
+    assert board.cards()[1].status == "in-review"
+    assert github.head(number) == commit_of(board, 1)
+
+
 @pytest.mark.parametrize("association", ["COLLABORATOR", "NONE"])
 def test_a_reviewer_asks_for_changes(board, github, association):
     """A person who can write to the repository asks for changes. The card says so, and the chat offers

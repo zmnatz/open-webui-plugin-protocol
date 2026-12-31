@@ -29,7 +29,7 @@ If its agent asked you something, [answer with a comment](#answer-with-a-comment
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
-| Have the agent repair a failed check, or answer a review | Open the chat of the card, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
+| Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the card, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
 | Answer an agent that asks something | Answer in the chat of the card, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
@@ -252,10 +252,21 @@ While a pull request is open, each sync reads its checks and its reviews. They d
 | The pull request | The card |
 | --- | --- |
 | has checks that still run | does not need you. The status of your boards lists it in `waiting_for_checks`. |
-| has a failed check, or a reviewer asked for changes to its last commit | needs you, with the kind `failure` |
+| has a failed check, or a reviewer asked for changes to its last commit | goes to **In progress** when the board starts the agent. Otherwise it needs you, with the kind `failure`. |
 | has only checks that passed, or no checks | needs you, with the kind `review` |
 
-For a failed check or a requested change, the chat of the card gets a message for the agent, and shows as unread. No agent starts by itself.
+For a failed check or a requested change, the chat of the card gets a message for the agent.
+
+**With `WORK_ISSUES` on**, the board starts the agent on it:
+
+- The card and the label go to **In progress**. When the agent is done, the board pushes its commits to the open pull request, and the card goes back to **In review**.
+- If another agent works on the board, the pull request waits for it. The status lists it in `repair_waits_for_another_agent`. It comes before the next ready issue.
+- The board starts the agent at most three times in a row. After that, you start it. The count starts again when the pull request has only checks that passed, and no open request for changes.
+- If the agent makes no new commit, the board does not start it again for the same problem. The card needs you then.
+- If the agent stops before it is done, the issue goes to **Ready for human**. The pull request stays open.
+- The board works only [the issues that it can start](#valves): with `WORK_ANY_ISSUE` off, you start the agent on an issue that is not yours.
+
+**With `WORK_ISSUES` off**, or when the board does not start the agent, the chat shows as unread, and you start it:
 
 1. Open the chat. If it was open already, load the page again.
 2. Read what failed, or what the reviewer wrote.
@@ -268,7 +279,7 @@ These rules apply:
 - The board opens the pull request as you, and GitHub does not let you ask for changes on your own. Write what you want in the chat of the card.
 - When another person asks for changes, the pull request still waits for your review. The status gives the link to that review.
 - After new commits, a request for changes does not hold the pull request any more. The status names it, so that you can look again.
-- The message changes while you do not answer: for example, when another check fails. When nothing is wrong any more, it says so.
+- An offer in the chat changes while you do not answer: for example, when another check fails. When nothing is wrong any more, it says so.
 - The board adds no message while an agent works in the chat, or after a question of the agent that you did not answer.
 - A canceled check counts as failed, unless a newer run of it is there.
 - GitHub can show the checks some time after a push. So the board believes that there are no checks only one minute after it.
@@ -399,7 +410,7 @@ These rules apply:
 
 | Valve | Default | Effect |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | Starts an agent on each ready issue. Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
+| `WORK_ISSUES` | off | Starts an agent on each ready issue, and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the card has no other assignee. Off, they are assigned to nobody, unless you assigned the card to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. The time that the agent waits for you does not count. |
@@ -545,7 +556,7 @@ By hand, on a test repository:
 16. As a user who is not an admin, look for the tool in a chat. It is not there.
 17. Type `/banjo-help`, and ask why no agent starts on an issue that is not assigned to you. The answer gives the reason and what to do, and nothing on the board changes. Say that this is a mistake of Banjo. The model shows you the text of an issue, and waits for your yes.
 18. Give a card a tag of your own, and drag it to **Ready for agent** with `WORK_ISSUES` off. After a sync, filter the tasks by `needs-you`: the card is there. Answer **start**. The tag `needs-you` goes, and your own tag stays. When the pull request is open and its checks passed, a sync brings the tag back, and the canvas shows ✋ on the parts of the issue. Merge, and sync. The tag is gone.
-19. Let a check of a pull request fail. After a sync, the status gives the name and the link of the check, and the chat of the card is unread. No agent works. Answer **start**. The agent repairs it, the tag goes, and the pull request has a new commit. It comes back when the checks passed.
+19. With `WORK_ISSUES` off, let a check of a pull request fail. After a sync, the status gives the name and the link of the check, and the chat of the card is unread. No agent works. Answer **start**. The agent repairs it, the tag goes, and the pull request has a new commit. It comes back when the checks passed. Do it again with `WORK_ISSUES` on: the card goes to **In progress** without an answer, and comes back to **In review** with a new commit.
 20. As a collaborator, ask for changes on a pull request, with a comment on a line. After a sync, the chat of the card has both texts. Do the same from an account that cannot write to the repository. The status has only the link.
 21. Turn on tool permissions, and put an issue that leaves a decision open in **Needs triage**. Ask for its triage in a chat. The card shows the questions, and nothing changes on GitHub. Ask again: the same answer comes back, and there is no new chat. Change the text of the issue, sync, and ask again. A new chat starts. Drag the card to another column, and sync. The folder `<checkout>-triage/issue-<number>` is gone.
 

@@ -81,6 +81,8 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
                 return {"kind": "review", "what": what, "link": page}
             if not why:  # its checks still run
                 return None
+            if kept.get("repair_waits") and settings.WORK_ISSUES and not error:
+                return None  # the board starts the agent when the one at work is done
             need = {"kind": "failure", "what": why, "link": link if reply else page}
             return need if error else {**need, "commit": look["head"]}
         return (

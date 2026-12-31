@@ -19,7 +19,7 @@ The issue is the source of truth, and the card shows it. Banjo acts as the owner
 The steps, in this order:
 
 1. Read the open issues, put each card in the column of its label, make issues from new cards, and copy comments.
-2. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones.
+2. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones. With `WORK_ISSUES` on, start the agent on one that needs a change.
 3. Recover runs that died with Open-WebUI.
 4. Open the pull requests of work that an agent finished in its chat with the user.
 5. Start the next ready issue. With `WORK_ISSUES` off, prepare the chats instead.
@@ -111,13 +111,16 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 | The pull request | The card |
 | --- | --- |
 | Checks still run, or the last push was less than a minute ago and there are no checks yet | Does not need the user. `board_status` lists it under `waiting_for_checks`. |
-| A check failed, or a reviewer asked for changes to the last commit | Needs the user, with the kind `failure`. The reason has the names and the links. |
+| A check failed, or a reviewer asked for changes to the last commit | Goes to `in-progress` when Banjo starts the agent on it. Otherwise it needs the user, with the kind `failure`, and the reason has the names and the links. |
 | All checks passed, or there are none | Needs the user, with the kind `review` |
 
-- For a failed check or a requested change, Banjo adds a message for the agent to the chat of the card. No agent starts: the user answers **start** there. The new commits go to the same pull request.
+- For a failed check or a requested change, Banjo adds a message for the agent to the chat of the card. The new commits go to the same pull request.
+- With `WORK_ISSUES` on, Banjo sets `in-progress` and starts the agent on that message. It waits while another agent works on the board (`repair_waits_for_another_agent`), and comes before the next ready issue. When the agent is done, the issue goes back to `in-review`. When it stops before that, the issue goes to `ready-for-human`.
+- Banjo starts it at most three times in a row, until all checks passed. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not the owner's, unless the board works all issues or `WORK_ANY_ISSUE` is on.
+- With `WORK_ISSUES` off, after three tries, or on an issue that is not the owner's, the message is an offer: the user answers **start** there.
 - The message has the name and the link of a failed check, never its output. It has the text of a review and its comments on lines only from the owner, the members and the collaborators of the repository. A request for changes of another person does not hold the pull request: the reason of the `review` has its link.
 - After new commits, an older request for changes does not hold the pull request either. The reason names it.
-- While the user did not answer, the message changes with the pull request. When nothing is wrong any more, it says so. Banjo adds nothing while an agent works in the chat, or after a question that waits for an answer.
+- While the user did not answer an offer, the message changes with the pull request. When nothing is wrong any more, it says so. Banjo adds nothing while an agent works in the chat, or after a question that waits for an answer.
 - A canceled check counts as failed, unless there is a newer run of it.
 
 ## What needs the user

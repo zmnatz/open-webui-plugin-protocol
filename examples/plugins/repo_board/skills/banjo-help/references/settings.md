@@ -6,7 +6,7 @@ An admin changes them in **Admin Panel > Functions > Banjo**. They apply to all 
 
 | Valve | Default | What it does |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | On: starts an agent on each ready issue, one at a time. Off: prepares a chat for each, in which the user starts the agent. |
+| `WORK_ISSUES` | off | On: starts an agent on each ready issue and on each pull request that needs a change, one at a time. Off: prepares a chat for each, in which the user starts the agent. |
 | `WORK_ANY_ISSUE` | off | On: works each ready issue, whoever has it. Off: only those of the board's owner, unless the board was made for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the card has no other assignee. Off: to nobody, unless the owner assigned the card to themselves. |
 | `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work. Then the issue goes to `ready-for-human`. |
@@ -52,6 +52,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `triage` | For each issue in `needs-triage` or `needs-info` that had a triage: `answer` (`ready` or `questions`) with its `text`, `under_way`, or the `problem`. `outdated`: the title or the text of the issue changed after it. |
 | `waiting_for_your_start` | Prepared chats without an answer yet |
 | `waiting_for_checks` | Issues in review whose checks still run. They do not need the user yet. |
+| `repair_waits_for_another_agent` | Issues in review whose pull request needs a change. Banjo starts their agent when the one at work is done. |
 | `cards_without_an_issue` | New cards whose issue is not made yet, and why |
 | `webhook` | `works`, or that no delivery arrived. Without the key, the board has no webhook. |
 | `canvas`, `canvas_missing` | The diagram, or that there is none |

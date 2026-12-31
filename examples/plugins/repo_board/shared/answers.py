@@ -51,15 +51,17 @@ async def give_answer(user, board: Board, task_id: str, text: str) -> str:
         return chat_id
 
 
-async def send(user, board: Board, task: Any, last: dict, text: str) -> None:
-    """The next message in the chat of the card, after its last reply."""
+async def send(user, board: Board, task: Any, last: dict, text: str) -> str:
+    """The next message in the chat of the card, after its last reply. Returns the id of the new reply."""
     from open_webui.models.chats import Chats
 
     kept = task.data[DATA_KEY]
     chat = await Chats.get_chat_by_id(kept["chat"])
     board = board.model_copy(update={"model": agent_of(chat, board) or board.model})
     question = {"id": str(uuid4()), "parentId": last["id"], "role": "user", "content": text}
-    await ask(user, board, kept["issue"], chat.id, question, str(uuid4()))
+    reply = str(uuid4())
+    await ask(user, board, kept["issue"], chat.id, question, reply)
+    return reply
 
 
 async def back_to_work(user, board: Board, task_id: str, *columns: str) -> None:

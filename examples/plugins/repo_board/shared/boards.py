@@ -57,7 +57,8 @@ class WorkSettings(BaseModel):
         default=False,
         description=(
             "Start an agent on the issues labelled ready-for-agent. Off, each of them gets a chat "
-            "with the work prepared, and the agent starts when you answer there."
+            "with the work prepared, and the agent starts when you answer there. The same is true for "
+            "a pull request that needs a change, such as one with a failed check."
         ),
     )
     WORK_ANY_ISSUE: bool = Field(
