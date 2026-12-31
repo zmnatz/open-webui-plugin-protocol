@@ -8,7 +8,7 @@ from typing import Any
 from shared.boards import COLUMNS, Board, BoardError, load_boards, save_boards
 from shared.machine import Machine
 from shared.owner import owner_of, owner_request
-from shared.sync import sync_board
+from shared.sync import in_checkout, sync_board
 from shared.tracker import tracker_of
 
 
@@ -32,7 +32,8 @@ async def own_folder(user, wanted: str) -> Any:
 
 async def adopt_folder(user, folder: Any, board: Board) -> None:
     """Give a folder the board's columns. All that is in it stays: cards and chats go to the column
-    that is closest to the one they are in. Its own machine and directory stay, if it has them."""
+    that is closest to the one they are in. Its chats start in the checkout from now on: see
+    `in_checkout` for what stays."""
     from open_webui.internal.db import get_async_db_context
     from open_webui.models.chats import Chat, Chats
     from open_webui.models.folders import Folders, FolderUpdateForm
@@ -41,8 +42,8 @@ async def adopt_folder(user, folder: Any, board: Board) -> None:
 
     old, data = task_statuses(folder.meta), folder.data or {}
     form = {"meta": {"statuses": COLUMNS}}
-    if not any(data.get(k) for k in ("machine_id", "terminal_id", "working_directory")):
-        form["data"] = {"machine_id": board.machine_id, "working_directory": board.directory}
+    if changed := in_checkout(board, data):
+        form["data"] = changed
     if not await Folders.update_folder_by_id_and_user_id(
         folder.id, user.id, FolderUpdateForm(**form)
     ):

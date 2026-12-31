@@ -72,9 +72,13 @@ Do not use it for an issue that nobody has decided on yet: an agent builds what 
 6. To let agents start by themselves, turn on `WORK_ISSUES` in the function's valves.
 7. Optional: connect the [webhook](#webhook), so that the board follows GitHub at once.
 
+### Where the chats of a board start
+
+New chats in the folder of a board start in the checkout of the repository. A sync sets this again if the folder has no directory, or one that only contains the checkout, such as your home folder. A directory inside the checkout or elsewhere stays, and so does another machine.
+
 ### Use a folder that you have
 
-Give `/banjo` the name of the folder. Its chats, tasks, files and instructions stay, and so do its own machine and directory. These things change:
+Give `/banjo` the name of the folder. Its chats, tasks, files and instructions stay. Its chats [start in the checkout](#where-the-chats-of-a-board-start). These things change:
 
 - Its columns become the issue labels. Your own columns go.
 - Tasks and chats in a column that is gone go to the closest one: from a column of finished work to **Done**, for example.

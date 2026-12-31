@@ -37,7 +37,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
     tracker = tracker_of(user, board)
     shown = {}
     async with claimed(f"sync:{board.folder_id}"):  # two at once would make a card twice
-        await update_columns(user, board)
+        await update_folder(user, board)
         await make_label(user, board)
         issues = await tracker.open_issues()
         for task in await new_cards(board.folder_id):
@@ -133,13 +133,30 @@ async def make_ticket(
     return made
 
 
-async def update_columns(user, board: Board) -> None:
-    """A board from an older version puts a new card in ready-for-agent, where an agent starts, and
-    has no column for blocked issues."""
+def in_checkout(board: Board, data: dict) -> dict:
+    """What to change in the settings of the board's folder, so that its chats start in the checkout.
+    Another machine stays, and so does a directory that says more than one above the checkout."""
+    machine = data.get("machine_id") or data.get("terminal_id")
+    directory = (data.get("working_directory") or "").rstrip("/")
+    if machine not in (None, "", board.machine_id):
+        return {}
+    if directory and not f"{board.directory}/".startswith(f"{directory}/"):
+        return {}
+    wanted = {"machine_id": board.machine_id, "working_directory": board.directory}
+    return {} if machine and directory == board.directory else wanted
+
+
+async def update_folder(user, board: Board) -> None:
+    """Repair the folder of a board. From an older version, it can put a new card in ready-for-agent,
+    where an agent starts, have no column for blocked issues, or start its chats in the machine's
+    default folder."""
     from open_webui.models.folders import Folders, FolderUpdateForm
 
     folder = await Folders.get_folder_by_id(board.folder_id)
-    statuses = ((folder.meta or {}) if folder else {}).get("statuses") or []
+    if not folder:
+        return
+    form = {}
+    statuses = (folder.meta or {}).get("statuses") or []
     old = {**COLUMNS[0], "glyph": "backlog"}
     new = [COLUMNS[0] if status == old else status for status in statuses]
     ids = [status.get("id") for status in new]
@@ -147,8 +164,11 @@ async def update_columns(user, board: Board) -> None:
         place = ids.index("ready-for-agent") if "ready-for-agent" in ids else len(ids)
         new.insert(place, next(column for column in COLUMNS if column["id"] == "blocked"))
     if new != statuses:
-        form = FolderUpdateForm(meta={"statuses": new})
-        await Folders.update_folder_by_id_and_user_id(folder.id, user.id, form)
+        form["meta"] = {"statuses": new}
+    if data := in_checkout(board, folder.data or {}):
+        form["data"] = data
+    if form:
+        await Folders.update_folder_by_id_and_user_id(folder.id, user.id, FolderUpdateForm(**form))
 
 
 async def make_label(user, board: Board) -> None:
