@@ -9,10 +9,10 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
-from owpp.lib import PLUGIN_ID, plugin_app
+from owpp.lib import PLUGIN_ID, plugin_app, plugin_stored_valves
 
-from shared.boards import DATA_KEY, Board, in_background, load_boards, now
-from shared.cards import board_tasks, new_cards, note
+from shared.boards import DATA_KEY, Board, WorkSettings, in_background, load_boards, now
+from shared.cards import board_tasks, new_cards, note, waits_until
 from shared.owner import call_tool, owner_of
 
 log = logging.getLogger(__name__)
@@ -112,12 +112,24 @@ async def look_here(user, board: Board) -> None:
         await run_step(user, board, "submit_issue")
 
 
+async def next_may_start(board: Board, last: int) -> bool:
+    """Whether an agent waits for so long that the next issue may start, and did not yet at the `last`
+    look at the board. Nothing on GitHub changes then, so no delivery tells it."""
+    settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
+    if not settings.WORK_ISSUES:
+        return False
+    cards = [t for t in (await board_tasks(board.folder_id)).values() if t.status == "in-progress"]
+    times = [waits_until(t, settings.WAIT_FOR_ANSWER_MINUTES) for t in cards]
+    return any(at is not None and last <= at <= now() for at in times)
+
+
 async def told_by_github(board: Board) -> bool:
     """Whether the schedule can leave GitHub alone: deliveries arrive, and the last look at all of
-    the board was not long ago and left nothing to try again."""
+    the board was not long ago and left nothing to do."""
     if not board.hook_works or board.tracker:  # its issues are not on GitHub
         return False
-    if now() - memory().read.get(board.folder_id, 0) >= READ_AGAIN:
+    last = memory().read.get(board.folder_id, 0)
+    if now() - last >= READ_AGAIN or await next_may_start(board, last):
         return False
     return not await new_cards(board.folder_id)  # a card whose issue GitHub did not take
 

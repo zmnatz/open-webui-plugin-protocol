@@ -10,7 +10,15 @@ from typing import Any
 
 from owpp.lib import PLUGIN_ID, plugin_claim, plugin_stored_valves, plugin_unclaim
 
-from shared.agent import finished_turn, prompt_for, pull_text, set_directory, start_chat, stop_agent
+from shared.agent import (
+    finished_turn,
+    open_request,
+    prompt_for,
+    pull_text,
+    set_directory,
+    start_chat,
+    stop_agent,
+)
 from shared.boards import (
     DATA_KEY,
     LOST_AFTER,
@@ -26,7 +34,7 @@ from shared.boards import (
     now,
     ref,
 )
-from shared.cards import board_tasks, note, show_issue
+from shared.cards import board_tasks, note, show_issue, waits_until
 from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files, redraw
 from shared.github import Pulls
@@ -42,6 +50,7 @@ log = logging.getLogger(__name__)
 STOPPED = "The agent was stopped with stop_issue."
 OFFERS = 5  # new prepared chats in one step: each needs a worktree, and the others come next time
 HEARTBEAT = 30  # seconds between signs of life from a run
+RUN_ENDED = {"alive": None, "waiting": None}
 
 
 async def heartbeat(user, task_id: str) -> None:
@@ -57,12 +66,13 @@ async def heartbeat(user, task_id: str) -> None:
 async def wait_for_reply(
     user, board: Board, issue: Ticket, task_id: str, chat_id: str, reply_id: str, minutes: int
 ) -> None:
-    """Returns when the agent finished its turn."""
+    """Returns when the agent finished its turn. While it waits for its user, the run stays as it is: the
+    answer in the chat continues it, and the time until then does not count."""
     from open_webui.models.chats import Chats
     from open_webui.models.tasks import Tasks
-    from open_webui.utils.session_records import has_pending_tool_approval
 
     deadline, looked = now() + minutes * 60, 0
+    request, since = "", 0  # what the agent waits for, and since when
     while True:
         task = await Tasks.get_task_by_id(task_id)
         if task is None or task.data[DATA_KEY].get("stop"):
@@ -74,9 +84,14 @@ async def wait_for_reply(
             raise BoardError("The agent stopped with an error: see its chat.")
         if reply.get("done"):
             return
-        if has_pending_tool_approval(reply.get("output") or []):
-            raise BoardError("The agent needs an approval: see its chat.")
-        if now() > deadline:
+        waits = open_request(reply) or {"id": ""}
+        if waits["id"] != request:
+            if request:
+                deadline += now() - since
+            request, since = waits["id"], now()
+            waiting = {k: waits[k] for k in ("for", "what")} | {"since": since} if request else None
+            await note(user, task_id, waiting=waiting)
+        if not request and now() > deadline:
             raise BoardError(f"The agent was not done after {minutes} minutes.")
         if now() - looked >= HEARTBEAT:
             looked = now()
@@ -86,11 +101,11 @@ async def wait_for_reply(
 
 async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> None:
     """Stop, and leave the issue to a person. The issue may be public, so it gets no details."""
-    await note(user, task.id, error=why)
+    await note(user, task.id, error=why, waiting=None)
     tracker = tracker_of(user, board)
     moved = await tracker.move(issue, "ready-for-human")
     # Only now: until the label moved, `recover` tries again.
-    task = await note(user, task.id, alive=None, spent=True)  # its caches can go
+    task = await note(user, task.id, **RUN_ENDED, spent=True)  # its caches can go
     await show_issue(user, board, moved, task)
     text = "The agent stopped before this was done. A person needs to look at it."
     try:
@@ -139,12 +154,17 @@ async def recover(user, board: Board, task: Any) -> str:
     if kept.get("pull"):
         await review(user, board, issue, task)
         return "in-review"
-    why = kept.get("error")  # it could not hand over
+    waiting = kept.get("waiting")
+    # It could not hand over. While the agent waits, an error is about something else: a refused move.
+    why = "" if waiting else kept.get("error")
     if not why:
         try:
             if await finish(user, board, task):
                 return "in-review"
             why = "Open-WebUI stopped while the agent worked."
+            if waiting:  # nobody can answer it any more
+                what = "the answer to a question" if waiting["for"] == "question" else "an approval"
+                why = f"Open-WebUI stopped while the agent waited for {what}: {waiting['what']}"
         except NotFinished as e:
             why = str(e)
     await hand_over(user, board, issue, task, why)
@@ -254,7 +274,7 @@ async def review(user, board: Board, issue: Issue, task: Any) -> None:
     if issue.column != "in-review":
         issue = await tracker_of(user, board).move(issue, "in-review")
     # Only now: until the label moved, `recover` tries again.
-    task = await note(user, task.id, alive=None, error=None, spent=True)  # its caches can go
+    task = await note(user, task.id, **RUN_ENDED, error=None, spent=True)  # its caches can go
     await show_issue(user, board, issue, task)
 
 
@@ -312,7 +332,7 @@ async def work(
         elif problem:
             await hand_over(user, board, issue, task, problem)
         else:
-            await note(user, task.id, alive=None)  # a last sign of life can have come after it
+            await note(user, task.id, **RUN_ENDED)  # a last sign of life can have come after it
     except Exception:
         log.exception("Banjo: %s %s was not handed over", board.repo, ref(issue.number))
         with suppress(Exception):
@@ -325,6 +345,22 @@ async def work(
 def is_alive(task: Any) -> bool:
     """Whether a run of this card showed a sign of life of late."""
     return now() - (task.data[DATA_KEY].get("alive") or 0) <= LOST_AFTER
+
+
+def busy(shown: dict, minutes: int) -> str:
+    """Why no other agent can start on the board, or "". An agent that waits for its user holds the
+    board only for so many minutes."""
+    for issue, task in shown.values():
+        if issue.column != "in-progress" or not is_alive(task):
+            continue
+        until = waits_until(task, minutes)
+        if until is None:
+            what = f"An agent works on {ref(issue.number)} already"
+            return f"{what}, and a board does one at a time."
+        if now() < until:
+            what = f"The agent of {ref(issue.number)} waits for you: answer in its chat"
+            return f"{what}. The next issue starts {minutes} minutes after it asked."
+    return ""
 
 
 async def can_start(
@@ -365,11 +401,8 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
             if task.data[DATA_KEY].get("offer"):  # the user can have started it a moment ago
                 await go_on(user, board, task)
         shown = await sync_board(user, board)
-        if settings.WORK_ISSUES:
-            for issue, task in shown.values():
-                if issue.column == "in-progress" and is_alive(task):
-                    what = f"An agent works on {ref(issue.number)} already"
-                    return {"not_started": f"{what}, and a board does one at a time."}
+        if settings.WORK_ISSUES and (why := busy(shown, settings.WAIT_FOR_ANSWER_MINUTES)):
+            return {"not_started": why}
         only_mine = board.only_mine and not settings.WORK_ANY_ISSUE
         issues, why = await can_start(user, board, shown, number, only_mine)
         if not issues:
@@ -387,6 +420,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 user,
                 task.id,
                 alive=now(),
+                waiting=None,
                 error=None,
                 pull=None,
                 chat=None,

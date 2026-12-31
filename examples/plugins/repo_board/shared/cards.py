@@ -159,6 +159,13 @@ async def place_chats(user, task: Any) -> None:
             )
 
 
+def waits_until(task: Any, minutes: int) -> int | None:
+    """When the agent of the card has waited so long for its user that the next issue may start. None
+    when it does not wait."""
+    waiting = task.data[DATA_KEY].get("waiting")
+    return waiting["since"] + minutes * 60 if waiting else None
+
+
 async def note(user, task_id: str, **values: Any) -> Any:
     """Keep something about the run with the card: its chat, its pull request, why it stopped."""
     from open_webui.models.tasks import Tasks
