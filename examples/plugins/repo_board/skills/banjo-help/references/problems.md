@@ -59,6 +59,16 @@ The issue is in `in-review`, and `needs_you` has the reason, with the kind `fail
 
 If the chat has no message with the problem, load its page again. Banjo adds none after a question of the agent that has no answer yet.
 
+## The triage
+
+| The user sees | Why | What to do |
+| --- | --- | --- |
+| "A triage needs Open-WebUI's tool permissions." | Without them, Open-WebUI approves all that the agent asks for | An admin turns them on, or sets `ENABLE_TOOL_PERMISSIONS=true` |
+| "… is in …, not in needs-triage." | Only issues in that column get a triage | Move the issue there first |
+| `unchanged` | The issue did not change since the last triage | Change the text, or write a comment, and ask again |
+| "The agent gave no answer: see its chat." | It ended without "ready" and without questions, or somebody stopped it | Read the chat, and ask again |
+| "Open-WebUI stopped during the triage." | A restart. The status says this about 25 minutes after the start. | Ask again |
+
 ## The machine and GitHub
 
 | The user sees | What to do |

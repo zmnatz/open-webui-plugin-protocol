@@ -52,6 +52,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Keep your hand on the wheel.** Don't want agents starting on their own? Leave `WORK_ISSUES` off. Each ready issue gets a chat with the task laid out. Open it, say "use the existing date helper, and start", and off it goes.
 
+**Find the holes before an agent does.** Not sure an issue says enough? Ask for its triage. An agent reads the issue and your code, and either says "ready" or puts its questions on the card. They stay on your board, not on GitHub, and nothing moves until you move it.
+
 **Turn "we should really have dark mode" into work.** Run `/banjo-plan`, answer the awkward questions, and you've got four tickets in the right order instead of one vague one. Merge the first, and the second can start.
 
 **Park a thought.** You're deep in one thing and spot another that's broken. Ask for an issue right there in the chat, or add a card. It'll be in **Needs triage** when you're ready.
@@ -62,7 +64,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Find your way around a codebase.** Even with no agent running, you get a map of the system that shows where today's work is happening.
 
-It's a poor fit for issues where nobody has decided what should happen. An agent will happily build the wrong thing. Plan those first.
+It's a poor fit for issues where nobody has decided what should happen. An agent will happily build the wrong thing. Plan those first, or ask for a triage to see what's missing.
 
 ## What it doesn't change
 
@@ -70,7 +72,7 @@ It's a poor fit for issues where nobody has decided what should happen. An agent
 - **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing. The one exception: if an agent has been waiting 15 minutes for your answer, the next issue starts, so one question doesn't cost you the night. Answer while that one is busy, and you'll have both at work for a bit.
 - **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. By default, only issues assigned to you count. Assign a card to yourself and the issue on GitHub follows.
 
-Do take this one seriously, though: an agent runs commands on your machine, with your access, based on the text of an issue. Read an issue before you label it, and protect your main branch.
+Do take this one seriously, though: an agent runs commands on your machine, with your access, based on the text of an issue. Read an issue before you label it, and protect your main branch. The same goes for a triage. Banjo gives that agent a throwaway copy of your code and turns down everything it asks permission for, but Open-WebUI has no real read-only mode for agents. That's why a triage only ever starts when you ask, and why it needs tool permissions turned on in the admin settings.
 
 ## Code in folders is standard in owpp
 

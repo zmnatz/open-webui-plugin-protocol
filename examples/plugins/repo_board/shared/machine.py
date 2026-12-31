@@ -139,6 +139,27 @@ class Machine(Shell):
             await self.git("worktree", "add", "-b", branch, path, f"origin/{base}")
         return path
 
+    async def copy_base(self, issue: Ticket) -> None:
+        """The files of the latest base in a folder of their own, without Git: an agent that only reads
+        has nothing there to commit in or to push from."""
+        path, base = self.board.copy_for(issue), self.board.base
+        await self.remove_copy(issue)
+        await self.git("fetch", "origin", base)
+        await self.run(shlex.join(["mkdir", "-p", path]), "mkdir")
+        # Not `git archive`: that leaves out the files that .gitattributes keeps from a release.
+        git = ["git", "-C", self.board.directory]
+        steps = (
+            [*git, "read-tree", f"origin/{base}"],
+            [*git, "checkout-index", "-a", f"--prefix={path}/"],
+        )
+        command = " && ".join(shlex.join(step) for step in steps)
+        await self.run(command, "git checkout-index", {"GIT_INDEX_FILE": f"{path}.index"})
+        await self.run(shlex.join(["rm", "-f", "--", f"{path}.index"]), "rm")
+
+    async def remove_copy(self, issue: Ticket) -> None:
+        path = self.board.copy_for(issue)
+        await self.run(shlex.join(["rm", "-rf", "--", path, f"{path}.index"]), "rm")
+
     async def files(self) -> list[str]:
         """The files of the repository, as the checkout has them on the base branch."""
         base = f"origin/{self.board.base}"
