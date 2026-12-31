@@ -73,7 +73,8 @@ for line in sys.stdin:
             if "DIRTY" not in text: git("add", "."); git("commit", "-m", "feat: the work")
         said = "Worked in " + cwd
         if resolve and "UNSURE" in open(cwd + "/work.txt").read(): said += "\n\nWhich side do you want?"
-        elif "DESCRIBED" in text or resolve: said += '\n\n<details type="pull_request">\n<summary>Pull request: feat: say "hoot"</summary>\n\n## Summary\n\nOwls <b>hoot</b>.\n\n<details>\n<summary>Log</summary>\n\nhoot\n\n</details>\n\n```sh\nmake test\n```\n' + ("\nFixes #12\n" if "FIXES" in text else "") + "\n</details>\n"
+        elif "QUESTION" in text: said += '\n\n<details type="question">\n<summary>A question for you</summary>\n\nWhich owls?\n\n- barn owls (I recommend these)\n- snowy owls\n\n</details>\n'
+        if "DESCRIBED" in text or resolve: said += '\n\n<details type="pull_request">\n<summary>Pull request: feat: say "hoot"</summary>\n\n## Summary\n\nOwls <b>hoot</b>.\n\n<details>\n<summary>Log</summary>\n\nhoot\n\n</details>\n\n```sh\nmake test\n```\n' + ("\nFixes #12\n" if "FIXES" in text else "") + "\n</details>\n"
         if "ARCHITECT" in text:
             new = {"parts": [{"id": "work", "name": "Work log", "paths": ["work.txt"]}], "connections": [{"from": "nest", "to": "work", "label": "writes"}]}
             if "WRONG" in text: new["parts"][0]["paths"] = ["nowhere/"]
@@ -2293,6 +2294,51 @@ def test_work_that_is_on_the_base_already(board, github):
     assert github.pulls == {}
 
 
+QUESTION = "Which owls?\n\n- barn owls (I recommend these)\n- snowy owls"
+
+
+@pytest.mark.parametrize("work", ["NOTHING", "DIRTY", "Half"])
+def test_an_agent_that_stops_with_a_question(board, github, work):
+    """An agent that cannot do an issue ends its reply with a section for its question. The status gives
+    the question, the choices and the recommendation, in place of a general reason. The work can be only
+    half done: no pull request opens before the agent wrote its text. The question can be private, so
+    the comment on the issue does not have it. After an answer in the chat, the work goes on.
+
+    By hand: turn WORK_ISSUES on, and label an issue that contradicts itself. Tell the agent in the issue
+    to end its reply with its question. When the issue is in Ready for human, ask for the status of your
+    boards."""
+    github.add(3, f"{work} QUESTION", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    card = board.until(3, "in-review", "ready-for-human")
+    settle(board)  # the comment comes after the move
+    assert card.status == "ready-for-human" and github.pulls == {}
+    assert board.status()[0]["stopped"] == {"3": QUESTION}
+    [(number, said)] = github.said
+    assert number == 3 and "A person needs to look at it" in said and "owls" not in said
+
+    git(board.checkout.parent / "owls-worktrees/issue-3", "add", ".")
+    commit(board, 3, "the rest")
+    later_turn(board, 3, FINISHED)
+    board.sync(work=True)
+    assert board.cards()[3].status == "in-review" and len(github.pulls) == 1
+    assert board.status()[0]["stopped"] == {}
+
+
+def test_a_question_beside_the_text_of_the_pull_request(board, github):
+    """An agent that finished the work can still ask something. The text of the pull request says that
+    the work is done, so the pull request opens. The question stays in the chat.
+
+    By hand: work an issue that asks the agent for a question after the text of the pull request."""
+    github.add(1, "DESCRIBED QUESTION", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+    [pull] = github.pulls.values()
+    assert pull["title"] == 'feat: say "hoot"' and "Which owls" not in pull["body"]
+    assert board.status()[0]["stopped"] == {}
+
+
 def test_a_refused_pull_request_keeps_the_pushed_commits(board, github):
     """When the GitHub connection may not open pull requests, the branch is pushed and a person
     takes over.
@@ -3115,7 +3161,7 @@ def test_the_first_message_shows_the_ticket_and_folds_the_instructions(board, gi
 
     By hand: turn WORK_ISSUES on, and open the chat of an issue that an agent worked. The first message
     has the closed section "Instructions for the agent", and the ticket below it. Open the section: it
-    has folds for the pull request, the changes to the diagram and the diagram."""
+    has folds for the pull request, the changes to the diagram, the diagram and a question."""
     add_files(board, "src/nest/owl.ts")
     # A tag in the diagram, also an escaped one, must not end the fold.
     board.create(parts=[{**PARTS[1], "name": "A </details> &lt;/details> nest"}])
@@ -3142,6 +3188,7 @@ def test_the_first_message_shows_the_ticket_and_folds_the_instructions(board, gi
         "<summary>Pull request: the title</summary>",
         "<summary>Changes to the architecture diagram</summary>",
         "<summary>The architecture diagram</summary>",
+        "<summary>A question for you</summary>",
     ]
     diagram = json.loads(instructions.split("```json\n")[2].split("\n```")[0])
     assert diagram["parts"][0]["name"] == "A </details> &lt;/details> nest"
@@ -3345,6 +3392,53 @@ def test_finished_work_of_a_lost_run_is_submitted(board, github):
     later_turn(board, 1, FINISHED)
     assert board.step("recover_lost_runs") == {"moved": {"1": "in-review"}}
     assert len(github.pulls) == 1 and github.said == []
+
+
+ASKED = f"""I cannot do this.
+
+<details type="question">
+<summary>A question for you</summary>
+
+{QUESTION}
+
+</details>
+"""
+
+
+def test_the_question_of_a_lost_run_is_the_reason(board, github):
+    """The agent stopped with a question while Open-WebUI restarted. The person who gets the issue sees
+    the question, and not only that Open-WebUI stopped.
+
+    By hand: restart Open-WebUI in the last seconds of a run that ends with a question."""
+    github.add(1, "HANG", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    lose(board, 1)
+    later_turn(board, 1, ASKED)
+    assert board.step("recover_lost_runs") == {"moved": {"1": "ready-for-human"}}
+    assert board.status()[0]["stopped"] == {"1": QUESTION}
+    assert len(github.said) == 1 and "owls" not in str(github.said)
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [(FINISHED + ASKED, QUESTION), (FINISHED, "The agent made no commits.")],
+    ids=["question", "none"],
+)
+def test_a_later_turn_without_work_can_ask_too(board, github, reply, reason):
+    """In a later turn, the agent wrote the text of the pull request, but made no commits. The status
+    gives its question if the reply has one, and else the general reason.
+
+    By hand: in the chat of an issue in Ready for human, ask the agent to change nothing, and to end its
+    reply with the text of the pull request and a question. Then ask for the status of your boards."""
+    github.add(1, "NOTHING", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    later_turn(board, 1, reply)
+    board.sync(work=True)
+    assert board.cards()[1].status == "ready-for-human" and github.pulls == {}
+    assert board.status()[0]["stopped"] == {"1": reason}
 
 
 def test_a_label_that_failed_after_the_pull_request(board, github):

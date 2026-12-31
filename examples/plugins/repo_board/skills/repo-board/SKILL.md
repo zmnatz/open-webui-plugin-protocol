@@ -68,6 +68,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.
 - `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that. When the valve `WORK_ISSUES` is off, the issue gets a prepared chat instead, and the agent starts when the user answers there. Give the user the link, and do not answer for them.
 - An agent in `waiting_for_your_answer` asked the user something, or needs their approval. Give them the question and the link to the chat. They answer there, and the same agent goes on. Do not answer for them.
+- A reason in `stopped` can be the question that an agent ended its work with. Give the user the whole question, with its choices and what the agent recommends. They answer in the chat of the card, or comment on the card and drag it to **Ready for agent**. Tell them that a comment is published on the issue. Do not answer for them.
 - When the valve `ASSIGN_NEW_ISSUES` is off, a new issue is assigned to nobody. Unless `WORK_ANY_ISSUE` is on, most boards leave it alone until they assign it: on its card, with `assign_issue`, or on GitHub.
-- If you work in the chat of an issue, commit your work, and end your last message with the pull request's text as the issue's message says. Without that text, the board does not push it.
+- If you work in the chat of an issue, commit your work, and end your last message with the pull request's text as the issue's message says. Without that text, the board does not push it. If you cannot do the issue without an answer, end with the section for a question in its place.
 - Never merge a pull request of the board: the merge is the user's approval.

@@ -592,8 +592,9 @@ class Tools:
     async def board_status(self, __user__: dict | None = None) -> str:
         """
         The user's boards, as of the last sync: how many issues each column has, why an issue's work
-        stopped or did not start, and which agents wait for an answer or an approval, with the link to
-        the chat. The user answers there: do not answer for them.
+        stopped or did not start (it can be the agent's question to the user), and which agents wait
+        for an answer or an approval, with the link to the chat. The user answers there: do not answer
+        for them.
         """
         from open_webui.models.canvases import Canvases
         from open_webui.models.users import Users
