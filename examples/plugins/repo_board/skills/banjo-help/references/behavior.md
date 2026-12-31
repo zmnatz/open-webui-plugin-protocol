@@ -11,8 +11,8 @@ The issue is the source of truth, and the card shows it. Banjo acts as the owner
 | The owner moves a card | Changes the label of the issue | At once |
 | The owner assigns a card to themselves, or takes it from themselves | Does the same to the issue | At once |
 | The owner adds a card | Makes an issue from it | At once |
-| The owner writes a comment on a card | Sends it to the issue | At once |
-| Somebody writes in the chat of a card, or its agent finishes an answer | Moves the card, or opens the pull request. Updates the tag `needs-you`, also when an agent that the user started there asks something or stops. | At once |
+| The owner writes a comment on a card | Sends it to the issue. If the agent of the card has an open question, the comment also answers it. | At once |
+| Somebody writes in the chat of a card, or its agent finishes an answer | Moves the card, or opens the pull request. When the owner writes there, a card in `ready-for-human` goes to `in-progress`. Updates the tag `needs-you`, also when an agent that the user started there asks something or stops. | At once |
 | Open-WebUI starts, the function is turned on, or an admin saves its valves | All steps, for all boards | At once |
 | The plugin is updated | All steps, for all boards | At the next turn |
 
@@ -83,7 +83,7 @@ It has the tool permission mode that the owner has in Open-WebUI. Banjo does not
 
 ## While it works
 
-- The agent can ask a question, or wait for the approval of a tool. The issue stays in `in-progress`, and `board_status` shows it under `waiting_for_your_answer`, with the link to the chat. The user answers there, and the same agent goes on. No time limit ends the wait.
+- The agent can ask a question, or wait for the approval of a tool. The issue stays in `in-progress`, and `board_status` shows it under `waiting_for_your_answer`, with the link to the chat. The user answers there, or answers a question with a comment on the card, and the same agent goes on. No time limit ends the wait.
 - After `WAIT_FOR_ANSWER_MINUTES`, the next ready issue can start. After the answer, both agents work.
 - A run ends after `MAX_RUN_MINUTES`. The time that it waited for the user does not count. This applies only to runs that the board started.
 
@@ -99,6 +99,8 @@ It has the tool permission mode that the owner has in Open-WebUI. Banjo does not
 When a run that the board started fails or is stopped, the issue goes to `ready-for-human`, and gets a short public comment without the reason. When the user started the agent in a prepared chat, the issue stays in its column, and they go on in the chat. A pull request that is closed without a merge also sends its issue to `ready-for-human`. In all cases, the reason is in `board_status`, under `stopped`.
 
 An agent that cannot do an issue ends its answer with the section **A question for you**, and stops. This is not the same as an agent that waits. In a run that the board started, no pull request opens, commits stay in the worktree, and the question is the reason in `stopped`. The public comment does not have it. If the answer also has the text of the pull request, the pull request opens, and the question is only in the chat.
+
+To answer a question, the user writes in the chat or a comment on the card (see "Comments"). The card goes to `in-progress`, and the same agent goes on in the same chat. Nobody drags the card.
 
 To try again, move the issue to `ready-for-agent`. The agent gets a new chat, the same worktree and the new comments.
 
@@ -125,7 +127,7 @@ Each card that waits for the board's owner has the tag `needs-you`. `board_statu
 | Kind | The card | The tag goes when the user |
 | --- | --- | --- |
 | `start` | is in `ready-for-agent`, and the user starts its agent | starts the agent, moves the card, or deletes the prepared chat |
-| `question` | has an agent that asks something, or that ended its reply before the work was done | answers in the chat, or moves the card |
+| `question` | has an agent that asks something, or that ended its reply before the work was done | answers in the chat or with a comment on the card, or moves the card |
 | `approval` | has an agent that needs approval for a tool | approves or refuses it |
 | `failure` | has an agent that stopped before the work was done, or a pull request with a failed check or a request for changes | writes in its chat, or moves the card |
 | `review` | is in `in-review`, and its checks passed or it has none | merges the pull request, or asks the agent for a change. A close without a merge makes it a `failure`. |
@@ -140,7 +142,7 @@ For a `question`, an `approval` or a `failure`, Banjo also calls the user:
 
 - It writes one comment on the card, with the question or the reason and a link to the chat, and adds one entry to their inbox in Open-WebUI. More syncs do not repeat it. A deleted comment does not come back.
 - The comment has no author ("Unknown User"), and never goes to the issue. People who can open the folder can read it.
-- A reply of the user on the card is published on the issue, and does not reach an agent that waits. The chat is the place for the answer, and for private details.
+- A reply of the user on the card is published on the issue. It answers a `question`, but approves nothing. The chat is the place for private details.
 - While the user talks with an agent in its chat, only the first reply without a section for its question brings a comment.
 - A failed check or a request for changes on the last commit is a `failure`, so it brings one. A talk in the chat about the same problem does not bring another one.
 - A `start` and a `review` bring none. Neither does an issue in `ready-for-human` without a known reason.
@@ -151,6 +153,8 @@ For a `question`, an `approval` or a `failure`, Banjo also calls the user:
 
 - Each comment on an open issue comes to its card, with its author. A later edit comes too.
 - Only the owner's own comments go from the card to the issue, under their name. Everybody who can see the issue can read them. An edit or a deletion on the card does not reach GitHub.
+- When a card needs the user with the kind `question`, the owner's comment on it is the answer. A run that waits goes on with it. For an agent that stopped, it is the next message in its chat. The card goes to `in-progress`, also from `in-review`, and also with `WORK_ISSUES` off.
+- The first comment is the answer. Another one while the agent works goes only to the issue. A comment of another person, or one written on GitHub, is no answer.
 - The comments with which Banjo calls the user stay in Open-WebUI.
 - Comments must be on in Open-WebUI. Comments on the cards from before the board had this feature stay in Open-WebUI.
 

@@ -88,5 +88,5 @@ async def work_at_home(user, board: Board, issue: Issue, chat_id: str, prompt: s
     await work_in(user, board, issue.number, chat_id, last["id"])
     question = {"id": str(uuid4()), "parentId": last["id"], "role": "user", "content": prompt}
     reply = str(uuid4())
-    await ask(user, board, issue, chat_id, question, reply)
+    await ask(user, board, issue.number, chat_id, question, reply)
     return reply

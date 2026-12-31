@@ -123,7 +123,7 @@ async def read_issue(
         )
         kept = {**kept, "chat": chat_id}
         await note(user, task.id, triage=kept)
-        await ask(user, board, issue, chat_id, question, reply_id, reading=True)
+        await ask(user, board, issue.number, chat_id, question, reply_id, reading=True)
         started.set_result({"chat": f"/c/{chat_id}", "next": "The answer comes to the card."})
         result = await wait_for_answer(user, chat_id, reply_id)
     except Exception as e:

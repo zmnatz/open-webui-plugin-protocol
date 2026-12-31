@@ -26,7 +26,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 ## What you get
 
-**Every agent has a chat you can open.** The ticket is right at the top, so you can see what it's about. Watch it work, or read back later why it did what it did. Does it have a question? It waits for you: answer in the chat, and it carries on where it was. Did it stop altogether? Ask for the status of your boards, and you'll see what it wants to know, with the choices and its own pick. Reply in its chat, or write a comment on the card and drag it back to **Ready for agent**. The next try reads your comment.
+**Every agent has a chat you can open.** The ticket is right at the top, so you can see what it's about. Watch it work, or read back later why it did what it did. Does it have a question? It waits for you: answer in the chat, and it carries on where it was. Did it stop altogether? Ask for the status of your boards, and you'll see what it wants to know, with the choices and its own pick. Reply in its chat, or just write a comment on the card. The same agent picks it up, and the card moves back to **In progress** on its own. No dragging.
 
 **Got an idea? Add a card.** It turns into an issue on GitHub, assigned to you. New cards land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the card and does the work, so you don't have to explain it all again.
 
@@ -36,7 +36,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the card tells you which one and why. The agent's chat already has the details laid out. Answer "start", and it goes and fixes it on the same pull request. It won't start without you.
 
-**It calls you, so you don't have to check.** When an agent has a question, needs your approval or gives up, there's a new entry in your Open-WebUI inbox. The card has a comment with the question or the reason, and a link straight to the chat. That comment stays in Open-WebUI. A reply you write on the card does go to the issue, so keep private answers in the chat.
+**It calls you, so you don't have to check.** When an agent has a question, needs your approval or gives up, there's a new entry in your Open-WebUI inbox. The card has a comment with the question or the reason, and a link straight to the chat. That comment stays in Open-WebUI. Got a question there? Reply right on the card, and the agent carries on with your answer. Your reply does go to the issue too, so keep private answers in the chat.
 
 **Comments go both ways.** Yours on the card end up on the issue, and the issue's comments show up on the card.
 

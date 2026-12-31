@@ -32,7 +32,8 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 
 | Reason | What happened | What to do |
 | --- | --- | --- |
-| A question, with choices and a recommendation | The agent could not do the issue as it is written | Answer in the chat, or write a comment on the card and move the issue back. The comment is public if the issue is. |
+| A question, with choices and a recommendation | The agent could not do the issue as it is written | Answer in the chat, or with a comment on the card. The same agent goes on, and the card moves by itself. The comment is public if the issue is. |
+| "Your comment did not reach the agent: …" | The machine or its agent did not answer. The comment is on the issue. | Turn on the machine, and answer in the chat |
 | "The agent made no commits." | The agent did nothing, and did not say why in the section for a question | Read the chat, and answer there |
 | "The agent left changes that it did not commit." | The worktree has files that are not committed | Ask the agent in the chat to commit and finish |
 | "The agent left the issue's branch." | The worktree is on another branch | Ask the agent to go back to `agent/issue-<number>` |
@@ -45,7 +46,7 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 | "The pull request was closed without a merge." | A person closed it | Write a comment that says what is wrong, and move the issue back |
 | "The commits are pushed to …, but GitHub did not open a pull request" | GitHub refused the pull request | Read the rest of the text, then call `submit_issue` |
 
-To answer in the chat goes on with the same work. To move the issue to `ready-for-agent` starts a new chat, which goes on from the worktree and gets the comments.
+An answer goes on with the same work, in the same chat, and moves the issue to `in-progress`. To move the issue to `ready-for-agent` starts a new chat, which goes on from the worktree and gets the comments.
 
 ## The pull request needs a change
 
