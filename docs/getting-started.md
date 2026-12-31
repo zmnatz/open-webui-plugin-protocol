@@ -2,6 +2,8 @@
 
 This page takes you from an empty repository to a plugin that runs in Open-WebUI, deployed from git. It takes approximately fifteen minutes. You need [uv](install.md#requirements) and `git`.
 
+If you do not want to write a plugin, see [installing other people's plugins](install-plugins.md).
+
 ## 1. A repository for your plugins
 
 Make a git repository:

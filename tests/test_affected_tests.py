@@ -42,6 +42,8 @@ EVERY = ["all"]
         (["examples/plugins/owls/README.md"], False, True, [], [], []),
         (["examples/plugins/removed/function.py"], False, True, [], [], []),
         (["examples/legacy/old/function.py"], False, False, [], [], []),
+        # The repository to copy (examples/gitops) has no plugin code: only the checks over it.
+        (["examples/gitops/plugins/x/plugin.yaml"], False, True, [], [], []),
         # Only owpp: no example's tests.
         (["tests/test_bundle.py"], True, False, [], [], []),
         (["docs/faq.md", "README.md"], True, False, [], [], []),

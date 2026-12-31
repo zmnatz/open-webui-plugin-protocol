@@ -31,6 +31,7 @@ It is not worth the extra step when:
 
 | You want to | Start with |
 | --- | --- |
+| Install plugins that other people wrote | [installing other people's plugins](install-plugins.md) |
 | Deploy a first plugin | [getting started](getting-started.md), or [with an AI agent](ai-agents.md) |
 | Write a plugin | [creating a plugin](creating.md), then [authoring](authoring.md) and [plugin format](plugin-format.md) |
 | Bring a repository or existing functions over | [adopting](adopting.md), and [`owpp import`](commands/import.md) |

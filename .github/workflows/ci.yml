@@ -97,6 +97,8 @@ jobs:
       - run: uv build
       - name: The built wheel runs and carries the runtime
         run: uvx --from dist/*.whl owpp check --dir examples/plugins mcpo_sync
+      - name: The repository that people copy passes, with the real code from git
+        run: uvx --from dist/*.whl owpp check --strict --dir examples/gitops/plugins
       - name: The built wheel carries owpp live's stack
         run: uvx --from dist/*.whl python -c "from owpp.live.stack import COMPOSE, DEFAULT_FIXTURES; assert COMPOSE.is_file() and (DEFAULT_FIXTURES / 'models.json').is_file()"
   example-versions:

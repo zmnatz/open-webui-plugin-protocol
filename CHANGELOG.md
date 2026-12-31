@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### New Features
+
+- **A repository to copy, for people who only want to install plugins.** It lists other people's plugins, also those that do not use owpp. It deploys them after each change, and opens a pull request when one has a new version. It works with GitHub Actions, or with a small service beside an Open-WebUI in a private network, for example in Portainer ([installing other people's plugins](docs/install-plugins.md), [#348](https://github.com/zmnatz/open-webui-plugin-protocol/issues/348)).
+
+### Fixes
+
+- **The workflow in the docs that opens a pull request for each upgrade hid some problems.** It now fails when `owpp pull` fails, commits a new `CHANGELOG.md`, and shows the result of `owpp check`. The page also names the GitHub setting that it needs. Copy the workflow again if you use it ([`owpp pull`](docs/commands/pull.md#a-pull-request-for-each-upgrade)).
+
 ### Changes
 
 - **CI takes no screenshots when `main` merges back into `develop`.** A release takes them on its own branch ([taking them](docs/screenshots.md#taking-them), [#346](https://github.com/zmnatz/open-webui-plugin-protocol/issues/346)).

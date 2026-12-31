@@ -104,6 +104,9 @@ def plan(files: list[str], examples: list[str], live_tested: set[str]) -> Plan:
         folder, _, inside = file.removeprefix(f"{EXAMPLES}/").partition("/")
         if file.startswith("examples/legacy/"):
             continue  # no job tests a legacy example
+        if file.startswith("examples/gitops/"):  # CI's `package` job checks its plugins
+            integration = True
+            continue
         if file.startswith(f"{EXAMPLES}/") and inside:
             integration = True
             if folder in examples and inside not in PAGES:  # one that was removed has no tests

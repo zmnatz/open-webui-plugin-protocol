@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 INIT = Path("src/owpp/__init__.py")
 CHANGELOG = Path("CHANGELOG.md")
 # Where the docs pin a version for readers to copy. docs/adr/ is history, so it keeps its versions.
-PINNED = ["README.md", "docs/**/*.md", "skills/**/*.md"]
+PINNED = ["README.md", "docs/**/*.md", "skills/**/*.md", "examples/gitops/**/*.y*ml"]
 UNPINNED = ["docs/adr/"]
 
 

@@ -32,13 +32,7 @@ owpp reads a manifest with no `protocol:` key as 0.1. `owpp check` gives a warni
 
 ## Third-party functions
 
-Caution: review the upstream diff before you commit an upgrade. This code runs with admin rights.
-
-1. Run `uvx owpp import <URL of its folder or file>` ([owpp import](commands/import.md)). It finds the function, the tool and the skills in the folder, pins them at a commit and writes the `plugin.yaml`.
-2. To upgrade, run `owpp pull`. It moves the commit, and lists the files that changed with a compare link.
-3. Review the change and commit it.
-
-You import an owpp plugin from someone else in the same way, from the URL of its folder. [The examples](../examples/plugins) are plugins of this type. owpp takes the [whole plugin from git](plugin-format.md#a-whole-plugin-from-git), with its own `plugin.yaml` as the manifest.
+See [installing other people's plugins](install-plugins.md). You can keep them in the same `plugins/` folder as your own plugins.
 
 ## Keep your existing marker
 

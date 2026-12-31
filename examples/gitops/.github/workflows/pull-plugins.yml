@@ -1,0 +1,30 @@
+# .github/workflows/pull-plugins.yml
+name: Pull plugins
+on:
+  schedule: [{ cron: "0 6 * * 1" }]   # Mondays
+  workflow_dispatch:
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    permissions: { contents: write, pull-requests: write }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Move each plugin to its latest commit
+        shell: bash   # stops on a failure of owpp, not only of tee
+        run: uvx owpp@0.13.4 pull | tee pull.txt
+      - name: Check the plugins at their new commits
+        if: ${{ !cancelled() }}   # one plugin that fails does not hold back the others
+        shell: bash
+        run: uvx owpp@0.13.4 check | tee -a pull.txt
+      - name: Open a pull request
+        if: ${{ !cancelled() }}
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          git diff --quiet && exit 0
+          branch="owpp-pull/$(date +%Y-%m-%d)"
+          git switch -c "$branch"
+          git add plugins
+          git -c user.name=owpp-pull -c user.email=owpp-pull@users.noreply.github.com commit -qm "Pull plugins taken from git"
+          git push -q origin "$branch"
+          gh pr create --title "Pull plugins taken from git" --body-file pull.txt

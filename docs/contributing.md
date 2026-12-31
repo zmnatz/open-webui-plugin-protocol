@@ -115,6 +115,7 @@ CI uses the same script on each pull request and each push, with these rules:
 | Only the `README.md` or `CHANGELOG.md` of an example | Only `tests/integration/` | None | None |
 | Tests, docs, skills or tools of owpp | All | None | None |
 | The live suite, or what it runs on: `tools/live/`, `tools/screenshots/` (not `shots_*.py`), `src/owpp/live/` | All | None, or all for a file that the test harness also uses | All |
+| The repository to copy, `examples/gitops/` | Only `tests/integration/` | None | None |
 | A command that no example uses, such as `src/owpp/wizard.py` | All | None | None |
 | What only `owpp check` uses, such as `src/owpp/lint.py` | All | None, but `owpp check` reads all examples | None |
 | All other files, such as the harness, the runtime, the bundler or `uv.lock` | All | All | All |

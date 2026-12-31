@@ -1,0 +1,19 @@
+# Puts the plugins on Open-WebUI after each change to main.
+name: Deploy plugins
+on:
+  push:
+    branches: [main]
+    paths: ["plugins/**", ".github/workflows/deploy-plugins.yml"]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions: { contents: read }
+    concurrency: deploy-plugins
+    steps:
+      - uses: actions/checkout@v5
+      - uses: zmnatz/open-webui-plugin-protocol@v0.13.4
+        with:
+          url: ${{ vars.OPEN_WEBUI_URL }}
+          api-key: ${{ secrets.OPEN_WEBUI_API_KEY }}
+          managed-by: git:my-plugins # the owner of what it deploys: set it before the first deploy

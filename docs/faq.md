@@ -6,6 +6,10 @@ Short answers for new users. Each answer links to the page that has the full exp
 
 No. owpp deploys a plugin as an ordinary Open-WebUI function, through the admin API of an unmodified instance. That function then installs its own tool and skills from inside Open-WebUI. You need only a way to sign in as an admin. See [install](install.md#requirements) and [runtime](runtime.md).
 
+## Do I have to write code?
+
+No. You can use owpp only to install plugins that other people wrote, and to keep them up to date. See [installing other people's plugins](install-plugins.md).
+
 ## Can I keep my existing functions?
 
 Yes. A deploy updates or deletes only the functions that it marked (`meta.managed_by`). It never touches a function made by hand in the UI. To move a function into git, give its folder the id that the function already has. The first deploy then updates the function and marks it, and keeps its valves and its active and global state. See [adopting](adopting.md#existing-functions-pasted-into-the-ui) and [the ownership marker](commands/deploy.md#the-ownership-marker).
@@ -14,7 +18,7 @@ Yes. A deploy updates or deletes only the functions that it marked (`meta.manage
 
 When you disable or delete the function in Open-WebUI, the runtime removes what the function installed. Its tool and skills are removed, its routes and static files answer 404, and its background jobs stop. See [runtime](runtime.md) and [libraries](libraries.md#routes).
 
-The next deploy does not enable a disabled function, unless its manifest says `global: true`. If you delete a function in the UI and its folder is still in the repository, the next deploy creates it again. To remove a plugin permanently, delete its folder: the next full deploy deletes the function. [What a deploy does](commands/deploy.md#what-a-deploy-does) gives the limits on deletes.
+The next deploy does not enable a disabled function. If you delete a function in the UI and its folder is still in the repository, the next deploy creates it again. To remove a plugin permanently, delete its folder: the next full deploy deletes the function. [What a deploy does](commands/deploy.md#what-a-deploy-does) gives the limits on deletes.
 
 ## Why are version bumps reviewed?
 
