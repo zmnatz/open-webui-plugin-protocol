@@ -1,4 +1,4 @@
-"""Repo Board on a real Open-WebUI, in the browser. Its own tests run on the test harness, so here is
+"""Banjo on a real Open-WebUI, in the browser. Its own tests run on the test harness, so here is
 what they cannot show: the chat page runs the tool, the mouse moves a card, the schedule and the
 agent run in the real server, and a machine in another container does the work.
 
@@ -36,7 +36,7 @@ def test_the_chat_makes_the_board_with_its_diagram(stage):
     """The model calls the tool in the chat page. The folder has the issue labels as columns, a card
     for each open issue, the machine and its checkout, and the canvas.
 
-    By hand: in a chat on a machine that has the checkout, type /repo-board and answer yes. Open the
+    By hand: in a chat on a machine that has the checkout, type /banjo and answer yes. Open the
     folder of the new board."""
     folder = stage.ask("GET", f"/api/v1/folders/{stage.folder}")
     assert folder["name"] == REPO
@@ -57,12 +57,12 @@ def test_the_chat_makes_the_board_with_its_diagram(stage):
 def test_only_admins_have_the_tool_and_its_prompts(stage, api, user_api):
     """The plugin is for admins only: a board runs commands on a machine.
 
-    By hand: as a user who is not an admin, look for Repo Board in the tools of a chat, and type
-    /repo-board."""
+    By hand: as a user who is not an admin, look for Banjo in the tools of a chat, and type
+    /banjo."""
 
     def seen(who) -> tuple[bool, bool]:
         tools = [tool["id"] for tool in who("GET", "/api/v1/tools/")[1]]
-        return "repo_board" in tools, "repo-board" in str(who("GET", "/api/v1/prompts/")[1])
+        return "repo_board" in tools, "banjo" in str(who("GET", "/api/v1/prompts/")[1])
 
     assert seen(api) == (True, True)
     assert seen(user_api) == (False, False)

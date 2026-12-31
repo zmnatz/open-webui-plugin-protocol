@@ -132,7 +132,7 @@ async def tell_browsers(user, task: Any) -> None:
         async with get_async_db_context() as db:
             await notify_task_change(task, user.id, db)
     except Exception:  # they show it when they load again
-        logging.getLogger(__name__).debug("Repo Board: open boards were not told", exc_info=True)
+        logging.getLogger(__name__).debug("Banjo: open boards were not told", exc_info=True)
 
 
 async def place_chats(user, task: Any) -> None:

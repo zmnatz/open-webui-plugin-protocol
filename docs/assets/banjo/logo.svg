@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t d">
+<title id="t">Banjo</title>
+<desc id="d">A black and white sheepdog, one ear up and one folded, whose face is the drum of a banjo. A string on the neck branches like git.</desc>
+<g transform="translate(196 330)"><g transform="rotate(36)">
+  <path d="M-20-140V-316L-28-330V-376Q0-392 28-376V-330L20-316V-140Z" fill="#8a4f2a"/><rect x="-42" y="-342" width="16" height="11" rx="5" fill="#fbf1dc"/><rect x="26" y="-342" width="16" height="11" rx="5" fill="#fbf1dc"/><rect x="-42" y="-364" width="16" height="11" rx="5" fill="#fbf1dc"/><rect x="26" y="-364" width="16" height="11" rx="5" fill="#fbf1dc"/>
+  <path d="M-19-150V-312H19V-150Z" fill="#5f3419"/><path d="M-19 -190H19" stroke="#e9cfa0" stroke-width="3"/><path d="M-19 -216H19" stroke="#e9cfa0" stroke-width="3"/><path d="M-19 -240H19" stroke="#e9cfa0" stroke-width="3"/><path d="M-19 -262H19" stroke="#e9cfa0" stroke-width="3"/><path d="M-19 -282H19" stroke="#e9cfa0" stroke-width="3"/>
+  <g fill="none" stroke-width="3.5" stroke-linecap="round">
+    <path d="M-9-150V-366" stroke="#fff"/><path d="M9-150V-206C9-222-9-218-9-236" stroke="#8fd694"/><path d="M9-206V-366" stroke="#fff" opacity=".45"/></g>
+  <circle cx="-9" cy="-240" r="7" fill="#8fd694"/><circle cx="9" cy="-200" r="7" fill="#8fd694"/><circle cx="-9" cy="-290" r="7" fill="#b79cf2"/>
+  </g>
+  <circle r="156" fill="#d9a441"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(0)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(20)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(40)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(60)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(80)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(100)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(120)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(140)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(160)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(180)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(200)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(220)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(240)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(260)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(280)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(300)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(320)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(340)"/><circle r="142" fill="#8a4f2a"/><circle r="132" fill="#fbf1dc"/><g transform="translate(0 8) scale(1.08)"><g id="head" stroke-linejoin="round">
+  <path d="M-84-34-96-134Q-94-142-86-137L-22-88Z" fill="#2b2d38"/>
+  <path d="M-78-62-84-116-48-86Z" fill="#e7a7a0"/>
+  <path d="M22-88 74-124Q82-129 88-121L122-66Q125-56 114-57L82-34Z" fill="#2b2d38"/>
+  <path d="M74-124Q82-129 88-121L122-66Q125-56 114-57L78-72Z" fill="#454858"/>
+  <path d="M0-104C62-104 98-62 96-10 95 28 74 50 56 72 40 94 22 104 0 104S-40 94-56 72C-74 50-95 28-96-10-98-62-62-104 0-104Z" fill="#2b2d38"/>
+  <path d="M0-104C12-104 17-72 18-40 20-8 60 6 60 44 60 82 32 104 0 104S-60 82-60 44C-60 6-20-8-18-40-17-72-12-104 0-104Z" fill="#fff"/>
+  <ellipse cx="-44" cy="-40" rx="11" ry="7" fill="#c98a4b" transform="rotate(-14-44-40)"/>
+  <ellipse cx="44" cy="-40" rx="11" ry="7" fill="#c98a4b" transform="rotate(14 44-40)"/>
+  <circle cx="-42" cy="-12" r="15" fill="#fff"/><circle cx="42" cy="-12" r="15" fill="#fff"/>
+  <circle cx="-40" cy="-11" r="11" fill="#6b3d1e"/><circle cx="40" cy="-11" r="11" fill="#6b3d1e"/>
+  <circle cx="-40" cy="-11" r="6" fill="#111"/><circle cx="40" cy="-11" r="6" fill="#111"/>
+  <circle cx="-36" cy="-16" r="4" fill="#fff"/><circle cx="44" cy="-16" r="4" fill="#fff"/>
+  <path d="M-13 61Q0 70 13 61V80Q12 95 0 95T-13 80Z" fill="#ee7f86"/><path d="M0 66V84" stroke="#c9585f" stroke-width="3" stroke-linecap="round"/>
+  <path d="M0 40V54Q-6 68-28 62M0 54Q6 68 28 62" fill="none" stroke="#17181f" stroke-width="5" stroke-linecap="round"/>
+  <path d="M-20 18Q0 8 20 18 22 34 0 42-22 34-20 18Z" fill="#17181f"/>
+  <ellipse cx="-6" cy="20" rx="6" ry="3" fill="#6a6d7d"/>
+</g></g></g>
+</svg>

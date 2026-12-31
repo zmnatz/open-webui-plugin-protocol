@@ -1,4 +1,4 @@
-"""GitHub, on the machine of the live suite and the screenshots of Repo Board (docs/testing/live.md).
+"""GitHub, on the machine of the live suite and the screenshots of Banjo (docs/testing/live.md).
 The machine has the real `gh`, and this is the server that it talks to: the one of the plugin's own
 tests (fake_github.py, which compose.yaml puts in /fake_github), with a real git repository.
 

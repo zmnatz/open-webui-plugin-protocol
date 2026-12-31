@@ -1,9 +1,9 @@
 ---
-name: "Repo Board: map the architecture"
+name: "Banjo: map the architecture"
 tags: [github, agents]
 ---
 
-Draw again the architecture diagram of my board for "{{repo | text:placeholder="owner/name, or empty with one board"}}" with `map_architecture` of the Repo Board tool. If you do not have that tool, tell me to turn on **Repo Board** in this chat's tools, and stop.
+Draw again the architecture diagram of my board for "{{repo | text:placeholder="owner/name, or empty with one board"}}" with `map_architecture` of the Banjo tool. If you do not have that tool, tell me to turn on **Banjo** in this chat's tools, and stop.
 
 1. **Read** the repository's documents and code in its checkout on this chat's machine. Change nothing there.
 2. **Choose** 5 to 15 parts that somebody who works on it would name: screens, services, modules, data stores and outside services. Not one part for each file. Give each part the paths of its files, and its tests' files too. Put the parts that run in the same place in one area.

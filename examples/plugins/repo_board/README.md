@@ -1,6 +1,12 @@
-# Repo Board
+# Banjo
 
-Shows a GitHub repository's issues as a board in Open-WebUI. The columns are the issue labels. A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
+Banjo, the task herder, moves a GitHub repository's issues across a board in Open-WebUI. The columns are the issue labels. A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
+
+![Banjo the sheepdog, beside three sheep that carry ticket numbers and walk to a gate with the sign "merged"](../../../docs/assets/banjo/banner.svg)
+
+The board is Open-WebUI's own: a folder with its tasks. Banjo keeps the issues, the agents and the pull requests moving on it. You are the shepherd: only you merge.
+
+Banjo was called Repo Board before. [Some names stay](#names-that-stay).
 
 The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. A repository can also have [a tracker of its own](#another-tracker). Your move changes the label at once. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
 
@@ -19,7 +25,7 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | --- | --- |
 | Get many small fixes done while you do other work | Turn on `WORK_ISSUES`. Label the issues `ready-for-agent`. The agent works them one after the other, and you review the pull requests. |
 | Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
-| Build a feature that is too large for one pull request | Type `/repo-board-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
+| Build a feature that is too large for one pull request | Type `/banjo-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | Answer an agent that stopped with a question | Write a comment on the card, and drag it to **Ready for agent**. Or answer in the chat of the card. |
@@ -31,7 +37,7 @@ Do not use it for an issue that nobody has decided on yet: an agent builds what 
 
 ## What it needs
 
-- An admin. The plugin installs a tool, the prompts `/repo-board`, `/repo-board-plan` and `/repo-board-map`, and the skill `repo-board`. They are for admins only, because a board runs commands on a machine.
+- An admin. The plugin installs a tool, the prompts `/banjo`, `/banjo-plan` and `/banjo-map`, and the skill `repo-board`. They are for admins only, because a board runs commands on a machine.
 - Open-WebUI's **Tasks** on. They are off by default. An admin turns them on in the admin settings, or with `ENABLE_TASKS=true`. Without them, the tool makes no board.
 - Optional: the skills `tdd`, `code-review` and `pr` for the work, and `grilling` and `domain-modeling` for [planning](#plan-tickets). The agent uses them if you have them. The plugin does not install these. They are in [mattpocock/skills](https://github.com/mattpocock/skills).
 - Open-WebUI v0.14.3 or newer, and the permission to use automations.
@@ -42,8 +48,8 @@ Do not use it for an issue that nobody has decided on yet: an agent builds what 
 
 ## Make a board
 
-1. Start a chat with your coding agent, on the machine that has the checkout. Turn on the **Repo Board** tool.
-2. Type `/repo-board`, and give the name of the repository, or leave it empty to choose one.
+1. Start a chat with your coding agent, on the machine that has the checkout. Turn on the **Banjo** tool.
+2. Type `/banjo`, and give the name of the repository, or leave it empty to choose one.
 3. The agent finds the repository, its checkout and its base branch, reads where its issues are, reads the code for the [architecture diagram](#the-architecture-diagram), and shows you what it found. Say yes to make the board. The folder then has the cards and the canvas.
 4. Open the folder, then its **Tasks** tab. Under **Display options**, select **Board**. The browser remembers it.
 5. Move an issue to **Ready for agent**. After the next sync, its card has a chat. Open the chat, and answer **start**.
@@ -52,7 +58,7 @@ Do not use it for an issue that nobody has decided on yet: an agent builds what 
 
 ### Use a folder that you have
 
-Give `/repo-board` the name of the folder. Its chats, tasks, files and instructions stay, and so do its own machine and directory. These things change:
+Give `/banjo` the name of the folder. Its chats, tasks, files and instructions stay, and so do its own machine and directory. These things change:
 
 - Its columns become the issue labels. Your own columns go.
 - Tasks and chats in a column that is gone go to the closest one: from a column of finished work to **Done**, for example.
@@ -63,7 +69,7 @@ The tasks that are in the folder already stay ordinary tasks, without an issue. 
 ## Make an issue
 
 - **On the board:** select **New task**, and write a title and a description. The card becomes an issue in its column, and it is assigned to you. If you choose another person for the card, the issue is assigned to nobody. To do that for all cards without an assignee, turn off `ASSIGN_NEW_ISSUES` in the valves.
-- **In a chat:** turn on the **Repo Board** tool, and ask for an issue. The agent shows you the title, the text, the column and the labels, and asks whether they are right. The tool makes nothing at the first call. It gives the agent the labels that the repository has, and refuses others.
+- **In a chat:** turn on the **Banjo** tool, and ask for an issue. The agent shows you the title, the text, the column and the labels, and asks whether they are right. The tool makes nothing at the first call. It gives the agent the labels that the repository has, and refuses others.
 
 **Caution:** the issue is published under your name. Everybody who can see the repository's issues can read it.
 
@@ -98,7 +104,7 @@ A board works only the issues that are assigned to you, unless `WORK_ANY_ISSUE` 
 
 ## Plan tickets
 
-To go from an idea to tickets, start a chat with your coding agent in the board's folder, turn on the **Repo Board** tool, and type `/repo-board-plan`. Give your idea, or the number of an issue.
+To go from an idea to tickets, start a chat with your coding agent in the board's folder, turn on the **Banjo** tool, and type `/banjo-plan`. Give your idea, or the number of an issue.
 
 1. The agent reads the code and the documents, and interviews you until nothing is left to decide. It uses the skills `grilling` and `domain-modeling`. If you do not have them, it offers to install them.
 2. New words and decisions go into the repository's documents, in a pull request of their own. Merge it before the work starts: an agent sees only what is on the base branch.
@@ -157,7 +163,7 @@ It needs these things:
 
 To connect it:
 
-1. In a chat with the **Repo Board** tool, ask for the webhook of the board. The address comes from the settings of Open-WebUI. To use another one, give it.
+1. In a chat with the **Banjo** tool, ask for the webhook of the board. The address comes from the settings of Open-WebUI. To use another one, give it.
 2. Ask for the status of your boards. After the first delivery, `webhook` says `works`.
 
 These rules apply:
@@ -240,7 +246,7 @@ Open-WebUI's comments are off by default. An admin turns them on in the settings
 
 ## The architecture diagram
 
-Each board has one: a canvas in its folder with the parts of the system. The setup draws it, so Open-WebUI's canvases must be on. To draw it again, or for a board from an older version, type `/repo-board-map` in a chat with your coding agent. The plugin marks the tickets in work on it:
+Each board has one: a canvas in its folder with the parts of the system. The setup draws it, so Open-WebUI's canvases must be on. To draw it again, or for a board from an older version, type `/banjo-map` in a chat with your coding agent. The plugin marks the tickets in work on it:
 
 | Mark | Color | The ticket |
 | --- | --- | --- |
@@ -260,12 +266,12 @@ Each board has one: a canvas in its folder with the parts of the system. The set
 
 ## The workflow's tools
 
-Each step is a method of the **Repo Board** tool. The schedule calls the same methods as you, so a step does the same from a chat and from the schedule.
+Each step is a method of the **Banjo** tool. The schedule calls the same methods as you, so a step does the same from a chat and from the schedule.
 
 | Method | What it does | The schedule calls it |
 | --- | --- | --- |
-| `sync_repo_board` | Reads the issues, and puts each card in the column of its label. Copies new [comments](#comments). | yes |
-| `create_issue` | Makes [an issue](#make-an-issue) and its card. The issue can [wait for others](#plan-tickets). | no. For a card that you add, `sync_repo_board` makes the issue. |
+| `sync_board` | Reads the issues, and puts each card in the column of its label. Copies new [comments](#comments). | yes |
+| `create_issue` | Makes [an issue](#make-an-issue) and its card. The issue can [wait for others](#plan-tickets). | no. For a card that you add, `sync_board` makes the issue. |
 | `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a card to yourself, or unassign it |
 | `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
@@ -277,13 +283,15 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `connect_webhook` | Makes the [webhook](#webhook) of a board, or removes it. | no |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
-| `find_repos`, `create_repo_board`, `repo_board_status` | Find a repository, make its board, and show your boards. | no |
+| `find_repos`, `create_board`, `board_status` | Find a repository, make its board, and show your boards. | no |
 
 `start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you (unless `WORK_ANY_ISSUE` is on), not blocked by an open issue, and the only one in work. It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
 
 When no issue can start, the reason is on the cards that wait. Ask for the status of your boards to see it.
 
 ## When something does not work
+
+![Banjo holds a ticket with a question mark, and says: this one needs you](../../../docs/assets/banjo/needs-you.svg)
 
 Ask for the status of your boards in a chat with the tool. It gives the reason for each card that waits or stopped.
 
@@ -299,6 +307,15 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
 | Comments do not arrive | Turn on comments in the admin settings. |
 
+## Names that stay
+
+These names still say `repo_board` or `repo-board`. Boards from before the new name need them, so they keep working without a change.
+
+- The plugin's id `repo_board`, which is also the id of the function and the tool. Your boards and valves are saved under it.
+- The skill `repo-board`, and the variable `REPO_BOARD_SYNC_MINUTES`.
+- The block `<repo-board>` in the folder's instructions.
+- The webhook's address, the temporary folders, and the names and labels of the Docker objects.
+
 ## Test
 
 - `owpp check repo_board --strict` bundles it as `owpp deploy` does and checks it.
@@ -307,7 +324,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 
 By hand, on a test repository:
 
-1. Make a board with `/repo-board`. The folder has a card for each open issue, and the canvas shows the architecture.
+1. Make a board with `/banjo`. The folder has a card for each open issue, and the canvas shows the architecture.
 2. Drag a card to another column. The label of its issue on GitHub changes, and its other labels stay.
 3. Unassign a card, and then assign it to yourself. The assignees of its issue on GitHub change in the same way.
 4. Add a card with **New task**, without choosing a column. The repository has a new issue with the label `needs-triage`, and the card has its number.
@@ -317,7 +334,7 @@ By hand, on a test repository:
 8. Wait for the agent. The card is in **In review**, and the pull request has the agent's text. In the chat of the card, that text is a folded section, and no tags show.
 9. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
 10. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
-11. Type `/repo-board-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
+11. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
 12. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
 13. Remove the webhook. It is gone from the settings of the repository.
 14. As a user who is not an admin, look for the tool in a chat. It is not there.

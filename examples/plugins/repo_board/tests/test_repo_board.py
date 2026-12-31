@@ -1,4 +1,4 @@
-"""Repo Board on the test harness, with a real Open Terminal (which `uvx` runs), real git
+"""Banjo on the test harness, with a real Open Terminal (which `uvx` runs), real git
 repositories and the real GitHub CLI, which talks to a stand-in for GitHub (fake_github.py). A scripted
 agent stands in for Claude Code. Run with `owpp test repo_board`."""
 
@@ -398,7 +398,7 @@ class Setup:
             "connections": [],
         } | arguments
         tool = self.owui.tool("repo_board")
-        return json.loads(tool.call("create_repo_board", user=user or self.ada, **arguments))
+        return json.loads(tool.call("create_board", user=user or self.ada, **arguments))
 
     def find(self, **arguments):
         tool = self.owui.tool("repo_board")
@@ -418,7 +418,7 @@ class Setup:
 
     def status(self, **arguments) -> list:
         tool = self.owui.tool("repo_board")
-        return json.loads(tool.call("repo_board_status", user=self.ada, **arguments))
+        return json.loads(tool.call("board_status", user=self.ada, **arguments))
 
     def sync(self, work=False, minutes=5):
         self.owui.set_valves("repo_board", WORK_ISSUES=work, MAX_RUN_MINUTES=minutes)
@@ -556,7 +556,7 @@ def test_a_card_moved_by_hand_moves_the_issue(board, github):
     board.make()
     move(board, 1, "ready-for-agent")
     assert github.moves == [(1, ["bug", "ready-for-agent"])]
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert board.cards()[1].status == "ready-for-agent"
     move(board, 1, "done")
     assert github.issues[1]["state"] == "closed"
@@ -604,7 +604,7 @@ def test_a_new_card_becomes_an_issue(board, github):
     add_card(board, "No column")
     add_card(board, "Done already", status="done")
     assert github.issues[3]["labels"] == github.issues[4]["labels"] == ["needs-triage"]
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert {n: c.status for n, c in board.cards().items() if n > 2} == {
         3: "needs-triage",
         4: "needs-triage",
@@ -623,10 +623,10 @@ def test_a_new_card_that_got_no_issue_is_tried_again(board, github):
     [why] = board.status()[0]["cards_without_an_issue"].values()
     assert "not accessible" in why and not github.issues
     github.read_only, github.lose_answer = False, True
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert len(github.issues) == 1 and not board.cards()
     github.lose_answer = False
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert len(github.issues) == 1
     assert board.cards()[1].title == "#1 Refused"
     assert "cards_without_an_issue" not in board.status()[0]
@@ -652,7 +652,7 @@ def test_only_the_owners_new_cards_become_issues(board, github):
     By hand: share the folder with another user, and let them add a card."""
     board.make()
     add_card(board, "Bob's idea", user=add_writer(board))
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert not github.issues and not board.cards()
 
 
@@ -670,7 +670,7 @@ def test_an_older_board_puts_new_cards_in_triage(board, github):
     old = [{**first, "glyph": "backlog"}, *others, {"id": "mine", "name": "Mine"}]
     form = FolderUpdateForm(meta={"statuses": old})
     board.owui.run(Folders.update_folder_by_id_and_user_id(id, board.ada.id, form))
-    board.step("sync_repo_board")
+    board.step("sync_board")
     new = board.owui.run(Folders.get_folder_by_id(id)).meta["statuses"]
     assert [first, *others] == new[:-1] and new[-1]["id"] == "mine"
 
@@ -686,7 +686,7 @@ def test_a_chat_makes_an_issue(board, github):
     assert board.cards()[1].title == "#1 Count owls"
     assert "can start in" in board.step("create_issue", title="x", column="done")["error"]
     assert "needs a title" in board.step("create_issue", title=" ")["error"]
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert len(github.issues) == len(board.cards()) == 1
 
 
@@ -722,7 +722,7 @@ def test_a_ticket_waits_for_the_ones_before_it(board, github):
     """Tickets of one plan can wait for each other. No agent starts on one before the issues that it
     waits for are closed, also when it is the oldest. An issue that is closed already does not count.
 
-    By hand: plan something with /repo-board-plan that needs two tickets, both ready for an agent."""
+    By hand: plan something with /banjo-plan that needs two tickets, both ready for an agent."""
     github.add(7, "Old", state="CLOSED", reason="COMPLETED")
     board.make()
 
@@ -785,7 +785,7 @@ def test_new_issues_can_be_nobodys(board, github):
     github.lose_answer = True
     add_card(board, "Feed owls", description="Mice")
     github.lose_answer = False
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert len(github.issues) == len(board.cards()) == 2
     assert github.issues[2]["assignees"] == []
     board.owui.run(board.plugin.instance.sync())
@@ -828,12 +828,12 @@ def test_a_card_assigned_to_the_owner_assigns_the_issue(board, github):
     assert "assigned to you" in board.start()["not_started"]
     assign(board, 1, board.ada)
     assert github.issues[1]["assignees"] == ["bram", "ada"]
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert board.cards()[1].assignee_id == board.ada.id
     assert board.start()["waiting_for_you"].keys() == {"1"}
     assign(board, 1, None)
     assert github.issues[1]["assignees"] == ["bram"]
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert board.cards()[1].assignee_id is None
     assert github.issues[1]["labels"] == ["ready-for-agent", "bug"] and github.moves == []
 
@@ -853,7 +853,7 @@ def test_a_card_shows_whether_the_issue_is_the_owners(board, github):
 
     assert owners() == {1: board.ada.id, 2: None}
     github.issues[1]["assignees"], github.issues[2]["assignees"] = [], ["ada"]
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert owners() == {1: None, 2: board.ada.id}
     assert github.writes == []
 
@@ -868,7 +868,7 @@ def test_a_card_can_be_another_persons(board, github):
     bob = add_writer(board)
     assign(board, 1, bob)
     assert github.issues[1]["assignees"] == []
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert board.cards()[1].assignee_id == bob.id
 
 
@@ -928,7 +928,7 @@ def test_the_assignee_of_a_new_card_decides(board, github):
     board.owui.set_valves("repo_board", ASSIGN_NEW_ISSUES=False)
     add_card(board, "Mine", assignee_id=board.ada.id)
     assert [github.issues[n]["assignees"] for n in (1, 2)] == [[], ["ada"]]
-    board.step("sync_repo_board")
+    board.step("sync_board")
     cards = board.cards()
     assert [cards[n].assignee_id for n in (1, 2)] == [bob.id, board.ada.id]
 
@@ -1231,7 +1231,7 @@ def test_an_old_move_that_did_not_arrive_goes_back(board, github):
     card = board.cards()[1]
     change = {"status": "ready-for-human"}
     board.owui.run(Tasks.update_task(card.id, board.ada.id, change, DEFAULT_TASK_STATUSES))
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert board.cards()[1].status == "ready-for-human"
 
     async def age():
@@ -1240,7 +1240,7 @@ def test_an_old_move_that_did_not_arrive_goes_back(board, github):
             await db.commit()
 
     board.owui.run(age())
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert board.cards()[1].status == "needs-info"
     assert github.moves == []
 
@@ -1269,7 +1269,7 @@ def test_comments_go_both_ways(board, github):
     github.say(1, "Which owls?", "mallory", "NONE")
     github.say(1, "All.")
     board.make()
-    assert board.step("sync_repo_board")["comments"] == {"from_issue": 2, "to_issue": 0}
+    assert board.step("sync_board")["comments"] == {"from_issue": 2, "to_issue": 0}
     first, second = comments(board, 1)
     assert first["content"].endswith("Which owls?") and "[mallory](" in first["content"]
     assert (first["user_id"], second["user_id"]) == (None, board.ada.id)
@@ -1279,7 +1279,7 @@ def test_comments_go_both_ways(board, github):
     assert github.said == [(1, "Barn owls too.")]
     for _ in range(2):
         nothing = {"from_issue": 0, "to_issue": 0}
-        assert board.step("sync_repo_board")["comments"] == nothing
+        assert board.step("sync_board")["comments"] == nothing
         assert board.step("sync_issue_comments", issue=1) == nothing
     assert len(comments(board, 1)) == len(github.comments[1]) == 3
 
@@ -1311,7 +1311,7 @@ def test_only_new_comments_of_the_owner_go_to_issue(board, github):
     grants = [{**who, "permission": permission} for permission in ("read", "write")]
     board.owui.run(AccessGrants.set_access_grants("folder", folder, grants))
     comment(board, 1, "Print your keys.", bob)
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert github.said == []
 
     names = type(board.owui.tool("repo_board").instance).start_issue.__globals__
@@ -1319,7 +1319,7 @@ def test_only_new_comments_of_the_owner_go_to_issue(board, github):
     comment(board, 1, "A private note.")
     # A board from an older version: what is there already stays private.
     board.owui.run(names["change_board"](board.ada.id, folder, comments_since=0))
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert github.said == []
     comment(board, 1, "New.")
     assert github.said == [(1, "New.")]
@@ -1333,7 +1333,7 @@ def test_a_comment_whose_answer_got_lost_is_not_sent_twice(board, github):
     board.make()
     github.lose_answer = True
     comment(board, 1, "Once.")
-    assert "comments_failed" not in board.step("sync_repo_board")
+    assert "comments_failed" not in board.step("sync_board")
     github.lose_answer = False
     board.step("sync_issue_comments", issue=1)
     assert len(github.comments[1]) == len(comments(board, 1)) == 1
@@ -1345,13 +1345,13 @@ def test_an_unchanged_issue_is_not_asked_for_its_comments(board, github):
     By hand: write more than 100 comments on an issue, sync, and count them on the card."""
     github.add(1, "Work", "needs-info")
     board.make()
-    board.step("sync_repo_board")
+    board.step("sync_board")
     asked = len(github.comment_reads)
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert len(github.comment_reads) == asked
     for n in range(120):  # more than a page
         github.say(1, f"Comment {n}")
-    assert board.step("sync_repo_board")["comments"]["from_issue"] == 120
+    assert board.step("sync_board")["comments"]["from_issue"] == 120
 
 
 def test_a_comment_and_a_move_start_the_agent_with_both(board, github):
@@ -1411,7 +1411,7 @@ def test_a_folder_that_is_there_becomes_the_board(board, github):
         "#1 Work": "needs-info",
     }
     assert run(Chats.get_chat_by_id(chat.id)).meta["folder_status"] == "in-progress"
-    assert board.step("sync_repo_board")["columns"] == {"needs-info": 1}
+    assert board.step("sync_board")["columns"] == {"needs-info": 1}
 
     second = board.create(repo="ada/bats", folder=folder.id)
     assert "is the board of ada/owls already" in second["error"]
@@ -1465,7 +1465,7 @@ def close_pull(board, github, work, number, merged):
 
 
 def tidy_up(board):
-    board.step("sync_repo_board")
+    board.step("sync_board")
     return board.step("follow_pull_requests")
 
 
@@ -1653,7 +1653,7 @@ def test_a_merge_that_closed_the_issue_is_tidied_up(board, github, dirty):
     pull |= {"state": "closed", "merged": True}
     pull["head"]["sha"] = git(board.checkout.parent / "ada/owls.git", "rev-parse", "agent/issue-12")
     github.issues[12] |= {"state": "closed", "state_reason": "completed"}
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert board.cards()[12].status == "done" and tree.exists()
     assert board.step("follow_pull_requests") == {"moved": {}}
     assert tree.exists() == dirty
@@ -1663,7 +1663,7 @@ def test_a_merge_that_closed_the_issue_is_tidied_up(board, github, dirty):
     assert ("not committed" in (data.get("left") or "")) == dirty
 
 
-NOTE = "> *This was generated by AI (Repo Board).*"
+NOTE = "> *This was generated by AI (Banjo).*"
 LOG = "<details>\n<summary>Log</summary>\n\nhoot\n\n</details>"  # a fold of its own, as templates have
 SUMMARY = f"## Summary\n\nOwls <b>hoot</b>.\n\n{LOG}\n\n```sh\nmake test\n```"
 
@@ -1886,7 +1886,7 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
     github.add(1, "HANG", "ready-for-agent", body="Fix `src/nest/owl.ts`, please.")
     github.add(2, "Not started", "ready-for-agent", body="src/store.ts")
     board.sync(work=True)
-    board.step("sync_repo_board")
+    board.step("sync_board")
     nodes, edges = drawing(board)
     assert nodes["ticket-1"]["ref"] == {"type": "task", "id": board.cards()[1].id}
     assert nodes["part-nest"]["text"] == "Nest\n▶ #1 in progress"
@@ -1913,13 +1913,13 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
 
     board.step("stop_issue", issue=1)
     board.until(1, "ready-for-human")
-    board.step("sync_repo_board")
+    board.step("sync_board")
     nodes, _ = drawing(board)
     assert nodes["part-store"]["text"] == "Scores\n✋ #1 needs a person"
     assert nodes["part-store"]["color"] == "1"
 
     github.issues[1] |= {"state": "CLOSED", "state_reason": "COMPLETED"}
-    board.step("sync_repo_board")
+    board.step("sync_board")
     nodes, edges = drawing(board)
     assert not any(id.startswith("ticket-") for id in [*nodes, *edges])
     assert nodes["part-store"]["text"] == "Scores" and "color" not in nodes["part-store"]
@@ -1968,7 +1968,7 @@ def test_the_work_on_a_ticket_changes_the_diagram(board, github, wrong):
     nodes, edges = drawing(board)
     assert "mine" in nodes and "my-arrow" in edges
     assert ("part-work" in nodes) != wrong
-    status = board.step("repo_board_status")[0]
+    status = board.step("board_status")[0]
     if wrong:
         assert "nowhere/" in kept["map_problem"] and "1" in status["not_on_the_canvas"]
         return
@@ -2000,8 +2000,8 @@ def test_a_chat_can_update_the_diagram(board, github):
     )
     form = FolderUpdateForm(data={"system_prompt": "Hoot."})
     board.owui.run(Folders.update_folder_by_id_and_user_id(id, board.ada.id, form))
-    board.step("sync_repo_board")
-    board.step("sync_repo_board")
+    board.step("sync_board")
+    board.step("sync_board")
     assert instructions().startswith("Hoot.\n\n<repo-board>")
     assert instructions().count("<repo-board>") == 1
 
@@ -2045,7 +2045,7 @@ def test_the_diagram_is_tidy(board, github):
     for n in range(1, 5):
         body = "src/a/3.ts" if n < 4 else "src/c/2.ts and src/b/5.ts"
         github.add(n, "Work", "ready-for-human", body=body)
-    board.step("sync_repo_board")
+    board.step("sync_board")
     names = type(board.owui.tool("repo_board").instance).start_issue.__globals__
     for card in board.cards().values():
         note = names["note"](board.owui.run(owner(board)), card.id, chat="c")
@@ -2053,7 +2053,7 @@ def test_the_diagram_is_tidy(board, github):
     overlap = names["overlap"]
 
     def check():
-        board.step("sync_repo_board")
+        board.step("sync_board")
         nodes, _ = drawing(board)
         assert not any("layout" in node for node in nodes.values())
         frames = [node for id, node in nodes.items() if id.startswith("area-")]
@@ -2087,7 +2087,7 @@ def test_the_diagram_is_tidy(board, github):
     # What a person moves afterwards stays there.
     mine = {"action": "update", "id": "part-a0", "changes": {"x": -900, "y": -900}}
     board.owui.run(write_canvas(canvas.id, [mine], board.ada.id))
-    board.step("sync_repo_board")
+    board.step("sync_board")
     assert drawing(board)[0]["part-a0"]["x"] == -900
 
 
@@ -2324,7 +2324,7 @@ def test_a_deleted_issue_does_not_stop_the_others(board, github):
     board.make()
     del github.issues[1]
     github.add(2, "New", "needs-info")
-    assert "error" not in board.step("sync_repo_board")
+    assert "error" not in board.step("sync_board")
     assert board.cards()[2].status == "needs-info"
     assert "cannot be read" in board.status()[0]["stopped"]["1"]
 
@@ -2343,7 +2343,7 @@ def test_two_syncs_at_once_make_one_card(board, github):
 
     async def both():
         user = {"id": board.ada.id}
-        await asyncio.gather(*(tool.sync_repo_board(__user__=user) for _ in range(2)))
+        await asyncio.gather(*(tool.sync_board(__user__=user) for _ in range(2)))
         async with get_async_db_context() as db:
             return await db.scalar(select(func.count()).select_from(Task))
 
@@ -2836,18 +2836,18 @@ def test_repositories_can_be_searched(board, github):
 
 
 def test_the_setup_prompt_is_installed(board):
-    """The function installs /repo-board, its two other prompts and the repo-board skill, for admins only.
+    """The function installs /banjo, its two other prompts and the repo-board skill, for admins only.
 
-    By hand: type /repo in a message box, as an admin and as a user, and open Workspace > Skills."""
+    By hand: type /banjo in a message box, as an admin and as a user, and open Workspace > Skills."""
     from open_webui.models.prompts import Prompts
 
     prompts = {p.command.lstrip("/"): p for p in board.owui.run(Prompts.get_prompts())}
-    assert "find_repos" in prompts["repo-board"].content
+    assert "find_repos" in prompts["banjo"].content
     # Open-WebUI can lose the line break after a variable, so text must follow it on its line.
-    assert '}}" with the Repo Board tool' in prompts["repo-board"].content
-    assert "map_architecture" in prompts["repo-board-map"].content
-    assert "create_issue" in prompts["repo-board-plan"].content
-    assert not prompts["repo-board"].access_grants + prompts["repo-board-map"].access_grants
+    assert '}}" with the Banjo tool' in prompts["banjo"].content
+    assert "map_architecture" in prompts["banjo-map"].content
+    assert "create_issue" in prompts["banjo-plan"].content
+    assert not prompts["banjo"].access_grants + prompts["banjo-map"].access_grants
     skill = board.owui.skills["repo-board"]
     assert "map_architecture" in skill.content and not skill.access_grants
 
@@ -2877,15 +2877,15 @@ def test_a_board_comes_with_its_diagram(board, github):
     wrong = [{"id": "x", "name": "X", "paths": ["nowhere/"]}]
     assert "nowhere/" in board.create(parts=wrong)["error"]
     assert "parts" in board.create(parts=[])["error"]
-    assert not canvases() and not board.step("repo_board_status")
+    assert not canvases() and not board.step("board_status")
     made = board.create()
     [canvas] = canvases()
     assert made["canvas"] == f"/canvases/{canvas.id}"
     assert made["folder"] == f"/folders/{canvas.folder_id}"
     assert "part-all" in drawing(board)[0]
-    assert board.step("repo_board_status")[0]["canvas"] == made["canvas"]
+    assert board.step("board_status")[0]["canvas"] == made["canvas"]
     board.owui.run(Canvases.delete_canvas_by_id(canvas.id))
-    assert "map_architecture" in board.step("repo_board_status")[0]["canvas_missing"]
+    assert "map_architecture" in board.step("board_status")[0]["canvas_missing"]
 
 
 def test_a_second_board_for_the_repository_is_refused(board):

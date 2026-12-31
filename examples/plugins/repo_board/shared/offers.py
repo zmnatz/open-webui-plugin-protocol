@@ -19,7 +19,7 @@ its own. You can also tell me first what to do differently.
 
 When I am done, the board opens the pull request.
 
-*Repo Board wrote this.*"""
+*Banjo wrote this.*"""
 
 
 async def answered(task: Any) -> bool | None:
@@ -83,4 +83,4 @@ async def withdraw(user, board: Board, task: Any, worktree: bool = True) -> None
             await machine.remove_folders(kept["issue"])
         except BoardError as e:  # it is only in the way of nobody
             await note(user, task.id, spent=True)  # the next sync tries the folders again
-            log.info("Repo Board: kept the worktree of %s: %s", ref(kept["issue"]), e)
+            log.info("Banjo: kept the worktree of %s: %s", ref(kept["issue"]), e)

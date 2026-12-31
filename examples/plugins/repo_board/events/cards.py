@@ -26,7 +26,7 @@ class Cards(PluginEvents):
         if found and actor == found[2].id:
             task, board, user = found
             await note(user, task.id, new="wanted")
-            await run_step(user, board, "sync_repo_board")
+            await run_step(user, board, "sync_board")
 
     @on("task.updated")
     async def card_changed(self, event):

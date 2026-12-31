@@ -51,7 +51,7 @@ async def heartbeat(user, task_id: str) -> None:
         try:
             await note(user, task_id, alive=now())
         except Exception as e:  # the next one can arrive
-            log.warning("Repo Board: no sign of life for the card %s: %s", task_id, e)
+            log.warning("Banjo: no sign of life for the card %s: %s", task_id, e)
 
 
 async def wait_for_reply(
@@ -96,7 +96,7 @@ async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> No
     try:
         await tracker.comment(issue.number, text)
     except BoardError as e:  # the label says it too
-        log.warning("Repo Board: no comment on %s %s: %s", board.repo, ref(issue.number), e)
+        log.warning("Banjo: no comment on %s %s: %s", board.repo, ref(issue.number), e)
 
 
 async def follow_pull(user, board: Board, task: Any) -> str:
@@ -299,7 +299,7 @@ async def work(
     except Exception as e:
         problem = str(e) or type(e).__name__
         if not isinstance(e, BoardError):
-            log.exception("Repo Board: %s %s failed", board.repo, ref(issue.number))
+            log.exception("Banjo: %s %s failed", board.repo, ref(issue.number))
     finally:
         beat.cancel()
         await asyncio.gather(beat, return_exceptions=True)
@@ -314,7 +314,7 @@ async def work(
         else:
             await note(user, task.id, alive=None)  # a last sign of life can have come after it
     except Exception:
-        log.exception("Repo Board: %s %s was not handed over", board.repo, ref(issue.number))
+        log.exception("Banjo: %s %s was not handed over", board.repo, ref(issue.number))
         with suppress(Exception):
             await note(user, task.id, alive=1)  # long ago: the next sync recovers it
     if not started.done():
@@ -443,7 +443,7 @@ async def prepare(
                 kept = {"chat": await make_offer(user, board, issue, task, prompt)}
             chats[str(issue.number)] = f"/c/{kept['chat']}"
         except Exception as e:  # the others still get theirs
-            log.warning("Repo Board: no chat for %s %s: %s", board.repo, ref(issue.number), e)
+            log.warning("Banjo: no chat for %s %s: %s", board.repo, ref(issue.number), e)
             failed.append(f"{ref(issue.number)}: {str(e) or type(e).__name__}")
     return {
         "waiting_for_you": chats,
