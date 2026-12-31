@@ -20,12 +20,19 @@ ARTIFACT = plugin_artifact_id("gallery", "theme_gallery")
 COLORS = {"h": 200, "c": 30, "l": 18, "hasFX": False}
 
 
-def entry(file, name, **dark):
+def entry(file, name, category=None, **dark):
     modes = {"dark": {**COLORS, **dark}, "light": COLORS, "oled": COLORS, "her": COLORS}
-    return {"file": file, "name": name, "description": f"{name}.", "modes": modes}
+    theme = {"file": file, "name": name, "description": f"{name}.", "modes": modes}
+    return {**theme, "category": category} if category else theme
 
 
-CATALOG = {"themes": [entry("tide.json", "Tide", hasFX=True), entry("ash.json", "Ash")]}
+TIDE_CARD = "tide-dark-0a1b2c3d.webp"
+CATALOG = {
+    "themes": [
+        entry("tide.json", "Tide", "Nature", hasFX=True, card=TIDE_CARD),
+        entry("ash.json", "Ash", card="../../secret.webp"),
+    ]
+}
 TIDE = {
     "name": "Tide",
     "dark": {
@@ -101,6 +108,21 @@ def test_the_themes_come_from_the_repository(owui, gallery):
     assert themes[0]["dark"] == {"h": 200, "c": 30, "l": 18}
 
 
+def test_a_theme_has_its_picture_and_its_category(owui, gallery, repository):
+    """The state has the address of a theme's picture for each mode, at the same ref as the theme,
+    and its category for the search. A theme without them, or with a picture whose name is not a
+    plain file name, is listed without them.
+
+    By hand: open the gallery. The cards show pictures. Search for "scenic".
+    """
+    ash, tide = state(owui)["themes"]
+    assert tide["dark"]["card"] == f"{repository.url}/v1/docs/cards/{TIDE_CARD}"
+    assert "card" not in tide["light"]
+    assert tide["category"] == "Nature"
+    assert "card" not in ash["dark"]
+    assert ash["category"] == ""
+
+
 def test_the_themes_are_there_as_soon_as_it_is_enabled(owui, gallery):
     """Enabling the function installs a new artifact with the themes already in it, and does not
     wait for the next scheduled sync.
@@ -129,13 +151,13 @@ def test_an_update_reads_the_themes_again(owui, gallery, repository, plugin_dir,
 
 def test_the_themes_can_come_from_a_folder(owui, gallery, repository, tmp_path):
     """With SOURCE_DIR set, the catalog and the theme of a click are files in that folder, and the
-    repository is not read. Without it, the gallery reads the repository again.
+    repository is not read, for pictures too. Without it, the gallery reads the repository again.
 
     By hand: put a clone of the repository on the server, set SOURCE_DIR to its path and save. The
     gallery lists the clone's themes, and a click applies one.
     """
     for path, data in {
-        "docs/catalog.json": {"themes": [entry("mine.json", "Mine")]},
+        "docs/catalog.json": {"themes": [entry("mine.json", "Mine", card="mine.webp")]},
         "themes/mine.json": {"name": "Mine", "dark": {"h": 1}},
     }.items():
         (tmp_path / path).parent.mkdir()
@@ -143,6 +165,7 @@ def test_the_themes_can_come_from_a_folder(owui, gallery, repository, tmp_path):
     repository.asked.clear()
     owui.set_valves("theme_gallery", SOURCE_DIR=str(tmp_path))
     assert [t["name"] for t in state(owui)["themes"]] == ["Mine"]
+    assert "card" not in state(owui)["themes"][0]["dark"]
     response = owui.client(owui.admin).get(API + "mine")
     assert json.loads(response.json()["theme"])["name"] == "Mine"
     assert repository.asked == []
@@ -220,6 +243,16 @@ def test_a_theme_is_signed_for_the_person_who_picks_it(owui, gallery):
     assert base64.urlsafe_b64encode(digest).decode().rstrip("=") == signature
 
 
+SCALE = ':root:root:root:not([style*="--app-bg"])'
+
+
+def css_of(owui, repository, **modes) -> dict:
+    """The custom CSS of each mode of a theme with these modes, as the route gives it."""
+    repository.files["/v1/themes/own.json"] = {"name": "Own", **modes}
+    theme = json.loads(owui.client(owui.admin).get(API + "own").json()["theme"])
+    return {mode: theme[mode].get("customCSS", "") for mode in modes}
+
+
 def test_manual_overrides_survive_the_designers_apply(owui, gallery):
     """The designer's apply drops a theme's manual overrides. Its grays become palette overrides,
     and the rest goes at the top of the custom CSS. A mode without them stays as it is.
@@ -228,8 +261,51 @@ def test_manual_overrides_survive_the_designers_apply(owui, gallery):
     """
     theme = json.loads(owui.client(owui.admin).get(API + "tide").json()["theme"])
     assert theme["dark"]["overrides"] == {"--color-gray-800": "#112233"}
-    assert theme["dark"]["customCSS"] == ":root {\n--color-white: #fbf6f2;\n}\na{}"
+    css = theme["dark"]["customCSS"]
+    assert css.startswith(":root {\n--color-white: #fbf6f2;\n}\n") and css.endswith("\na{}")
     assert theme["light"] == TIDE["light"]
+
+
+def test_a_themes_white_and_black_win_over_the_designers_palette(owui, gallery, repository):
+    """The designer writes the two ends of Open-WebUI's base scale as !important, so the theme's
+    own are too, by their old and their new names. The page's background and text follow them:
+    in dark modes only the text, whose background is a gray. A person's own Theme Colors still win.
+
+    By hand: apply ASCII Hallow's Eve, then Chalk, in light mode. The page is almost black, then
+    a warm white.
+    """
+    old = {"manualOverrides": "--color-white: #010101;\n--color-black: #fefefe;"}
+    new = {"manualOverrides": "--app-base-0: #020202;\n--app-base-1000: #fdfdfd"}
+    on = {"manualOverridesEnabled": True}
+    css = css_of(owui, repository, light={**old, **on}, dark={**new, **on})
+    assert (
+        f"{SCALE} {{\n--app-base-0: #010101 !important;\n--app-base-1000: #fefefe !important;\n"
+        "--app-bg: #010101 !important;\n--app-fg: #fefefe !important;\n}" in css["light"]
+    )
+    assert (
+        f"{SCALE} {{\n--app-base-0: #020202 !important;\n--app-base-1000: #fdfdfd !important;\n"
+        "--app-fg: #020202 !important;\n}" in css["dark"]
+    )
+
+
+def test_a_theme_without_a_palette_keeps_its_own_grays(owui, gallery, repository):
+    """With the palette off, the designer ignores palette overrides. The grays of the manual
+    overrides go to the custom CSS then, as steps of the base scale.
+
+    By hand: nothing to do; the repository has no such theme.
+    """
+    grays = {"manualOverrides": "--color-gray-100: #eeeeee;", "manualOverridesEnabled": True}
+    css = css_of(owui, repository, light={**grays, "paletteEnabled": False})
+    assert f"{SCALE} {{\n--app-base-100: #eeeeee !important;\n}}" in css["light"]
+
+
+def test_manual_overrides_that_are_off_stay_off(owui, gallery, repository):
+    """Manual overrides that the theme has switched off change nothing.
+
+    By hand: nothing to do; the repository has no such theme.
+    """
+    off = {"manualOverrides": "--color-white: #010101;", "manualOverridesEnabled": False}
+    assert css_of(owui, repository, light=off) == {"light": ""}
 
 
 def test_the_designer_url_valve_moves_the_link(owui, gallery):
