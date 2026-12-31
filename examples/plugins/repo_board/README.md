@@ -29,7 +29,7 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | Answer an agent that asks something | Answer in the chat of the card, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
-| Answer an agent that stopped with a question | Write a comment on the card, and drag it to **Ready for agent**. Or answer in the chat of the card. |
+| Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
 | Use a repository whose issues are in Jira | Make the board as usual. The setup writes a command for the tracker. See [Another tracker](#another-tracker). |
@@ -167,6 +167,21 @@ These rules apply while an agent waits:
 - Your answer goes to the agent at once, also when another agent works. The board cannot hold your answer back. Then two agents work at the same time, each in its own worktree. When you answer several agents, all of them work.
 - No other issue starts while an agent works. So the board goes back to one agent as they finish.
 - If Open-WebUI restarts, the agent that waits is gone, and an answer does not reach it any more. The issue goes to **Ready for human** after about five minutes, and the status gives the question as the reason. The comment on the issue does not have the question.
+
+### The agent stops with a question
+
+An agent that cannot do an issue ends its reply with a folded section, **A question for you**. The section has the question, the choices, and what the agent recommends. In a run that the board started, the issue then goes to **Ready for human**, and the status of your boards gives the question as the reason. The comment on the issue does not have it.
+
+To answer, do one of these:
+
+- Answer in the chat of the card. When the agent finishes the work there, the board opens the pull request.
+- Write a comment on the card, and drag it to **Ready for agent**. A new agent reads the comment. Everybody who can see the issue can read it too.
+
+These rules apply:
+
+- A reply without this section gets a general reason, such as "The agent made no commits."
+- If the reply has a question but no text for a pull request, no pull request opens. Commits that the agent made stay in the worktree.
+- If the reply also has the text of a pull request, the work is finished, and the pull request opens. Read the question in the chat.
 
 ## Webhook
 
@@ -354,7 +369,7 @@ By hand, on a test repository:
 7. Turn on `WORK_ISSUES`, and label an issue `ready-for-agent`. After a sync, its card is in **In progress**, and has a chat. The canvas marks the parts that change.
 8. Wait for the agent. The card is in **In review**, and the pull request has the agent's text. In the chat of the card, that text is a folded section, and no tags show.
 9. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
-10. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
+10. Give an agent an issue that contradicts itself, and tell it in the issue not to use its tool for questions. The card comes to **Ready for human**. The status shows the question, the choices and the recommendation. The comment on the issue does not. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
 11. With `WORK_ISSUES` on, start an issue that leaves a decision open, and tell the agent in the issue to ask. The status shows the question, and the issue stays in **In progress**. Answer in the chat. The same agent goes on, and opens the pull request.
 12. Do that again with two ready issues and `WAIT_FOR_ANSWER_MINUTES` at `1`, and do not answer. The second issue starts after the next sync. Ask to stop the first one. It goes to **Ready for human**.
 13. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
