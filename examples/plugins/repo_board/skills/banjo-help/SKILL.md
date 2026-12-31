@@ -44,6 +44,8 @@ The code is public: `examples/plugins/repo_board/` in `zmnatz/open-webui-plugin-
 | Making a board, or making one from a folder | `shared/setup.py` |
 | Reading the issues, and making issues from cards | `shared/sync.py` |
 | Which issue starts, a run, its end, the pull request | `shared/work.py` |
+| The triage of an issue, and its limits | `shared/triage.py` |
+| What needs the user: the tag `needs-you`, and the list in `board_status` | `shared/needs.py` |
 | A prepared chat, with `WORK_ISSUES` off | `shared/offers.py` |
 | The chat that a ticket was made in | `shared/homes.py` |
 | What the agent is told, its questions, the text of the pull request | `shared/agent.py` |

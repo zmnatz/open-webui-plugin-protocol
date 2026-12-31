@@ -33,16 +33,18 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
+| Know what an issue leaves open before an agent works it | Ask for its triage in a chat. See [Triage an issue](#triage-an-issue). |
 | Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
 | Use a repository whose issues are in Jira | Make the board as usual. The setup writes a command for the tracker. See [Another tracker](#another-tracker). |
 
-Do not use it for an issue that nobody has decided on yet: an agent builds what the text says. Plan it first, or leave it in **Needs info**.
+Do not use it for an issue that nobody has decided on yet: an agent builds what the text says. Plan it first, [ask for its triage](#triage-an-issue), or leave it in **Needs info**.
 
 ## What it needs
 
 - An admin. The plugin installs a tool, the prompts `/banjo`, `/banjo-plan`, `/banjo-map` and `/banjo-help`, and the skills `repo-board` and `banjo-help`. They are for admins only, because a board runs commands on a machine.
 - Open-WebUI's **Tasks** on. They are off by default. An admin turns them on in the admin settings, or with `ENABLE_TASKS=true`. Without them, the tool makes no board.
 - Optional: the skills `tdd`, `code-review` and `pr` for the work, and `grilling` and `domain-modeling` for [planning](#plan-tickets). The agent uses them if you have them. The plugin does not install these. They are in [mattpocock/skills](https://github.com/mattpocock/skills).
+- Optional: Open-WebUI's **tool permissions** on, for [the triage](#triage-an-issue). An admin turns them on in the admin settings, or with `ENABLE_TOOL_PERMISSIONS=true`.
 - Open-WebUI v0.14.3 or newer, and the permission to use automations.
 - An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
 - The [GitHub CLI](https://cli.github.com) on that machine, signed in (`gh auth login`) as a user who can change the repository's issues and open pull requests.
@@ -116,6 +118,38 @@ To go from an idea to tickets, start a chat with your coding agent in the board'
 You can also start with the skill `grill-with-docs`, and then ask for tickets.
 
 A ticket can wait for others. The board uses GitHub's **blocked by** links for that, also those that you add on GitHub. No agent starts on an issue before all issues that block it are closed. So you can put a whole plan in **Ready for agent**, and the board works it in order as you merge.
+
+## Triage an issue
+
+An agent can read an issue in **Needs triage** before the work starts. It says "ready", or it asks the questions that another agent would have to guess at.
+
+1. In a chat with the **Banjo** tool, ask for the triage of the issue, with its number. The answer has the link to a new chat on the card.
+2. Wait for the end of the run. It takes at most 15 minutes. You can stop it in its chat.
+3. Read the answer on the card, above the text of the issue. The status of your boards has it too.
+4. Answer the questions in the text of the issue on GitHub, or in a comment.
+5. If the issue is ready, move it to **Ready for agent**. The triage never moves an issue.
+
+These rules apply:
+
+- The questions stay in Open-WebUI. The board does not send them to GitHub.
+- The agent reads the text of the issue, and the comments of the repository's owner, members and collaborators.
+- An issue is triaged once. If you ask again, you get the same answer. A new run starts only after a change of the title, the text or one of these comments, or after a run without an answer.
+- When the title or the text changes, the next sync says on the card that the triage is old. It does not say this for a new comment.
+- The card shows the answer while it is in **Needs triage** or **Needs info**.
+- A triage does not count as the one agent of the board. Other issues can start at the same time.
+
+### The limits of the agent that reads
+
+Anybody can write an issue in a public repository, and its text can try to give orders to the agent. The board sets these limits:
+
+- The agent works in a copy of the base branch at `<checkout>-triage/issue-<number>`. The copy is not a Git repository.
+- Its tool permission mode is **Ask**, whatever your own mode is. The board refuses each request for approval at once.
+- Without Open-WebUI's tool permissions, no triage starts, because Open-WebUI would then approve each request.
+- The run does not get the **Banjo** tool.
+
+**Caution:** Open-WebUI cannot force an agent to only read. The agent runs as you, on your machine. Some agents ask for no approval, and the settings of your agent on the machine can allow commands. The agent can also see Open-WebUI's built-in tools. So read the text of an issue before you ask for its triage.
+
+For this reason, only a person can start a triage. The schedule never does, and no valve changes that.
 
 ## How an issue is worked
 
@@ -254,6 +288,8 @@ The work on an issue is over when its pull request is merged or closed, or the i
 
 When a run of the agent ends, the next sync removes only the caches and the temporary files.
 
+The next sync after an issue leaves **Needs triage** removes the copy of the code that [its triage](#triage-an-issue) read.
+
 The board removes nothing that it cannot tie to the issue. It never runs a `prune` or a `cache clean`. It leaves these:
 
 - A worktree with files that are not committed, or commits that are not on the remote.
@@ -361,6 +397,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. [Removes](#what-the-board-removes) what finished work left. | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. | yes |
+| `triage_issue` | Lets an agent read an issue, and say what it leaves open. See [Triage an issue](#triage-an-issue). | no |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
 | `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a card |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
@@ -387,6 +424,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
+| "A triage needs Open-WebUI's tool permissions" | Turn on tool permissions in the admin settings. |
 | A new card has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
 | A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. |
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
@@ -427,6 +465,7 @@ By hand, on a test repository:
 16. As a user who is not an admin, look for the tool in a chat. It is not there.
 17. Type `/banjo-help`, and ask why no agent starts on an issue that is not assigned to you. The answer gives the reason and what to do, and nothing on the board changes. Say that this is a mistake of Banjo. The model shows you the text of an issue, and waits for your yes.
 18. Give a card a tag of your own, and drag it to **Ready for agent** with `WORK_ISSUES` off. After a sync, filter the tasks by `needs-you`: the card is there. Answer **start**. The tag `needs-you` goes, and your own tag stays. When the pull request is open, the tag is back, and the canvas shows ✋ on the parts of the issue. Merge, and sync. The tag is gone.
+19. Turn on tool permissions, and put an issue that leaves a decision open in **Needs triage**. Ask for its triage in a chat. The card shows the questions, and nothing changes on GitHub. Ask again: the same answer comes back, and there is no new chat. Change the text of the issue, sync, and ask again. A new chat starts. Drag the card to another column, and sync. The folder `<checkout>-triage/issue-<number>` is gone.
 
 ## Deploy
 
