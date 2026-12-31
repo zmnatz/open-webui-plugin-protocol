@@ -43,6 +43,7 @@ from shared.homes import home_of, work_at_home
 from shared.machine import Machine
 from shared.needs import show_work
 from shared.offers import answered, make_offer, renew_offer, withdraw
+from shared.reviews import follow_review, unlooked, withdraw_fix
 from shared.sync import sync_board, sync_comments
 from shared.tracker import tracker_of
 
@@ -134,9 +135,13 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     if (pull.get("state") or "") == "open":
         if kept.get("closed"):  # somebody opened it again
             task = await note(user, task.id, closed=None)
-        return await tidy(user, board, task)
+        await tidy(user, board, task)
+        if task.status == "in-review":
+            await follow_review(user, board, task, pull)
+        return ""
     if not pull.get("merged") and kept.get("closed") == kept["pull"]:  # it went to a person already
         return await tidy(user, board, task, pull)
+    await withdraw_fix(user, task)
     tracker = tracker_of(user, board)
     issue = await tracker.issue(kept["issue"])
     if not pull.get("merged"):
@@ -267,7 +272,7 @@ async def submit(user, board: Board, issue: Issue, task: Any) -> int:
     Refuses work that is not committed. Each step can be done again."""
     machine, chat = Machine(user, board), task.data[DATA_KEY].get("chat")
     turn = await finished_turn(chat)
-    await machine.finished_work(issue.number)
+    head = await machine.finished_work(issue.number)
     await machine.push(issue.number)
     await map_work(user, board, issue.number, task)
     try:
@@ -278,7 +283,9 @@ async def submit(user, board: Board, issue: Issue, task: Any) -> int:
             f"The commits are pushed to {board.branch(issue.number)}, but GitHub did not "
             f"open a pull request: {e}"
         ) from e
-    await review(user, board, issue, await note(user, task.id, pull=pull, turn=turn))
+    look = unlooked(head)  # before the card is in review: it does not need its owner yet
+    task = await note(user, task.id, pull=pull, turn=turn, look=look)
+    await review(user, board, issue, task)
     return pull
 
 
@@ -439,6 +446,8 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 stop=None,
                 files=None,
                 turn=None,
+                look=None,
+                fix=None,
                 home=None,  # another try gets a chat of its own
                 worked=True,
                 **dict.fromkeys(("closed", "cleaned", "spent", "left", "stopped_at")),

@@ -22,6 +22,9 @@
 - **The board calls you.** When an agent asks something, needs an approval or stops, its card gets a comment with the question or the reason, and your inbox in Open-WebUI gets an entry. The comment never goes to GitHub. The first sync after the update also does this for the cards that wait already ([the board calls you](README.md#the-board-calls-you), [#361](https://github.com/zmnatz/open-webui-plugin-protocol/issues/361)).
 - When you went on in the chat of an issue that stopped, the status and the tag no longer show the old reason for the new reply.
 - The new tool method `triage_issue` starts a triage. It needs Open-WebUI's tool permissions. The schedule never starts one, because Open-WebUI cannot force an agent to only read.
+- **A pull request needs you only when its checks passed.** While they run, the card does not have the tag `needs-you`, and the status lists it in `waiting_for_checks`. When a check fails or a reviewer asks for changes, the card gives that as the reason ([the pull request needs a change](README.md#the-pull-request-needs-a-change), [#364](https://github.com/zmnatz/open-webui-plugin-protocol/issues/364)).
+- **The agent can repair a failed check or answer a review.** The chat of the card gets the names and the links of the failed checks, and the text of the reviewer. Answer **start** there. No agent starts by itself. Only the text of people who can write to the repository goes to the agent.
+- The webhook also reports reviews and the end of checks. The hourly sync adds these events to a webhook that you have.
 
 ## 0.2.1 (2026-12-30)
 

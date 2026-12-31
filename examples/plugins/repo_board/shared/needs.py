@@ -71,12 +71,18 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
     went_on = about not in (None, reply.get("id"))
     if task.status == "in-review":
         if pull := kept.get("pull"):
-            what = f"Pull request #{pull} waits for your review. {error}".strip()
-            return {
-                "kind": "review",
-                "what": what,
-                "link": f"https://github.com/{board.repo}/pull/{pull}",
-            }
+            page = f"https://github.com/{board.repo}/pull/{pull}"
+            # Without it, the card is from before the board looked at the checks.
+            look = kept.get("look") or {"state": "ready", "why": ""}
+            error = "" if went_on else error
+            why = f"{look['why']} {error}".strip()
+            if look["state"] == "ready":
+                what = f"Pull request #{pull} waits for your review. {why}".strip()
+                return {"kind": "review", "what": what, "link": page}
+            if not why:  # its checks still run
+                return None
+            need = {"kind": "failure", "what": why, "link": link if reply else page}
+            return need if error else {**need, "commit": look["head"]}
         return (
             {"kind": "review", "what": error or "It is in review.", "link": link} if reply else None
         )
@@ -121,8 +127,10 @@ def since(task: Any, need: dict) -> int:
     if "since" in need:
         return need["since"]
     before = kept.get("needs")
-    asked = need["kind"] in ("question", "approval")  # another question is another wait
-    if before and before["kind"] == need["kind"] and (not asked or before["what"] == need["what"]):
+    # Another question is another wait. So is a failure of the agent's work after one of a check.
+    asked = need["kind"] in ("question", "approval")
+    same = before and all(before.get(key) == need.get(key) for key in ("kind", "commit"))
+    if same and (not asked or before["what"] == need["what"]):
         return before["since"]
     first = "needs" not in kept and need["kind"] in ("failure", "review")
     return task.status_at if first else now()
@@ -149,7 +157,9 @@ async def tag_cards(user, board: Board) -> None:
     tasks = await board_tasks(board.folder_id)
     for number, task in tasks.items():
         kept = task.data[DATA_KEY]
-        halted = task.status in ("in-progress", "ready-for-human") and kept.get("error")
+        halted = task.status in ("in-progress", "ready-for-human", "in-review") and kept.get(
+            "error"
+        )
         if halted and "stopped_at" not in kept:  # it stopped before the cards kept that
             at = (await stopped(kept.get("chat"), ""))["stopped_at"]
             tasks[number] = await note(user, task.id, stopped_at=at)

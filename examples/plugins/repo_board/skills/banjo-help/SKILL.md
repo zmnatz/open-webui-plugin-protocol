@@ -45,15 +45,15 @@ The code is public: `examples/plugins/repo_board/` in `zmnatz/open-webui-plugin-
 | Reading the issues, and making issues from cards | `shared/sync.py` |
 | Which issue starts, a run, its end, the pull request | `shared/work.py` |
 | The triage of an issue, and its limits | `shared/triage.py` |
-| What needs the user: the tag `needs-you`, and the list in `board_status` | `shared/needs.py` |
 | The comment and the inbox entry with which Banjo calls the user | `shared/calls.py` |
 | A prepared chat, with `WORK_ISSUES` off | `shared/offers.py` |
 | The chat that a ticket was made in | `shared/homes.py` |
+| Whose turn it is with an open pull request: checks, reviews, and the offer in the chat | `shared/reviews.py` |
 | What waits for the user: the tag `needs-you` and the list `needs_you` | `shared/needs.py` |
 | What the agent is told, its questions, the text of the pull request | `shared/agent.py` |
 | Commands on the machine: `git`, `gh`, worktrees, Docker | `shared/machine.py` |
 | What Banjo removes, and when | `shared/cleanup.py` |
-| Searching for repositories, and opening pull requests | `shared/github.py` |
+| Searching for repositories, opening pull requests, and reading their checks and reviews | `shared/github.py` |
 | GitHub's issues, or another tracker | `shared/tracker.py` |
 | The architecture diagram, and the places on it | `shared/diagram.py`, `shared/layout.py` |
 | As whom Banjo acts, and the permission that it needs | `shared/owner.py` |

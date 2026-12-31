@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from owpp.lib import PLUGIN_ID, PluginEvents, on, plugin_mount
 
 from shared.boards import change_board
-from shared.steps import board_in, read_anew, wake
+from shared.steps import board_in, in_review, read_anew, wake
 
 LARGEST = 25 * 1024 * 1024  # bytes: GitHub sends no more
 
@@ -36,7 +36,9 @@ async def delivered(folder_id: str, request: Request) -> dict:
         raise unknown
     if not board.hook_works:
         await change_board(user.id, folder_id, hook_works=True)
-    wake(user, board)
+    # Each push to the repository has checks. They concern only the cards in review.
+    if request.headers.get("X-GitHub-Event") != "check_suite" or await in_review(board):
+        wake(user, board)
     return {"ok": True}
 
 

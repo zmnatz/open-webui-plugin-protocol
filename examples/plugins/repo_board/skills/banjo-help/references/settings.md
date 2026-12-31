@@ -34,7 +34,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. | the issue and the machine |
 | `stop_issue` | Stops an agent that the board started. The issue goes to `ready-for-human`. | the issue |
 | `submit_issue` | Pushes committed work, and opens the pull request | the repository |
-| `follow_pull_requests` | Finishes merged issues, and cleans up | the issues and the machine |
+| `follow_pull_requests` | Finishes merged issues, reads the checks and the reviews of open pull requests, and cleans up | the issues, the chats of the cards and the machine |
 | `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |
 | `connect_webhook` | Makes the webhook on GitHub, or removes it | the repository's settings |
 | `map_architecture` | Draws the diagram anew | the canvas |
@@ -51,6 +51,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `waiting_for_your_answer` | Agents that asked something or need an approval, with the chat |
 | `triage` | For each issue in `needs-triage` or `needs-info` that had a triage: `answer` (`ready` or `questions`) with its `text`, `under_way`, or the `problem`. `outdated`: the title or the text of the issue changed after it. |
 | `waiting_for_your_start` | Prepared chats without an answer yet |
+| `waiting_for_checks` | Issues in review whose checks still run. They do not need the user yet. |
 | `cards_without_an_issue` | New cards whose issue is not made yet, and why |
 | `webhook` | `works`, or that no delivery arrived. Without the key, the board has no webhook. |
 | `canvas`, `canvas_missing` | The diagram, or that there is none |

@@ -32,7 +32,9 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **A bigger idea? Get grilled first.** Type `/banjo-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn, so you can queue up a whole plan and it moves along as you merge.
 
-**One look tells you what's yours.** Every card that's waiting for you gets the tag `needs-you`: an agent to start, a question, an approval, something that failed, a pull request to review. Filter your tasks by it and you have your to-do list. Deal with one, and the tag goes away.
+**One look tells you what's yours.** Every card that's waiting for you gets the tag `needs-you`: an agent to start, a question, an approval, something that failed, a pull request to review. A pull request only counts once its checks have passed, so you're never called over to watch a spinner. Filter your tasks by it and you have your to-do list. Deal with one, and the tag goes away.
+
+**Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the card tells you which one and why. The agent's chat already has the details laid out. Answer "start", and it goes and fixes it on the same pull request. It won't start without you.
 
 **It calls you, so you don't have to check.** When an agent has a question, needs your approval or gives up, there's a new entry in your Open-WebUI inbox. The card has a comment with the question or the reason, and a link straight to the chat. That comment stays in Open-WebUI. A reply you write on the card does go to the issue, so keep private answers in the chat.
 

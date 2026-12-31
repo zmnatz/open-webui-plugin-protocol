@@ -19,7 +19,7 @@ ITS_TURN = "The agent waits for you in its chat."
 LEADS = {
     "question": "",
     "approval": "The agent needs your approval: ",
-    "failure": "The work stopped: ",
+    "failure": "This needs you: ",
 }
 
 
@@ -32,6 +32,9 @@ async def call_owner(user, task: Any, need: dict) -> None:
     before = kept.get("needs") or need
     # A deleted chat makes a failure of a question that the owner was called for.
     same = before["kind"] != need["kind"] and before["what"] == need["what"]
+    # A talk about a failed check or a review does not make another problem of it.
+    problem = [need["commit"], need["what"]] if need.get("commit") else None
+    same = same or (problem and kept.get("called_for") == problem)
     if kept.get("called") == id:
         return
     try:
@@ -39,7 +42,7 @@ async def call_owner(user, task: Any, need: dict) -> None:
             await note(user, task.id, called=id)
         elif await write_comment(task, id, call_text(need)):
             await add_to_inbox(user, task, id)
-            await note(user, task.id, called=id)
+            await note(user, task.id, called=id, called_for=problem)
     except Exception:
         log.warning("Banjo: the owner was not called for the card %s", task.id, exc_info=True)
 
@@ -47,7 +50,7 @@ async def call_owner(user, task: Any, need: dict) -> None:
 def call_id(task: Any, need: dict) -> str:
     """The same for the same wait. The reason of a failure can change during it. In a talk, each reply
     of the agent begins another wait, and only the first one of a chat is a call."""
-    wait = [need["kind"], need["since"]]
+    wait = [need["kind"], need["since"], need.get("commit")]
     if need["kind"] != "failure":
         wait = [need["link"]] if need["what"] == ITS_TURN else [*wait, need["what"]]
     return str(uuid5(NAMESPACE_URL, f"{task.id}/call/{wait}"))
@@ -60,6 +63,8 @@ def call_text(need: dict) -> str:
         last = (
             f"[Answer in the chat]({need['link']}). {public}, so give a private answer only there."
         )
+    elif need["link"].startswith("https://"):
+        last = f"[Open the pull request]({need['link']}). The chat is gone. {public}."
     else:
         last = f"It has no chat. {public}."
     return f"{LEADS[need['kind']]}{what}\n\n---\n\n{last}"
