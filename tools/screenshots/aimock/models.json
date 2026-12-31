@@ -48,6 +48,7 @@
                 {
                   "id": "map",
                   "name": "Map",
+                  "about": "Shows where owls were seen",
                   "paths": [
                     "web/map.js",
                     "web/index.html"
@@ -57,6 +58,7 @@
                 {
                   "id": "form",
                   "name": "Report form",
+                  "about": "People report an owl here",
                   "paths": [
                     "web/form.js"
                   ],
@@ -65,6 +67,7 @@
                 {
                   "id": "api",
                   "name": "Web API",
+                  "about": "Answers the pages",
                   "paths": [
                     "api/server.py"
                   ],
@@ -73,6 +76,7 @@
                 {
                   "id": "sightings",
                   "name": "Sightings",
+                  "about": "Checks and keeps each report",
                   "paths": [
                     "api/sightings.py"
                   ],
@@ -81,6 +85,7 @@
                 {
                   "id": "digest",
                   "name": "Weekly digest",
+                  "about": "Mails the news of the week",
                   "paths": [
                     "jobs/"
                   ],
@@ -89,6 +94,7 @@
                 {
                   "id": "db",
                   "name": "Database",
+                  "about": "Remembers every sighting",
                   "paths": [
                     "db/"
                   ],
@@ -100,26 +106,27 @@
                 {
                   "from": "map",
                   "to": "api",
-                  "label": "reads"
+                  "label": "asks for sightings"
                 },
                 {
                   "from": "form",
                   "to": "api",
-                  "label": "reports"
+                  "label": "sends a report"
                 },
                 {
                   "from": "api",
-                  "to": "sightings"
+                  "to": "sightings",
+                  "label": "passes it on"
                 },
                 {
                   "from": "sightings",
                   "to": "db",
-                  "label": "stores"
+                  "label": "saves in"
                 },
                 {
                   "from": "digest",
                   "to": "sightings",
-                  "label": "reads"
+                  "label": "collects the news"
                 }
               ]
             }

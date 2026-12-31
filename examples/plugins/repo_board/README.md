@@ -248,15 +248,16 @@ Each board has one: a canvas in its folder with the parts of the system. The set
 | 👁 | purple | is in review |
 | ✋ | red | stopped, and needs a person |
 
-- Each ticket is a live card, with a dashed line to each part that it touches. The parts take its color and symbol. When tickets share a part, red wins over yellow, and yellow over purple.
+- Each part that a ticket touches takes its color and symbol, and shows its number. When tickets share a part, red wins over yellow, and yellow over purple.
+- Each ticket is also a live card in the list under the diagram, next to the legend. There it hides no part and no arrow.
 - A ticket touches the parts whose files its worktree changed. Before the first change, the paths that the issue names count.
 - A finished ticket goes off the diagram, and its parts look as before.
 - When an agent's work adds, removes or renames a part, or changes a connection, the agent says so with its pull request. The plugin checks it and draws it before the merge. If the agent made a mistake in it, the tool's status tells it.
 - The folder's instructions tell every other chat in the folder to update the diagram with its work too. The plugin keeps its own block in them, between `<repo-board>` and `</repo-board>`, and your instructions stay.
 - The diagram changes at each sync, and every 30 seconds while an agent works.
-- The plugin puts each area in a frame of its own, and a ticket's card next to the first part that it touches.
-- An arrow can pass behind a card. Move the elements to make it clear.
-- You can move the elements, and add your own. The plugin changes only its own, and leaves a part where you put it. A new map, or a change of the architecture, places the parts anew. The parts of a pull request that is closed without a merge stay until you remove them.
+- The diagram is for people who do not write code, too. Each part says in plain words what it does. When a map has too many parts or arrows, or names that only a developer knows, the tool tells the model what to change.
+- The plugin puts each area in a frame of its own. It takes each arrow around the parts, and gives each label a place of its own. Arrows can cross, but do not run over each other.
+- You can move the elements, and add your own. The plugin changes only its own, and leaves a part where you put it. The arrows of a part that you move become simple curves, which can pass behind other parts. A new map, or a change of the architecture, places the parts anew. The parts of a pull request that is closed without a merge stay until you remove them.
 
 ## The workflow's tools
 

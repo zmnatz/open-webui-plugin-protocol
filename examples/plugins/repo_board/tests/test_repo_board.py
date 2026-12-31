@@ -1891,7 +1891,8 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
     assert nodes["ticket-1"]["ref"] == {"type": "task", "id": board.cards()[1].id}
     assert nodes["part-nest"]["text"] == "Nest\n▶ #1 in progress"
     assert nodes["part-nest"]["color"] == nodes["ticket-1"]["color"] == "3"
-    assert edges["ticket-1-nest"]["toNode"] == "part-nest"
+    # The card is in the list next to the legend, and no line runs from it over the diagram.
+    assert nodes["ticket-1"]["x"] > nodes["legend"]["x"] and len(edges) == 2
     assert "ticket-2" not in nodes and "color" not in nodes["part-store"]
 
     # The files that its worktree really changed win over the ones that the issue names.
@@ -1907,8 +1908,8 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
         await run["note_files"](user, found, 1, card)
 
     board.owui.run(look())
-    nodes, edges = drawing(board)
-    assert {e for e in edges if e.startswith("ticket-")} == {"ticket-1-app", "ticket-1-store"}
+    nodes, _ = drawing(board)
+    assert all("#1 in progress" in nodes[id]["text"] for id in ("part-app", "part-store"))
     assert nodes["part-nest"]["text"] == "Nest" and "color" not in nodes["part-nest"]
 
     board.step("stop_issue", issue=1)
@@ -2022,9 +2023,61 @@ def test_a_chat_can_update_the_diagram(board, github):
     assert "what changed" in board.step("update_architecture")["error"]
 
 
+def lines_of(route) -> list[dict]:
+    """The stretches of an arrow's path, as thin boxes. The first and the last are at its parts."""
+    points = route["points"]
+    return [
+        {"x": min(a[0], b[0]), "y": min(a[1], b[1])}
+        | {"width": abs(a[0] - b[0]) or 1, "height": abs(a[1] - b[1]) or 1}
+        for a, b in zip(points, points[1:], strict=False)
+    ]
+
+
+def check_tidy(nodes, edges, overlap, size_of) -> None:
+    """Nothing on the diagram hides something else."""
+    frames = [node for id, node in nodes.items() if id.startswith("area-")]
+    boxes = {id: node for id, node in nodes.items() if not id.startswith("area-")}
+    for some in (frames, list(boxes.values())):
+        assert not [1 for i, a in enumerate(some) for b in some[:i] if overlap(a, b)]
+
+    labels, stretches = [], []
+    for edge in edges.values():
+        route = edge["route"]
+        for end, key in (("fromNode", "from"), ("toNode", "to")):
+            box = nodes[edge[end]]
+            # The browser only uses the path when the boxes are as it knows them.
+            assert route[key] == [box[k] for k in ("x", "y", "width", "height")]
+            x, y = route["points"][0 if end == "fromNode" else -1]
+            across = x in (box["x"], box["x"] + box["width"]) and 0 < y - box["y"] < box["height"]
+            down = y in (box["y"], box["y"] + box["height"]) and 0 < x - box["x"] < box["width"]
+            assert across or down
+        lines = lines_of(route)
+        ends = (edge["fromNode"], edge["toNode"])
+        for id, box in boxes.items():
+            inner = lines[1:-1] if id in ends else lines
+            assert not any(overlap(line, box) for line in inner), (ends, id)
+        # Two arrows can cross, but not run over each other.
+        for old in stretches:
+            for a in lines:
+                for b in old:
+                    same = (a["width"] == 1) == (b["width"] == 1)
+                    assert not (same and overlap(a, b)), ends
+        stretches.append(lines)
+        if edge.get("label"):
+            (x, y), (wide, tall) = route["label"], size_of(edge["label"])
+            labels.append({"x": x - wide / 2, "y": y - tall / 2, "width": wide, "height": tall})
+            assert not any(overlap(labels[-1], box) for box in boxes.values()), edge["label"]
+    assert not [1 for i, a in enumerate(labels) for b in labels[:i] if overlap(a, b)]
+    for i, label in enumerate(labels):
+        mine = [n for n, edge in enumerate(edges.values()) if edge.get("label")][i]
+        others = [line for n, lines in enumerate(stretches) if n != mine for line in lines]
+        assert not any(overlap(label, line) for line in others)
+
+
 def test_the_diagram_is_tidy(board, github):
-    """No frame lies over another one, no box over a box, and a ticket's card is next to its part.
-    A diagram from an older version is arranged again, once.
+    """No frame lies over another one, and no box over a box. The arrows go around the parts and not
+    over each other, and each label has a place of its own. The cards of the tickets are in a list
+    under it, also with long titles. A diagram from an older version is arranged again, once.
 
     By hand: map a repository with several areas, and open the canvas."""
     from open_webui.models.canvases import Canvases
@@ -2035,38 +2088,34 @@ def test_the_diagram_is_tidy(board, github):
     board.make()
     parts = [
         {"id": f"{area}{n}", "name": f"Part {area}{n}", "paths": [f"src/{area}/{n}.ts"]}
-        | {"area": area}
+        | {"area": area, "about": "Does one thing for the people who use it"}
         for area in ("a", "b", "c")
         for n in range(6)
     ]
     links = [{"from": f"{x}0", "to": f"{x}{n}"} for x in ("a", "b", "c") for n in range(1, 6)]
     links += [{"from": "a1", "to": "b3"}, {"from": "b3", "to": "c0"}, {"from": "c1", "to": "a2"}]
+    links = [{**link, "label": "sends the new orders to"} for link in links]
     board.step("map_architecture", parts=parts, connections=links)
     for n in range(1, 5):
         body = "src/a/3.ts" if n < 4 else "src/c/2.ts and src/b/5.ts"
-        github.add(n, "Work", "ready-for-human", body=body)
+        github.add(n, "A long title " * 8, "ready-for-human", body=body)
     board.step("sync_repo_board")
     names = type(board.owui.tool("repo_board").instance).start_issue.__globals__
     for card in board.cards().values():
         note = names["note"](board.owui.run(owner(board)), card.id, chat="c")
         board.owui.run(note)
-    overlap = names["overlap"]
 
     def check():
         board.step("sync_repo_board")
-        nodes, _ = drawing(board)
+        nodes, edges = drawing(board)
         assert not any("layout" in node for node in nodes.values())
-        frames = [node for id, node in nodes.items() if id.startswith("area-")]
-        boxes = [node for id, node in nodes.items() if not id.startswith("area-")]
-        assert len(frames) == 3 and sum(id.startswith("ticket-") for id in nodes) == 4
-        for some in (frames, boxes):
-            assert not [1 for i, a in enumerate(some) for b in some[:i] if overlap(a, b)]
-        card, box = nodes["ticket-4"], nodes["part-b5"]
-        assert abs(card["x"] + 120 - box["x"] - box["width"] / 2) < 2
-        assert 0 < card["y"] - box["y"] - box["height"] < 20
-        # Three tickets on one part do not fit under it: they are around it.
-        near = nodes["part-a3"]
-        assert all(overlap(nodes[f"ticket-{n}"], near, 60) for n in (1, 2, 3))
+        assert sum(id.startswith("area-") for id in nodes) == 3
+        assert sum(id.startswith("ticket-") for id in nodes) == 4
+        assert len(edges) == len(links)
+        check_tidy(nodes, edges, names["overlap"], names["size_of"])
+        lowest = max(n["y"] + n["height"] for id, n in nodes.items() if id.startswith("area-"))
+        assert all(n["y"] > lowest for id, n in nodes.items() if id.startswith("ticket-"))
+        assert nodes["part-a3"]["text"].endswith("✋ #1, #2 +1 needs a person")
         return nodes
 
     nodes = check()
@@ -2076,6 +2125,9 @@ def test_the_diagram_is_tidy(board, github):
         for id in nodes
         if id.startswith(("part-", "area-"))
     ]
+    # An older version had a line from a card to each of its parts.
+    line = {"id": "ticket-1-a3", "fromNode": "ticket-1", "toNode": "part-a3", "dashed": True}
+    mess.append({"action": "add_edge", "edge": line})
     board.owui.run(write_canvas(canvas.id, mess, board.ada.id))
     folder = canvas.folder_id
     board.owui.run(names["change_board"](board.ada.id, folder, layout=0))
@@ -2089,6 +2141,72 @@ def test_the_diagram_is_tidy(board, github):
     board.owui.run(write_canvas(canvas.id, [mine], board.ada.id))
     board.step("sync_repo_board")
     assert drawing(board)[0]["part-a0"]["x"] == -900
+
+
+def test_the_arrows_stay_on_a_part_that_grows(board, github):
+    """A part has room for one line about its tickets. With tickets in two states it becomes taller,
+    and its arrows still go around everything. Without tickets, all is as before.
+
+    By hand: have a ticket in review and one that needs a person, both for the same part."""
+    add_files(board, "src/a.ts", "src/b.ts", "src/c.ts")
+    parts = [
+        {"id": id, "name": f"Part {id}", "about": "Does one thing", "paths": [f"src/{id}.ts"]}
+        for id in "abc"
+    ]
+    links = [{"from": "a", "to": "b", "label": "asks"}, {"from": "b", "to": "c", "label": "tells"}]
+    links += [{"from": "c", "to": "a", "label": "answers"}]
+    board.create(parts=parts, connections=links)
+    names = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    before = drawing(board)
+    github.add(1, "One", "ready-for-human", body="src/b.ts")
+    github.add(2, "Two", "in-review", body="src/b.ts")
+    github.add(3, "Three", "in-progress", body="src/b.ts")
+    board.step("sync_repo_board")
+    for card in board.cards().values():
+        note = names["note"](board.owui.run(owner(board)), card.id, chat="c")
+        board.owui.run(note)
+
+    async def redraw():
+        user = await owner(board)
+        [found] = await names["load_boards"](user.id)
+        await names["redraw"](user, found.folder_id)
+
+    board.owui.run(redraw())
+    nodes, edges = drawing(board)
+    assert nodes["part-b"]["height"] > before[0]["part-b"]["height"], nodes["part-b"]
+    check_tidy(nodes, edges, names["overlap"], names["size_of"])
+    for number in (1, 2, 3):
+        github.issues[number] |= {"state": "CLOSED", "state_reason": "COMPLETED"}
+    board.step("sync_repo_board")
+    nodes, edges = drawing(board)
+    assert nodes["part-b"]["height"] == before[0]["part-b"]["height"]
+    assert [e["route"] for e in edges.values()] == [e["route"] for e in before[1].values()]
+
+
+def test_a_map_that_is_hard_to_read_gets_advice(board):
+    """The answer to a map says what makes it hard to read for somebody who does not write code, and
+    says nothing about one that is clear.
+
+    By hand: ask to map a repository with 20 parts, and look at the answer of the tool."""
+    add_files(board, *(f"src/{n}.ts" for n in range(16)))
+    poor = [{"id": f"p{n}", "name": f"src/{n}.ts", "paths": [f"src/{n}.ts"]} for n in range(16)]
+    links = [{"from": "p0", "to": f"p{n}"} for n in range(1, 15)]
+    links += [{"from": f"p{n}", "to": f"p{n + 1}", "label": "x " * 20} for n in range(1, 12)]
+    said = "\n".join(board.create(parts=poor, connections=links)["make_it_clearer"])
+    for problem in (
+        *("16 parts", "25 arrows", "`about`", "look like code", "have no label", "too long"),
+        "No arrow touches these. Connect them, or join them with a part: src/15.ts.",
+    ):
+        assert problem in said, said
+    clear = [
+        {"id": "shop", "name": "Shop", "about": "Sells the seeds", "paths": ["src/"]},
+        {"id": "bank", "name": "Bank", "about": "Takes the money", "shape": "cloud"},
+    ]
+    arrow = {"from": "shop", "to": "bank", "label": "asks for the money"}
+    answer = board.step("map_architecture", parts=clear, connections=[arrow])
+    assert "make_it_clearer" not in answer and "error" not in answer, answer
+    assert drawing(board)[0]["part-shop"]["text"] == "Shop\nSells the seeds"
+    assert board.step("read_architecture")["parts"][0]["about"] == "Sells the seeds"
 
 
 async def owner(board):

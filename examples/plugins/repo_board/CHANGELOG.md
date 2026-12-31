@@ -1,5 +1,13 @@
 # Repo Board changelog
 
+## Unreleased
+
+- **The architecture diagram is easy to read, also for people who do not write code.** The arrows go around the parts, and do not run over each other. Each label has a place of its own ([the architecture diagram](README.md#the-architecture-diagram), [#372](https://github.com/zmnatz/open-webui-plugin-protocol/issues/372)).
+- Each part can say in plain words what it does. Type `/repo-board-map` to give the parts of your diagram these texts.
+- The cards of the tickets are in a list under the diagram, and have no lines to the parts any more. A part still shows the numbers and the color of its tickets.
+- When a map is hard to read, `map_architecture` and `create_repo_board` tell the model what to change, for example too many parts or arrows without a label.
+- The next sync arranges each diagram again, once. Parts that you moved by hand get a new place then.
+
 ## 0.2.1 (2026-12-30)
 
 - **The board can follow GitHub at once.** Ask for the webhook in a chat with the tool. GitHub then reports each change of an issue, a comment or a pull request, and the schedule reads GitHub only once an hour. It is off until you ask for it, and Open-WebUI must be reachable from the internet ([webhook](README.md#webhook), [#349](https://github.com/zmnatz/open-webui-plugin-protocol/issues/349)).
