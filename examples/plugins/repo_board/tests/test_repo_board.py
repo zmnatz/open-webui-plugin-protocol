@@ -477,7 +477,9 @@ def quick_looks(monkeypatch):
 
 
 @pytest.fixture
-def board(owui, github, terminal, checkout, quick_looks):
+def board(owui, github, terminal, checkout, quick_looks, monkeypatch):
+    origin = checkout.parent / "ada/owls.git"
+    monkeypatch.setattr(github, "commit", lambda branch: git(origin, "rev-parse", branch))
     yield Setup(owui, github, terminal, checkout)
     # The board makes an issue's temporary folder in /tmp, outside this test's own folder.
     name = hashlib.sha256(str(checkout).encode()).hexdigest()[:8]
@@ -2078,6 +2080,11 @@ def test_the_work_on_a_ticket_changes_the_diagram(board, github, wrong):
         assert "nowhere/" in kept["map_problem"] and "1" in status["not_on_the_canvas"]
         return
     assert "not_on_the_canvas" not in status
+    assert nodes["part-work"]["text"] == "Work log\n👁 #1 in review"  # its checks did not run yet
+    [number] = github.pulls
+    github.check(number, "test")
+    board.step("follow_pull_requests")
+    nodes, edges = drawing(board)
     assert nodes["part-work"]["text"] == "Work log\n✋ #1 needs you: review"
     ends = {(e["fromNode"], e["toNode"]): e.get("label") for e in edges.values()}
     assert ends["part-nest", "part-work"] == "writes"
@@ -3545,7 +3552,8 @@ def test_a_change_on_github_arrives_at_once(board, github):
     github.add(1, "DESCRIBED owls", "needs-info")
     board.make()
     hook = connect(board, github)
-    assert hook["events"] == ["issues", "issue_comment", "issue_dependencies", "pull_request"]
+    assert {"issues", "issue_comment", "issue_dependencies", "pull_request"} < set(hook["events"])
+    assert {"pull_request_review", "check_suite"} < set(hook["events"])
     assert hook["config"]["content_type"] == "json" and hook["config"]["insecure_ssl"] == "0"
 
     github.issues[1]["labels"] = ["ready-for-agent"]
@@ -3868,6 +3876,9 @@ def test_a_start_needs_the_user(board, github):
     board.go_on()
     finish_answer(board, 1, reply)
     settle(board)
+    [pull] = github.pulls
+    github.check(pull, "test")
+    board.step("follow_pull_requests")
     assert board.cards()[1].status == "in-review" and tags(board, 1) == {"owls", "needs-you"}
 
     github.add(5, "HANG", "ready-for-agent")
@@ -4020,16 +4031,46 @@ def test_a_talk_that_the_user_started_needs_an_answer(board, github, monkeypatch
     assert kind == "failure" and "before the agent was done" in what
 
 
-def test_a_review_needs_the_user(board, github):
-    """A card in review has the tag, and the status links to the pull request. The merge takes the tag off.
-
-    By hand: wait for the pull request of an issue. Its card has the tag. Merge, and sync."""
-    github.add(1, "DESCRIBED", "ready-for-agent")
+def in_review(board, github, title="DESCRIBED") -> int:
+    """Work the issue #1 until its pull request is open. Returns the number of the pull request."""
+    github.add(1, title, "ready-for-agent")
     board.make()
     board.sync(work=True)
     board.until(1, "in-review")
     settle(board)
-    [number] = github.pulls
+    board.sync()
+    return max(github.pulls)
+
+
+def opened_long_ago(board, number) -> None:
+    """The last push for this card was some minutes ago."""
+    from open_webui.models.tasks import Tasks
+
+    card = board.cards()[number]
+    kept = card.data["repo_board"]
+    look = {**kept["look"], "at": kept["look"]["at"] - 600}
+    data = {**card.data, "repo_board": {**kept, "look": look}}
+    board.owui.run(Tasks.update_task(card.id, board.ada.id, {"data": data}, []))
+
+
+def messages(board, number) -> list[dict]:
+    """The messages of the chat of a card, from the first one to the current one."""
+    history = chat_of(board, number).chat["history"]
+    found, at = [], history["currentId"]
+    while at:
+        found.insert(0, history["messages"][at])
+        at = found[0].get("parentId")
+    return found
+
+
+def test_a_review_needs_the_user(board, github):
+    """A card in review has the tag, and the status links to the pull request. The merge takes the tag off.
+
+    By hand: wait for the pull request of an issue, and for its checks. After a sync, its card has the
+    tag. Merge, and sync."""
+    number = in_review(board, github)
+    github.check(number, "test")
+    tick(board)
     assert "needs-you" in tags(board, 1)
     kind, what, link = needs(board)[1]
     assert (kind, link) == ("review", f"https://github.com/{REPO}/pull/{number}")
@@ -4063,7 +4104,8 @@ def test_the_one_that_waits_longest_is_first(board, github):
     async def older(number, minutes):
         async with get_async_db_context() as db:
             card = await db.get(Task, cards[number].id)
-            kept = {k: v for k, v in card.data["repo_board"].items() if k != "needs"}
+            new = ("needs", "look")
+            kept = {k: v for k, v in card.data["repo_board"].items() if k not in new}
             card.data = {**card.data, "repo_board": kept}
             card.status_at = int(time.time()) - minutes * 60
             await db.commit()
@@ -4082,3 +4124,295 @@ def test_the_one_that_waits_longest_is_first(board, github):
     ]
     legend = drawing(board)[0]["legend"]["text"]
     assert "✋ needs you" in legend and "a person" not in legend
+
+
+def test_a_review_waits_for_the_checks(board, github):
+    """While the checks of the pull request run, it is not the user's turn: no tag, and the status says
+    that it waits for the checks. A failed check is the reason that the card gives, with its name and
+    its link, and never the text of its log. After new commits, the checks run again, so the tag goes.
+    When they pass, the pull request waits for the review.
+
+    By hand: let an agent work an issue of a repository with checks. Look at its card and at the status
+    while the checks run, after one failed, after a new commit, and after all passed."""
+    number = in_review(board, github)
+    running = github.check(number, "test", None)
+    github.check(number, "docs", "skipped")
+    board.step("follow_pull_requests")
+    assert tags(board, 1) == set() and needs(board) == {}
+    assert board.status()[0]["waiting_for_checks"] == [1]
+
+    running |= {"status": "completed", "conclusion": "failure"}
+    board.step("follow_pull_requests")
+    kind, what, link = needs(board)[1]
+    assert "needs-you" in tags(board, 1)
+    assert (kind, link) == ("failure", f"/c/{chat_of(board, 1).id}")
+    assert "test" in what and running["html_url"] in what and "docs" not in what
+    assert "waiting_for_checks" not in board.status()[0]
+    assert "IGNORE" not in str(messages(board, 1)) and "HOOT FAILED" not in str(messages(board, 1))
+
+    commit(board, 1, "a fix")
+    later_turn(board, 1, FINISHED)
+    board.step("submit_issue")
+    assert tags(board, 1) == set() and needs(board) == {}
+    new = github.check(number, "test", None)
+    board.step("follow_pull_requests")
+    assert tags(board, 1) == set()
+    new |= {"status": "completed", "conclusion": "success"}
+    board.step("follow_pull_requests")
+    kind, what, link = needs(board)[1]
+    assert (kind, link) == ("review", f"https://github.com/{REPO}/pull/{number}")
+    assert "needs-you" in tags(board, 1)
+
+
+def test_a_pull_request_without_checks_needs_the_user(board, github):
+    """GitHub can take a moment to start the checks after a push. So the board believes that there are
+    none only after a minute. Then the pull request waits for the review.
+
+    By hand: do this with a repository that has no checks. The tag comes with the first sync that is
+    more than a minute after the pull request."""
+    in_review(board, github)
+    board.step("follow_pull_requests")
+    assert tags(board, 1) == set() and board.status()[0]["waiting_for_checks"] == [1]
+    opened_long_ago(board, 1)
+    board.step("follow_pull_requests")
+    assert needs(board)[1][0] == "review" and "needs-you" in tags(board, 1)
+
+
+@pytest.mark.parametrize("state", ["pending", "success", "failure", "error"])
+def test_the_older_kind_of_checks_counts_too(board, github, state):
+    """Some services report a commit status, and not a check.
+
+    By hand: use a repository with such a service, such as an older CI server."""
+    number = in_review(board, github)
+    page = "https://ci.example/1"
+    github.statuses[github.head(number)] = [
+        {"context": "ci/owls", "state": state, "target_url": page}
+    ]
+    board.step("follow_pull_requests")
+    kind, what, _ = needs(board).get(1, ("", "", ""))
+    assert kind == {"pending": "", "success": "review"}.get(state, "failure")
+    assert ("ci/owls" in what and page in what) == (kind == "failure")
+
+
+def test_a_run_that_another_one_replaced_does_not_count(board, github):
+    """A repository can cancel the checks that a newer run replaces, for the same commit. Only the newer
+    run counts. A canceled check without a newer run needs somebody.
+
+    By hand: cancel a check on GitHub, sync, and look at the card. Run it again, and sync."""
+    number = in_review(board, github)
+    github.check(number, "test", "cancelled")
+    board.step("follow_pull_requests")
+    assert needs(board)[1][0] == "failure"
+    github.check(number, "test")
+    board.step("follow_pull_requests")
+    assert needs(board)[1][0] == "review"
+
+
+def test_the_agent_gets_a_failure_in_the_chat(board, github):
+    """The chat of the card gets a message with the failed checks, and no agent starts. The message
+    changes while the user did not answer: another check fails, or all is well again. After the answer,
+    the agent knows what failed, and its new commit goes to the open pull request.
+
+    By hand: let a check fail, and sync. The chat of the card is unread, and ends with an offer. Sync
+    again: there is no second one. Answer start. The agent repairs it, and the board pushes the commit."""
+    number = in_review(board, github)
+    before = len(messages(board, 1))
+    first = github.check(number, "test", "failure")
+    board.step("follow_pull_requests")
+    board.step("follow_pull_requests")
+    settle(board)
+    *_, asked, offered = messages(board, 1)
+    assert len(messages(board, 1)) == before + 2
+    assert first["html_url"] in asked["content"] and "**start**" in offered["content"]
+    assert offered["done"] and board.runs == set()
+
+    second = github.check(number, "lint", "timed_out")
+    board.step("follow_pull_requests")
+    *_, asked, offered = messages(board, 1)
+    assert len(messages(board, 1)) == before + 2 and second["html_url"] in asked["content"]
+
+    old = [first["conclusion"], second["conclusion"]]
+    first["conclusion"] = second["conclusion"] = "success"
+    board.step("follow_pull_requests")
+    assert "**start**" not in messages(board, 1)[-1]["content"]
+    assert needs(board)[1][0] == "review"
+    first["conclusion"], second["conclusion"] = old
+    board.step("follow_pull_requests")
+    assert len(messages(board, 1)) == before + 2
+    assert "**start**" in messages(board, 1)[-1]["content"]
+
+    was = github.head(number)
+    answer_in(board, 1, "start")
+    settle(board)
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    assert first["html_url"] in (tree / "work.txt").read_text()
+    assert github.head(number) == git(tree, "rev-parse", "HEAD") != was
+    assert len(github.pulls) == 1 and tags(board, 1) == set()
+
+
+@pytest.mark.parametrize("association", ["COLLABORATOR", "NONE"])
+def test_a_reviewer_asks_for_changes(board, github, association):
+    """A person who can write to the repository asks for changes. The card says so, and the chat offers
+    the agent the text of the review and its comments on lines. On a public repository, anybody can
+    write a review. The text of such a person does not go to the agent, and the pull request still
+    waits for the user, who gets a link to that review.
+
+    By hand: ask for changes on the pull request, as a collaborator and as a stranger, each time with a
+    comment on a line. Sync, and open the chat of the card."""
+    number = in_review(board, github)
+    github.check(number, "test")
+    lines = (("src/owl.ts", 12, "Say hoot here."),)
+    review = github.review(
+        number, "CHANGES_REQUESTED", "Too loud.", association=association, lines=lines
+    )
+    github.review(number, "COMMENTED", "A stray thought.", login="cleo", association="NONE")
+    board.step("follow_pull_requests")
+    kind, what, link = needs(board)[1]
+    assert "bram" in what and review["html_url"] in what and "Too loud" not in what
+    said = str(messages(board, 1))
+    assert "stray" not in said
+    if association == "NONE":
+        assert (kind, link) == ("review", f"https://github.com/{REPO}/pull/{number}")
+        assert "Too loud" not in said and "hoot here" not in said
+        return
+    assert (kind, link) == ("failure", f"/c/{chat_of(board, 1).id}")
+    asked = messages(board, 1)[-2]["content"]
+    assert "Too loud." in asked and "Say hoot here." in asked and "src/owl.ts" in asked
+
+    # New commits: the reviewer or the user looks again.
+    commit(board, 1, "quieter")
+    later_turn(board, 1, FINISHED)
+    board.step("submit_issue")
+    github.check(number, "test")
+    board.step("follow_pull_requests")
+    kind, what, _ = needs(board)[1]
+    assert kind == "review" and "bram" in what
+    github.review(number, "APPROVED", login="Bram")
+    board.step("follow_pull_requests")
+    assert "bram" not in needs(board)[1][1]
+
+
+def test_work_that_is_not_pushed_yet_stays_the_last_message(board, github):
+    """The agent finished a turn in the chat, and the board did not push its commits yet. A failure of
+    the old commit must not come after that turn: the board would not see the work any more. The same
+    is true for a question of the agent.
+
+    By hand: none, it is a matter of seconds."""
+    number = in_review(board, github)
+    github.check(number, "test", "failure")
+    commit(board, 1, "a fix")
+    later_turn(board, 1, FINISHED)
+    board.step("follow_pull_requests")
+    assert messages(board, 1)[-1]["content"] == FINISHED
+    board.step("submit_issue")
+    assert github.head(number) == commit_of(board, 1)
+
+    later_turn(board, 1, ASKED)
+    github.check(number, "test", "failure")
+    board.step("follow_pull_requests")
+    assert messages(board, 1)[-1]["content"] == ASKED and needs(board)[1][0] == "question"
+
+
+def commit_of(board, number) -> str:
+    return git(board.checkout.parent / f"owls-worktrees/issue-{number}", "rev-parse", "HEAD")
+
+
+def test_a_failure_whose_chat_is_gone_links_to_the_pull_request(board, github):
+    """The user deleted the chat of the card. The status still gives the failure.
+
+    By hand: delete the chat of a card in review, let a check fail, and sync."""
+    from open_webui.models.chats import Chats
+
+    number = in_review(board, github)
+    github.check(number, "test", "failure")
+    board.owui.run(Chats.delete_chat_by_id(chat_of(board, 1).id))
+    assert "error" not in board.step("follow_pull_requests")
+    kind, _, link = needs(board)[1]
+    assert (kind, link) == ("failure", f"https://github.com/{REPO}/pull/{number}")
+
+
+@pytest.mark.parametrize("merged", [True, False], ids=["merged", "closed"])
+def test_an_offer_ends_with_the_pull_request(board, github, merged):
+    """The user merges or closes the pull request, although a check failed and they did not start the
+    agent. The chat does not offer the work any more.
+
+    By hand: let a check fail, and sync. Merge all the same, and sync. Look at the end of the chat."""
+    number = in_review(board, github)
+    github.check(number, "test", "failure")
+    board.step("follow_pull_requests")
+    assert "**start**" in messages(board, 1)[-1]["content"]
+    github.pulls[number] |= {"state": "closed", "merged": merged}
+    board.step("follow_pull_requests")
+    assert board.cards()[1].status == ("done" if merged else "ready-for-human")
+    assert "**start**" not in messages(board, 1)[-1]["content"]
+
+
+def test_checks_that_cannot_be_read_are_said(board, github):
+    """The sign-in of `gh` can have no access to the checks. The board cannot wait for them then, so the
+    pull request waits for the user, and the reason says it. A problem that passes changes nothing.
+
+    By hand: sign `gh` in with a fine-grained token that may not read checks, and sync."""
+    in_review(board, github)
+    github.hide_checks = True
+    board.step("follow_pull_requests")
+    kind, what, _ = needs(board)[1]
+    assert kind == "review" and "checks" in what
+
+
+def test_a_card_in_review_from_before_keeps_its_tag(board, github):
+    """A card from an older version knows nothing of the checks. It keeps the tag and its time until the
+    first look at the pull request, and a repository without checks changes nothing.
+
+    By hand: update the plugin while a pull request waits for you. Its card keeps the tag."""
+    from open_webui.models.tasks import Tasks
+
+    in_review(board, github)
+    card = board.cards()[1]
+    kept = {k: v for k, v in card.data["repo_board"].items() if k not in ("look", "fix")}
+    data = {**card.data, "repo_board": kept}
+    board.owui.run(Tasks.update_task(card.id, board.ada.id, {"data": data}, []))
+    board.step("sync_board")
+    assert "needs-you" in tags(board, 1)
+    since = board.cards()[1].data["repo_board"]["needs"]["since"]
+    board.step("follow_pull_requests")
+    assert needs(board)[1][0] == "review"
+    assert board.cards()[1].data["repo_board"]["needs"]["since"] == since
+
+
+def test_the_schedule_follows_checks_with_a_webhook(board, github, reads):
+    """The webhook reports a review and the end of the checks. One from an older version gets these
+    events, and keeps its others. GitHub does not report every kind of check, so the schedule also looks
+    at each turn while a pull request waits for its checks. A report about checks that concern no card
+    in review does nothing.
+
+    By hand: connect the webhook, and let an agent open a pull request. The tag comes a few seconds after
+    the checks end. With a webhook from before the update, look at its events on GitHub an hour later."""
+    board.make()
+    hook = connect(board, github)
+    before = len(reads)
+    assert deliver(board, hook, "check_suite").status_code == 202
+    settle(board)
+    assert len(reads) == before
+
+    [id] = github.hooks
+    github.hooks[id]["events"] = ["issues", "issue_comment", "pull_request", "star"]
+    board.sync()
+    assert {"star", "pull_request_review", "check_suite"} < set(github.hooks[id]["events"])
+
+    github.add(1, "DESCRIBED", "ready-for-agent")
+    board.step("sync_board")
+    board.step("start_issue", issue="1")
+    answer_in(board, 1, "start")
+    settle(board)
+    [number] = github.pulls
+    check = github.check(number, "test", None)
+    before = len(reads)
+    tick(board)
+    assert len(reads) > before and tags(board, 1) == set()
+    check |= {"status": "completed", "conclusion": "success"}
+    deliver(board, hook, "check_suite")
+    settle(board)
+    assert "needs-you" in tags(board, 1)
+    before = len(reads)
+    tick(board)
+    assert len(reads) == before

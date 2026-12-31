@@ -29,6 +29,7 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
+| Have the agent repair a failed check, or answer a review | Open the chat of the card, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
 | Answer an agent that asks something | Answer in the chat of the card, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
@@ -189,6 +190,35 @@ These rules apply:
 - If the reply has a question but no text for a pull request, no pull request opens. Commits that the agent made stay in the worktree.
 - If the reply also has the text of a pull request, the work is finished, and the pull request opens. Read the question in the chat.
 
+### The pull request needs a change
+
+While a pull request is open, each sync reads its checks and its reviews. They decide whose turn it is:
+
+| The pull request | The card |
+| --- | --- |
+| has checks that still run | does not need you. The status of your boards lists it in `waiting_for_checks`. |
+| has a failed check, or a reviewer asked for changes to its last commit | needs you, with the kind `failure` |
+| has only checks that passed, or no checks | needs you, with the kind `review` |
+
+For a failed check or a requested change, the chat of the card gets a message for the agent, and shows as unread. No agent starts by itself.
+
+1. Open the chat. If it was open already, load the page again.
+2. Read what failed, or what the reviewer wrote.
+3. Answer **start**, or say what to do differently. The agent makes the change, and the board pushes its commits to the open pull request.
+
+These rules apply:
+
+- The message has the name and the link of each failed check. It does not have the output of the check, because anybody can have written text in it.
+- The message has the text of a review, and its comments on lines, only when their author is an owner, a member or a collaborator of the repository.
+- The board opens the pull request as you, and GitHub does not let you ask for changes on your own. Write what you want in the chat of the card.
+- When another person asks for changes, the pull request still waits for your review. The status gives the link to that review.
+- After new commits, a request for changes does not hold the pull request any more. The status names it, so that you can look again.
+- The message changes while you do not answer: for example, when another check fails. When nothing is wrong any more, it says so.
+- The board adds no message while an agent works in the chat, or after a question of the agent that you did not answer.
+- A canceled check counts as failed, unless a newer run of it is there.
+- GitHub can show the checks some time after a push. So the board believes that there are no checks only one minute after it.
+- If `gh` is signed in with a token that cannot read the checks, the pull request waits for your review, and the status says why.
+
 ## Find what needs you
 
 Each card that waits for you has the tag `needs-you`. The board removes the tag when you have acted.
@@ -205,8 +235,8 @@ You can also ask for the status of your boards. Its list `needs_you` has the lon
 | `start` | is in **Ready for agent**, and [you start its agent](#you-start-the-agent) | start the agent, move the card, or delete the prepared chat |
 | `question` | has an agent that asks something, or that ended its reply before the work was done | answer in the chat, or move the card |
 | `approval` | has an agent that needs your approval for a tool | approve or refuse it |
-| `failure` | has an agent that stopped before the work was done | write in its chat, or move the card |
-| `review` | is in **In review** | merge the pull request, or ask the agent for a change in the chat. If you close it without a merge, the card becomes a `failure`. |
+| `failure` | has an agent that stopped before the work was done, or a pull request that [needs a change](#the-pull-request-needs-a-change) | write in its chat, or move the card |
+| `review` | is in **In review**, and [its checks passed](#the-pull-request-needs-a-change) | merge the pull request, or ask the agent for a change in the chat. If you close it without a merge, the card becomes a `failure`. |
 
 These rules apply:
 
@@ -219,7 +249,7 @@ These rules apply:
 
 ## Webhook
 
-The board reads GitHub every `SYNC_INTERVAL_MINUTES`. With a webhook, GitHub tells the board about a change, and the board syncs at once. The webhook reports changes of issues, comments, **blocked by** links and pull requests.
+The board reads GitHub every `SYNC_INTERVAL_MINUTES`. With a webhook, GitHub tells the board about a change, and the board syncs at once. The webhook reports changes of issues, comments, **blocked by** links and pull requests, reviews, and the end of checks.
 
 It needs these things:
 
@@ -237,6 +267,8 @@ To connect it:
 These rules apply:
 
 - When deliveries arrive, the schedule reads GitHub only once an hour. GitHub does not send a lost delivery again, and this finds what was lost.
+- While a pull request [waits for its checks or for a change](#the-pull-request-needs-a-change), the schedule also reads GitHub at each turn. GitHub does not report every kind of check.
+- After an update of the plugin, the hourly sync adds events that the webhook does not have yet.
 - After a step that failed, the schedule reads GitHub at its next turn, and tries again. It also reads GitHub when an agent has [waited](#the-agent-asks-you) for `WAIT_FOR_ANSWER_MINUTES`.
 - If the hourly sync finds that GitHub's last delivery failed, or that the webhook is gone, the board goes back to `SYNC_INTERVAL_MINUTES`. The next delivery that arrives ends this.
 - A board with [another tracker](#another-tracker) reads that tracker at each turn. Its webhook reports the pull requests.
@@ -339,7 +371,7 @@ Each board has one: a canvas in its folder with the parts of the system. The set
 | --- | --- | --- |
 | ✋ | red | [needs you](#find-what-needs-you), also when it is in progress or in review. The kind is next to it. |
 | ▶ | yellow | has an agent at work, or is in progress |
-| 👁 | purple | is in review, and does not need you now |
+| 👁 | purple | is in review, and does not need you now: its checks run, for example |
 
 - Each ticket is a live card, with a dashed line to each part that it touches. The parts take its color and symbol. When tickets share a part, red wins over yellow, and yellow over purple.
 - A ticket touches the parts whose files its worktree changed. Before the first change, the paths that the issue names count.
@@ -363,7 +395,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a card to yourself, or unassign it |
 | `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
-| `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. [Removes](#what-the-board-removes) what finished work left. | yes |
+| `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. For an open one, it finds out [whose turn it is](#the-pull-request-needs-a-change). [Removes](#what-the-board-removes) what finished work left. | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. | yes |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
 | `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a card |
@@ -390,6 +422,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
+| An issue stays in **In review** without the tag `needs-you` | [Its checks still run](#the-pull-request-needs-a-change), or an agent works in its chat. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
 | A new card has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
 | A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. |
@@ -430,7 +463,9 @@ By hand, on a test repository:
 15. Remove the webhook. It is gone from the settings of the repository.
 16. As a user who is not an admin, look for the tool in a chat. It is not there.
 17. Type `/banjo-help`, and ask why no agent starts on an issue that is not assigned to you. The answer gives the reason and what to do, and nothing on the board changes. Say that this is a mistake of Banjo. The model shows you the text of an issue, and waits for your yes.
-18. Give a card a tag of your own, and drag it to **Ready for agent** with `WORK_ISSUES` off. After a sync, filter the tasks by `needs-you`: the card is there. Answer **start**. The tag `needs-you` goes, and your own tag stays. When the pull request is open, the tag is back, and the canvas shows ✋ on the parts of the issue. Merge, and sync. The tag is gone.
+18. Give a card a tag of your own, and drag it to **Ready for agent** with `WORK_ISSUES` off. After a sync, filter the tasks by `needs-you`: the card is there. Answer **start**. The tag `needs-you` goes, and your own tag stays. When the pull request is open and its checks passed, a sync brings the tag back, and the canvas shows ✋ on the parts of the issue. Merge, and sync. The tag is gone.
+19. Let a check of a pull request fail. After a sync, the status gives the name and the link of the check, and the chat of the card is unread. No agent works. Answer **start**. The agent repairs it, the tag goes, and the pull request has a new commit. It comes back when the checks passed.
+20. As a collaborator, ask for changes on a pull request, with a comment on a line. After a sync, the chat of the card has both texts. Do the same from an account that cannot write to the repository. The status has only the link.
 
 ## Deploy
 

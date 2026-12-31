@@ -64,6 +64,11 @@ class OwlPost(FakeGitHub):
     def commit(self, branch):
         return git(ORIGIN, "rev-parse", branch)
 
+    def checks_of(self, commit):
+        """The checks of every commit pass at once, so a pull request waits for its review."""
+        done = {"status": "completed", "conclusion": "success", "app": {"id": 1}}
+        return [{"id": 1, "name": "test", "html_url": "https://github.com/ada/owl-post", **done}]
+
     def state(self):
         return {"issues": self.issues, "pulls": self.pulls, "comments": self.comments}
 

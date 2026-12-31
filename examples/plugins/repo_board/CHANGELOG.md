@@ -18,6 +18,9 @@
 - When an agent that you started in a prepared chat asks something or stops, the card now shows it.
 - **Chats in a board's folder start in the project's folder.** A folder that you turned into a board could keep your machine's default folder. The next sync repairs it ([where the chats of a board start](README.md#where-the-chats-of-a-board-start)).
 - **Ask Banjo how it works.** Type `/banjo-help` and a question, such as why no agent starts on an issue. The new skill `banjo-help` answers from what the plugin really does, and from the status of your boards. It can also help you write an issue about Banjo itself ([ask Banjo](README.md#ask-banjo), [#367](https://github.com/zmnatz/open-webui-plugin-protocol/issues/367)).
+- **A pull request needs you only when its checks passed.** While they run, the card does not have the tag `needs-you`, and the status lists it in `waiting_for_checks`. When a check fails or a reviewer asks for changes, the card gives that as the reason ([the pull request needs a change](README.md#the-pull-request-needs-a-change), [#364](https://github.com/zmnatz/open-webui-plugin-protocol/issues/364)).
+- **The agent can repair a failed check or answer a review.** The chat of the card gets the names and the links of the failed checks, and the text of the reviewer. Answer **start** there. No agent starts by itself. Only the text of people who can write to the repository goes to the agent.
+- The webhook also reports reviews and the end of checks. The hourly sync adds these events to a webhook that you have.
 
 ## 0.2.1 (2026-12-30)
 

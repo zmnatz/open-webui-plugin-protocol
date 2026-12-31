@@ -19,7 +19,7 @@ The issue is the source of truth, and the card shows it. Banjo acts as the owner
 The steps, in this order:
 
 1. Read the open issues, put each card in the column of its label, make issues from new cards, and copy comments.
-2. Follow the pull requests: finish the issues of merged ones, and clean up.
+2. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones.
 3. Recover runs that died with Open-WebUI.
 4. Open the pull requests of work that an agent finished in its chat with the user.
 5. Start the next ready issue. With `WORK_ISSUES` off, prepare the chats instead.
@@ -83,7 +83,8 @@ It has the tool permission mode that the owner has in Open-WebUI. Banjo does not
 2. Banjo checks the worktree: all files are committed, the branch is the right one, and it has at least one commit.
 3. It pushes the branch, and opens a pull request into the base branch. It adds `Closes #<number>` if the text has no such words, and a line that says that an AI wrote it.
 4. It sets `in-review`. Later commits of a finished answer in the same chat go to the same pull request.
-5. After the merge, it closes the issue, also when the base branch is not the default one.
+5. It reads the checks and the reviews at each sync, and waits for the user (see below).
+6. After the merge, it closes the issue, also when the base branch is not the default one.
 
 When a run that the board started fails or is stopped, the issue goes to `ready-for-human`, and gets a short public comment without the reason. When the user started the agent in a prepared chat, the issue stays in its column, and they go on in the chat. A pull request that is closed without a merge also sends its issue to `ready-for-human`. In all cases, the reason is in `board_status`, under `stopped`.
 
@@ -92,6 +93,20 @@ An agent that cannot do an issue ends its answer with the section **A question f
 To try again, move the issue to `ready-for-agent`. The agent gets a new chat, the same worktree and the new comments.
 
 If Open-WebUI restarts during a run, Banjo sees that after about five minutes. It opens the pull request if the work was finished. Otherwise a person gets the issue.
+
+## Whose turn it is in `in-review`
+
+| The pull request | The card |
+| --- | --- |
+| Checks still run, or the last push was less than a minute ago and there are no checks yet | Does not need the user. `board_status` lists it under `waiting_for_checks`. |
+| A check failed, or a reviewer asked for changes to the last commit | Needs the user, with the kind `failure`. The reason has the names and the links. |
+| All checks passed, or there are none | Needs the user, with the kind `review` |
+
+- For a failed check or a requested change, Banjo adds a message for the agent to the chat of the card. No agent starts: the user answers **start** there. The new commits go to the same pull request.
+- The message has the name and the link of a failed check, never its output. It has the text of a review and its comments on lines only from the owner, the members and the collaborators of the repository. A request for changes of another person does not hold the pull request: the reason of the `review` has its link.
+- After new commits, an older request for changes does not hold the pull request either. The reason names it.
+- While the user did not answer, the message changes with the pull request. When nothing is wrong any more, it says so. Banjo adds nothing while an agent works in the chat, or after a question that waits for an answer.
+- A canceled check counts as failed, unless there is a newer run of it.
 
 ## What needs the user
 
@@ -102,10 +117,10 @@ Each card that waits for the board's owner has the tag `needs-you`. `board_statu
 | `start` | is in `ready-for-agent`, and the user starts its agent | starts the agent, moves the card, or deletes the prepared chat |
 | `question` | has an agent that asks something, or that ended its reply before the work was done | answers in the chat, or moves the card |
 | `approval` | has an agent that needs approval for a tool | approves or refuses it |
-| `failure` | has an agent that stopped before the work was done | writes in its chat, or moves the card |
-| `review` | is in `in-review` | merges the pull request, or asks the agent for a change. A close without a merge makes it a `failure`. |
+| `failure` | has an agent that stopped before the work was done, or a pull request with a failed check or a request for changes | writes in its chat, or moves the card |
+| `review` | is in `in-review`, and its checks passed or it has none | merges the pull request, or asks the agent for a change. A close without a merge makes it a `failure`. |
 
-- A card does not have the tag while its agent works.
+- A card does not have the tag while its agent works, or while the checks of its pull request run.
 - An issue that a person put in `ready-for-human`, and that no agent worked, does not have it.
 - With `WORK_ISSUES` on, a ready issue waits for the board, so it does not have it.
 - The tag changes at once when the user acts in Open-WebUI. After a change on GitHub, or a deleted chat, it changes at the next sync.
@@ -120,6 +135,8 @@ Each card that waits for the board's owner has the tag `needs-you`. `board_statu
 ## The webhook
 
 It is off until the user asks for `connect_webhook`. GitHub must reach Open-WebUI from the internet with `https`, and the user of `gh` must be an admin of the repository. Banjo accepts only requests with the signature of that board's secret. It takes no data from the request, and reads GitHub itself.
+
+The webhook reports issues, comments, **blocked by** links, pull requests, reviews and the end of checks. While a pull request waits for its checks or for a change, the schedule also reads GitHub at each turn. The hourly look adds events that an older webhook does not have.
 
 If the hourly look finds that the last delivery failed, the schedule reads GitHub every `SYNC_INTERVAL_MINUTES` again, until a delivery arrives.
 
