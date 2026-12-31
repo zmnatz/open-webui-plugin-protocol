@@ -701,7 +701,9 @@ def test_an_issue_is_made_after_its_labels_are_confirmed(board, github):
     first = board.step("create_issue", **asked)
     assert first["not_made_yet"]["column"] == "ready-for-human"
     assert first["not_made_yet"]["labels"] == ["bug", "Owls"]
-    assert first["labels_to_choose_from"] == {"bug": "Something is broken", "Owls": ""}
+    made = "Repo Board merges its pull request when CI passes"
+    choice = {"bug": "Something is broken", "Owls": "", "low-stakes": made}
+    assert first["labels_to_choose_from"] == choice
     assert "no label ready-for-human yet" in first["new_label"]
     assert not github.issues and not board.cards()
 
@@ -1661,6 +1663,160 @@ def test_a_merge_that_closed_the_issue_is_tidied_up(board, github, dirty):
     data = board.cards()[12].data["repo_board"]
     assert bool(data.get("cleaned")) != dirty
     assert ("not committed" in (data.get("left") or "")) == dirty
+
+
+def low_stakes(board, github, title="Work") -> tuple[int, str]:
+    """An issue with `low-stakes`, worked until its pull request is open. Returns the pull request's
+    number and its commit."""
+    github.add(12, title, "ready-for-agent", "low-stakes")
+    board.make()
+    board.sync(work=True)
+    number = board.until(12, "in-review").data["repo_board"]["pull"]
+    sha = git(board.checkout.parent / "ada/owls.git", "rev-parse", "agent/issue-12")
+    github.pulls[number]["head"]["sha"] = sha
+    return number, sha
+
+
+def later(board, seconds=3600):
+    """As if the board saw the pull request's commit that long ago."""
+    from open_webui.models.tasks import Tasks
+
+    card = board.cards()[12]
+    data = dict(card.data["repo_board"])
+    sha, seen = data["head"]
+    data["head"] = [sha, seen - seconds]
+    form = {"data": {**card.data, "repo_board": data}}
+    board.owui.run(Tasks.update_task(card.id, board.ada.id, form, []))
+
+
+def follow(board, seconds=3600) -> dict:
+    """Look at the pull request twice: the second time, its commit is that old."""
+    board.step("follow_pull_requests")
+    if "head" in board.cards()[12].data["repo_board"]:
+        later(board, seconds)
+    return board.step("follow_pull_requests")
+
+
+def check(name="test", conclusion="success"):
+    status = "completed" if conclusion else "in_progress"
+    return {"name": name, "status": status, "conclusion": conclusion}
+
+
+def said(github) -> list[str]:
+    return [body.split("\n\n", 1)[1] for _, body in github.said]
+
+
+@pytest.mark.parametrize("kind", ["check_runs", "statuses", "workflow_runs"])
+def test_a_low_stakes_issue_is_merged_when_ci_passes(board, github, kind):
+    """With `low-stakes`, the board merges the pull request once CI passed, finishes the issue and
+    says why. Until then it waits.
+
+    By hand: label an issue `ready-for-agent` and `low-stakes`, in a repository with CI."""
+    number, sha = low_stakes(board, github)
+    running = (
+        {"context": "ci", "state": "pending"} if kind == "statuses" else check(conclusion=None)
+    )
+    getattr(github, kind)[sha] = [running]
+    follow(board)
+    assert not github.pulls[number]["merged"] and not github.said
+
+    passed = {"context": "ci", "state": "success"} if kind == "statuses" else check()
+    getattr(github, kind)[sha] = [passed]
+    assert board.step("follow_pull_requests") == {"moved": {"12": "done"}}
+    assert github.pulls[number]["merged"] and github.pulls[number]["merge_method"] == "squash"
+    assert github.issues[12]["state"] == "closed"
+    [comment] = said(github)
+    assert "CI passed" in comment and "`low-stakes`" in comment
+
+
+def test_a_low_stakes_issue_without_ci_is_left_to_a_person(board, github):
+    """With no CI, the board ignores the label, says so once, and asks for CI. It waits first: the
+    checks of a new pull request can take a moment to show.
+
+    By hand: label an issue `low-stakes` in a repository without CI."""
+    number, _ = low_stakes(board, github)
+    follow(board, seconds=300)
+    assert not github.said
+    later(board)
+    board.step("follow_pull_requests")
+    board.step("follow_pull_requests")
+    [comment] = said(github)
+    assert "ignores `low-stakes`" in comment and "Set up CI" in comment
+    assert not github.pulls[number]["merged"] and board.cards()[12].status == "in-review"
+    assert "Set up CI" in board.status()[0]["low_stakes_not_merged"]["12"]
+
+
+def test_checks_that_only_were_skipped_are_no_ci(board, github):
+    """A check that did not run tested nothing.
+
+    By hand: skip all jobs of a low-stakes pull request."""
+    number, sha = low_stakes(board, github)
+    github.check_runs[sha] = [check(conclusion="skipped")]
+    follow(board)
+    assert not github.pulls[number]["merged"] and "Set up CI" in said(github)[0]
+
+
+@pytest.mark.parametrize(
+    ("why", "expected"),
+    [
+        ("fails", "CI failed: lint"),
+        ("workflow", "changes the CI"),
+        ("review", "asked for changes"),
+        ("refused", "approving review"),
+    ],
+)
+def test_a_low_stakes_pull_request_that_needs_a_person(board, github, why, expected):
+    """A failed check, a change of CI itself, a review that asks for changes, or a refusal of GitHub:
+    the pull request stays, and the issue says why.
+
+    By hand: break a test in a low-stakes pull request."""
+    number, sha = low_stakes(board, github)
+    github.check_runs[sha] = [check()]
+    if why == "fails":
+        github.check_runs[sha].append(check("lint", "failure"))
+    elif why == "workflow":
+        github.files[number] = ["src/a.py", ".github/workflows/ci.yml"]
+    elif why == "review":
+        github.reviews[number] = [
+            {"user": {"login": "bob"}, "state": "CHANGES_REQUESTED"},
+            {"user": {"login": "bob"}, "state": "COMMENTED"},
+        ]
+    else:
+        github.refuse_merge = True
+    follow(board)
+    board.step("follow_pull_requests")
+    assert not github.pulls[number]["merged"] and board.cards()[12].status == "in-review"
+    [comment] = said(github)
+    assert expected in comment
+
+
+@pytest.mark.parametrize("why", ["no label", "valve off", "new commits", "not committed"])
+def test_what_the_board_does_not_merge(board, github, why):
+    """Without the label or with the valve off, and when the branch is not what the worktree has, a
+    passed CI merges nothing.
+
+    By hand: remove the label before CI is done."""
+    number, sha = low_stakes(board, github)
+    tree = board.checkout.parent / "owls-worktrees/issue-12"
+    if why == "no label":
+        github.issues[12]["labels"].remove("low-stakes")
+    elif why == "valve off":
+        board.owui.set_valves("repo_board", WORK_ISSUES=True, MERGE_LOW_STAKES=False)
+    elif why == "new commits":
+        sha = github.pulls[number]["head"]["sha"] = "f" * 40
+    else:
+        (tree / "mine.txt").write_text("not committed")
+    github.check_runs[sha] = [check()]
+    follow(board)
+    assert not github.pulls[number]["merged"]
+
+
+def test_the_repository_gets_the_low_stakes_label(board, github):
+    """The board makes the label, so that a person can choose it on GitHub.
+
+    By hand: make a board, and look at the repository's labels."""
+    board.make()
+    assert "CI passes" in github.labels["low-stakes"]
 
 
 NOTE = "> *This was generated by AI (Repo Board).*"

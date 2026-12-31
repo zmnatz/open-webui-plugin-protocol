@@ -19,6 +19,7 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | --- | --- |
 | Get many small fixes done while you do other work | Turn on `WORK_ISSUES`. Label the issues `ready-for-agent`. The agent works them one after the other, and you review the pull requests. |
 | Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
+| Ship a small change without a review | Add the label `low-stakes` to the issue. The board merges the pull request after CI passes. See [Low stakes](#low-stakes). |
 | Build a feature that is too large for one pull request | Type `/repo-board-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
@@ -131,9 +132,9 @@ With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` is
 4. The agent reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills. The text is a folded section at the end of its reply: click it to read it.
 5. It checks that the agent committed its work, and pushes the branch `agent/issue-<number>`.
 6. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
-7. After you merge, it closes the issue and [cleans up](#what-the-board-removes).
+7. After the merge, it closes the issue and [cleans up](#what-the-board-removes). You merge, unless the issue is [low stakes](#low-stakes).
 
-When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the card's data, and the tool tells it to you. The plugin never merges.
+When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the card's data, and the tool tells it to you.
 
 You can go on with the agent in the issue's chat, for example to answer its question. When the agent finishes the work there, the board opens the pull request. The same is true during the review: the agent's new commits go to the open pull request.
 
@@ -142,6 +143,29 @@ To try an issue again, move it back to **Ready for agent**. The agent gets a new
 Everything runs as you, on your machine, with the sign-in that `git` and `gh` have there. Open-WebUI's own Git features use the same one.
 
 **Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run stops at the first question.
+
+## Low stakes
+
+The label `low-stakes` says that nobody needs to review the change. Add it to an issue, together with its state label. The board then merges the pull request of the issue after CI passes on it. The board makes the label in the repository. It does not make it for [another tracker](#another-tracker).
+
+The board's code does the merge, not the agent. It reads check runs, commit statuses and GitHub Actions runs. It merges when all these conditions are true:
+
+- The issue is in **In review**, and has the label.
+- At least one check passed, and no check failed or still runs.
+- The commit is at least two minutes old for the board.
+- The pull request has the same commit as the issue's worktree, and the worktree has no uncommitted files.
+- The pull request does not change `.github/workflows/` or `.github/actions/`.
+- No review asks for changes.
+
+The board uses a squash merge. If the repository does not allow that, it uses a merge commit or a rebase.
+
+**No CI:** if no check passes or fails within 15 minutes, the board ignores the label. It says so once in a comment on the issue, and asks you to set up CI. A person merges the pull request.
+
+When the board cannot merge for another reason, the issue also gets one comment. The status of your boards gives the reason. The pull request stays in **In review**.
+
+**Caution:** the board cannot tell what a check does. A check that runs no tests, such as a preview build, also counts. Use the label only in a repository whose CI tests each pull request.
+
+**Caution:** everybody who can label an issue on GitHub can add `low-stakes`. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
 
 ## Webhook
 
@@ -165,6 +189,7 @@ These rules apply:
 - When deliveries arrive, the schedule reads GitHub only once an hour. GitHub does not send a lost delivery again, and this finds what was lost.
 - After a step that failed, the schedule reads GitHub at its next turn, and tries again.
 - If the hourly sync finds that GitHub's last delivery failed, or that the webhook is gone, the board goes back to `SYNC_INTERVAL_MINUTES`. The next delivery that arrives ends this.
+- A delivery does not report CI. While a [low-stakes](#low-stakes) pull request waits for CI, the schedule reads GitHub at each turn.
 - A board with [another tracker](#another-tracker) reads that tracker at each turn. Its webhook reports the pull requests.
 - The address is open to the internet. The board answers only requests that GitHub signed with the secret of this board. It gives all others the answer 404.
 - With more than one worker or replica, restart Open-WebUI after you install or update the plugin. Without that, only one of them has the address.
@@ -202,6 +227,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 | `WORK_ISSUES` | off | Starts an agent on each ready issue. Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the card has no other assignee. Off, they are assigned to nobody, unless you assigned the card to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
+| `MERGE_LOW_STAKES` | on | Merges the pull request of an issue with the label `low-stakes` after CI passes. See [Low stakes](#low-stakes). Off, the board never merges. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues, if the board has no working [webhook](#webhook). The default comes from `REPO_BOARD_SYNC_MINUTES`. |
 
@@ -269,7 +295,7 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a card to yourself, or unassign it |
 | `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
-| `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. [Removes](#what-the-board-removes) what finished work left. | yes |
+| `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. [Removes](#what-the-board-removes) what finished work left. | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. | yes |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
 | `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a card |
@@ -321,6 +347,7 @@ By hand, on a test repository:
 12. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
 13. Remove the webhook. It is gone from the settings of the repository.
 14. As a user who is not an admin, look for the tool in a chat. It is not there.
+15. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the card is in **Done**.
 
 ## Deploy
 

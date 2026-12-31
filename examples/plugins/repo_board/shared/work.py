@@ -32,6 +32,7 @@ from shared.diagram import architecture, map_work, note_files, redraw
 from shared.github import Pulls
 from shared.homes import home_of, work_at_home
 from shared.machine import Machine
+from shared.merge import merge_low_stakes
 from shared.offers import answered, make_offer, renew_offer, withdraw
 from shared.sync import sync_board, sync_comments
 from shared.tracker import tracker_of
@@ -101,7 +102,7 @@ async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> No
 
 async def follow_pull(user, board: Board, task: Any) -> str:
     """A merge finishes the issue, also when the base is not the default branch (GitHub closes an
-    issue only for that one). A pull request closed without a merge goes back to a person. Returns
+    issue only for that one). The board merges a low-stakes one itself (shared/merge.py). A pull request closed without a merge goes back to a person. Returns
     the column that the issue moved to, or ""."""
     kept = task.data[DATA_KEY]
     if not kept.get("pull"):
@@ -113,7 +114,9 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     if (pull.get("state") or "") == "open":
         if kept.get("closed"):  # somebody opened it again
             task = await note(user, task.id, closed=None)
-        return await tidy(user, board, task)
+        if not await merge_low_stakes(user, board, task, pull):
+            return await tidy(user, board, task)
+        pull = await Pulls(user, board).read(kept["pull"])
     if not pull.get("merged") and kept.get("closed") == kept["pull"]:  # it went to a person already
         return await tidy(user, board, task, pull)
     tracker = tracker_of(user, board)
@@ -254,7 +257,8 @@ async def review(user, board: Board, issue: Issue, task: Any) -> None:
     if issue.column != "in-review":
         issue = await tracker_of(user, board).move(issue, "in-review")
     # Only now: until the label moved, `recover` tries again.
-    task = await note(user, task.id, alive=None, error=None, spent=True)  # its caches can go
+    done = {"alive": None, "error": None, "spent": True}  # its caches can go
+    task = await note(user, task.id, ci_wait=True, **done)
     await show_issue(user, board, issue, task)
 
 

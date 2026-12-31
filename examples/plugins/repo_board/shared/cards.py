@@ -8,6 +8,7 @@ from typing import Any
 from shared.boards import (
     COLUMNS,
     DATA_KEY,
+    LOW_STAKES,
     ON_ITS_WAY,
     Board,
     BoardError,
@@ -55,7 +56,12 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
         "description": f"{issue.url}\n\n{issue.body}".strip(),
         "status": issue.column,
     }
-    known = {"column": issue.column, "blocked": issue.blocked, "mine": issue.mine}
+    known = {
+        "column": issue.column,
+        "blocked": issue.blocked,
+        "mine": issue.mine,
+        "low_stakes": LOW_STAKES in issue.labels,
+    }
     if task is None:
         form = TaskForm(
             folder_id=board.folder_id,

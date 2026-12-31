@@ -119,6 +119,10 @@ async def told_by_github(board: Board) -> bool:
         return False
     if now() - memory().read.get(board.folder_id, 0) >= READ_AGAIN:
         return False
+    for task in (await board_tasks(board.folder_id)).values():
+        data = task.data[DATA_KEY]  # no delivery says that CI is done
+        if task.status == "in-review" and data.get("low_stakes") and data.get("ci_wait"):
+            return False
     return not await new_cards(board.folder_id)  # a card whose issue GitHub did not take
 
 
