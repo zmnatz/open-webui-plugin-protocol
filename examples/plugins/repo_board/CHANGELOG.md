@@ -12,6 +12,7 @@
 - If Open-WebUI restarts while an agent waits, a person gets the issue, with the question as the reason.
 - **When an agent stops because it cannot do an issue, the status of your boards gives its question,** with the choices and what the agent recommends. Before, it only said "The agent made no commits." The comment on the issue stays general ([the agent stops with a question](README.md#the-agent-stops-with-a-question), [#359](https://github.com/zmnatz/open-webui-plugin-protocol/issues/359)).
 - A run that ends with such a question opens no pull request, also when the agent made commits. If the reply has the text of a pull request too, the pull request opens.
+- **Ask Banjo how it works.** Type `/banjo-help` and a question, such as why no agent starts on an issue. The new skill `banjo-help` answers from what the plugin really does, and from the status of your boards. It can also help you write an issue about Banjo itself ([ask Banjo](README.md#ask-banjo), [#367](https://github.com/zmnatz/open-webui-plugin-protocol/issues/367)).
 
 ## 0.2.1 (2026-12-30)
 

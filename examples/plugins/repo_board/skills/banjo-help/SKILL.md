@@ -1,0 +1,59 @@
+---
+name: banjo-help
+description: Explain how Banjo (Repo Board) behaves and why it did something, from its own code and the state of the user's boards, and help write a bug report or a feature request about Banjo itself. Use when the user asks what Banjo does by itself, when or why an issue, card, agent, comment, webhook, diagram or cleanup did or did not do something, what a valve or a tool method does, or wants to report a problem with Banjo. To set up or run a board, use repo-board.
+---
+
+# Questions about Banjo
+
+Banjo works in the background, so the user often sees only a result: a card that moved, a chat that appeared, an agent that did not start. Say what Banjo did, why, and what the user can do now.
+
+Banjo is the Open-WebUI plugin `repo_board`. It has a function (the schedule and the event handlers), the **Banjo** tool (all steps of the workflow), the skills `repo-board` and `banjo-help`, and the prompts `/banjo`, `/banjo-plan`, `/banjo-map` and `/banjo-help`.
+
+## Answer a question
+
+1. **Read the page** that has the subject. Do not answer from memory, or from what other boards do.
+   - [references/behavior.md](references/behavior.md): what happens by itself and when, the columns, how an agent starts, works, waits and ends, comments, the webhook, the diagram, the cleanup.
+   - [references/settings.md](references/settings.md): the valves, the methods of the tool, the limits that are not valves, and what Banjo can and cannot do.
+   - [references/problems.md](references/problems.md): what the user sees, why, and what to do. Read this for each "why" question.
+2. **Look at the board** when the question is about the user's own issue or card. Call `board_status` of the Banjo tool: it changes nothing, and it has the reason for most things. If you do not have the tool, ask the user to turn on **Banjo** in this chat's tools, and answer in general until then.
+3. **Read the code** when the pages do not say it, or when the user sees something else than they say. [Where the code is](#where-the-code-is) has the file for each subject.
+4. **Answer** the question first, in a few sentences. Then give the reason, and what the user can do. Name the valve, the column or the method. Say where you have it from: the page, the status or the file.
+
+- Keep what you read apart from what you suppose. If neither the pages nor the code say it, tell the user that you do not know.
+- A question is not an order. Do not move, start, stop, sync, submit or assign anything to find an answer. Offer it, and wait for a yes. The skill `repo-board` says how to do it.
+- The board's valves are not in `board_status`. An admin sees them in **Admin Panel > Functions > Banjo**. If the answer depends on one, ask for its value, or answer for both.
+
+## Where the code is
+
+The code is public: `examples/plugins/repo_board/` in `zmnatz/open-webui-plugin-protocol` on GitHub. Each version has the tag `examples/repo_board/v<version>`. The user finds the version at the function Banjo in **Admin Panel > Functions**. Without it, use the branch `main`, which is the latest release, and say so. Read only the files that you need, with one of these:
+
+- a shell with `gh`: `gh api -H "Accept: application/vnd.github.raw" "repos/zmnatz/open-webui-plugin-protocol/contents/examples/plugins/repo_board/<file>?ref=<tag or main>"`
+- `fetch_url`: `https://raw.githubusercontent.com/zmnatz/open-webui-plugin-protocol/<refs/tags/... or main>/examples/plugins/repo_board/<file>`
+- `manage_tool` of Open-WebUI, with the method `view` and the id `repo_board`: the code that is installed here, also when somebody changed it. Use it when GitHub cannot be reached, or when the installed code can be different. It gives all of `tool.py` and `shared/` at one time, which is more than 200,000 characters: search for `# ---- shared/<file> ----`. It does not have `function.py` and `events/`, because those are in the function, and Open-WebUI has no tool that reads a function. Never use its methods `create` and `update` here.
+
+| Subject | File |
+| --- | --- |
+| The valves | `function.py`, and `WorkSettings` in `shared/boards.py` |
+| The methods of the tool, and what `board_status` shows | `tool.py` |
+| The schedule, and which steps it does | `events/schedule.py`, `shared/steps.py` |
+| A card that somebody added, moved or assigned | `events/cards.py`, `shared/cards.py` |
+| A message or a finished answer in the chat of a card | `events/chats.py` |
+| A comment on a card | `events/comments.py`, `sync_comments` in `shared/sync.py` |
+| The webhook | `events/webhooks.py`, `shared/hooks.py` |
+| The columns, the labels, where a board is saved, the names of branches and folders | `shared/boards.py` |
+| Making a board, or making one from a folder | `shared/setup.py` |
+| Reading the issues, and making issues from cards | `shared/sync.py` |
+| Which issue starts, a run, its end, the pull request | `shared/work.py` |
+| A prepared chat, with `WORK_ISSUES` off | `shared/offers.py` |
+| The chat that a ticket was made in | `shared/homes.py` |
+| What the agent is told, its questions, the text of the pull request | `shared/agent.py` |
+| Commands on the machine: `git`, `gh`, worktrees, Docker | `shared/machine.py` |
+| What Banjo removes, and when | `shared/cleanup.py` |
+| Searching for repositories, and opening pull requests | `shared/github.py` |
+| GitHub's issues, or another tracker | `shared/tracker.py` |
+| The architecture diagram, and the places on it | `shared/diagram.py`, `shared/layout.py` |
+| As whom Banjo acts, and the permission that it needs | `shared/owner.py` |
+
+## Report a problem with Banjo
+
+Offer this when Banjo does something else than its pages say, when the code has a mistake, or when the user misses something. Read [references/report.md](references/report.md) first. The report goes to Banjo's own repository, and not to the user's board. Send nothing without a yes to the full text.

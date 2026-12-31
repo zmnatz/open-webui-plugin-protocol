@@ -38,6 +38,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow for in progress, purple for in review, red when it needs you. When the ticket is done, it disappears.
 
+**Wondering what it's up to? Ask.** A lot happens while you're not looking. Type `/banjo-help` and ask "why hasn't anything started on issue 12?" It checks your board and tells you, and it won't touch anything. Found a bug in Banjo itself? It'll help you write that up too.
+
 **Not on GitHub issues?** If your repository says its issues live somewhere else, like Jira, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub.
 
 ## A few ways to use it
@@ -68,7 +70,7 @@ Do take this one seriously, though: an agent runs commands on your machine, with
 
 ## Code in folders is standard in owpp
 
-This is a big plugin: a schedule, event handlers, a tool with over a dozen methods, a skill and prompts. Open-WebUI wants a function to be one file. Nobody wants to edit that file.
+This is a big plugin: a schedule, event handlers, a tool with over a dozen methods, two skills and a few prompts. Open-WebUI wants a function to be one file. Nobody wants to edit that file.
 
 With [owpp](https://zmnatz.github.io/open-webui-plugin-protocol/), any plugin can keep its handlers in `events/` and the rest in `shared/`, one small file per subject:
 
