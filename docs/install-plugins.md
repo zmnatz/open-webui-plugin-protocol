@@ -61,7 +61,7 @@ git init -b main
 4. Run `owpp import` with the address:
 
     ```sh
-    uvx owpp@0.13.4 import https://github.com/Classic298/open-webui-plugins/tree/main/better-banners --id better_banners
+    uvx owpp@0.13.5 import https://github.com/Classic298/open-webui-plugins/tree/main/better-banners --id better_banners
     ```
 
 5. If the plugin does not use owpp, its tool and skills are for admins only. To give them to all users, add `--public` to the command.
@@ -93,8 +93,8 @@ Do not write a password or a key there. Set such a valve in Open-WebUI. For the 
 ```sh
 export OPEN_WEBUI_URL=https://chat.example.com OPEN_WEBUI_API_KEY=sk-...
 export OWPP_MANAGED_BY=git:you/my-plugins
-uvx owpp@0.13.4 check
-uvx owpp@0.13.4 deploy --dry-run
+uvx owpp@0.13.5 check
+uvx owpp@0.13.5 deploy --dry-run
 ```
 
 ## 4. Deploy after each change

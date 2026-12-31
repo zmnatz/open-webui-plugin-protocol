@@ -27,8 +27,8 @@ services:
         while true; do
           git fetch -q --depth 1 "$$REPOSITORY" "$$BRANCH" &&
             git reset -q --hard FETCH_HEAD &&
-            uvx owpp@0.13.4 check &&
-            uvx owpp@0.13.4 deploy ||
+            uvx owpp@0.13.5 check &&
+            uvx owpp@0.13.5 deploy ||
             echo "This sync failed. The next one is in $$EVERY_SECONDS seconds."
           sleep "$$EVERY_SECONDS"
         done

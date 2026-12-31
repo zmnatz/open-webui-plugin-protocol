@@ -70,11 +70,11 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Move each plugin to its latest commit
         shell: bash   # stops on a failure of owpp, not only of tee
-        run: uvx owpp@0.13.4 pull | tee pull.txt
+        run: uvx owpp@0.13.5 pull | tee pull.txt
       - name: Check the plugins at their new commits
         if: ${{ !cancelled() }}   # one plugin that fails does not hold back the others
         shell: bash
-        run: uvx owpp@0.13.4 check | tee -a pull.txt
+        run: uvx owpp@0.13.5 check | tee -a pull.txt
       - name: Open a pull request
         if: ${{ !cancelled() }}
         env: { GH_TOKEN: "${{ github.token }}" }

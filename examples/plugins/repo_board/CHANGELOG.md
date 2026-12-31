@@ -1,6 +1,6 @@
 # Repo Board changelog
 
-## Unreleased
+## 0.2.1 (2026-12-31)
 
 - **The board can follow GitHub at once.** Ask for the webhook in a chat with the tool. GitHub then reports each change of an issue, a comment or a pull request, and the schedule reads GitHub only once an hour. It is off until you ask for it, and Open-WebUI must be reachable from the internet ([webhook](README.md#webhook), [#349](https://github.com/zmnatz/open-webui-plugin-protocol/issues/349)).
 - The new tool method `connect_webhook` makes the webhook and removes it.
