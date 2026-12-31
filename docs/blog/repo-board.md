@@ -34,6 +34,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **One look tells you what's yours.** Every card that's waiting for you gets the tag `needs-you`: an agent to start, a question, an approval, something that failed, a pull request to review. Filter your tasks by it and you have your to-do list. Deal with one, and the tag goes away.
 
+**It calls you, so you don't have to check.** When an agent has a question, needs your approval or gives up, there's a new entry in your Open-WebUI inbox. The card has a comment with the question or the reason, and a link straight to the chat. That comment stays in Open-WebUI. A reply you write on the card does go to the issue, so keep private answers in the chat.
+
 **Comments go both ways.** Yours on the card end up on the issue, and the issue's comments show up on the card.
 
 **No waiting around.** Ask for the webhook in a chat, and a label you change on GitHub moves the card seconds later. The board still checks once an hour, in case a message got lost. Running Open-WebUI only at home? Skip it, and the board keeps looking every few minutes.

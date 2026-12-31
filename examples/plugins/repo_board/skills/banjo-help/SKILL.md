@@ -46,6 +46,7 @@ The code is public: `examples/plugins/repo_board/` in `zmnatz/open-webui-plugin-
 | Which issue starts, a run, its end, the pull request | `shared/work.py` |
 | The triage of an issue, and its limits | `shared/triage.py` |
 | What needs the user: the tag `needs-you`, and the list in `board_status` | `shared/needs.py` |
+| The comment and the inbox entry with which Banjo calls the user | `shared/calls.py` |
 | A prepared chat, with `WORK_ISSUES` off | `shared/offers.py` |
 | The chat that a ticket was made in | `shared/homes.py` |
 | What waits for the user: the tag `needs-you` and the list `needs_you` | `shared/needs.py` |

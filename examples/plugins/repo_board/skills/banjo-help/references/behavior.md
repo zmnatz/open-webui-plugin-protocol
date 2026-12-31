@@ -121,10 +121,21 @@ Each card that waits for the board's owner has the tag `needs-you`. `board_statu
 - The tag changes at once when the user acts in Open-WebUI. After a change on GitHub, or a deleted chat, it changes at the next sync.
 - Banjo sets and removes only this tag. A change of it by hand on an issue's card does not stay. Other tags stay. GitHub gets no label for it.
 
+For a `question`, an `approval` or a `failure`, Banjo also calls the user:
+
+- It writes one comment on the card, with the question or the reason and a link to the chat, and adds one entry to their inbox in Open-WebUI. More syncs do not repeat it. A deleted comment does not come back.
+- The comment has no author ("Unknown User"), and never goes to the issue. People who can open the folder can read it.
+- A reply of the user on the card is published on the issue, and does not reach an agent that waits. The chat is the place for the answer, and for private details.
+- While the user talks with an agent in its chat, only the first reply without a section for its question brings a comment.
+- A `start` and a `review` bring none. Neither does an issue in `ready-for-human` without a known reason.
+- Without comments in Open-WebUI there is no comment and no entry. Without notifications there is only the comment. The tag and `needs_you` work all the same.
+- The first sync after an update from a version without this calls the user for each card that waits already.
+
 ## Comments
 
 - Each comment on an open issue comes to its card, with its author. A later edit comes too.
 - Only the owner's own comments go from the card to the issue, under their name. Everybody who can see the issue can read them. An edit or a deletion on the card does not reach GitHub.
+- The comments with which Banjo calls the user stay in Open-WebUI.
 - Comments must be on in Open-WebUI. Comments on the cards from before the board had this feature stay in Open-WebUI.
 
 ## The webhook

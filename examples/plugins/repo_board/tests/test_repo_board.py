@@ -958,8 +958,8 @@ def answer_in(board, number, text) -> None:
 def send_in(board, number, text, **form) -> str:
     """The user writes in the chat of a card, as the chat page sends it. Returns the reply's id."""
     chat = chat_of(board, number)
-    last, new = chat.chat["history"]["currentId"], f"{chat.id}-answer"
-    question = {"id": f"{chat.id}-asked", "parentId": last, "role": "user", "content": text}
+    last, new = chat.chat["history"]["currentId"], str(uuid4())
+    question = {"id": str(uuid4()), "parentId": last, "role": "user", "content": text}
     sent = board.owui.client(board.ada).post(
         "/api/chat/completions",
         json={
@@ -1268,12 +1268,13 @@ def test_an_old_move_that_did_not_arrive_goes_back(board, github):
     assert github.moves == []
 
 
-def comment(board, number, text, user=None) -> str:
+def comment(board, number, text, user=None, wait=True) -> str:
     """Write a comment on a card, as the browser does. Returns its id."""
     form = {"resource_type": "task", "resource_id": board.cards()[number].id, "content": text}
     made = board.owui.client(user or board.ada).post("/api/v1/comments/", json=form)
     made.raise_for_status()
-    settle(board)
+    if wait:  # a run that waits for an answer does not end
+        settle(board)
     return made.json()["id"]
 
 
@@ -4083,6 +4084,152 @@ def test_the_one_that_waits_longest_is_first(board, github):
     ]
     legend = drawing(board)[0]["legend"]["text"]
     assert "✋ needs you" in legend and "a person" not in legend
+
+
+def inbox(board) -> list[dict]:
+    """What the owner's inbox in Open-WebUI shows, the newest first."""
+    found = board.owui.client(board.ada).get("/api/v1/notifications/inbox")
+    return found.raise_for_status().json()["items"]
+
+
+def calls(board, number) -> list[str]:
+    """The comments on a card with which the board calls the owner."""
+    return [c["content"] for c in comments(board, number) if "also published" in c["content"]]
+
+
+@pytest.mark.parametrize("kind", ["question", "approval"])
+def test_an_agent_that_waits_calls_the_user(board, github, kind):
+    """When an agent asks something, or needs an approval, the card gets one comment with it, and the
+    inbox one entry, however often the board syncs. The comment links to the chat, has no author, and
+    never goes to the issue. A reply of the owner does. The pull request brings no other call.
+
+    By hand: with WORK_ISSUES on, start an issue that leaves a decision open. When the agent asks, look at
+    the comments of the card and at your inbox. Sync three times: there is still one of each, and none on
+    the issue. Reply on the card: only your reply is on the issue. For an approval, set your tool
+    permission mode to Ask."""
+    from open_webui.models.users import Users
+
+    if kind == "approval":
+        board.owui.config["chat.tool_permissions.enable"] = True
+        mode = {"ui": {"params": {"tool_approval_mode": "ask"}}}
+        board.owui.run(Users.update_user_settings_by_id(board.ada.id, mode))
+    github.add(1, "ASKS DESCRIBED" if kind == "question" else "PERMIT DESCRIBED", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    until_it_waits(board, 1)
+    until_tagged(board, 1)
+    for _ in range(3):
+        tick(board)
+    [made] = comments(board, 1)
+    assert made["user_id"] is None
+    assert ("Which owls?" if kind == "question" else "Run make") in made["content"]
+    assert f"(/c/{chat_of(board, 1).id})" in made["content"]
+    assert "also published on the issue" in made["content"]
+    [entry] = inbox(board)
+    assert (entry["object_id"], entry["resource_id"]) == (made["id"], board.cards()[1].id)
+    assert entry["read_at"] is None and entry["preview"].startswith(made["content"][:40])
+    assert github.said == []
+
+    comment(board, 1, "Barn owls.", wait=False)
+    tick(board)
+    assert github.said == [(1, "Barn owls.")]
+    if kind == "question":
+        resolve(board, 1, owl={"type": "option", "label": "snowy"})
+    else:
+        resolve(board, 1, "approve")
+    board.until(1, "in-review")
+    settle(board)
+    tick(board)
+    assert len(calls(board, 1)) == len(inbox(board)) == 1
+    assert github.said == [(1, "Barn owls.")]
+
+
+def test_an_agent_that_stopped_calls_the_user(board, github):
+    """The card gets the question that an agent ended its work with, or the reason of a failure. The issue
+    gets only the short comment without it. When the user goes on in the chat, the old reason does not
+    call them again: not while the agent works, and not when it is done. A later question does. A comment
+    that the user deleted stays away.
+
+    By hand: give an agent an issue that contradicts itself. When it stops, the question is on the card and
+    in your inbox. Answer in the chat. When the pull request is open, there is no second comment."""
+    github.add(1, "NOTHING QUESTION", "ready-for-agent")
+    github.add(2, "For a person", "ready-for-human")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    settle(board)
+    tick(board)
+    [asked] = calls(board, 1)
+    assert "- barn owls (I recommend these)" in asked and len(inbox(board)) == 1
+    assert [n for n, _ in github.said] == [1] and "owls" not in github.said[0][1]
+    assert calls(board, 2) == []
+
+    [made] = [c for c in comments(board, 1) if c["content"] == asked]
+    api = board.owui.client(board.ada)
+    api.delete(f"/api/v1/comments/{made['id']}", params={"etag": made["etag"]}).raise_for_status()
+    tick(board)
+    assert calls(board, 1) == [] and inbox(board) == []
+
+    commit(board, 1, "feat: barn owls")
+    later_turn(board, 1, FINISHED)
+    tick(board)  # it looks at the card first, and opens the pull request after that
+    assert board.cards()[1].status == "in-review" and len(github.pulls) == 1
+    assert calls(board, 1) == [] and inbox(board) == []
+
+    github.add(3, "NOTHING", "ready-for-agent")
+    tick(board)
+    board.until(3, "ready-for-human")
+    settle(board)
+    tick(board)
+    [why] = calls(board, 3)
+    assert "no commits" in why and len(inbox(board)) == 1
+    assert [n for n, _ in github.said] == [1, 3] and "no commits" not in github.said[1][1]
+    # Another try that fails in the same way is another call.
+    move(board, 3, "ready-for-agent", wait=False)
+    tick(board)
+    board.until(3, "ready-for-human")
+    settle(board)
+    assert len(calls(board, 3)) == len(inbox(board)) == 2
+
+
+def test_a_talk_in_the_chat_calls_the_user_once(board, github):
+    """The user talks with the agent in a prepared chat. The card has the tag after each reply, but only
+    the first one without a question of its own writes a comment. After a stop, a reply in the chat does
+    not bring the old reason back.
+
+    By hand: ask three questions in a prepared chat. The card has one comment about it."""
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.make()
+    board.sync()
+    assert calls(board, 1) == [] and inbox(board) == []  # a start is no question
+    for text in ("NOTHING yet: what will you do?", "NOTHING yet: and then?"):
+        reply = send_in(board, 1, text)
+        finish_answer(board, 1, reply)
+        settle(board)
+        assert needs(board)[1][0] == "question"
+    [said] = calls(board, 1)
+    assert "waits for you" in said and len(inbox(board)) == 1
+
+
+@pytest.mark.parametrize("off", ["comments.enable", "notifications.enable"])
+def test_no_call_without_comments_or_notifications(board, github, off):
+    """Without comments in Open-WebUI there is no call. Without notifications, there is only the comment.
+    The tag and the status work all the same.
+
+    By hand: turn off comments in the admin settings, and let an agent ask something. The card has the tag.
+    Do it again with comments on, and notifications off."""
+    board.owui.config[off] = False
+    github.add(1, "ASKS", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    until_it_waits(board, 1)
+    until_tagged(board, 1)
+    tick(board)
+    assert needs(board)[1][0] == "question"
+    assert "needs-you" in tags(board, 1)
+    board.owui.config["comments.enable"] = board.owui.config["notifications.enable"] = True
+    assert len(calls(board, 1)) == (0 if off == "comments.enable" else 1)
+    assert inbox(board) == [] and github.said == []
 
 
 @pytest.fixture

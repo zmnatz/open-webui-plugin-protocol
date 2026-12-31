@@ -20,6 +20,7 @@ from shared.boards import (
     load_boards,
     now,
 )
+from shared.calls import ITS_TURN, NO_REASON, call_owner
 from shared.cards import board_tasks, is_alive, note, tell_browsers
 from shared.diagram import redraw
 from shared.homes import home_of
@@ -65,6 +66,9 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
         return {"kind": "question", "what": asks[1][:4000], "link": link}
 
     error = kept.get("error") or ""
+    # Which reply the reason is about. The owner can have gone on in the chat after it.
+    about = kept.get("stopped_at") if reply and error else None
+    went_on = about not in (None, reply.get("id"))
     if task.status == "in-review":
         if pull := kept.get("pull"):
             what = f"Pull request #{pull} waits for your review. {error}".strip()
@@ -76,20 +80,20 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
         return (
             {"kind": "review", "what": error or "It is in review.", "link": link} if reply else None
         )
-    if task.status == "ready-for-human":
+    if task.status == "ready-for-human" and not went_on:
         # Without a chat or a failed start, no agent was here: a person put the issue there.
         if not reply and not (kept.get("worked") and error):
             return None
-        return {"kind": "failure", "what": error or "It needs a person.", "link": link}
+        return {"kind": "failure", "what": error or NO_REASON, "link": link}
     if not reply:  # in progress, and not by the board
         return None
     if reply.get("error"):
         what = "The agent stopped with an error: see its chat."
     elif not reply.get("done"):
         what = "Open-WebUI stopped before the agent was done. Go on in its chat."
-    elif not finished:
-        return {"kind": "question", "what": "The agent waits for you in its chat.", "link": link}
-    elif error:
+    elif not finished and (not about or went_on):
+        return {"kind": "question", "what": ITS_TURN, "link": link}
+    elif error and not went_on:
         what = error
     else:  # the board opens the pull request now
         return None
@@ -124,6 +128,11 @@ def since(task: Any, need: dict) -> int:
     return task.status_at if first else now()
 
 
+async def stopped(chat_id: str | None, why: str) -> dict:
+    """What the card keeps when the work stopped: why, and the reply of the chat that it is about."""
+    return {"error": why, "stopped_at": (await current_reply(chat_id)).get("id")}
+
+
 async def show_work(user, folder_id: str) -> None:
     """Bring the tags of the cards and the diagram up to date. They only show the work, so a problem
     with them stops nothing."""
@@ -147,6 +156,8 @@ async def tag_cards(user, board: Board) -> None:
     tags = await Tags.get_tags_by_resources("task", [task.id for task in tasks.values()])
     for number, task in tasks.items():
         need = needs.get(number)
+        if need:
+            await call_owner(user, task, need)
         if task.data[DATA_KEY].get("needs") != need:
             task = await note(user, task.id, needs=need)
         tagged = any(tag["id"] == get_tag_id(NEEDS_TAG) for tag in tags.get(task.id, []))

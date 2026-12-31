@@ -69,7 +69,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 ## What Banjo needs
 
 - An admin, because the tool, the prompts and the skills are private. The owner needs the permission to use automations.
-- Open-WebUI's Tasks on, and its tool sandbox off. Canvases must be on for the diagram, and comments for the comments.
+- Open-WebUI's Tasks on, and its tool sandbox off. Canvases must be on for the diagram, comments for the comments, and both comments and notifications for the entries in the inbox.
 - A machine with a checkout of the repository, a coding agent, and `gh`, signed in.
 - Tool permissions on in Open-WebUI, only for a triage.
 - With more than one worker, Redis.
