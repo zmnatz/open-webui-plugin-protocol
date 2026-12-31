@@ -617,7 +617,7 @@ class Tools:
                     "chat": f"/c/{task.data[DATA_KEY]['chat']}",
                 }
                 for number, task in tasks.items()
-                if (asked := task.data[DATA_KEY].get("waiting"))
+                if (asked := task.data[DATA_KEY].get("waiting")) and is_alive(task)
             }:
                 shown["waiting_for_your_answer"] = waiting
             if offers := {

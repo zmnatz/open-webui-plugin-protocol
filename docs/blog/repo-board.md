@@ -61,7 +61,7 @@ It's a poor fit for issues where nobody has decided what should happen. An agent
 ## What it doesn't change
 
 - **Merging is yours.** The plugin never merges anything.
-- **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing. The one exception: if an agent has been waiting 15 minutes for your answer, the next issue starts, so one question doesn't cost you the night. Answer while that one is busy, and you'll have two at work for a bit.
+- **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing. The one exception: if an agent has been waiting 15 minutes for your answer, the next issue starts, so one question doesn't cost you the night. Answer while that one is busy, and you'll have both at work for a bit.
 - **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. By default, only issues assigned to you count. Assign a card to yourself and the issue on GitHub follows.
 
 Do take this one seriously, though: an agent runs commands on your machine, with your access, based on the text of an issue. Read an issue before you label it, and protect your main branch.

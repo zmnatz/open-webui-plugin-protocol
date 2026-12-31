@@ -537,12 +537,13 @@ def test_the_folder_has_the_label_columns_and_the_machine(board, github):
     assert data == {"machine_id": "box", "working_directory": str(board.checkout)}
 
 
-def move(board, number, column, user=None):
+def move(board, number, column, user=None, wait=True):
     """Drag a card to a column, as the browser does, and let the plugin follow."""
     api = board.owui.client(user or board.ada)
     url = f"/api/v1/tasks/id/{board.cards()[number].id}/update"
     api.post(url, json={"status": column}).raise_for_status()
-    settle(board)
+    if wait:  # a run that waits for an answer does not end
+        settle(board)
 
 
 def settle(board):
@@ -3128,7 +3129,8 @@ def test_an_answer_continues_the_same_run(board, github, kind):
 def test_an_agent_that_waits_can_be_stopped(board, github):
     """`stop_issue` ends a run that waits for an answer, too.
 
-    By hand: when an agent asks something, ask to stop its issue."""
+    By hand: when an agent asks something, ask to stop its issue. The issue goes to Ready for human, and the
+    chat shows no agent at work."""
     from open_webui.runs import has_active_runs
 
     github.add(1, "ASKS", "ready-for-agent")
@@ -3145,7 +3147,8 @@ def test_the_time_that_an_agent_waits_does_not_count(board, github, monkeypatch)
     """MAX_RUN_MINUTES is for the agent's work. It stands still while the agent waits, and goes on
     after the answer.
 
-    By hand: set MAX_RUN_MINUTES to 1, and answer an agent's question after two minutes."""
+    By hand: set MAX_RUN_MINUTES to 1, and answer an agent's question after two minutes. Until then the
+    issue stays in In progress. A minute of work after the answer, it goes to Ready for human."""
     start = time.time()
     clock = type(board.owui.tool("repo_board").instance).start_issue.__globals__
     monkeypatch.setitem(clock, "now", lambda: int(start + (time.time() - start) * 30))
@@ -3197,11 +3200,33 @@ def test_the_next_issue_starts_when_an_agent_waits_for_long(board, github):
     assert board.until(3, "in-review", "ready-for-human").status == "in-review"
 
 
+def test_the_wait_before_the_next_issue_is_a_valve(board, github):
+    """With WAIT_FOR_ANSWER_MINUTES at 0, the next issue starts at the next sync. If its agent also
+    asks something, the one after it starts, too.
+
+    By hand: set WAIT_FOR_ANSWER_MINUTES to 0, and label three issues. The first two leave a decision
+    open. Do not answer. The three issues are in In progress after three syncs."""
+    github.add(1, "ASKS", "ready-for-agent")
+    github.add(2, "ASKS", "ready-for-agent")
+    github.add(3, "HANG", "ready-for-agent")
+    board.make()
+    board.owui.set_valves("repo_board", WORK_ISSUES=True, WAIT_FOR_ANSWER_MINUTES=0)
+    until_it_waits(board, 1)
+    tick(board)
+    until_it_waits(board, 2)
+    tick(board)
+    cards = board.cards()
+    assert [cards[n].status for n in (1, 2, 3)] == ["in-progress"] * 3
+    assert board.status()[0]["waiting_for_your_answer"].keys() == {"1", "2"}
+
+
 def test_an_agent_that_goes_on_holds_the_board(board, github):
     """The first agent has its answer and works again, and the second one is done. No other issue
     starts before the first one is done, too.
 
-    By hand: as in the test before, but let the second agent finish first."""
+    By hand: set WAIT_FOR_ANSWER_MINUTES to 1, and label three issues, of which the first one leaves a
+    decision open. When the second one has started, answer the question. When the second one is in
+    review and the first one still works, the third one stays in Ready for agent."""
     github.add(1, "ASKS SLOW", "ready-for-agent")
     github.add(2, "Work", "ready-for-agent")
     github.add(3, "Work", "ready-for-agent")
@@ -3233,7 +3258,13 @@ def test_a_restart_while_an_agent_waits_gives_the_question_to_a_person(board, gi
     board.make()
     board.sync(work=True)
     until_it_waits(board, 1)
+    move(board, 1, "needs-info", wait=False)  # refused, and the card says so
+    deadline = time.monotonic() + 20
+    while not board.cards()[1].data["repo_board"]["error"] and time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.1))
+    assert "stop it first" in board.cards()[1].data["repo_board"]["error"]
     lose(board, 1)
+    assert "waiting_for_your_answer" not in board.status()[0]  # an answer would not arrive
     assert board.step("recover_lost_runs") == {"moved": {"1": "ready-for-human"}}
     kept = board.cards()[1].data["repo_board"]
     assert "waited for the answer to a question" in kept["error"]
@@ -3411,7 +3442,9 @@ def test_the_schedule_sees_that_an_agent_waits_for_long(board, github, reads):
     """GitHub sends nothing when an agent has waited for WAIT_FOR_ANSWER_MINUTES. The schedule finds it,
     looks at the board once, and starts the next issue.
 
-    By hand: as for a board without a webhook, with the webhook connected."""
+    By hand: connect the webhook, set WAIT_FOR_ANSWER_MINUTES to 1, and label two issues, of which the
+    first one leaves a decision open. Do not answer. The second one starts at the next turn of the
+    schedule after that minute, and not an hour later."""
     github.add(1, "ASKS", "ready-for-agent")
     github.add(2, "HANG", "needs-info")
     board.make()

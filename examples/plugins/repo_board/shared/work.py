@@ -50,7 +50,7 @@ log = logging.getLogger(__name__)
 STOPPED = "The agent was stopped with stop_issue."
 OFFERS = 5  # new prepared chats in one step: each needs a worktree, and the others come next time
 HEARTBEAT = 30  # seconds between signs of life from a run
-OVER = {"alive": None, "waiting": None}  # what the card says of a run that ended
+RUN_ENDED = {"alive": None, "waiting": None}
 
 
 async def heartbeat(user, task_id: str) -> None:
@@ -101,11 +101,11 @@ async def wait_for_reply(
 
 async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> None:
     """Stop, and leave the issue to a person. The issue may be public, so it gets no details."""
-    await note(user, task.id, error=why)
+    await note(user, task.id, error=why, waiting=None)
     tracker = tracker_of(user, board)
     moved = await tracker.move(issue, "ready-for-human")
     # Only now: until the label moved, `recover` tries again.
-    task = await note(user, task.id, **OVER, spent=True)  # its caches can go
+    task = await note(user, task.id, **RUN_ENDED, spent=True)  # its caches can go
     await show_issue(user, board, moved, task)
     text = "The agent stopped before this was done. A person needs to look at it."
     try:
@@ -154,13 +154,15 @@ async def recover(user, board: Board, task: Any) -> str:
     if kept.get("pull"):
         await review(user, board, issue, task)
         return "in-review"
-    why = kept.get("error")  # it could not hand over
+    waiting = kept.get("waiting")
+    # It could not hand over. While the agent waits, an error is about something else: a refused move.
+    why = "" if waiting else kept.get("error")
     if not why:
         try:
             if await finish(user, board, task):
                 return "in-review"
             why = "Open-WebUI stopped while the agent worked."
-            if waiting := kept.get("waiting"):  # nobody can answer it any more
+            if waiting:  # nobody can answer it any more
                 what = "the answer to a question" if waiting["for"] == "question" else "an approval"
                 why = f"Open-WebUI stopped while the agent waited for {what}: {waiting['what']}"
         except NotFinished as e:
@@ -272,7 +274,7 @@ async def review(user, board: Board, issue: Issue, task: Any) -> None:
     if issue.column != "in-review":
         issue = await tracker_of(user, board).move(issue, "in-review")
     # Only now: until the label moved, `recover` tries again.
-    task = await note(user, task.id, **OVER, error=None, spent=True)  # its caches can go
+    task = await note(user, task.id, **RUN_ENDED, error=None, spent=True)  # its caches can go
     await show_issue(user, board, issue, task)
 
 
@@ -330,7 +332,7 @@ async def work(
         elif problem:
             await hand_over(user, board, issue, task, problem)
         else:
-            await note(user, task.id, **OVER)  # a last sign of life can have come after it
+            await note(user, task.id, **RUN_ENDED)  # a last sign of life can have come after it
     except Exception:
         log.exception("Banjo: %s %s was not handed over", board.repo, ref(issue.number))
         with suppress(Exception):
@@ -352,7 +354,7 @@ def busy(shown: dict, minutes: int) -> str:
         if issue.column != "in-progress" or not is_alive(task):
             continue
         until = waits_until(task, minutes)
-        if not until:
+        if until is None:
             what = f"An agent works on {ref(issue.number)} already"
             return f"{what}, and a board does one at a time."
         if now() < until:

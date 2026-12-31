@@ -119,7 +119,8 @@ async def next_may_start(board: Board, last: int) -> bool:
     if not settings.WORK_ISSUES:
         return False
     cards = [t for t in (await board_tasks(board.folder_id)).values() if t.status == "in-progress"]
-    return any(last <= waits_until(t, settings.WAIT_FOR_ANSWER_MINUTES) <= now() for t in cards)
+    times = [waits_until(t, settings.WAIT_FOR_ANSWER_MINUTES) for t in cards]
+    return any(at is not None and last <= at <= now() for at in times)
 
 
 async def told_by_github(board: Board) -> bool:

@@ -163,9 +163,10 @@ These rules apply while an agent waits:
 
 - The issue stays in **In progress**. The time does not count for `MAX_RUN_MINUTES`, and no time limit ends the wait. To end it, ask for `stop_issue`.
 - For `WAIT_FOR_ANSWER_MINUTES`, no other issue starts. After that, the next ready issue starts at the next sync.
-- Your answer goes to the agent at once, also when the agent of the next issue works. Then two agents work at the same time, each in its own worktree. The board cannot hold your answer back.
-- No other issue starts while one of the two works. So the board is back at one agent when the first of them has finished.
-- If Open-WebUI restarts, the agent that waits is gone. The issue goes to **Ready for human** after about five minutes, and the status gives the question as the reason. The comment on the issue does not have the question.
+- If that agent also asks something, it holds the board in the same way. So more than one agent can wait for you.
+- Your answer goes to the agent at once, also when another agent works. The board cannot hold your answer back. Then two agents work at the same time, each in its own worktree. When you answer several agents, all of them work.
+- No other issue starts while an agent works. So the board goes back to one agent as they finish.
+- If Open-WebUI restarts, the agent that waits is gone, and an answer does not reach it any more. The issue goes to **Ready for human** after about five minutes, and the status gives the question as the reason. The comment on the issue does not have the question.
 
 ## Webhook
 
@@ -304,7 +305,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
 | `find_repos`, `create_board`, `board_status` | Find a repository, make its board, and show your boards. | no |
 
-`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you (unless `WORK_ANY_ISSUE` is on), not blocked by an open issue, and the only one in work, unless an agent [waits for you](#the-agent-asks-you). It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
+`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you (unless `WORK_ANY_ISSUE` is on), not blocked by an open issue, and the only one in work. The exception is an agent that [waits for you](#the-agent-asks-you). It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
 
 When no issue can start, the reason is on the cards that wait. Ask for the status of your boards to see it.
 
@@ -355,7 +356,7 @@ By hand, on a test repository:
 9. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
 10. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
 11. With `WORK_ISSUES` on, start an issue that leaves a decision open, and tell the agent in the issue to ask. The status shows the question, and the issue stays in **In progress**. Answer in the chat. The same agent goes on, and opens the pull request.
-12. Do that again with two ready issues and `WAIT_FOR_ANSWER_MINUTES` at `1`, and do not answer. The second issue starts after the next sync.
+12. Do that again with two ready issues and `WAIT_FOR_ANSWER_MINUTES` at `1`, and do not answer. The second issue starts after the next sync. Ask to stop the first one. It goes to **Ready for human**.
 13. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
 14. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
 15. Remove the webhook. It is gone from the settings of the repository.

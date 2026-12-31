@@ -264,7 +264,11 @@ def open_request(reply: dict) -> dict[str, str] | None:
         questions = questions if isinstance(questions, list) else []
         what = " ".join(str(q.get("question") or "") for q in questions if isinstance(q, dict))
     else:  # the chat shows the whole call
-        kind, what = "approval", str(asked.get("title") or call.get("name") or "")
+        kind, name = "approval", str(call.get("name") or "")
+        if name == "agent_tool":  # some agents do not name the tool
+            about = (asked.get(key) for key in ("title", "reason", "command"))
+            name = str(next((text for text in about if text), name))
+        what = name
     id = call.get("call_id") or call.get("id")
     return {"id": id, "for": kind, "what": " ".join(what.split())[:1000]}
 
