@@ -12,7 +12,7 @@ The issue is the source of truth, and the card shows it. Banjo acts as the owner
 | The owner assigns a card to themselves, or takes it from themselves | Does the same to the issue | At once |
 | The owner adds a card | Makes an issue from it | At once |
 | The owner writes a comment on a card | Sends it to the issue | At once |
-| Somebody writes in the chat of a card, or its agent finishes an answer | Moves the card, or opens the pull request | At once |
+| Somebody writes in the chat of a card, or its agent finishes an answer | Moves the card, or opens the pull request. Updates the tag `needs-you`, also when an agent that the user started there asks something or stops. | At once |
 | Open-WebUI starts, the function is turned on, or an admin saves its valves | All steps, for all boards | At once |
 | The plugin is updated | All steps, for all boards | At the next turn |
 
@@ -23,6 +23,8 @@ The steps, in this order:
 3. Recover runs that died with Open-WebUI.
 4. Open the pull requests of work that an agent finished in its chat with the user.
 5. Start the next ready issue. With `WORK_ISSUES` off, prepare the chats instead.
+
+New chats in the board's folder start in the checkout. A sync sets the folder's machine and directory again if it has no directory, or one that only contains the checkout, such as the home folder. A directory inside the checkout or elsewhere stays, and so does another machine: the user changes it in the folder's settings.
 
 ## The columns
 
@@ -101,6 +103,24 @@ To try again, move the issue to `ready-for-agent`. The agent gets a new chat, th
 
 If Open-WebUI restarts during a run, Banjo sees that after about five minutes. It opens the pull request if the work was finished. Otherwise a person gets the issue.
 
+## What needs the user
+
+Each card that waits for the board's owner has the tag `needs-you`. `board_status` lists them under `needs_you`, the longest wait first, with the kind, the question or the reason, the minutes, and the link to where the user acts.
+
+| Kind | The card | The tag goes when the user |
+| --- | --- | --- |
+| `start` | is in `ready-for-agent`, and the user starts its agent | starts the agent, moves the card, or deletes the prepared chat |
+| `question` | has an agent that asks something, or that ended its reply before the work was done | answers in the chat, or moves the card |
+| `approval` | has an agent that needs approval for a tool | approves or refuses it |
+| `failure` | has an agent that stopped before the work was done | writes in its chat, or moves the card |
+| `review` | is in `in-review` | merges the pull request, or asks the agent for a change. A close without a merge makes it a `failure`. |
+
+- A card does not have the tag while its agent works.
+- An issue that a person put in `ready-for-human`, and that no agent worked, does not have it.
+- With `WORK_ISSUES` on, a ready issue waits for the board, so it does not have it.
+- The tag changes at once when the user acts in Open-WebUI. After a change on GitHub, or a deleted chat, it changes at the next sync.
+- Banjo sets and removes only this tag. A change of it by hand on an issue's card does not stay. Other tags stay. GitHub gets no label for it.
+
 ## Comments
 
 - Each comment on an open issue comes to its card, with its author. A later edit comes too.
@@ -115,7 +135,7 @@ If the hourly look finds that the last delivery failed, the schedule reads GitHu
 
 ## The architecture diagram
 
-- A canvas in the board's folder. Tickets show in yellow (in progress), purple (in review) or red (stopped, and needs a person).
+- A canvas in the board's folder. Tickets show as ✋ red (needs the user, also when in progress or in review, with the kind), ▶ yellow (an agent is at work, or in progress) or 👁 purple (in review, and does not need the user now). A ticket in `ready-for-agent` is not on it.
 - A ticket touches the parts whose files its worktree changed. Before the first change, the paths in the text of the issue count.
 - It changes at each sync, and every 30 seconds while an agent works.
 - An agent says at the end of its work what changed in the architecture. Banjo draws that before the merge.

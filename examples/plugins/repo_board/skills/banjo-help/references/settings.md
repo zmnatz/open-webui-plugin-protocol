@@ -45,6 +45,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | Key | Meaning |
 | --- | --- |
 | `columns` | How many cards each column has |
+| `needs_you` | All that waits for the user, the longest wait first: the cards with the tag `needs-you` |
 | `stopped` | For each issue, why its work stopped, did not start, or why a change of its card failed |
 | `wait_for_this_many_open_issues` | Issues that others block |
 | `waiting_for_your_answer` | Agents that asked something or need an approval, with the chat |
