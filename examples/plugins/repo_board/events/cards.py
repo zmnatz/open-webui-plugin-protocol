@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from owpp.lib import PluginEvents, on
 
+from shared.agent import stopped
 from shared.boards import DATA_KEY, claimed, in_background
 from shared.cards import assigned_by_hand, moved_by_hand, note, put_back
 from shared.steps import board_of, run_step
@@ -57,5 +58,6 @@ class Cards(PluginEvents):
                 if answer.get("error"):
                     failed[field] = answer["error"]
             if failed:
-                task = await note(user, task.id, error=" ".join(failed.values()))
+                why = await stopped(task.data[DATA_KEY].get("chat"), " ".join(failed.values()))
+                task = await note(user, task.id, **why)
                 await put_back(user, task, *failed)

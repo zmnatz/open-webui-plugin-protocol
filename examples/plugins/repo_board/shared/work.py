@@ -19,6 +19,7 @@ from shared.agent import (
     set_directory,
     start_chat,
     stop_agent,
+    stopped,
 )
 from shared.boards import (
     DATA_KEY,
@@ -104,7 +105,10 @@ async def wait_for_reply(
 
 async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> None:
     """Stop, and leave the issue to a person. The issue may be public, so it gets no details."""
-    await note(user, task.id, error=why, waiting=None)
+    kept = (await note(user, task.id)).data[
+        DATA_KEY
+    ]  # as it is now: `task` can be from before the chat
+    await note(user, task.id, waiting=None, **await stopped(kept.get("chat"), why))
     tracker = tracker_of(user, board)
     moved = await tracker.move(issue, "ready-for-human")
     # Only now: until the label moved, `recover` tries again.
@@ -141,7 +145,11 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     tracker = tracker_of(user, board)
     issue = await tracker.issue(kept["issue"])
     if not pull.get("merged"):
-        task = await note(user, task.id, error="The pull request was closed without a merge.")
+        task = await note(
+            user,
+            task.id,
+            **await stopped(kept.get("chat"), "The pull request was closed without a merge."),
+        )
         task = await show_issue(user, board, await tracker.move(issue, "ready-for-human"), task)
         # Only now: until the label moved, the next sync tries again.
         await tidy(user, board, await note(user, task.id, closed=kept["pull"]), pull)
@@ -196,7 +204,8 @@ async def finish(user, board: Board, task: Any) -> str:
         lacking = isinstance(e, NotFinished)
         tried = {"turn": turn} if lacking else {}
         asks = await question_in(kept.get("chat")) if lacking else ""
-        await note(user, task.id, error=asks or str(e), **tried)
+        why = await stopped(kept.get("chat"), asks or str(e))
+        await note(user, task.id, **why, **tried)
         raise
     return "in-review" if issue.column != "in-review" else ""
 
@@ -441,7 +450,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 fix=None,
                 home=None,  # another try gets a chat of its own
                 worked=True,
-                **dict.fromkeys(("closed", "cleaned", "spent", "left")),
+                **dict.fromkeys(("closed", "cleaned", "spent", "left", "stopped_at")),
             )
             issue = await tracker_of(user, board).move(issue, "in-progress")
         except Exception as e:  # nothing started: say why on the card

@@ -283,6 +283,25 @@ These rules apply:
 - The board sets and removes only this tag. Your other tags stay. If you set or remove `needs-you` on the card of an issue yourself, the next sync undoes that.
 - The tag is only in Open-WebUI. The issue on GitHub does not get a label.
 
+### The board calls you
+
+When a card gets a `question`, an `approval` or a `failure`, the board does two things at once:
+
+- It writes a comment on the card, with the question or the reason, and a link to the chat.
+- It adds an entry for that comment to your inbox in Open-WebUI.
+
+**Caution:** a reply on the card is also [published on the issue](#comments). Give a private answer only in the chat.
+
+These rules apply:
+
+- There is one comment and one entry for each question, approval or failure, however often the board syncs.
+- The comment has no author, so Open-WebUI shows "Unknown User". It never goes to the issue. People who can open the folder can read it.
+- A reply on the card does not reach an agent that waits. Answer that agent in its chat.
+- In a chat where you talk with the agent, only its first reply without a section for its question brings a comment.
+- A start and a review bring no comment. A failed check or a request for changes on the last commit does. A talk in the chat about the same problem does not bring another one.
+- After an update from a version without this, the first sync writes one comment for each card that waits.
+- Without comments in Open-WebUI, there is no comment and no entry. Without notifications, there is only the comment. The tag and the status work all the same.
+
 ## Webhook
 
 The board reads GitHub every `SYNC_INTERVAL_MINUTES`. With a webhook, GitHub tells the board about a change, and the board syncs at once. The webhook reports changes of issues, comments, **blocked by** links and pull requests, reviews, and the end of checks.
@@ -397,6 +416,7 @@ New comments go both ways between an issue and its card.
 - **To GitHub:** your own comments on the card go to the issue at once, under your name. **Everybody who can see the issue can read them.**
 - Comments of other people on the card stay in Open-WebUI. On GitHub they would be yours, and agents trust your comments.
 - Comments from before the board had this stay in Open-WebUI.
+- The comments with which [the board calls you](#the-board-calls-you) stay in Open-WebUI.
 - If you edit or delete a comment on the card, GitHub keeps it as it was.
 
 Open-WebUI's comments are off by default. An admin turns them on in the settings, or with `ENABLE_COMMENTS=true`. Without them, nothing is copied.
@@ -468,6 +488,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. |
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
 | Comments do not arrive | Turn on comments in the admin settings. |
+| Your inbox has no entry for a question | Turn on comments and notifications in the admin settings. |
 
 ## Names that stay
 
@@ -496,7 +517,7 @@ By hand, on a test repository:
 8. Wait for the agent. The card is in **In review**, and the pull request has the agent's text. In the chat of the card, that text is a folded section, and no tags show.
 9. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
 10. Give an agent an issue that contradicts itself, and tell it in the issue not to use its tool for questions. The card comes to **Ready for human**. The status shows the question, the choices and the recommendation. The comment on the issue does not. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
-11. With `WORK_ISSUES` on, start an issue that leaves a decision open, and tell the agent in the issue to ask. The status shows the question, and the issue stays in **In progress**. Answer in the chat. The same agent goes on, and opens the pull request.
+11. With `WORK_ISSUES` on, start an issue that leaves a decision open, and tell the agent in the issue to ask. The status shows the question, and the issue stays in **In progress**. The card has one comment with the question, and your inbox has one entry. After three syncs there is still one of each, and the issue on GitHub has none. Answer in the chat. The same agent goes on, and opens the pull request.
 12. Do that again with two ready issues and `WAIT_FOR_ANSWER_MINUTES` at `1`, and do not answer. The second issue starts after the next sync. Ask to stop the first one. It goes to **Ready for human**.
 13. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
 14. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.

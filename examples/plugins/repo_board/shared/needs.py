@@ -9,7 +9,7 @@ from typing import Any
 
 from owpp.lib import PLUGIN_ID, plugin_stored_valves
 
-from shared.agent import at_work, current_reply, last_block, open_request
+from shared.agent import at_work, current_reply, last_block, open_request, stopped
 from shared.boards import (
     DATA_KEY,
     Board,
@@ -20,6 +20,7 @@ from shared.boards import (
     load_boards,
     now,
 )
+from shared.calls import ITS_TURN, NO_REASON, call_owner
 from shared.cards import board_tasks, is_alive, note, tell_browsers
 from shared.diagram import redraw
 from shared.homes import home_of
@@ -65,35 +66,40 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
         return {"kind": "question", "what": asks[1][:4000], "link": link}
 
     error = kept.get("error") or ""
+    # Which reply the reason is about. The owner can have gone on in the chat after it.
+    about = kept.get("stopped_at") if reply and error else None
+    went_on = about not in (None, reply.get("id"))
     if task.status == "in-review":
         if pull := kept.get("pull"):
             page = f"https://github.com/{board.repo}/pull/{pull}"
             # Without it, the card is from before the board looked at the checks.
             look = kept.get("look") or {"state": "ready", "why": ""}
+            error = "" if went_on else error
             why = f"{look['why']} {error}".strip()
             if look["state"] == "ready":
                 what = f"Pull request #{pull} waits for your review. {why}".strip()
                 return {"kind": "review", "what": what, "link": page}
             if not why:  # its checks still run
                 return None
-            return {"kind": "failure", "what": why, "link": link if reply else page}
+            need = {"kind": "failure", "what": why, "link": link if reply else page}
+            return need if error else {**need, "commit": look["head"]}
         return (
             {"kind": "review", "what": error or "It is in review.", "link": link} if reply else None
         )
-    if task.status == "ready-for-human":
+    if task.status == "ready-for-human" and not went_on:
         # Without a chat or a failed start, no agent was here: a person put the issue there.
         if not reply and not (kept.get("worked") and error):
             return None
-        return {"kind": "failure", "what": error or "It needs a person.", "link": link}
+        return {"kind": "failure", "what": error or NO_REASON, "link": link}
     if not reply:  # in progress, and not by the board
         return None
     if reply.get("error"):
         what = "The agent stopped with an error: see its chat."
     elif not reply.get("done"):
         what = "Open-WebUI stopped before the agent was done. Go on in its chat."
-    elif not finished:
-        return {"kind": "question", "what": "The agent waits for you in its chat.", "link": link}
-    elif error:
+    elif not finished and (not about or went_on):
+        return {"kind": "question", "what": ITS_TURN, "link": link}
+    elif error and not went_on:
         what = error
     else:  # the board opens the pull request now
         return None
@@ -121,16 +127,18 @@ def since(task: Any, need: dict) -> int:
     if "since" in need:
         return need["since"]
     before = kept.get("needs")
-    asked = need["kind"] in ("question", "approval")  # another question is another wait
-    if before and before["kind"] == need["kind"] and (not asked or before["what"] == need["what"]):
+    # Another question is another wait. So is a failure of the agent's work after one of a check.
+    asked = need["kind"] in ("question", "approval")
+    same = before and all(before.get(key) == need.get(key) for key in ("kind", "commit"))
+    if same and (not asked or before["what"] == need["what"]):
         return before["since"]
     first = "needs" not in kept and need["kind"] in ("failure", "review")
     return task.status_at if first else now()
 
 
 async def show_work(user, folder_id: str) -> None:
-    """Bring the tags of the cards and the diagram up to date. They only show the work, so a problem
-    with them stops nothing."""
+    """Bring the tags of the cards and the diagram up to date, and call the owner to a card that came to
+    need them. All of this only shows the work, so a problem with it stops nothing."""
     try:
         async with claimed(f"needs:{folder_id}"):  # the last one to look must be the last to write
             board = next((b for b in await load_boards(user.id) if b.folder_id == folder_id), None)
@@ -147,10 +155,20 @@ async def tag_cards(user, board: Board) -> None:
     from open_webui.models.tags import Tags, get_tag_id
 
     tasks = await board_tasks(board.folder_id)
+    for number, task in tasks.items():
+        kept = task.data[DATA_KEY]
+        halted = task.status in ("in-progress", "ready-for-human", "in-review") and kept.get(
+            "error"
+        )
+        if halted and "stopped_at" not in kept:  # it stopped before the cards kept that
+            at = (await stopped(kept.get("chat"), ""))["stopped_at"]
+            tasks[number] = await note(user, task.id, stopped_at=at)
     needs = await needs_of(board, tasks)
     tags = await Tags.get_tags_by_resources("task", [task.id for task in tasks.values()])
     for number, task in tasks.items():
         need = needs.get(number)
+        if need:
+            await call_owner(user, task, need)
         if task.data[DATA_KEY].get("needs") != need:
             task = await note(user, task.id, needs=need)
         tagged = any(tag["id"] == get_tag_id(NEEDS_TAG) for tag in tags.get(task.id, []))
