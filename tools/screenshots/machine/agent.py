@@ -4,6 +4,7 @@ WORK says for the number of the issue. While the file /tmp/hold is there, it wai
 that a test can look at an issue in progress."""
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -72,7 +73,7 @@ def say(session, text):
 
 
 def work(cwd, session, prompt):
-    number = prompt.partition('<details type="issue" number="')[2].partition('"')[0]
+    number = re.search(r"^## Issue #(\d+): ", prompt, re.MULTILINE)[1]
     if number in ASKS and ANSWER not in prompt:
         return say(session, ASKS[number])
     todo = WORK[number]

@@ -5,6 +5,7 @@
 - **Repo Board is now Banjo, the task herder.** Your boards, valves and webhooks stay as they are, because the plugin's id is still `repo_board` ([names that stay](README.md#names-that-stay), [#352](https://github.com/zmnatz/open-webui-plugin-protocol/issues/352)).
 - **The prompts have new names:** `/banjo`, `/banjo-plan` and `/banjo-map`. The update removes `/repo-board`, `/repo-board-plan` and `/repo-board-map`.
 - Three tool methods have new names: `create_board`, `sync_board` and `board_status`. Before, they were `create_repo_board`, `sync_repo_board` and `repo_board_status`. Change them if your own prompts or skills name them.
+- **The chat of an issue opens with the ticket.** Its first message shows the number, the title, the link, the text and the comments. The instructions for the agent are in one closed section above them. A prepared chat from before this update changes when its issue changes ([#357](https://github.com/zmnatz/open-webui-plugin-protocol/issues/357)).
 
 ## 0.2.1 (2026-12-30)
 

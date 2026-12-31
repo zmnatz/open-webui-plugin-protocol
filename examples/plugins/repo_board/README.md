@@ -116,6 +116,8 @@ A ticket can wait for others. The board uses GitHub's **blocked by** links for t
 
 ## How an issue is worked
 
+The first message of the work shows the ticket: its number, title, link, text and comments. The closed section **Instructions for the agent** is above the ticket. Click it to read what the agent is told.
+
 ### You start the agent
 
 With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `ready-for-agent` issue that the board can work, and that waits for no other issue, gets a chat on its card. The chat has the full task, and it shows as unread.
@@ -329,7 +331,7 @@ By hand, on a test repository:
 3. Unassign a card, and then assign it to yourself. The assignees of its issue on GitHub change in the same way.
 4. Add a card with **New task**, without choosing a column. The repository has a new issue with the label `needs-triage`, and the card has its number.
 5. Write a comment on a card. It is on the issue. Write one on the issue. After a sync, it is on the card.
-6. Label an issue `ready-for-agent`, with `WORK_ISSUES` off. After a sync, its card has an unread chat, and no agent works. Answer **start**. After the agent has finished and the next sync, there is a pull request.
+6. Label an issue `ready-for-agent`, with `WORK_ISSUES` off. After a sync, its card has an unread chat, and no agent works. The chat starts with the closed section **Instructions for the agent**, and then shows the ticket. Answer **start**. After the agent has finished and the next sync, there is a pull request.
 7. Turn on `WORK_ISSUES`, and label an issue `ready-for-agent`. After a sync, its card is in **In progress**, and has a chat. The canvas marks the parts that change.
 8. Wait for the agent. The card is in **In review**, and the pull request has the agent's text. In the chat of the card, that text is a folded section, and no tags show.
 9. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
