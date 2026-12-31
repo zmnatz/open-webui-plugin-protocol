@@ -170,6 +170,8 @@ async def offer_fix(user, board: Board, task: Any, text: str) -> None:
             await write(chat.id, reply, {"id": reply, "content": FIX_OFFER, **answer})
             theirs = board.model_copy(update={"model": model})
             await work_in(user, theirs, kept["issue"], chat.id, reply)
+            if kept.get("stopped_at") == last["id"]:  # nobody went on: the reason is still true
+                await note(user, task.id, stopped_at=reply)
         await note(user, task.id, fix={"question": asked, "reply": reply, "about": about})
         await Chats.mark_chat_unread_by_id(chat.id, user.id)
         await tell_chat_list(user, chat.id)

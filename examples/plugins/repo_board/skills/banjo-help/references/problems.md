@@ -88,4 +88,5 @@ If the chat has no message with the problem, load its page again. Banjo adds non
 | "You need the permission to use automations" | An admin gives it to the user |
 | The folder shows a list and no columns | In the folder's **Tasks**, choose **Board** under **Display options** |
 | Comments do not arrive | An admin turns on comments in the settings |
+| The inbox has no entry for a question | An admin turns on comments and notifications in the settings |
 | The tool or the prompts are not there | The user is not an admin, or the function is off |

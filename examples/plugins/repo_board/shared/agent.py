@@ -368,6 +368,11 @@ async def current_reply(chat_id: str | None) -> dict:
     return last if last.get("role") == "assistant" else {}
 
 
+async def stopped(chat_id: str | None, why: str) -> dict:
+    """What the card keeps when the work stopped: why, and the reply of the chat that it is about."""
+    return {"error": why, "stopped_at": (await current_reply(chat_id)).get("id")}
+
+
 async def at_work(chat_id: str, reply: dict) -> bool:
     """Whether the agent still works on this reply, or waits for its user in it. A restart of
     Open-WebUI leaves a reply open that nobody works on."""
