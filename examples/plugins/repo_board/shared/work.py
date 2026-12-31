@@ -174,6 +174,19 @@ async def finish(user, board: Board, task: Any) -> str:
 async def go_on(user, board: Board, task: Any) -> str:
     """What the user did in the chat of a card: they started the agent in a prepared chat, or the
     agent finished there. Returns the column that the issue moved to, or ""."""
+    from open_webui.models.tasks import Tasks
+
+    claim = f"go-on:{task.id}"
+    if not await plugin_claim(claim, 300):  # on another worker: twice would open two pull requests
+        return ""
+    try:
+        task = await Tasks.get_task_by_id(task.id)  # it can have changed since
+        return await follow_chat_of(user, board, task) if task else ""
+    finally:
+        await plugin_unclaim(claim)
+
+
+async def follow_chat_of(user, board: Board, task: Any) -> str:
     kept, moved = task.data[DATA_KEY], ""
     if kept.get("offer"):
         ready = task.status == "ready-for-agent"

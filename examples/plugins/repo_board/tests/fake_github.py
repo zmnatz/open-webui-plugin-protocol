@@ -123,6 +123,7 @@ class FakeGitHub:
         self.labels: dict[str, str | None] = {}
         self.blocked_by: dict[int, list[int]] = {}
         self.repos: list[dict] = []
+        self.hooks: dict[int, dict] = {}
         self.first_pull = 1
         # What the board did.
         self.moves, self.said, self.writes = [], [], []
@@ -132,6 +133,7 @@ class FakeGitHub:
         self.lose_answer = self.strange = False
         self.drop_labels = self.ignore_assignees = False
         self.refuse_label = ""
+        self.not_admin = False
 
     # What a test, or a person on GitHub's pages, does
 
@@ -180,6 +182,8 @@ class FakeGitHub:
             self.searches.append((query["q"], query.get("sort", "")))
             return {"total_count": len(self.repos), "items": self.repos}
         match self.inside(path):
+            case ["hooks"] if not self.not_admin:
+                return list(self.hooks.values())
             case ["issues"]:
                 if self.strange:
                     return {"message": "Try again later"}
@@ -226,6 +230,8 @@ class FakeGitHub:
         if what == ["pulls"] and self.refuse_pulls:
             raise Refused(403, "Resource not accessible by personal access token")
         self.writes.append((method, "/".join(what)))
+        if what[:1] == ["hooks"] and not self.not_admin:
+            return self.change_hooks(method, what[1:], body)
         if (method, what) == ("POST", ["pulls"]):
             number = max([*self.issues, *self.pulls, self.first_pull - 1]) + 1
             self.pulls[number] = {
@@ -275,6 +281,19 @@ class FakeGitHub:
                 raise Refused(404, "Not Found")
         return self.issue(number)
 
+    def change_hooks(self, method: str, what: list[str], body: dict) -> Any:
+        if method == "DELETE" and int(what[0]) in self.hooks:
+            del self.hooks[int(what[0])]
+            return None
+        if method != "POST" or what:
+            raise Refused(404, "Not Found")
+        if body["config"]["url"] in [hook["config"]["url"] for hook in self.hooks.values()]:
+            raise Refused(422, "Hook already exists on this repository")
+        id = 700 + len(self.writes)
+        unused = {"code": None, "status": "unused", "message": None}
+        self.hooks[id] = {"id": id, **body, "last_response": unused}
+        return self.hooks[id]
+
     def unless_lost(self, answer: Any) -> Any:
         if self.lose_answer:
             raise NoAnswer
@@ -323,6 +342,10 @@ class Handler(BaseHTTPRequestHandler):
             status, answer = e.status, {"message": str(e)}
         except Exception as e:  # what the board sent is not what this server knows
             status, answer = 500, {"message": f"The stand-in for GitHub: {type(e).__name__}: {e}"}
+        if answer is None:  # something was deleted
+            self.send_response(204)
+            self.end_headers()
+            return
         data = json.dumps(answer).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")

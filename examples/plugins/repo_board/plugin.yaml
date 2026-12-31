@@ -1,5 +1,5 @@
 protocol: "0.10"
-include: [core]
+include: [core, routes]
 function:
   title: Repo Board
   author: zmnatz

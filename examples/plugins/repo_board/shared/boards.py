@@ -124,6 +124,9 @@ class Board(BaseModel):
     # Comments on the cards from before this moment (in nanoseconds) stay here: nobody who wrote
     # them knew that they would go to GitHub.
     comments_since: int = 0
+    # The webhook of shared/hooks.py: what GitHub signs its deliveries with, and whether they arrive.
+    hook_secret: str = ""
+    hook_works: bool = False
 
     @field_validator("repo")
     @classmethod

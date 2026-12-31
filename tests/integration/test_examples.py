@@ -83,9 +83,18 @@ def test_it_lints_clean(name):
     assert lint_plugin(EXAMPLES / name, name) == []
 
 
+# The files that mount routes without a sign-in, and why that is safe.
+PUBLIC = {
+    # GitHub's webhook: it answers only requests that GitHub signed with the secret of the board.
+    "repo_board": ["repo_board/events/webhooks.py"],
+}
+
+
 @pytest.mark.parametrize("name", NAMES)
 def test_it_serves_nothing_publicly_unless_listed(name):
-    assert lint_notes(EXAMPLES / name, name) == []
+    notes = lint_notes(EXAMPLES / name, name)
+    assert [note.file for note in notes] == PUBLIC.get(name, [])
+    assert all('access="public"' in note.message for note in notes)
 
 
 @pytest.mark.parametrize("name", NAMES)
