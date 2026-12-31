@@ -26,7 +26,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 ## What you get
 
-**Every agent has a chat you can open.** The ticket is right at the top, so you can see what it's about. Watch it work, or read back later why it did what it did. Did it stop with a question? Answer in the chat, or write a comment on the card and drag it back to **Ready for agent**. The next try reads your comment.
+**Every agent has a chat you can open.** The ticket is right at the top, so you can see what it's about. Watch it work, or read back later why it did what it did. Does it have a question? It waits for you: answer in the chat, and it carries on where it was. Did it stop altogether? Reply there, or write a comment on the card and drag it back to **Ready for agent**. The next try reads your comment.
 
 **Got an idea? Add a card.** It turns into an issue on GitHub, assigned to you. New cards land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the card and does the work, so you don't have to explain it all again.
 
@@ -50,7 +50,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Park a thought.** You're deep in one thing and spot another that's broken. Ask for an issue right there in the chat, or add a card. It'll be in **Needs triage** when you're ready.
 
-**Unstick an agent from the sofa.** An agent stopped because the issue didn't say which languages you need. Reply in its chat from any browser. Your laptop bag stays shut, as long as the machine that does the work is on.
+**Unstick an agent from the sofa.** An agent is waiting because the issue didn't say which languages you need. Answer in its chat from any browser, and it gets going again. Your laptop bag stays shut, as long as the machine that does the work is on.
 
 **Share one agent with your team.** Turn on `WORK_ANY_ISSUE`, and anyone who can label issues in the repository can hand work to it. It runs on your machine, as you, so do this with people you trust.
 
@@ -61,7 +61,7 @@ It's a poor fit for issues where nobody has decided what should happen. An agent
 ## What it doesn't change
 
 - **Merging is yours.** The plugin never merges anything.
-- **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing.
+- **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing. The one exception: if an agent has been waiting 15 minutes for your answer, the next issue starts, so one question doesn't cost you the night. Answer while that one is busy, and you'll have two at work for a bit.
 - **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. By default, only issues assigned to you count. Assign a card to yourself and the issue on GitHub follows.
 
 Do take this one seriously, though: an agent runs commands on your machine, with your access, based on the text of an issue. Read an issue before you label it, and protect your main branch.
@@ -89,7 +89,8 @@ repo_board/
 | `WORK_ISSUES` | off | Starts agents by itself. While it's off, every ready issue gets a chat with the work laid out, and the agent waits for your "start". |
 | `WORK_ANY_ISSUE` | off | Works any issue that's ready, whoever it's assigned to. Handy for a team. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues you make on the board to you, unless you pick somebody else for the card. |
-| `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. |
+| `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. Time spent waiting for you doesn't count. |
+| `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent can wait for your answer before the next issue starts. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues when there's no webhook. |
 
 ## Try it

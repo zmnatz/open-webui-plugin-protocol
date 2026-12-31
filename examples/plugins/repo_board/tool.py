@@ -20,6 +20,7 @@ from shared.boards import (
     BoardError,
     Ticket,
     load_boards,
+    now,
     ref,
     ticket,
 )
@@ -577,8 +578,9 @@ class Tools:
 
     async def board_status(self, __user__: dict | None = None) -> str:
         """
-        The user's boards, as of the last sync: how many issues each column has, and why an issue's
-        work stopped or did not start.
+        The user's boards, as of the last sync: how many issues each column has, why an issue's work
+        stopped or did not start, and which agents wait for an answer or an approval, with the link to
+        the chat. The user answers there: do not answer for them.
         """
         from open_webui.models.canvases import Canvases
         from open_webui.models.users import Users
@@ -607,16 +609,27 @@ class Tools:
                 if task.status not in ("done", "wontfix") and task.data[DATA_KEY].get("blocked")
             }:
                 shown["wait_for_this_many_open_issues"] = blocked
+            if waiting := {
+                number: {
+                    "for": asked["for"],
+                    "what": asked["what"],
+                    "minutes": (now() - asked["since"]) // 60,
+                    "chat": f"/c/{task.data[DATA_KEY]['chat']}",
+                }
+                for number, task in tasks.items()
+                if (asked := task.data[DATA_KEY].get("waiting"))
+            }:
+                shown["waiting_for_your_answer"] = waiting
             if offers := {
                 number: f"/c/{task.data[DATA_KEY]['chat']}"
                 for number, task in tasks.items()
                 if task.data[DATA_KEY].get("offer") and await answered(task) is False
             }:
                 shown["waiting_for_your_start"] = offers
-            if waiting := await new_cards(board.folder_id):
+            if new := await new_cards(board.folder_id):
                 shown["cards_without_an_issue"] = {
                     task.title: task.data[DATA_KEY].get("error") or "The next sync makes it."
-                    for task in waiting
+                    for task in new
                 }
             behind = {
                 number: task.data[DATA_KEY]["map_problem"]

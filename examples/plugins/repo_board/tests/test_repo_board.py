@@ -42,6 +42,11 @@ import json, os, subprocess, sys, time
 cwd = "."
 def send(m): print(json.dumps({"jsonrpc": "2.0", **m}), flush=True)
 def git(*a): subprocess.run(["git", "-C", cwd, "-c", "user.name=Agent", "-c", "user.email=a@example.com", *a], check=True, capture_output=True)
+def ask(method, params):  # and wait for the answer, as an agent does
+    send({"id": method, "method": method, "params": {"sessionId": "s1", **params}})
+    while True:
+        answer = json.loads(sys.stdin.readline())
+        if answer.get("id") == method and "method" not in answer: return json.dumps(answer.get("result"))
 MODELS = {"availableModels": [{"modelId": "scripted", "name": "Scripted"}], "currentModelId": "scripted"}
 for line in sys.stdin:
     m = json.loads(line)
@@ -52,6 +57,8 @@ for line in sys.stdin:
         cwd = params["cwd"]; result = {"sessionId": "s1", "models": MODELS}
     elif method == "session/prompt":
         text = "".join(p.get("text", "") for p in params["prompt"])
+        if "ASKS" in text: text += ask("elicitation/create", {"mode": "form", "message": "Before I start:", "requestedSchema": {"required": ["owl"], "properties": {"owl": {"type": "string", "description": "Which owls?", "enum": ["barn", "snowy"]}}}})
+        if "PERMIT" in text: text += ask("session/request_permission", {"toolCall": {"toolCallId": "t1", "title": "Run make"}, "options": [{"optionId": "yes", "kind": "allow_once", "name": "Yes"}, {"optionId": "no", "kind": "reject_once", "name": "No"}]})
         if "HANG" in text: time.sleep(600)
         for _ in range(3000 if "SLOW" in text else 0):  # until Setup.go_on(), a minute at most
             if os.path.exists(cwd + "/../../go-on"): break
@@ -2466,7 +2473,14 @@ def test_the_first_message_shows_the_ticket_and_folds_the_instructions(board, gi
     ]
     diagram = json.loads(instructions.split("```json\n")[2].split("\n```")[0])
     assert diagram["parts"][0]["name"] == "A </details> &lt;/details> nest"
-    for part in ("Nobody is there", "tdd", "COMPOSE_PROJECT_NAME", "is not from your user"):
+    assert "Ask only when the answer changes what you build" in instructions
+    assert "do not ask any" not in instructions
+    for part in (
+        "ask everything at one time",
+        "tdd",
+        "COMPOSE_PROJECT_NAME",
+        "is not from your user",
+    ):
         assert part in instructions
 
 
@@ -3032,6 +3046,202 @@ def test_an_agent_that_takes_too_long_is_stopped(board, github, monkeypatch):
     assert not board.owui.run(has_active_runs(None, kept["chat"]))
 
 
+def until_it_waits(board, number) -> dict:
+    """Let the agent work until it asks something. Returns what the card says of that."""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.1))
+        if waiting := board.cards()[number].data["repo_board"].get("waiting"):
+            return waiting
+    pytest.fail(f"The agent of #{number} does not wait: {board.cards()[number].data}")
+
+
+def waited(board, number, minutes) -> None:
+    """The agent waits since so many minutes."""
+    from open_webui.models.tasks import Tasks
+
+    card = board.cards()[number]
+    kept = card.data["repo_board"]
+    since = {**kept["waiting"], "since": int(time.time()) - minutes * 60}
+    data = {"repo_board": {**kept, "waiting": since}}
+    board.owui.run(Tasks.update_task(card.id, board.ada.id, {"data": data}, []))
+
+
+def resolve(board, number, action="answer", **answers) -> None:
+    """The user answers the agent's question, or approves its tool, as the chat page sends it."""
+    chat = chat_of(board, number)
+    reply = chat.chat["history"]["messages"][chat.chat["history"]["currentId"]]
+    [call] = [i for i in reply["output"] if i.get("status") == "pending"]
+    board.owui.client(board.ada).post(
+        f"/api/v1/chats/{chat.id}/messages/{reply['id']}/resolve",
+        json={"call_id": call["call_id"], "action": action, "answers": answers or None},
+    ).raise_for_status()
+
+
+@pytest.mark.parametrize("kind", ["question", "approval"])
+def test_an_answer_continues_the_same_run(board, github, kind):
+    """The agent asks something, or needs an approval. The run waits, and the card and the status say
+    since when and for what. After the answer, the same reply goes on, up to the pull request.
+
+    By hand: with WORK_ISSUES on, start an issue that leaves a decision open. When the agent asks, ask
+    for the status of your boards, and wait for a sync. The issue stays in In progress. Answer in the
+    chat. The agent goes on there, and opens the pull request. For an approval, set your tool
+    permission mode to Ask."""
+    from open_webui.models.users import Users
+
+    if kind == "approval":
+        board.owui.config["chat.tool_permissions.enable"] = True
+        mode = {"ui": {"params": {"tool_approval_mode": "ask"}}}
+        board.owui.run(Users.update_user_settings_by_id(board.ada.id, mode))
+    github.add(1, "ASKS" if kind == "question" else "PERMIT", "ready-for-agent")
+    board.make()
+    before = int(time.time())
+    board.sync(work=True)
+    waiting = until_it_waits(board, 1)
+    assert waiting["for"] == kind and before <= waiting["since"] <= time.time()
+    text = "Which owls?" if kind == "question" else "Run make"
+    assert text in waiting["what"]
+    chat = chat_of(board, 1)
+    shown = board.status()[0]["waiting_for_your_answer"]["1"]
+    assert shown == {"for": kind, "what": waiting["what"], "minutes": 0, "chat": f"/c/{chat.id}"}
+
+    tick(board)
+    assert board.cards()[1].status == "in-progress"
+    assert board.cards()[1].data["repo_board"]["waiting"] == waiting
+    assert github.said == [] and github.pulls == {}
+
+    if kind == "question":
+        resolve(board, 1, owl={"type": "option", "label": "snowy"})
+    else:
+        resolve(board, 1, "approve")
+    card = board.until(1, "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data
+    assert card.data["repo_board"]["waiting"] is None
+    assert "waiting_for_your_answer" not in board.status()[0]
+    work = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
+    assert ('"owl": "snowy"' if kind == "question" else '"optionId": "yes"') in work
+    after = chat_of(board, 1)
+    assert after.id == chat.id and len(after.chat["history"]["messages"]) == 2
+    assert len(github.pulls) == 1 and github.said == []
+
+
+def test_an_agent_that_waits_can_be_stopped(board, github):
+    """`stop_issue` ends a run that waits for an answer, too.
+
+    By hand: when an agent asks something, ask to stop its issue."""
+    from open_webui.runs import has_active_runs
+
+    github.add(1, "ASKS", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    until_it_waits(board, 1)
+    assert board.step("stop_issue", issue=1) == {"stopping": 1}
+    kept = board.until(1, "ready-for-human").data["repo_board"]
+    assert "stop_issue" in kept["error"] and kept["waiting"] is None
+    assert not board.owui.run(has_active_runs(None, kept["chat"]))
+
+
+def test_the_time_that_an_agent_waits_does_not_count(board, github, monkeypatch):
+    """MAX_RUN_MINUTES is for the agent's work. It stands still while the agent waits, and goes on
+    after the answer.
+
+    By hand: set MAX_RUN_MINUTES to 1, and answer an agent's question after two minutes."""
+    start = time.time()
+    clock = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    monkeypatch.setitem(clock, "now", lambda: int(start + (time.time() - start) * 30))
+    github.add(1, "ASKS HANG", "ready-for-agent")
+    board.make()
+    board.sync(work=True, minutes=1)
+    until_it_waits(board, 1)
+    board.owui.run(asyncio.sleep(4))  # two minutes
+    assert board.cards()[1].status == "in-progress"
+    resolve(board, 1, owl={"type": "option", "label": "barn"})
+    kept = board.until(1, "ready-for-human").data["repo_board"]
+    assert "not done after 1 minutes" in kept["error"]
+
+
+def test_the_next_issue_starts_when_an_agent_waits_for_long(board, github):
+    """A question holds the board for WAIT_FOR_ANSWER_MINUTES. Then one more issue starts. The first
+    agent goes on as soon as it has its answer, and no other issue starts while either of them works.
+
+    By hand: set WAIT_FOR_ANSWER_MINUTES to 1, and label three issues. The first one must leave a
+    decision open. The second one starts a minute after the question. Answer the question while the
+    second agent works. The third issue starts only when both are in review."""
+    github.add(1, "ASKS", "ready-for-agent")
+    github.add(2, "SLOW work", "ready-for-agent")
+    github.add(3, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    until_it_waits(board, 1)
+    waited(board, 1, minutes=14)
+    tick(board)
+    cards = board.cards()
+    assert [cards[n].status for n in (2, 3)] == ["ready-for-agent"] * 2
+    assert "#1 waits for you" in cards[2].data["repo_board"]["error"]
+
+    waited(board, 1, minutes=16)
+    tick(board)
+    cards = board.cards()
+    assert [cards[n].status for n in (1, 2, 3)] == ["in-progress"] * 2 + ["ready-for-agent"]
+    tick(board)  # the second one works
+    assert board.cards()[3].status == "ready-for-agent"
+
+    resolve(board, 1, owl={"type": "option", "label": "barn"})
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+    tick(board)
+    cards = board.cards()
+    assert [cards[n].status for n in (2, 3)] == ["in-progress", "ready-for-agent"]
+    board.go_on()
+    assert board.until(2, "in-review", "ready-for-human").status == "in-review"
+    tick(board)
+    assert board.until(3, "in-review", "ready-for-human").status == "in-review"
+
+
+def test_an_agent_that_goes_on_holds_the_board(board, github):
+    """The first agent has its answer and works again, and the second one is done. No other issue
+    starts before the first one is done, too.
+
+    By hand: as in the test before, but let the second agent finish first."""
+    github.add(1, "ASKS SLOW", "ready-for-agent")
+    github.add(2, "Work", "ready-for-agent")
+    github.add(3, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    until_it_waits(board, 1)
+    waited(board, 1, minutes=16)
+    tick(board)
+    resolve(board, 1, owl={"type": "option", "label": "barn"})
+    assert board.until(2, "in-review", "ready-for-human").status == "in-review"
+    deadline = time.monotonic() + 20
+    while board.cards()[1].data["repo_board"]["waiting"] and time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.1))
+    tick(board)
+    cards = board.cards()
+    assert [cards[n].status for n in (1, 3)] == ["in-progress", "ready-for-agent"]
+    assert "works on #1 already" in cards[3].data["repo_board"]["error"]
+    board.go_on()
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+
+
+def test_a_restart_while_an_agent_waits_gives_the_question_to_a_person(board, github):
+    """The agent that asked is gone, so nobody can answer it any more. A person gets the issue, with
+    the question as the reason. The question can be private: it is not in the comment on the issue.
+
+    By hand: restart Open-WebUI while an agent waits for an answer. After five minutes and a sync, the
+    issue is in Ready for human. The status of your boards has the question."""
+    github.add(1, "ASKS", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    until_it_waits(board, 1)
+    lose(board, 1)
+    assert board.step("recover_lost_runs") == {"moved": {"1": "ready-for-human"}}
+    kept = board.cards()[1].data["repo_board"]
+    assert "waited for the answer to a question" in kept["error"]
+    assert "Which owls?" in kept["error"] and kept["waiting"] is None
+    assert board.status()[0]["stopped"] == {"1": kept["error"]}
+    assert len(github.said) == 1 and "owls?" not in str(github.said)
+
+
 ADDRESS = "https://chat.example"
 
 
@@ -3195,6 +3405,34 @@ def test_with_a_webhook_the_schedule_leaves_github_alone(board, github, reads, m
     monkeypatch.setitem(clock, "now", lambda: int(later))
     tick(board)
     assert len(reads) > before
+
+
+def test_the_schedule_sees_that_an_agent_waits_for_long(board, github, reads):
+    """GitHub sends nothing when an agent has waited for WAIT_FOR_ANSWER_MINUTES. The schedule finds it,
+    looks at the board once, and starts the next issue.
+
+    By hand: as for a board without a webhook, with the webhook connected."""
+    github.add(1, "ASKS", "ready-for-agent")
+    github.add(2, "HANG", "needs-info")
+    board.make()
+    connect(board, github)
+    board.sync(work=True)
+    until_it_waits(board, 1)
+    walks = board.owui.app.state.repo_board_walks.read
+    github.issues[2]["labels"] = ["ready-for-agent"]
+    tick(board)  # the last look at GitHub was a moment ago
+    assert board.cards()[2].status == "needs-info"
+    board.step("sync_board")
+    waited(board, 1, minutes=16)
+    [folder] = walks
+    walks[folder] = int(time.time()) - 600  # the last look was before the wait was long enough
+    tick(board)
+    assert board.cards()[2].status == "in-progress"
+    github.add(3, "Work", "ready-for-agent")
+    board.step("sync_board")
+    before = len(reads)
+    tick(board)
+    assert len(reads) == before
 
 
 @pytest.mark.parametrize("problem", ["it fails", "it is gone"])

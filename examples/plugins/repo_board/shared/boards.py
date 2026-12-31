@@ -78,7 +78,18 @@ class WorkSettings(BaseModel):
     MAX_RUN_MINUTES: int = Field(
         default=120,
         ge=1,
-        description="Hand an issue to a person when its agent is not done after this long.",
+        description=(
+            "Hand an issue to a person when its agent is not done after this long. The time that the "
+            "agent waits for you does not count."
+        ),
+    )
+    WAIT_FOR_ANSWER_MINUTES: int = Field(
+        default=15,
+        ge=0,
+        description=(
+            "Start the next ready issue when an agent has waited this long for your answer or your "
+            "approval. The agent that waits goes on after your answer."
+        ),
     )
 
 
