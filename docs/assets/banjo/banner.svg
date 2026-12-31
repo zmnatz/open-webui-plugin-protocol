@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-labelledby="t d">
 <title id="t">Banjo, the task herder</title>
-<desc id="d">Banjo the sheepdog beside three sheep that carry ticket numbers and walk to a gate with the sign merged.</desc>
+<desc id="d">Banjo the Australian shepherd beside three sheep that carry ticket numbers and walk to a gate with the sign merged.</desc>
 <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#bfe3f2"/><stop offset="1" stop-color="#fdf0d3"/></linearGradient><clipPath id="c"><rect width="1200" height="400" rx="24"/></clipPath></defs>
 <g clip-path="url(#c)"><rect width="1200" height="400" fill="url(#sky)"/><circle cx="880" cy="84" r="38" fill="#ffd772"/>
 <path d="M0 262Q220 170 480 246T900 214T1200 236V400H0Z" fill="#a9d19a"/><path d="M0 318Q300 262 640 306T1200 292V400H0Z" fill="#7fb573"/>
@@ -12,16 +12,21 @@
   <circle cx="-9" cy="-240" r="7" fill="#8fd694"/><circle cx="9" cy="-200" r="7" fill="#8fd694"/><circle cx="-9" cy="-290" r="7" fill="#b79cf2"/>
   </g>
   <circle r="156" fill="#d9a441"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(0)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(20)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(40)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(60)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(80)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(100)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(120)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(140)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(160)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(180)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(200)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(220)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(240)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(260)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(280)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(300)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(320)"/><rect x="-7" y="-164" width="14" height="24" rx="4" fill="#f0cd7f" transform="rotate(340)"/><circle r="142" fill="#8a4f2a"/><circle r="132" fill="#fbf1dc"/><g transform="translate(0 8) scale(1.08)"><g id="head" stroke-linejoin="round">
-  <path d="M-84-34-96-134Q-94-142-86-137L-22-88Z" fill="#2b2d38"/>
-  <path d="M-78-62-84-116-48-86Z" fill="#e7a7a0"/>
-  <path d="M22-88 74-124Q82-129 88-121L122-66Q125-56 114-57L82-34Z" fill="#2b2d38"/>
-  <path d="M74-124Q82-129 88-121L122-66Q125-56 114-57L78-72Z" fill="#454858"/>
-  <path d="M0-104C62-104 98-62 96-10 95 28 74 50 56 72 40 94 22 104 0 104S-40 94-56 72C-74 50-95 28-96-10-98-62-62-104 0-104Z" fill="#2b2d38"/>
-  <path d="M0-104C12-104 17-72 18-40 20-8 60 6 60 44 60 82 32 104 0 104S-60 82-60 44C-60 6-20-8-18-40-17-72-12-104 0-104Z" fill="#fff"/>
-  <ellipse cx="-44" cy="-40" rx="11" ry="7" fill="#c98a4b" transform="rotate(-14-44-40)"/>
-  <ellipse cx="44" cy="-40" rx="11" ry="7" fill="#c98a4b" transform="rotate(14 44-40)"/>
+  <clipPath id="coat"><path d="M0-104C44-105 78-84 90-44 96-26 97-14 99 0L112 16 99 22 107 42 91 46 93 66 75 67 70 85 52 83C38 98 20 106 0 106S-38 98-52 83L-70 85-75 67-93 66-91 46-107 42-99 22-112 16-99 0C-97-14-96-26-90-44-78-84-44-105 0-104Z"/></clipPath>
+  <g clip-path="url(#coat)"><rect x="-120" y="-110" width="240" height="220" fill="#93a1b5"/>
+    <path d="M-100-70C-80-108-40-112-22-98-30-84-24-72-36-64-50-56-48-38-62-34-76-30-74-14-92-14Z" fill="#3b4152"/>
+    <path d="M34-104C52-100 62-88 58-78 52-68 40-74 34-84 30-92 28-100 34-104Z" fill="#3b4152"/>
+    <path d="M100-52C84-58 74-46 78-34 70-26 74-10 86-10 92-4 100-4 104-10Z" fill="#3b4152"/>
+    <path d="M-116 10C-100 0-88 8-92 20-84 28-92 40-104 38Z" fill="#5d687c"/><path d="M116 24C102 20 92 28 96 38 90 46 96 54 108 50Z" fill="#3b4152"/>
+    <circle cx="30" cy="-58" r="6" fill="#5d687c"/><circle cx="66" cy="-62" r="5" fill="#5d687c"/><circle cx="-84" cy="0" r="5" fill="#3b4152"/><circle cx="24" cy="-84" r="4" fill="#5d687c"/>
+    <path d="M-50 10C-74 4-92 22-88 44L-80 50-82 64-66 66-60 82-40 90ZM50 10C74 4 92 22 88 44L80 50 82 64 66 66 60 82 40 90Z" fill="#c67c3f"/></g>
+  <path d="M0-104C13-104 17-72 18-40 20-8 60 6 60 44 60 82 32 106 0 106S-60 82-60 44C-60 6-20-8-18-40-17-72-13-104 0-104Z" fill="#fff"/>
+  <path d="M-32-93C-48-120-82-130-97-112-114-92-126-62-122-36-121-27-113-26-106-32L-74-58C-62-74-48-86-32-93Z" fill="#2b2d38"/><path d="M-97-112C-114-92-126-62-122-36-121-27-113-26-106-32L-92-43C-98-66-100-90-97-112Z" fill="#454b5e"/>
+  <path d="M32-93C48-120 82-130 97-112 114-92 126-62 122-36 121-27 113-26 106-32L74-58C62-74 48-86 32-93Z" fill="#5d687c"/><path d="M97-112C114-92 126-62 122-36 121-27 113-26 106-32L92-43C98-66 100-90 97-112Z" fill="#3b4152"/>
+  <ellipse cx="-44" cy="-39" rx="11" ry="7" fill="#d98d4c" transform="rotate(-14-44-39)"/>
+  <ellipse cx="44" cy="-39" rx="11" ry="7" fill="#c67c3f" transform="rotate(14 44-39)"/>
   <circle cx="-42" cy="-12" r="15" fill="#fff"/><circle cx="42" cy="-12" r="15" fill="#fff"/>
-  <circle cx="-40" cy="-11" r="11" fill="#6b3d1e"/><circle cx="40" cy="-11" r="11" fill="#6b3d1e"/>
+  <circle cx="-40" cy="-11" r="11" fill="#6b3d1e"/><circle cx="40" cy="-11" r="11" fill="#58b4ea"/>
   <circle cx="-40" cy="-11" r="6" fill="#111"/><circle cx="40" cy="-11" r="6" fill="#111"/>
   <circle cx="-36" cy="-16" r="4" fill="#fff"/><circle cx="44" cy="-16" r="4" fill="#fff"/>
   <path d="M-13 61Q0 70 13 61V80Q12 95 0 95T-13 80Z" fill="#ee7f86"/><path d="M0 66V84" stroke="#c9585f" stroke-width="3" stroke-linecap="round"/>
