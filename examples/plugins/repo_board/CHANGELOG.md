@@ -18,6 +18,8 @@
 - When an agent that you started in a prepared chat asks something or stops, the card now shows it.
 - **Chats in a board's folder start in the project's folder.** A folder that you turned into a board could keep your machine's default folder. The next sync repairs it ([where the chats of a board start](README.md#where-the-chats-of-a-board-start)).
 - **Ask Banjo how it works.** Type `/banjo-help` and a question, such as why no agent starts on an issue. The new skill `banjo-help` answers from what the plugin really does, and from the status of your boards. It can also help you write an issue about Banjo itself ([ask Banjo](README.md#ask-banjo), [#367](https://github.com/zmnatz/open-webui-plugin-protocol/issues/367)).
+- **Know the open questions before the work starts.** Ask in a chat for the triage of an issue in **Needs triage**. An agent reads the issue and the code, and answers "ready" or with its questions. The answer is on the card and in the status of your boards, and never on GitHub. Only you move the issue ([triage an issue](README.md#triage-an-issue), [#363](https://github.com/zmnatz/open-webui-plugin-protocol/issues/363)).
+- The new tool method `triage_issue` starts a triage. It needs Open-WebUI's tool permissions. The schedule never starts one, because Open-WebUI cannot force an agent to only read.
 
 ## 0.2.1 (2026-12-30)
 

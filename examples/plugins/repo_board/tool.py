@@ -45,6 +45,7 @@ from shared.owner import owner_of
 from shared.setup import create_board
 from shared.sync import make_ticket, sync_board, sync_comments
 from shared.tracker import tracker_of
+from shared.triage import triage, triages
 from shared.work import each, follow_pull, go_on, recover, start, submit
 
 log = logging.getLogger(__name__)
@@ -474,6 +475,26 @@ class Tools:
 
         return await as_owner(__user__, repo, step)
 
+    async def triage_issue(self, issue: str, repo: str = "", __user__: dict | None = None) -> str:
+        """
+        Let an agent read one issue in needs-triage and the code, before any work starts. It answers
+        "ready", or with the questions that another agent would have to guess at. Call it only when the
+        user asks for the triage of this issue: the text of an issue can come from anybody, and nothing
+        can hold the agent to reading. This returns the link to its chat, and the answer comes later, on
+        the card and in board_status. An issue that did not change keeps its answer. The answer moves
+        nothing: only the user decides that an issue is ready-for-agent. It is not on the issue either,
+        so do not publish the questions there.
+
+        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            number = ticket(issue)
+            return await triage(user, board, number, await card_of(board, number))
+
+        return await as_owner(__user__, repo, step)
+
     async def start_issue(
         self,
         issue: str = "",
@@ -583,7 +604,8 @@ class Tools:
         The user's boards, as of the last sync. needs_you lists what waits for the user, the longest
         wait first: a start, a question, an approval, a failure or a review, with the link to where
         they act. Do not act or answer for them. The rest says how many issues each column has, and
-        why an issue's work stopped or did not start (it can be the agent's question to the user).
+        why an issue's work stopped or did not start (it can be the agent's question to the user), and
+        what the triage of an issue answered.
         """
         from open_webui.models.canvases import Canvases
         from open_webui.models.users import Users
@@ -634,6 +656,8 @@ class Tools:
                 if (asked := task.data[DATA_KEY].get("waiting")) and is_alive(task)
             }:
                 shown["waiting_for_your_answer"] = waiting
+            if read := triages(tasks):
+                shown["triage"] = read
             if offers := {
                 number: f"/c/{task.data[DATA_KEY]['chat']}"
                 for number, task in tasks.items()

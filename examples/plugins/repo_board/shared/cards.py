@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from typing import Any
 
@@ -10,6 +12,7 @@ from shared.boards import (
     DATA_KEY,
     LOST_AFTER,
     ON_ITS_WAY,
+    TRIAGED_IN,
     Board,
     BoardError,
     Issue,
@@ -18,6 +21,8 @@ from shared.boards import (
     now,
     ref,
 )
+
+TRIAGE_LOST = 25 * 60  # seconds after which a triage without an end died with its process
 
 
 async def folder_tasks(folder_id: str) -> list[Any]:
@@ -53,7 +58,7 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
 
     wanted = {
         "title": f"{ref(issue.number)} {issue.title}",
-        "description": f"{issue.url}\n\n{issue.body}".strip(),
+        "description": description_of(issue, {}),
         "status": issue.column,
     }
     known = {"column": issue.column, "blocked": issue.blocked, "mine": issue.mine}
@@ -69,6 +74,9 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
         task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
         kept = task.data[DATA_KEY]
         wanted["assignee_id"] = assignee(user, task, issue.mine)
+        if triage := kept.get("triage"):
+            known["triage"] = {**triage, "outdated": triage["digest"] != digest_of(issue)}
+            wanted["description"] = description_of(issue, known["triage"])
         changes: dict[str, Any] = {k: v for k, v in wanted.items() if getattr(task, k) != v}
         news = {k: v for k, v in known.items() if (kept.get(k) or 0) != v}
         if news:
@@ -89,6 +97,45 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
         await tell_browsers(user, task)
     await place_chats(user, task)
     return task
+
+
+def digest_of(issue: Issue) -> str:
+    """Changes only with the title or the text of the issue."""
+    return hashlib.sha256(json.dumps([issue.title, issue.body]).encode()).hexdigest()
+
+
+def under_way(kept: dict) -> bool:
+    return now() - (kept.get("started") or 0) < TRIAGE_LOST
+
+
+def state_of(kept: dict) -> dict:
+    """What a chat is told of a triage."""
+    chat = {"chat": f"/c/{kept['chat']}"} if kept.get("chat") else {}
+    if under_way(kept):
+        return {"under_way": True, **chat}
+    if kept.get("answer"):
+        return {"answer": kept["answer"], "text": kept["text"], **chat}
+    return {"problem": kept.get("problem") or "Open-WebUI stopped during the triage.", **chat}
+
+
+def description_of(issue: Issue, triage: dict) -> str:
+    """The text of the issue. The answer of its triage is above it until a person decided. It stays in
+    Open-WebUI: nothing sends the description of a card to its issue."""
+    text = f"{issue.url}\n\n{issue.body}".strip()
+    state = state_of(triage) if triage else {}
+    if not state or state.get("under_way") or issue.column not in TRIAGED_IN:
+        return text
+    title = {
+        "ready": "Triage: ready for an agent",
+        "questions": "Triage: questions before the work starts",
+        None: "Triage: no answer",
+    }[state.get("answer")]
+    parts = [f"**{title}**", state.get("text") or state["problem"]]
+    if triage.get("outdated"):
+        parts.append("*The issue changed after this triage. Ask for it again.*")
+    if state.get("chat"):
+        parts.append(f"[The chat of the triage]({state['chat']}). This is not on the issue.")
+    return "\n\n".join([*parts, "---", text])
 
 
 def moved_by_hand(task: Any) -> bool:

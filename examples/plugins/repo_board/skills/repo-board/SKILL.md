@@ -47,6 +47,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | a new issue | `create_issue`. With `blocked_by`, it waits until those issues are closed. |
 | an issue in another column | `move_issue` |
 | an issue assigned to them, or not any more | `assign_issue`. Assigning the card by hand does the same. |
+| to know what an issue in `needs-triage` leaves open | `triage_issue` |
 | an agent on an issue now | `start_issue` |
 | to stop an agent | `stop_issue` |
 | a pull request from work that they finished by hand | `submit_issue` |
@@ -61,6 +62,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.
 - `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that. When the valve `WORK_ISSUES` is off, the issue gets a prepared chat instead, and the agent starts when the user answers there. Give the user the link, and do not answer for them.
+- `triage_issue` lets an agent read one issue and the code. Call it only when the user asks for the triage of that issue: anybody can write an issue, and nothing can force the agent to only read. The answer comes later, on the card and under `triage` in `board_status`. Give the user the whole text. Do not publish the questions on the issue, and do not move the issue because the answer is "ready": the user decides that.
 - `needs_you` lists everything that waits for the user, the longest wait first: a start, a question, an approval, a failure or a review. Give them the reason and the link of each one, in that order. They act there: do not act for them. The cards have the tag `needs-you`. The board sets and removes it, so do not change it with the task tools.
 - An agent in `waiting_for_your_answer` asked the user something, or needs their approval. Give them the question and the link to the chat. They answer there, and the same agent goes on. Do not answer for them.
 - A reason in `stopped` can be the question that an agent ended its work with. Give the user the whole question, with its choices and what the agent recommends. They answer in the chat of the card, or comment on the card and drag it to **Ready for agent**. Tell them that a comment is published on the issue. Do not answer for them.

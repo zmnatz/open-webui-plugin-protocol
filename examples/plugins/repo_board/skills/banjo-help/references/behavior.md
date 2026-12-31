@@ -45,6 +45,16 @@ New chats in the board's folder start in the checkout. A sync sets the folder's 
 - A change of the title or the text on the card is overwritten. A person changes them on GitHub.
 - A new card becomes an issue only when the owner adds it in the board's folder. Without a chosen column, it goes to `needs-triage`, and so does one in a column of work that is under way or finished. A task of another person stays an ordinary task.
 
+## The triage
+
+Only a person starts it, with `triage_issue` in a chat, for one issue in `needs-triage`. The schedule never does.
+
+- An agent reads the issue, the comments that a worker gets too, and a copy of the base branch at `<checkout>-triage/issue-<number>`, which is not a Git repository. It ends with "ready", or with its questions.
+- Its permission mode is Ask, and Banjo refuses each request for approval at once. So it needs Open-WebUI's tool permissions. This is not a full guard: some agents do not ask, and the user's own settings for the agent can allow commands.
+- The answer is on the card, above the text of the issue, while the issue is in `needs-triage` or `needs-info`. It is also in `board_status`. It does not go to GitHub.
+- The issue does not move. A person moves it.
+- A second call gives the same answer, until the title, the text or a comment that the agent reads changes. A run without an answer does not count.
+
 ## How an agent starts
 
 An issue can start when all of these are true:
@@ -137,5 +147,6 @@ If the hourly look finds that the last delivery failed, the schedule reads GitHu
 - After each run: the caches at `<checkout>-caches/issue-<number>`, and the temporary files at `/tmp/repo-board-<hash>-<number>`.
 - After a merge, a close of the pull request or a close of the issue: also the worktree, and the Docker objects that have the issue's name or label. The local branch goes only after a merge.
 - It keeps a worktree with files that are not committed or commits that are not pushed. `board_status` says so under `left_on_your_machine`, and the next sync tries again.
+- After an issue leaves `needs-triage`: the copy of the code that its triage read.
 - It never removes shared caches, and never runs a `prune`.
 - When the user deletes the folder, the board stops. The webhook on GitHub stays: remove it first with `connect_webhook`.

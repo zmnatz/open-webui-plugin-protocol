@@ -47,6 +47,16 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 
 To answer in the chat goes on with the same work. To move the issue to `ready-for-agent` starts a new chat, which goes on from the worktree and gets the comments.
 
+## The triage
+
+| The user sees | Why | What to do |
+| --- | --- | --- |
+| "A triage needs Open-WebUI's tool permissions." | Without them, Open-WebUI approves all that the agent asks for | An admin turns them on, or sets `ENABLE_TOOL_PERMISSIONS=true` |
+| "… is in …, not in needs-triage." | Only issues in that column get a triage | Move the issue there first |
+| `unchanged` | The issue did not change since the last triage | Change the text, or write a comment, and ask again |
+| "The agent gave no answer: see its chat." | It ended without "ready" and without questions, or somebody stopped it | Read the chat, and ask again |
+| "Open-WebUI stopped during the triage." | A restart. The status says this about 25 minutes after the start. | Ask again |
+
 ## The machine and GitHub
 
 | The user sees | What to do |
