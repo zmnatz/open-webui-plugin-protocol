@@ -50,10 +50,12 @@ async def new_cards(folder_id: str) -> list[Any]:
     return [task for task, data in kept if data.get("new") and not data.get("issue")]
 
 
-async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
+async def show_issue(
+    user, board: Board, issue: Issue, task: Any = None, settled: bool = False
+) -> Any:
     """Make the card match the issue. The issue wins: a card that somebody moved by hand goes back,
-    unless the move is still on its way to the issue. The card keeps the column that the issue had,
-    which is how a move by hand shows. It does the same for whether the issue is the owner's."""
+    unless the move is still on its way to the issue. With `settled`, it has arrived. The card
+    keeps the column that the issue had, which is how a move by hand shows. It does the same for whether the issue is the owner's."""
     from open_webui.models.tasks import TaskForm, Tasks
 
     wanted = {
@@ -61,7 +63,13 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
         "description": description_of(issue, {}),
         "status": issue.column,
     }
-    known = {"column": issue.column, "blocked": issue.blocked, "mine": issue.mine}
+    known = {
+        "column": issue.column,
+        "own_column": issue.own_column,
+        "blocked": issue.blocked,
+        "mine": issue.mine,
+        "low_stakes": issue.low_stakes,
+    }
     if task is None:
         form = TaskForm(
             folder_id=board.folder_id,
@@ -81,7 +89,8 @@ async def show_issue(user, board: Board, issue: Issue, task: Any = None) -> Any:
         news = {k: v for k, v in known.items() if (kept.get(k) or 0) != v}
         if news:
             changes["data"] = {**task.data, DATA_KEY: {**kept, **news}}
-        if "column" not in news and moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY:
+        moving = not settled and moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY
+        if "column" not in news and moving:
             changes.pop("status", None)
         # A task does not say when it was assigned, only when it last changed.
         recent = now() - task.updated_at < ON_ITS_WAY
@@ -123,7 +132,7 @@ def description_of(issue: Issue, triage: dict) -> str:
     Open-WebUI: nothing sends the description of a card to its issue."""
     text = f"{issue.url}\n\n{issue.body}".strip()
     state = state_of(triage) if triage else {}
-    if not state or state.get("under_way") or issue.column not in TRIAGED_IN:
+    if not state or state.get("under_way") or issue.own_column not in TRIAGED_IN:
         return text
     title = {
         "ready": "Triage: ready for an agent",
@@ -141,6 +150,12 @@ def description_of(issue: Issue, triage: dict) -> str:
 def moved_by_hand(task: Any) -> bool:
     """Whether the card is in another column than its issue was at the last sync."""
     return (task.data[DATA_KEY].get("column") or task.status) != task.status
+
+
+def own_column(task: Any) -> str:
+    """Where the card is, or where a blocked one goes when nothing blocks it any more."""
+    kept = task.data[DATA_KEY].get("own_column")
+    return kept if task.status == "blocked" and kept else task.status
 
 
 def assignee(user, task: Any, mine: bool) -> str | None:

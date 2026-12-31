@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Iterable
 from contextlib import suppress
 from typing import Any
 
 from owpp.lib import PLUGIN_ID, plugin_claim, plugin_stored_valves, plugin_unclaim
 
 from shared.agent import (
+    RESOLVE,
     finished_turn,
     open_request,
     prompt_for,
@@ -25,6 +27,7 @@ from shared.boards import (
     DATA_KEY,
     Board,
     BoardError,
+    Conflicts,
     Issue,
     NotFinished,
     Ticket,
@@ -35,15 +38,26 @@ from shared.boards import (
     now,
     ref,
 )
-from shared.cards import board_tasks, is_alive, note, show_issue, waits_until
+from shared.cards import board_tasks, is_alive, note, own_column, show_issue, waits_until
 from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files
 from shared.github import Pulls
-from shared.homes import home_of, work_at_home
+from shared.homes import ask_again, home_of, work_at_home
 from shared.machine import Machine
+from shared.merge import merge_low_stakes
 from shared.needs import show_work
 from shared.offers import answered, make_offer, renew_offer, withdraw
-from shared.reviews import follow_review, unlooked, withdraw_fix
+from shared.reviews import (
+    GAVE_UP,
+    NOT_ALLOWED,
+    NOT_YOURS,
+    ask_fix,
+    can_ask,
+    follow_review,
+    offer_fix,
+    unlooked,
+    withdraw_fix,
+)
 from shared.sync import sync_board, sync_comments
 from shared.tracker import tracker_of
 
@@ -52,8 +66,9 @@ log = logging.getLogger(__name__)
 
 STOPPED = "The agent was stopped with stop_issue."
 OFFERS = 5  # new prepared chats in one step: each needs a worktree, and the others come next time
+RESOLVES = 2  # how often the agent is asked to resolve conflicts, before a person must
 HEARTBEAT = 30  # seconds between signs of life from a run
-RUN_ENDED = {"alive": None, "waiting": None}
+RUN_ENDED = {"alive": None, "waiting": None, "repairing": None}
 
 
 async def heartbeat(user, task_id: str) -> None:
@@ -123,8 +138,9 @@ async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> No
 
 async def follow_pull(user, board: Board, task: Any) -> str:
     """A merge finishes the issue, also when the base is not the default branch (GitHub closes an
-    issue only for that one). A pull request closed without a merge goes back to a person. Returns
-    the column that the issue moved to, or ""."""
+    issue only for that one). The board merges a low-stakes one itself (shared/merge.py). A pull
+    request closed without a merge goes back to a person. Returns the column that the issue moved
+    to, or ""."""
     kept = task.data[DATA_KEY]
     submitting = task.status == "in-progress" and kept.get("alive")
     if not kept.get("pull") or submitting:
@@ -136,10 +152,13 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     if (pull.get("state") or "") == "open":
         if kept.get("closed"):  # somebody opened it again
             task = await note(user, task.id, closed=None)
-        await tidy(user, board, task)
-        if task.status == "in-review":
-            await follow_review(user, board, task, pull)
-        return ""
+        if not await merge_low_stakes(user, board, task, pull):
+            await tidy(user, board, task)
+            if task.status != "in-review":
+                return ""
+            text = await follow_review(user, board, task, pull)
+            return await repair(user, board, task, text) if text else ""
+        pull = await Pulls(user, board).read(kept["pull"])
     if not pull.get("merged") and kept.get("closed") == kept["pull"]:  # it went to a person already
         return await tidy(user, board, task, pull)
     await withdraw_fix(user, task)
@@ -160,14 +179,78 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     return "done"
 
 
+async def repair(user, board: Board, task: Any, text: str) -> str:
+    """The open pull request needs a change, and `text` asks the agent for it. With WORK_ISSUES on, the
+    agent starts, or it waits for the one that works on the board. Otherwise the owner starts it in the
+    chat. Returns the column that the issue moved to, or ""."""
+    from open_webui.models.tasks import Tasks
+
+    settings, kept = await plugin_stored_valves(WorkSettings, PLUGIN_ID), task.data[DATA_KEY]
+    tries = kept.get("repairs") or 0
+    not_yours = board.only_mine and not settings.WORK_ANY_ISSUE and not kept.get("mine")
+    if not settings.WORK_ISSUES or not_yours or tries >= settings.MAX_REPAIRS:
+        if kept.get("repair_waits"):
+            await note(user, task.id, repair_waits=None)
+        why = GAVE_UP if tries else NOT_ALLOWED
+        if not settings.WORK_ISSUES or not_yours:
+            why = NOT_YOURS if settings.WORK_ISSUES else ""
+        await offer_fix(user, board, task, text, why)
+        return ""
+    claim = f"start:{board.folder_id}"
+    if not await plugin_claim(claim, 300):  # another start is under way: the next look tries again
+        return ""
+    try:
+        task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
+        if task.status != "in-review":
+            return ""
+        able = await can_ask(task, text)
+        cards = (await board_tasks(board.folder_id)).values()
+        waits = able and bool(busy(cards, settings.WAIT_FOR_ANSWER_MINUTES))
+        if bool(task.data[DATA_KEY].get("repair_waits")) != waits:
+            task = await note(user, task.id, repair_waits=waits or None)
+        if waits or not able:
+            return ""
+        tracker = tracker_of(user, board)
+        issue = await tracker.issue(task.data[DATA_KEY]["issue"])
+        if issue.column != "in-review":  # it moved: the next sync shows where
+            return ""
+        fresh = dict.fromkeys(("waiting", "error", "stop", "stopped_at", "spent", "left"))
+        await note(user, task.id, alive=now(), repairing=True, **fresh)
+        try:
+            issue = await tracker.move(issue, "in-progress")
+        except Exception as e:  # nothing started: say why on the card
+            await note(user, task.id, **RUN_ENDED, error=str(e) or type(e).__name__)
+            raise
+        task = await show_issue(user, board, issue, await note(user, task.id, repairs=tries + 1))
+        started = asyncio.get_running_loop().create_future()
+        minutes = settings.MAX_RUN_MINUTES
+        begun = begin_fix(user, board, issue, task, text)
+        in_background(work(user, board, issue, task, minutes, started, begun))
+    finally:
+        await plugin_unclaim(claim)
+    return "in-progress"
+
+
+async def end_with_pull(user, board: Board, task: Any) -> str:
+    """The pull request was merged or closed while the agent repaired it: nothing is left to submit.
+    Returns the column that the issue moved to, or "" when the pull request is still open."""
+    kept = task.data[DATA_KEY]
+    if (await Pulls(user, board).read(kept["pull"])).get("state") == "open":
+        return ""
+    turn = await finished_turn(kept.get("chat"))
+    return await follow_pull(user, board, await note(user, task.id, **RUN_ENDED, turn=turn))
+
+
 async def recover(user, board: Board, task: Any) -> str:
     """A run without a sign of life died with its process. What it still had to do is done here: the
     label of an open pull request, the pull request of finished work, or a person takes over."""
     kept = task.data[DATA_KEY]
     if not kept.get("alive") or is_alive(task):
         return ""
+    if kept.get("repairing") and (moved := await end_with_pull(user, board, task)):
+        return moved
     issue = await tracker_of(user, board).issue(kept["issue"])
-    if kept.get("pull"):
+    if kept.get("pull") and not kept.get("repairing"):
         await review(user, board, issue, task)
         return "in-review"
     waiting = kept.get("waiting")
@@ -175,8 +258,8 @@ async def recover(user, board: Board, task: Any) -> str:
     why = "" if waiting else kept.get("error")
     if not why:
         try:
-            if await finish(user, board, task):
-                return "in-review"
+            if moved := await finish(user, board, task):
+                return moved
             why = "Open-WebUI stopped while the agent worked."
             if waiting:  # nobody can answer it any more
                 what = "the answer to a question" if waiting["for"] == "question" else "an approval"
@@ -190,7 +273,8 @@ async def recover(user, board: Board, task: Any) -> str:
 
 async def finish(user, board: Board, task: Any) -> str:
     """The agent finished the work in a later turn of its chat: after a person answered it, or while
-    the pull request is in review. Its commits go to the pull request, once for each turn."""
+    the pull request is in review. Its commits go to the pull request, once for each turn. If they
+    conflict with the base, a run of the board asks the agent to resolve that."""
     kept = task.data[DATA_KEY]
     turn = await finished_turn(kept.get("chat"))
     if not turn or turn == kept.get("turn"):
@@ -199,7 +283,18 @@ async def finish(user, board: Board, task: Any) -> str:
     if issue.column != task.status:  # it moved: the next sync shows where
         return ""
     try:
-        await submit(user, board, issue, task)
+        try:
+            await submit(user, board, issue, task)
+        except Conflicts as e:
+            if issue.column != "in-progress":
+                issue = await tracker_of(user, board).move(issue, "in-progress")
+            going = {"turn": turn, "alive": now(), **dict.fromkeys(("error", "stop", "spent"))}
+            task = await show_issue(user, board, issue, await note(user, task.id, **going))
+            minutes = (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).MAX_RUN_MINUTES
+            started = asyncio.get_running_loop().create_future()  # nobody waits for this one
+            begun = ask_to_resolve(user, board, issue, kept["chat"], e)
+            in_background(work(user, board, issue, task, minutes, started, begun, asked=1))
+            return "in-progress"
     except BoardError as e:
         # With the same work it fails again. After anything else, the next sync tries again.
         lacking = isinstance(e, NotFinished)
@@ -229,12 +324,11 @@ async def go_on(user, board: Board, task: Any) -> str:
 async def follow_chat_of(user, board: Board, task: Any) -> str:
     kept, moved = task.data[DATA_KEY], ""
     if kept.get("offer"):
-        ready = task.status == "ready-for-agent"
         if not await answered(task):
-            if not ready:
+            if task.status != "ready-for-agent":
                 await withdraw(user, board, task)
             return ""
-        if ready:
+        if own_column(task) == "ready-for-agent":  # the user started it, also if it is blocked now
             tracker = tracker_of(user, board)
             issue = await tracker.issue(kept["issue"])
             if issue.column != task.status:  # it moved: the next sync shows where
@@ -246,7 +340,7 @@ async def follow_chat_of(user, board: Board, task: Any) -> str:
         if kept.get("alive") or not kept.get("chat"):  # the board's own run does all of this
             return moved
         await note_files(user, board, kept["issue"], task.id)
-    elif task.status not in ("ready-for-human", "in-review"):
+    elif own_column(task) not in ("ready-for-human", "in-review"):
         return moved
     return await finish(user, board, task) or moved
 
@@ -256,9 +350,9 @@ async def each(user, board: Board, steps: dict[str, Any]) -> dict:
     One that fails does not stop the others."""
     moved, failed = {}, []
     for number, task in (await board_tasks(board.folder_id)).items():
-        if task.status in steps:
+        if own_column(task) in steps:
             try:
-                to = await steps[task.status](user, board, task)
+                to = await steps[own_column(task)](user, board, task)
             except Exception as e:
                 failed.append(f"{ref(number)}: {str(e) or type(e).__name__}")
                 continue
@@ -269,23 +363,36 @@ async def each(user, board: Board, steps: dict[str, Any]) -> dict:
 
 
 async def submit(user, board: Board, issue: Issue, task: Any) -> int:
-    """The work in the issue's worktree becomes a pull request, or goes to the one that is open.
+    """The work in the issue's worktree becomes a pull request, or goes to the one that is open. A new
+    one starts on the latest base. One that is open keeps its commits, which a person can have read.
     Refuses work that is not committed. Each step can be done again."""
+    claim = f"submit:{task.id}"
+    if not await plugin_claim(claim, 300):  # two rebases in one worktree would undo each other
+        raise BoardError(f"The work on {ref(issue.number)} is being submitted already.")
+    try:
+        return await submit_work(user, board, issue, task)
+    finally:
+        await plugin_unclaim(claim)
+
+
+async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
     machine, chat = Machine(user, board), task.data[DATA_KEY].get("chat")
     turn = await finished_turn(chat)
     head = await machine.finished_work(issue.number)
-    await machine.push(issue.number)
+    pulls, branch = Pulls(user, board), board.branch(issue.number)
+    pull = await pulls.find(branch)
+    if not pull:
+        await machine.rebase(issue.number)
+    await machine.push(issue.number, replace=not pull)
     await map_work(user, board, issue.number, task)
     try:
-        title, text = await pull_text(chat)
-        pull = await Pulls(user, board).open(issue, board.branch(issue.number), title, text)
+        pull = pull or await pulls.open(issue, branch, *await pull_text(chat))
     except Exception as e:
         raise BoardError(
-            f"The commits are pushed to {board.branch(issue.number)}, but GitHub did not "
-            f"open a pull request: {e}"
+            f"The commits are pushed to {branch}, but GitHub did not open a pull request: {e}"
         ) from e
     look = unlooked(head)  # before the card is in review: it does not need its owner yet
-    task = await note(user, task.id, pull=pull, turn=turn, look=look)
+    task = await note(user, task.id, pull=pull, turn=turn, look=look, repairing=None)
     await review(user, board, issue, task)
     return pull
 
@@ -295,7 +402,8 @@ async def review(user, board: Board, issue: Issue, task: Any) -> None:
     if issue.column != "in-review":
         issue = await tracker_of(user, board).move(issue, "in-review")
     # Only now: until the label moved, `recover` tries again.
-    task = await note(user, task.id, **RUN_ENDED, error=None, spent=True)  # its caches can go
+    done = {**RUN_ENDED, "error": None, "spent": True}  # its caches can go
+    task = await note(user, task.id, ci_wait=True, **done)
     await show_issue(user, board, issue, task)
 
 
@@ -312,35 +420,73 @@ async def brief(user, board: Board, issue: Issue, task: Any, together: bool = Fa
     return prompt_for(board, issue, comments, diagram, together)
 
 
+async def begin(
+    user, board: Board, issue: Issue, task: Any, started, home: str = ""
+) -> tuple[str, str]:
+    """Start the agent on the issue. Returns the ids of the chat and of the reply. `home` is the chat
+    that the ticket was made in."""
+    prompt = await brief(user, board, issue, task, bool(home))
+    await Machine(user, board).add_worktree(issue.number)
+    if not home:
+        return await start_chat(user, board, issue, task, prompt)
+    # The chat can be waiting for this very answer: it is quiet only after that.
+    await note(user, task.id, chat=home)
+    started.set_result({"chat": home})
+    return home, await work_at_home(user, board, issue, home, prompt)
+
+
+async def begin_fix(user, board: Board, issue: Issue, task: Any, text: str) -> tuple[str, str]:
+    """Ask the agent to change its open pull request, in the chat that the card has. Returns the ids of
+    the chat and of the reply."""
+    await Machine(user, board).add_worktree(issue.number)
+    return task.data[DATA_KEY]["chat"], await ask_fix(user, board, task, text)
+
+
+async def ask_to_resolve(
+    user, board: Board, issue: Issue, chat_id: str, conflict: Conflicts
+) -> tuple[str, str]:
+    """Let the agent resolve the conflicts with the base, in the chat of its work. Returns the ids of
+    the chat and of the reply."""
+    prompt = RESOLVE.format(base=board.base, why=conflict)
+    return chat_id, await ask_again(user, board, issue, chat_id, prompt)
+
+
 async def work(
-    user, board: Board, issue: Issue, task: Any, minutes: int, started, home: str = ""
+    user, board: Board, issue: Issue, task: Any, minutes: int, started, begun, asked: int = 0
 ) -> None:
-    """One issue, from its worktree to its pull request. `started` is a future: it gets the chat's
-    id, or why there is none. `home` is the chat that the ticket was made in."""
-    machine = Machine(user, board)
+    """One run of the agent, until the pull request is open or a person takes over. `begun` starts it.
+    `started` is a future: it gets the chat's id, or why there is none. `asked` is how often the agent
+    was asked to resolve conflicts already."""
     chat_id, problem = "", ""  # the chat, once the agent works in it
     asks = ""  # what the agent wants to know, if it stopped with a question
     beat = asyncio.create_task(heartbeat(user, task.id))
     try:
-        prompt = await brief(user, board, issue, task, bool(home))
-        await machine.add_worktree(issue.number)
-        if home:
-            # The chat can be waiting for this very answer: it is quiet only after that.
-            await note(user, task.id, chat=home)
-            started.set_result({"chat": home})
-            reply_id = await work_at_home(user, board, issue, home, prompt)
-            chat_id = home
-        else:
-            chat_id, reply_id = await start_chat(user, board, issue, task, prompt)
+        chat_id, reply_id = await begun
         await note(user, task.id, chat=chat_id, alive=now())
-        if not home:
+        if not started.done():
             started.set_result({"chat": chat_id})
-        await wait_for_reply(user, board, issue.number, task.id, chat_id, reply_id, minutes)
-        await note_files(user, board, issue.number, task.id)
-        asks = await question_in(chat_id)
-        if asks and not await finished_turn(chat_id):  # its commits, if any, are half of the work
-            raise NotFinished(asks)
-        await submit(user, board, issue, await note(user, task.id))
+        while True:
+            await wait_for_reply(user, board, issue.number, task.id, chat_id, reply_id, minutes)
+            await note_files(user, board, issue.number, task.id)
+            asks = await question_in(chat_id)
+            if asks and not await finished_turn(
+                chat_id
+            ):  # its commits, if any, are half of the work
+                raise NotFinished(asks)
+            task = await note(user, task.id)
+            if task.data[DATA_KEY].get("repairing") and await end_with_pull(user, board, task):
+                return await show_work(user, board.folder_id)
+            try:
+                await submit(user, board, issue, task)
+                break
+            except Conflicts as e:
+                turn = await finished_turn(chat_id)
+                # Without the text of the pull request, its answer to the conflict is a question.
+                if asked == RESOLVES or (asked and not turn):
+                    await note(user, task.id, turn=turn)  # the schedule must not submit it again
+                    raise
+                asked += 1
+                _, reply_id = await ask_to_resolve(user, board, issue, chat_id, e)
     except Exception as e:
         problem = (isinstance(e, NotFinished) and asks) or str(e) or type(e).__name__
         if not isinstance(e, BoardError):
@@ -351,8 +497,12 @@ async def work(
     try:
         if problem and chat_id:
             await stop_agent(chat_id)
-        kept = (await note(user, task.id)).data[DATA_KEY]
-        if problem and kept.get("pull"):
+        task = await note(user, task.id)
+        kept = task.data[DATA_KEY]
+        repairing = bool(kept.get("repairing"))
+        if repairing and await end_with_pull(user, board, task):
+            pass  # it is over, whatever the problem was
+        elif problem and kept.get("pull") and not repairing:
             await review(user, board, issue, task)  # only the label was missing
         elif problem:
             await hand_over(user, board, issue, task, problem)
@@ -367,18 +517,20 @@ async def work(
     await show_work(user, board.folder_id)
 
 
-def busy(shown: dict, minutes: int) -> str:
+def busy(cards: Iterable[Any], minutes: int) -> str:
     """Why no other agent can start on the board, or "". An agent that waits for its user holds the
     board only for so many minutes."""
-    for issue, task in shown.values():
-        if issue.column != "in-progress" or not is_alive(task):
+    for task in cards:
+        kept = task.data[DATA_KEY]
+        # The issue's own column: somebody can have moved only the card.
+        if (kept.get("column") or task.status) != "in-progress" or not is_alive(task):
             continue
         until = waits_until(task, minutes)
         if until is None:
-            what = f"An agent works on {ref(issue.number)} already"
+            what = f"An agent works on {ref(kept['issue'])} already"
             return f"{what}, and a board does one at a time."
         if now() < until:
-            what = f"The agent of {ref(issue.number)} waits for you: answer in its chat"
+            what = f"The agent of {ref(kept['issue'])} waits for you: answer in its chat"
             return f"{what}. The next issue starts {minutes} minutes after it asked."
     return ""
 
@@ -390,10 +542,10 @@ async def can_start(
     if number is not None and number not in shown:
         return [], f"{ref(number)} is not an open issue of {board.repo}."
     issues = [shown[n][0] for n in ([number] if number is not None else sorted(shown, key=by_age))]
-    ready = [issue for issue in issues if issue.column == "ready-for-agent"]
+    ready = [issue for issue in issues if issue.own_column == "ready-for-agent"]
     if not ready:
         if number is not None:
-            return [], f"{ref(number)} is in {issues[0].column}, not in ready-for-agent."
+            return [], f"{ref(number)} is in {issues[0].own_column}, not in ready-for-agent."
         return [], "No issue has the label ready-for-agent."
     if only_mine:
         ready = [issue for issue in ready if issue.mine]
@@ -421,7 +573,8 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
             if task.data[DATA_KEY].get("offer"):  # the user can have started it a moment ago
                 await go_on(user, board, task)
         shown = await sync_board(user, board)
-        if settings.WORK_ISSUES and (why := busy(shown, settings.WAIT_FOR_ANSWER_MINUTES)):
+        cards = [task for _, task in shown.values()]
+        if settings.WORK_ISSUES and (why := busy(cards, settings.WAIT_FOR_ANSWER_MINUTES)):
             return {"not_started": why}
         only_mine = board.only_mine and not settings.WORK_ANY_ISSUE
         issues, why = await can_start(user, board, shown, number, only_mine)
@@ -449,6 +602,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 turn=None,
                 look=None,
                 fix=None,
+                **dict.fromkeys(("repairing", "repairs", "repair_waits")),
                 home=None,  # another try gets a chat of its own
                 worked=True,
                 **dict.fromkeys(("closed", "cleaned", "spent", "left", "stopped_at")),
@@ -460,7 +614,8 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
         task = await show_issue(user, board, issue, await note(user, task.id))
         started = asyncio.get_running_loop().create_future()
         home_id = home.id if home else ""
-        in_background(work(user, board, issue, task, settings.MAX_RUN_MINUTES, started, home_id))
+        begun = begin(user, board, issue, task, started, home_id)
+        in_background(work(user, board, issue, task, settings.MAX_RUN_MINUTES, started, begun))
         # After the run: a chat that is stopped here must not lose it.
         await show_work(user, board.folder_id)
     finally:

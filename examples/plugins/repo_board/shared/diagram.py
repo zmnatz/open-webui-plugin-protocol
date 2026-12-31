@@ -22,9 +22,19 @@ from shared.boards import (
     load_boards,
     ref,
 )
-from shared.cards import board_tasks, note
-from shared.layout import LAYOUT, TICKET, arrange, beside, overlap, part_size, sides, under
+from shared.cards import board_tasks, note, own_column
+from shared.layout import (
+    LAYOUT,
+    beside,
+    card_size,
+    label_text,
+    overlap,
+    part_size,
+    part_text,
+    under,
+)
 from shared.machine import Machine
+from shared.routes import arrange, grown, reach
 
 log = logging.getLogger(__name__)
 
@@ -46,39 +56,102 @@ def mark_of(task: Any) -> str:
     return "in-review" if task.status == "in-review" else "in-progress"
 
 
-def line_of(number: Ticket, task: Any) -> str:
-    """What a part says of a ticket on it."""
-    symbol, _, words = MARKS[mark_of(task)]
-    need = task.data[DATA_KEY].get("needs")
-    return f"{symbol} {ref(number)} {words}" + (f": {need['kind']}" if need else "")
+LEGEND = "\n".join(
+    [*(f"{symbol} {words}" for symbol, _, words in MARKS.values()), "┄ dashed: happens later"]
+)
 
 
-def legend() -> str:
-    return "\n".join(f"{symbol} {words}" for symbol, _, words in MARKS.values())
+def label_line(label: str | None) -> str:
+    return " ".join((label or "").split())
+
+
+def layout_of(parts: list[Part], links: list[dict]) -> tuple[dict, dict, list[dict]]:
+    """The place of each part, by its node, and of each area, by its name, and what each arrow
+    needs: its label in lines, its sides and its path."""
+    ends = [(link["fromNode"], link["toNode"]) for link in links]
+    labels = [label_text(label_line(link.get("label"))) for link in links]
+    boxes, frames, arrows = arrange(
+        {part.node: base_size(part, ends) for part in parts},
+        {part.node: part.area for part in parts},
+        {part.node: part.shape for part in parts},
+        [(*pair, label) for pair, label in zip(ends, labels, strict=True)],
+    )
+    return (
+        boxes,
+        frames,
+        [
+            {**arrow, "label": label or None} if arrow else {}
+            for arrow, label in zip(arrows, labels, strict=True)
+        ],
+    )
+
+
+def base_size(part: Part, ends: list[tuple[str, str]], more: tuple = ()) -> dict:
+    """The size of a part's box, with `more` lines about tickets. The first of them always fits."""
+    text = "\n".join([part_text(part.name, part.about), *more[1:]])
+    return part_size(text, part.shape, sum(part.node in pair for pair in ends))
+
+
+def legend_box(boxes: list[dict], edges: list[dict]) -> dict:
+    """The legend's place, also under the arrows that run around everything."""
+    return under([*boxes, *(reach(edge["route"]) for edge in edges if edge.get("route"))])
 
 
 def rearranged(board: Board, nodes: dict, edges: dict) -> list[dict]:
     """The changes that put the plugin's elements of a diagram in their places again."""
-    names = [(p.node, p.name, p.area) for p in board.parts if p.node in nodes]
-    links = [(edge["fromNode"], edge["toNode"]) for edge in edges.values()]
-    boxes, frames = arrange(names, links)
+    parts = [part for part in board.parts if part.node in nodes]
+    ours = {part.node for part in parts}
+    between = {id: e for id, e in edges.items() if {e["fromNode"], e["toNode"]} <= ours}
+    boxes, frames, arrows = layout_of(parts, list(between.values()))
     places = dict(boxes)
     for id, node in nodes.items():
         if id.startswith("area-") and node.get("label") in frames:
             places[id] = frames[node["label"]]
     if "legend" in nodes:
-        places["legend"] = under(list(places.values()))
+        places["legend"] = {**legend_box(list(places.values()), arrows), "text": LEGEND}
     changes = [
         # Without the mark of Open-WebUI's own layout, the browser leaves them there.
         {"action": "update", "id": id, "changes": {**place, "layout": None}}
         for id, place in places.items()
     ]
-    for id, edge in edges.items():
-        ends = [boxes.get(edge["fromNode"]), boxes.get(edge["toNode"])]
-        if all(ends):
-            change = {"fromSide": None, "toSide": None, **sides(*ends), "route": None}
-            changes.append({"action": "update", "id": id, "changes": change})
-    return changes
+    return changes + [
+        {"action": "update", "id": id, "changes": {**arrow, "bend": None}}
+        for id, arrow in zip(between, arrows, strict=True)
+        if arrow
+    ]
+
+
+def advice(parts: list[Part], links: list[dict]) -> dict:
+    """What makes a map hard to read for somebody who does not know the code. No place on the
+    canvas solves these: only the model that drew the map can. The answer to it says them."""
+
+    def named(found: list[str]) -> str:
+        return ", ".join(found[:8]) + (" and more" if len(found) > 8 else "")
+
+    names = {part.node: part.name for part in parts}
+    said = []
+    if len(parts) > 15:
+        said.append(f"{len(parts)} parts are too many to take in. Join some, to have 15 at most.")
+    if len(links) > max(4, 1.5 * len(parts)):
+        said.append(f"{len(links)} arrows are too many. Keep those that tell the main story.")
+    if bare := [part.name for part in parts if not part.about]:
+        said.append(f"Say in `about` what these do, in plain words: {named(bare)}.")
+    if code := [part.name for part in parts if re.search(r"[/_]|\w\.\w|[a-z][A-Z]", part.name)]:
+        said.append(f"These names look like code. Say what the part is: {named(code)}.")
+    if mute := [
+        f"{names.get(e['fromNode'], e['fromNode'])} → {names.get(e['toNode'], e['toNode'])}"
+        for e in links
+        if not e["label"]
+    ]:
+        said.append(f"These arrows have no label: {named(mute)}.")
+    if long := [e["label"] for e in links if len(e["label"] or "") > 32]:
+        said.append(f"These labels are too long, use 2 to 4 words: {named(long)}.")
+    used = {e[end] for e in links for end in ("fromNode", "toNode")}
+    if len(parts) > 1 and (alone := [part.name for part in parts if part.node not in used]):
+        said.append(
+            f"No arrow touches these. Connect them, or join them with a part: {named(alone)}."
+        )
+    return {"make_it_clearer": said} if said else {}
 
 
 async def read_map(
@@ -154,15 +227,20 @@ async def draw_map(user, board: Board, links: list[dict]) -> Board:
     if canvas is None:
         form = CanvasForm(title=f"{board.repo} architecture", folder_id=board.folder_id)
         canvas = await Canvases.insert_new_canvas(user.id, form)
-    names = [(part.node, part.name, part.area) for part in board.parts]
-    boxes, frames = arrange(names, [(link["fromNode"], link["toNode"]) for link in links])
-    shapes = {part.node: part.shape for part in board.parts}
-    nodes = [{"id": id, "text": name, "shape": shapes[id], **boxes[id]} for id, name, _ in names]
+    # It compares many places, and Open-WebUI goes on meanwhile.
+    boxes, frames, arrows = await asyncio.to_thread(layout_of, board.parts, links)
+    edges = [link | arrow for link, arrow in zip(links, arrows, strict=True)]
+    nodes = [
+        {"id": part.node, "text": part_text(part.name, part.about), "shape": part.shape}
+        | boxes[part.node]
+        for part in board.parts
+    ]
     nodes += [
         {"id": f"area-{i}", "type": "group", "label": area, **frame}
         for i, (area, frame) in enumerate(frames.items())
     ]
-    nodes.append({"id": "legend", "text": legend(), "shape": "none", **under([*nodes])})
+    legend = legend_box(nodes, edges)
+    nodes.append({"id": "legend", "text": LEGEND, "shape": "none", **legend})
     old = [
         id
         for id in (await read_canvas_data(canvas))["nodes"]
@@ -173,10 +251,7 @@ async def draw_map(user, board: Board, links: list[dict]) -> Board:
         [
             {"action": "remove", "ids": old},
             *({"action": "add_node", "node": node} for node in nodes),
-            *(
-                {"action": "add_edge", "edge": e | sides(boxes[e["fromNode"]], boxes[e["toNode"]])}
-                for e in links
-            ),
+            *({"action": "add_edge", "edge": edge} for edge in edges),
         ],
         user.id,
     )
@@ -200,7 +275,11 @@ async def map_of(board: Board) -> tuple[list[dict], list[dict]]:
         ours = sum(end.startswith("part-") for end in ends)
         if ours == 2:
             links.append(
-                {"fromNode": ends[0], "toNode": ends[1], "label": edge.get("label")}
+                {
+                    "fromNode": ends[0],
+                    "toNode": ends[1],
+                    "label": label_line(edge.get("label")) or None,
+                }
                 | {"dashed": bool(edge.get("dashed"))}
             )
         elif ours:
@@ -291,7 +370,7 @@ def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: 
     shown = {
         number: task
         for number, task in sorted(tasks.items(), key=lambda item: by_age(item[0]))
-        if task.status in IN_WORK
+        if own_column(task) in IN_WORK
         and (
             task.status == "in-progress"
             or task.data[DATA_KEY].get("chat")
@@ -309,32 +388,63 @@ def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: 
                 nodes[change["id"]] |= change["changes"]
 
     # An older version had other words in it.
-    if "legend" in nodes and nodes["legend"].get("text") != legend():
-        changes.append({"action": "update", "id": "legend", "changes": {"text": legend()}})
+    if "legend" in nodes and nodes["legend"].get("text") != LEGEND:
+        changes.append({"action": "update", "id": "legend", "changes": {"text": LEGEND}})
 
-    # Each part: its name, and the tickets that touch it.
+    # Each part: what it is, and the tickets that touch it, in a line for each state.
+    ends = [(edge["fromNode"], edge["toNode"]) for edge in edges.values()]
+    ends = [pair for pair in ends if all(end.startswith("part-") for end in pair)]
+    edges = {id: dict(edge) for id, edge in edges.items()}
+    for change in changes:
+        if change["id"] in edges:
+            edges[change["id"]] |= change["changes"]
     for part in board.parts:
         if part.node not in nodes:
             continue  # somebody removed it from the canvas
-        here = sorted(
-            (list(MARKS).index(mark_of(shown[number])), by_age(number), number)
-            for number in shown
-            if part in parts[number]
-        )
-        lines = [line_of(number, shown[number]) for _, _, number in here]
-        color = MARKS[mark_of(shown[here[0][2]])][1] if here else None
-        wanted = {"text": "\n".join([part.name, *lines]), "color": color}
+        marks, color = [], None
+        for mark, (symbol, its, words) in MARKS.items():
+            here = [n for n in shown if mark_of(shown[n]) == mark and part in parts[n]]
+            if here:
+                more = f" +{len(here) - 2}" if len(here) > 2 else ""
+                line = f"{symbol} {', '.join(map(ref, here[:2]))}{more} {words}"
+                needs = [shown[n].data[DATA_KEY].get("needs") for n in here]
+                kinds = dict.fromkeys(need["kind"] for need in needs if need)
+                marks.append(f"{line}: {', '.join(kinds)}" if kinds else line)
+                color = color or its
+        text = "\n".join([part_text(part.name, part.about), *marks])
         node = nodes[part.node]
-        if any(node.get(key) != value for key, value in wanted.items()):
-            wanted["height"] = part_size(wanted["text"])["height"]
-            changes.append({"action": "update", "id": part.node, "changes": wanted})
-            node |= wanted
+        if node.get("text") == text and node.get("color") == color:
+            continue
+        old = dict(node)
+        wanted = {"text": text, "color": color}
+        wanted["height"] = base_size(part, ends, tuple(marks))["height"]
+        changes.append({"action": "update", "id": part.node, "changes": wanted})
+        node |= wanted
+        if old.get("x") is None or old.get("height") in (None, node["height"]):
+            continue
+        # An arrow's path only holds while it knows the size of the boxes at its ends.
+        for id, edge in edges.items():
+            route = edge.get("route")
+            if route and part.node in (edge["fromNode"], edge["toNode"]):
+                edge["route"] = grown(route, old, node)
+                if edge["route"] != route:
+                    change = {"route": edge["route"]}
+                    changes.append({"action": "update", "id": id, "changes": change})
 
-    # Each ticket: a live card next to a part that it touches, with a line to each of them.
+    # Each ticket: a live card in the list under the diagram, where it hides nothing. The parts
+    # have its number and its color.
     gone = [
         id
         for id in nodes
         if id.startswith("ticket-") and id.removeprefix("ticket-") not in map(str, shown)
+    ]
+    # An older version drew a line from a card to each of its parts, across everything.
+    gone += [
+        id
+        for id, edge in edges.items()
+        if edge["fromNode"].startswith("ticket-")
+        and edge["fromNode"] not in gone
+        and id.startswith(f"{edge['fromNode']}-")
     ]
     if gone:
         changes.append({"action": "remove", "ids": gone})
@@ -342,51 +452,26 @@ def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: 
         id: node
         for id, node in nodes.items()
         if id not in gone
-        and node.get("type") not in ("group", "point")
+        and node.get("type") != "point"
         and node.get("x") is not None
         # All cards get a new place: where they were is free.
         and not (again and id.startswith("ticket-"))
     }
-    everything = [
-        node for id, node in nodes.items() if id not in gone and node.get("x") is not None
-    ]
     for number, task in shown.items():
         id, color = f"ticket-{number}", MARKS[mark_of(task)][1]
-        near = next((nodes[p.node] for p in parts[number] if p.node in nodes), None)
-        linked = any(edge.get("fromNode") == id for edge in edges.values())
         others = [node for other, node in taken.items() if other != id]
-        if (
-            id not in nodes
-            or again
-            or (near and not linked)  # it got its first part: go there
-            or any(overlap(nodes[id], other) for other in others)
-        ):
-            corner = nodes.get("legend") or under(everything)
-            # Without a part yet, it waits next to the legend.
-            aside = {"x": corner["x"] + 260, "y": corner["y"] - TICKET["height"], **TICKET}
-            place = beside(near or aside, others)
-            taken[id] = {**place, **TICKET}
-        else:
-            place = {}
+        place = {}
+        if id not in taken or any(overlap(nodes[id], other) for other in others):
+            routes = list(edges.values())
+            legend = nodes.get("legend") or legend_box(others, routes)
+            size = card_size(task.title)
+            place = {**beside(legend, size, others), **size}
+            taken[id] = place
         if id not in nodes:
-            node = {"id": id, "type": "ref", "ref": {"type": "task", "id": task.id}, **TICKET}
+            node = {"id": id, "type": "ref", "ref": {"type": "task", "id": task.id}}
             changes.append({"action": "add_node", "node": {**node, **place, "color": color}})
         elif place or nodes[id].get("color") != color:
             changes.append({"action": "update", "id": id, "changes": {**place, "color": color}})
-        wanted = {f"{id}-{part.id}": part.node for part in parts[number] if part.node in nodes}
-        old = {
-            e: edge
-            for e, edge in edges.items()
-            if edge.get("fromNode") == id and e.startswith(f"{id}-")
-        }
-        if stale := [e for e in old if e not in wanted]:
-            changes.append({"action": "remove", "ids": stale})
-        for e, to in wanted.items():
-            if e not in old:
-                edge = {"id": e, "fromNode": id, "toNode": to, "color": color, "dashed": True}
-                changes.append({"action": "add_edge", "edge": edge})
-            elif old[e].get("color") != color:
-                changes.append({"action": "update", "id": e, "changes": {"color": color}})
     return changes
 
 
@@ -404,8 +489,10 @@ async def redraw(user, folder_id: str) -> None:
         if canvas is None:
             return  # nobody made one, or the user deleted it
         data = await read_canvas_data(canvas)
-        changes = diagram_changes(
-            board, await board_tasks(board.folder_id), data["nodes"], data["edges"]
+        tasks = await board_tasks(board.folder_id)
+        # To arrange a diagram again takes a moment, and Open-WebUI goes on meanwhile.
+        changes = await asyncio.to_thread(
+            diagram_changes, board, tasks, data["nodes"], data["edges"]
         )
         if changes:
             await write_canvas(canvas.id, changes, user.id)

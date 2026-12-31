@@ -14,6 +14,7 @@ from shared.boards import DATA_KEY, Board, BoardError, Issue, now, ref
 from shared.cards import note, place_chats
 
 IDLE_AFTER = 15 * 60  # seconds to wait for the end of the turn that a chat is in
+SOON_IDLE = 60  # seconds, when the agent finished its turn already
 
 
 def agent_of(chat: Any, board: Board) -> str:
@@ -68,10 +69,24 @@ async def home_of(board: Board, task: Any) -> Any:
 
 async def work_at_home(user, board: Board, issue: Issue, chat_id: str, prompt: str) -> str:
     """Go on in that chat with the work, once it is quiet. Returns the id of the reply."""
+    board, last = await when_quiet(board, issue, chat_id, IDLE_AFTER)
+    await work_in(user, board, issue.number, chat_id, last)
+    return await ask_next(user, board, issue, chat_id, last, prompt)
+
+
+async def ask_again(user, board: Board, issue: Issue, chat_id: str, prompt: str) -> str:
+    """Ask the agent for more, in the chat that it works the issue in. Returns the id of the reply."""
+    board, last = await when_quiet(board, issue, chat_id, SOON_IDLE)
+    return await ask_next(user, board, issue, chat_id, last, prompt)
+
+
+async def when_quiet(board: Board, issue: Issue, chat_id: str, seconds: int) -> tuple[Board, str]:
+    """Wait for the end of the chat's turn. Returns the board with the chat's own agent, and the id of
+    the last reply."""
     from open_webui.models.chats import Chats
     from open_webui.runs import has_active_runs
 
-    deadline = now() + IDLE_AFTER
+    deadline = now() + seconds
     while True:
         chat = await Chats.get_chat_by_id(chat_id)
         if chat is None:
@@ -84,9 +99,12 @@ async def work_at_home(user, board: Board, issue: Issue, chat_id: str, prompt: s
         if now() > deadline:
             raise BoardError(f"The chat of {ref(issue.number)} was busy for too long.")
         await asyncio.sleep(1)
-    board = board.model_copy(update={"model": agent_of(chat, board) or board.model})
-    await work_in(user, board, issue.number, chat_id, last["id"])
-    question = {"id": str(uuid4()), "parentId": last["id"], "role": "user", "content": prompt}
+    return board.model_copy(update={"model": agent_of(chat, board) or board.model}), last["id"]
+
+
+async def ask_next(user, board: Board, issue: Issue, chat_id: str, last: str, prompt: str) -> str:
+    """Send the message that comes after the reply `last`. Returns the id of the agent's reply."""
+    question = {"id": str(uuid4()), "parentId": last, "role": "user", "content": prompt}
     reply = str(uuid4())
     await ask(user, board, issue.number, chat_id, question, reply)
     return reply

@@ -10,7 +10,7 @@ from contextlib import suppress
 from typing import Any
 from urllib.parse import urlencode
 
-from shared.boards import Board, BoardError, NotFinished, Ticket
+from shared.boards import Board, BoardError, Conflicts, NotFinished, Ticket
 from shared.owner import owner_request
 
 # What marks the Docker objects of an issue. Compose sets the second one itself.
@@ -131,7 +131,9 @@ class Machine(Shell):
         await self.make_folders(issue)
         await self.git("worktree", "prune")  # forget one whose folder somebody deleted
         await self.git("fetch", "origin", base)
-        if await self.has_worktree(issue):
+        # In a rebase that somebody has to finish, the worktree is on no branch.
+        there = f"test -e {shlex.quote(f'{path}/.git')} && echo yes || true"
+        if await self.has_worktree(issue) or await self.run(there, "test"):
             return path
         if await self.git("branch", "--list", branch):
             await self.git("worktree", "add", path, branch)
@@ -193,11 +195,45 @@ class Machine(Shell):
             raise NotFinished("The agent made no commits.")
         return await self.git("rev-parse", "HEAD", cwd=path)
 
-    async def push(self, issue: Ticket) -> None:
-        branch = self.board.branch(issue)
-        await self.git(
-            "push", "origin", f"HEAD:refs/heads/{branch}", cwd=self.board.worktree(issue)
-        )
+    async def rebase(self, issue: Ticket) -> None:
+        """Put the issue's commits on top of the latest base. On a conflict, the worktree stays as it
+        was."""
+        path, base = self.board.worktree(issue), f"origin/{self.board.base}"
+        await self.git("fetch", "origin", self.board.base, cwd=path)
+        if await self.git("rev-list", "--count", f"HEAD..{base}", cwd=path) == "0":
+            return
+        # The agent can commit under a name of its own, on a machine where git has none.
+        who = (await self.git("log", "-1", "--format=%cn%n%ce", cwd=path)).splitlines()
+        settings = [f"user.name={who[0]}", f"user.email={who[-1]}", "rebase.updateRefs=false"]
+        options = [part for setting in settings for part in ("-c", setting)]
+        try:
+            await self.git(*options, "rebase", base, cwd=path)
+        except BoardError:
+            unmerged = ("diff", "--name-only", "--diff-filter=U")
+            files = await self.git("-c", "core.quotePath=false", *unmerged, cwd=path)
+            with suppress(BoardError):  # it can have failed before it began
+                await self.git("rebase", "--abort", cwd=path)
+            if not files:
+                raise
+            raise Conflicts(
+                f"The work conflicts with the latest {self.board.base} in "
+                f"{', '.join(files.splitlines())}. Run `git rebase {base}` in {path}, and resolve it."
+            ) from None
+        if await self.git("rev-list", "--count", f"{base}..HEAD", cwd=path) == "0":
+            raise NotFinished(f"All that the agent changed is on {self.board.base} already.")
+
+    async def push(self, issue: Ticket, replace: bool = False) -> None:
+        """With `replace`, the branch on GitHub can be from before a rebase. It is replaced only if this
+        worktree had its last commit: what another person pushed there stays."""
+        path, branch = self.board.worktree(issue), f"refs/heads/{self.board.branch(issue)}"
+        lease = []
+        if replace:
+            listed = await self.git("ls-remote", "origin", branch, cwd=path)
+            there = re.search(rf"^([0-9a-f]+)\s+{re.escape(branch)}\s*$", listed, re.MULTILINE)
+            had = await self.git("log", "--walk-reflogs", "--format=%H", branch, cwd=path)
+            if there and there[1] in had.split():
+                lease = [f"--force-with-lease={branch}:{there[1]}"]
+        await self.git("push", *lease, "origin", f"HEAD:{branch}", cwd=path)
 
     async def has_worktree(self, issue: Ticket) -> bool:
         listed = await self.git("worktree", "list", "--porcelain")

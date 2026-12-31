@@ -8,7 +8,7 @@ At some point you notice that the agent isn't the slow part. You are.
 
 ## How it works
 
-Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue is a card.
+Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue is a card. One that's blocked by another issue sits in its own **Blocked** column until that one is closed.
 
 The labels are the truth. Drag a card and the label changes on GitHub. Change the label on GitHub and the card moves.
 
@@ -17,8 +17,9 @@ Every few minutes, the plugin looks for an issue that's ready. If GitHub can rea
 1. makes a git worktree, so your own checkout is never touched;
 2. starts your coding agent there, in a chat that belongs to the card;
 3. checks that the work is really committed;
-4. pushes the branch and opens a pull request, with a description that the agent wrote by your repository's own guidelines;
-5. waits for you.
+4. rebases the work onto the latest version of your main branch, and gets the agent to sort out any conflicts;
+5. pushes the branch and opens a pull request, with a description that the agent wrote by your repository's own guidelines;
+6. waits for you.
 
 Once you've merged, it closes the issue and cleans up after itself: the worktree, the caches and the Docker objects that belong to that issue, and nothing else on your machine.
 
@@ -30,11 +31,11 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Got an idea? Add a card.** It turns into an issue on GitHub, assigned to you. New cards land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the card and does the work, so you don't have to explain it all again.
 
-**A bigger idea? Get grilled first.** Type `/banjo-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn, so you can queue up a whole plan and it moves along as you merge.
+**A bigger idea? Get grilled first.** Type `/banjo-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn in **Blocked**, so you can queue up a whole plan and it moves along as you merge.
 
 **One look tells you what's yours.** Every card that's waiting for you gets the tag `needs-you`: an agent to start, a question, an approval, something that failed, a pull request to review. A pull request only counts once its checks have passed, so you're never called over to watch a spinner. Filter your tasks by it and you have your to-do list. Deal with one, and the tag goes away.
 
-**Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the card tells you which one and why. The agent's chat already has the details laid out. Answer "start", and it goes and fixes it on the same pull request. It won't start without you.
+**Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the card tells you which one and why. With `WORK_ISSUES` on, the agent goes back and fixes it on the same pull request. If one try doesn't do it, it calls you. With it off, the details are laid out in the agent's chat, and it waits for your "start".
 
 **It calls you, so you don't have to check.** When an agent has a question, needs your approval or gives up, there's a new entry in your Open-WebUI inbox. The card has a comment with the question or the reason, and a link straight to the chat. That comment stays in Open-WebUI. Got a question there? Reply right on the card, and the agent carries on with your answer. Your reply does go to the issue too, so keep private answers in the chat.
 
@@ -70,7 +71,7 @@ It's a poor fit for issues where nobody has decided what should happen. An agent
 
 ## What it doesn't change
 
-- **Merging is yours.** The plugin never merges anything.
+- **Merging is yours**, unless you label an issue `low-stakes`. Then the board merges its pull request after CI passes. With no CI, it asks you to set it up.
 - **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing. The one exception: if an agent has been waiting 15 minutes for your answer, the next issue starts, so one question doesn't cost you the night. Answer while that one is busy, and you'll have both at work for a bit.
 - **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. By default, only issues assigned to you count. Assign a card to yourself and the issue on GitHub follows.
 
@@ -96,11 +97,13 @@ repo_board/
 
 | Valve | Default | What it does |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | Starts agents by itself. While it's off, every ready issue gets a chat with the work laid out, and the agent waits for your "start". |
+| `WORK_ISSUES` | off | Starts agents by itself, on ready issues and on pull requests with red checks. While it's off, every one of them gets the work laid out in a chat, and the agent waits for your "start". |
 | `WORK_ANY_ISSUE` | off | Works any issue that's ready, whoever it's assigned to. Handy for a team. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues you make on the board to you, unless you pick somebody else for the card. |
+| `MERGE_LOW_STAKES` | on | Merges the pull request of an issue labelled `low-stakes` once CI passes. Turn it off, and the board never merges. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. Time spent waiting for you doesn't count. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent can wait for your answer before the next issue starts. |
+| `MAX_REPAIRS` | `1` | How many times in a row an agent goes back to fix a pull request before it calls you. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues when there's no webhook. |
 
 ## Try it

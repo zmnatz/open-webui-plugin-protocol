@@ -36,7 +36,7 @@ from shared.boards import (
     now,
     ref,
 )
-from shared.cards import digest_of, note, show_issue, state_of, under_way
+from shared.cards import digest_of, note, own_column, show_issue, state_of, under_way
 from shared.machine import Machine
 from shared.sync import sync_comments
 from shared.tracker import Remark, tracker_of
@@ -51,8 +51,8 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
     its last triage keeps that answer."""
     tracker = tracker_of(user, board)
     issue = await tracker.issue(number)
-    if issue.column != "needs-triage":
-        raise BoardError(f"{ref(number)} is in {issue.column}, not in needs-triage.")
+    if issue.own_column != "needs-triage":
+        raise BoardError(f"{ref(number)} is in {issue.own_column}, not in needs-triage.")
     # What the user wrote on the card belongs to the issue, too.
     await sync_comments(user, board, number, task)
     comments = await tracker.comments(number)
@@ -104,7 +104,7 @@ def triages(tasks: dict[Ticket, Any]) -> dict[Ticket, dict]:
     shown = {}
     for number, task in tasks.items():
         kept = task.data[DATA_KEY].get("triage")
-        if kept and task.status in TRIAGED_IN:
+        if kept and own_column(task) in TRIAGED_IN:
             old = {"outdated": True} if kept.get("outdated") else {}
             shown[number] = {**state_of(kept), **old}
     return shown

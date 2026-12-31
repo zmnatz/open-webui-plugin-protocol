@@ -9,7 +9,7 @@ import logging
 from typing import Any
 
 from shared.boards import DATA_KEY, LOST_AFTER, Board, Ticket, claimed, now, ref
-from shared.cards import note, under_way
+from shared.cards import note, own_column, under_way
 from shared.github import Pulls
 from shared.machine import Machine
 
@@ -52,12 +52,15 @@ async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
 
 async def drop_copy(user, board: Board, task: Any) -> None:
     """The copy of the code that a triage read goes when a person moved the issue on."""
-    if not (task.data[DATA_KEY].get("triage") or {}).get("copy") or task.status == "needs-triage":
+    if (
+        not (task.data[DATA_KEY].get("triage") or {}).get("copy")
+        or own_column(task) == "needs-triage"
+    ):
         return
     async with claimed(f"triage:{task.id}"):  # the issue can come back, and get another triage
         task = await note(user, task.id)
         triage = task.data[DATA_KEY]["triage"]
-        if task.status == "needs-triage" or under_way(triage):
+        if own_column(task) == "needs-triage" or under_way(triage):
             return
         if why := await problem_of(Machine(user, board).remove_copy(task.data[DATA_KEY]["issue"])):
             log.warning("Banjo: a copy for a triage of %s stays: %s", board.repo, why)

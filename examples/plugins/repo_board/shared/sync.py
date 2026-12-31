@@ -14,6 +14,7 @@ from shared.agent import stopped
 from shared.boards import (
     COLUMNS,
     DATA_KEY,
+    LOW_STAKES,
     NEW_IN,
     Board,
     BoardError,
@@ -26,6 +27,7 @@ from shared.boards import (
     ref,
 )
 from shared.cards import board_tasks, new_cards, note, show_issue
+from shared.machine import Machine
 from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
@@ -37,6 +39,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
     shown = {}
     async with claimed(f"sync:{board.folder_id}"):  # two at once would make a card twice
         await update_folder(user, board)
+        await make_label(user, board)
         issues = await tracker.open_issues()
         for task in await new_cards(board.folder_id):
             try:
@@ -117,7 +120,9 @@ async def make_ticket(
         try:
             for other in others:
                 await tracker.block(made.number, other.number)
-            if made.column != column:
+            if others:
+                made = await tracker.issue(made.number)  # now it says what it waits for
+            if made.own_column != column:
                 made = await tracker.move(made, column)
             if lost := [label for label in labels if label not in made.labels]:
                 raise BoardError(f"It did not get the labels {', '.join(lost)}.")
@@ -145,7 +150,8 @@ def in_checkout(board: Board, data: dict) -> dict:
 
 async def update_folder(user, board: Board) -> None:
     """Repair the folder of a board. From an older version, it can put a new card in ready-for-agent,
-    where an agent starts, or start its chats in the machine's default folder."""
+    where an agent starts, have no column for blocked issues, or start its chats in the machine's default
+    folder."""
     from open_webui.models.folders import Folders, FolderUpdateForm
 
     folder = await Folders.get_folder_by_id(board.folder_id)
@@ -154,13 +160,38 @@ async def update_folder(user, board: Board) -> None:
     form = {}
     statuses = (folder.meta or {}).get("statuses") or []
     old = {**COLUMNS[0], "glyph": "backlog"}
-    if old in statuses:
-        new = [COLUMNS[0] if status == old else status for status in statuses]
+    new = [COLUMNS[0] if status == old else status for status in statuses]
+    ids = [status.get("id") for status in new]
+    if new and "blocked" not in ids:
+        place = ids.index("ready-for-agent") if "ready-for-agent" in ids else len(ids)
+        new.insert(place, next(column for column in COLUMNS if column["id"] == "blocked"))
+    if new != statuses:
         form["meta"] = {"statuses": new}
     if data := in_checkout(board, folder.data or {}):
         form["data"] = data
     if form:
         await Folders.update_folder_by_id_and_user_id(folder.id, user.id, FolderUpdateForm(**form))
+
+
+async def make_label(user, board: Board) -> None:
+    """Make the label `low-stakes` once, so that a person can choose it. A person who deletes it
+    keeps it deleted."""
+    wanted = (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).MERGE_LOW_STAKES
+    if board.labelled or board.tracker or not wanted:
+        return
+    try:
+        if LOW_STAKES not in {name.lower() for name in await tracker_of(user, board).labels()}:
+            form = {
+                "name": LOW_STAKES,
+                "color": "c2e0c6",
+                "description": "Banjo merges its pull request when CI passes",
+            }
+            await Machine(user, board).write("POST", f"repos/{board.repo}/labels", form)
+    except BoardError as e:  # the next sync tries again
+        log.warning("Banjo: no label %s in %s: %s", LOW_STAKES, board.repo, e)
+        return
+    board.labelled = True
+    await change_board(user.id, board.folder_id, labelled=True)
 
 
 async def sync_comments(user, board: Board, number: Ticket, task: Any, updated: str = "") -> dict:
