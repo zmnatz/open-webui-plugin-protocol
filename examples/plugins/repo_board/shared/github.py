@@ -40,13 +40,17 @@ class Pulls:
         self.board, self.machine = board, Machine(user, board)
         self.path = f"repos/{board.repo}/pulls"
 
-    async def open(self, issue: Issue, branch: str, title: str = "", text: str = "") -> int:
-        """Opens the pull request, or finds the one that is open for the branch, and leaves that one
-        as it is. The text always names the issue, and the merge must close one of GitHub's."""
+    async def find(self, branch: str) -> int | None:
+        """The pull request that is open for the branch."""
         head = f"{self.board.repo.split('/')[0]}:{branch}"
         for pull in await self.machine.read(self.path, state="open", head=head):
             if pull["head"]["ref"] == branch:
                 return pull["number"]
+        return None
+
+    async def open(self, issue: Issue, branch: str, title: str = "", text: str = "") -> int:
+        """Opens the pull request. The text always names the issue, and the merge must close one of
+        GitHub's."""
         text = text[:60_000] or "The agent did not describe this change. See its commits."
         name = ref(issue.number)
         if self.board.tracker:  # `#12` alone would be another issue, one of GitHub's

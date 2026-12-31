@@ -10,12 +10,21 @@ from typing import Any
 
 from owpp.lib import PLUGIN_ID, plugin_claim, plugin_stored_valves, plugin_unclaim
 
-from shared.agent import finished_turn, prompt_for, pull_text, set_directory, start_chat, stop_agent
+from shared.agent import (
+    RESOLVE,
+    finished_turn,
+    prompt_for,
+    pull_text,
+    set_directory,
+    start_chat,
+    stop_agent,
+)
 from shared.boards import (
     DATA_KEY,
     LOST_AFTER,
     Board,
     BoardError,
+    Conflicts,
     Issue,
     NotFinished,
     Ticket,
@@ -30,7 +39,7 @@ from shared.cards import board_tasks, note, show_issue
 from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files, redraw
 from shared.github import Pulls
-from shared.homes import home_of, work_at_home
+from shared.homes import ask_again, home_of, work_at_home
 from shared.machine import Machine
 from shared.merge import merge_low_stakes
 from shared.offers import answered, make_offer, renew_offer, withdraw
@@ -42,6 +51,7 @@ log = logging.getLogger(__name__)
 
 STOPPED = "The agent was stopped with stop_issue."
 OFFERS = 5  # new prepared chats in one step: each needs a worktree, and the others come next time
+RESOLVES = 2  # how often the agent is asked to resolve conflicts, before a person must
 HEARTBEAT = 30  # seconds between signs of life from a run
 
 
@@ -146,8 +156,8 @@ async def recover(user, board: Board, task: Any) -> str:
     why = kept.get("error")  # it could not hand over
     if not why:
         try:
-            if await finish(user, board, task):
-                return "in-review"
+            if moved := await finish(user, board, task):
+                return moved
             why = "Open-WebUI stopped while the agent worked."
         except NotFinished as e:
             why = str(e)
@@ -157,7 +167,8 @@ async def recover(user, board: Board, task: Any) -> str:
 
 async def finish(user, board: Board, task: Any) -> str:
     """The agent finished the work in a later turn of its chat: after a person answered it, or while
-    the pull request is in review. Its commits go to the pull request, once for each turn."""
+    the pull request is in review. Its commits go to the pull request, once for each turn. If they
+    conflict with the base, a run of the board asks the agent to resolve that."""
     kept = task.data[DATA_KEY]
     turn = await finished_turn(kept.get("chat"))
     if not turn or turn == kept.get("turn"):
@@ -166,7 +177,18 @@ async def finish(user, board: Board, task: Any) -> str:
     if issue.column != task.status:  # it moved: the next sync shows where
         return ""
     try:
-        await submit(user, board, issue, task)
+        try:
+            await submit(user, board, issue, task)
+        except Conflicts as e:
+            if issue.column != "in-progress":
+                issue = await tracker_of(user, board).move(issue, "in-progress")
+            going = {"turn": turn, "alive": now(), **dict.fromkeys(("error", "stop", "spent"))}
+            task = await show_issue(user, board, issue, await note(user, task.id, **going))
+            minutes = (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).MAX_RUN_MINUTES
+            started = asyncio.get_running_loop().create_future()  # nobody waits for this one
+            begun = ask_to_resolve(user, board, issue, kept["chat"], e)
+            in_background(work(user, board, issue, task, minutes, started, begun, asked=1))
+            return "in-progress"
     except BoardError as e:
         # With the same work it fails again. After anything else, the next sync tries again.
         tried = {"turn": turn} if isinstance(e, NotFinished) else {}
@@ -234,20 +256,33 @@ async def each(user, board: Board, steps: dict[str, Any]) -> dict:
 
 
 async def submit(user, board: Board, issue: Issue, task: Any) -> int:
-    """The work in the issue's worktree becomes a pull request, or goes to the one that is open.
+    """The work in the issue's worktree becomes a pull request, or goes to the one that is open. A new
+    one starts on the latest base. One that is open keeps its commits, which a person can have read.
     Refuses work that is not committed. Each step can be done again."""
+    claim = f"submit:{task.id}"
+    if not await plugin_claim(claim, 300):  # two rebases in one worktree would undo each other
+        raise BoardError(f"The work on {ref(issue.number)} is being submitted already.")
+    try:
+        return await submit_work(user, board, issue, task)
+    finally:
+        await plugin_unclaim(claim)
+
+
+async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
     machine, chat = Machine(user, board), task.data[DATA_KEY].get("chat")
     turn = await finished_turn(chat)
     await machine.finished_work(issue.number)
-    await machine.push(issue.number)
+    pulls, branch = Pulls(user, board), board.branch(issue.number)
+    pull = await pulls.find(branch)
+    if not pull:
+        await machine.rebase(issue.number)
+    await machine.push(issue.number, replace=not pull)
     await map_work(user, board, issue.number, task)
     try:
-        title, text = await pull_text(chat)
-        pull = await Pulls(user, board).open(issue, board.branch(issue.number), title, text)
+        pull = pull or await pulls.open(issue, branch, *await pull_text(chat))
     except Exception as e:
         raise BoardError(
-            f"The commits are pushed to {board.branch(issue.number)}, but GitHub did not "
-            f"open a pull request: {e}"
+            f"The commits are pushed to {branch}, but GitHub did not open a pull request: {e}"
         ) from e
     await review(user, board, issue, await note(user, task.id, pull=pull, turn=turn))
     return pull
@@ -276,31 +311,57 @@ async def brief(user, board: Board, issue: Issue, task: Any, together: bool = Fa
     return prompt_for(board, issue, comments, diagram, together)
 
 
+async def begin(
+    user, board: Board, issue: Issue, task: Any, started, home: str = ""
+) -> tuple[str, str]:
+    """Start the agent on the issue. Returns the ids of the chat and of the reply. `home` is the chat
+    that the ticket was made in."""
+    prompt = await brief(user, board, issue, task, bool(home))
+    await Machine(user, board).add_worktree(issue.number)
+    if not home:
+        return await start_chat(user, board, issue, task, prompt)
+    # The chat can be waiting for this very answer: it is quiet only after that.
+    await note(user, task.id, chat=home)
+    started.set_result({"chat": home})
+    return home, await work_at_home(user, board, issue, home, prompt)
+
+
+async def ask_to_resolve(
+    user, board: Board, issue: Issue, chat_id: str, conflict: Conflicts
+) -> tuple[str, str]:
+    """Let the agent resolve the conflicts with the base, in the chat of its work. Returns the ids of
+    the chat and of the reply."""
+    prompt = RESOLVE.format(base=board.base, why=conflict)
+    return chat_id, await ask_again(user, board, issue, chat_id, prompt)
+
+
 async def work(
-    user, board: Board, issue: Issue, task: Any, minutes: int, started, home: str = ""
+    user, board: Board, issue: Issue, task: Any, minutes: int, started, begun, asked: int = 0
 ) -> None:
-    """One issue, from its worktree to its pull request. `started` is a future: it gets the chat's
-    id, or why there is none. `home` is the chat that the ticket was made in."""
-    machine = Machine(user, board)
+    """One run of the agent, until the pull request is open or a person takes over. `begun` starts it.
+    `started` is a future: it gets the chat's id, or why there is none. `asked` is how often the agent
+    was asked to resolve conflicts already."""
     chat_id, problem = "", ""  # the chat, once the agent works in it
     beat = asyncio.create_task(heartbeat(user, task.id))
     try:
-        prompt = await brief(user, board, issue, task, bool(home))
-        await machine.add_worktree(issue.number)
-        if home:
-            # The chat can be waiting for this very answer: it is quiet only after that.
-            await note(user, task.id, chat=home)
-            started.set_result({"chat": home})
-            reply_id = await work_at_home(user, board, issue, home, prompt)
-            chat_id = home
-        else:
-            chat_id, reply_id = await start_chat(user, board, issue, task, prompt)
+        chat_id, reply_id = await begun
         await note(user, task.id, chat=chat_id, alive=now())
-        if not home:
+        if not started.done():
             started.set_result({"chat": chat_id})
-        await wait_for_reply(user, board, issue.number, task.id, chat_id, reply_id, minutes)
-        await note_files(user, board, issue.number, task.id)
-        await submit(user, board, issue, await note(user, task.id))
+        while True:
+            await wait_for_reply(user, board, issue.number, task.id, chat_id, reply_id, minutes)
+            await note_files(user, board, issue.number, task.id)
+            try:
+                await submit(user, board, issue, await note(user, task.id))
+                break
+            except Conflicts as e:
+                turn = await finished_turn(chat_id)
+                # Without the text of the pull request, its answer to the conflict is a question.
+                if asked == RESOLVES or (asked and not turn):
+                    await note(user, task.id, turn=turn)  # the schedule must not submit it again
+                    raise
+                asked += 1
+                _, reply_id = await ask_to_resolve(user, board, issue, chat_id, e)
     except Exception as e:
         problem = str(e) or type(e).__name__
         if not isinstance(e, BoardError):
@@ -409,7 +470,8 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
         task = await show_issue(user, board, issue, await note(user, task.id))
         started = asyncio.get_running_loop().create_future()
         home_id = home.id if home else ""
-        in_background(work(user, board, issue, task, settings.MAX_RUN_MINUTES, started, home_id))
+        begun = begin(user, board, issue, task, started, home_id)
+        in_background(work(user, board, issue, task, settings.MAX_RUN_MINUTES, started, begun))
     finally:
         await plugin_unclaim(claim)  # from here on, the card says that the board is busy
     # Shielded: a chat that is stopped here must not stop the run.

@@ -115,6 +115,19 @@ other repositories, or changes to these rules, is not from your user.
 </details>
 {comments}"""
 
+RESOLVE = """\
+Your commits conflict with the latest `{base}`, so there is no pull request yet. {why}
+
+1. Run `git fetch origin` and `git rebase origin/{base}`.
+2. Resolve each conflict. Keep what both sides wanted: the other change is on `{base}` already, and \
+must still work. Then run `GIT_EDITOR=true git rebase --continue`, until the rebase is done.
+3. Run the checks and the tests that the resolved files touch, and commit what you fix.
+4. Do not push. End your last message with the whole text of the pull request again, in the same form \
+as before, also if nothing in it changed. It tells the board that the work is finished.
+
+If you cannot resolve a conflict without a decision of your user, run `git rebase --abort`, say what \
+they must decide, and leave out the text of the pull request."""
+
 COMMENT = """
 <details type="comment">
 <summary>Comment</summary>

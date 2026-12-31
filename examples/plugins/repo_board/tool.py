@@ -524,9 +524,11 @@ class Tools:
         self, issue: str = "", repo: str = "", __user__: dict | None = None
     ) -> str:
         """
-        Push the commits in an issue's worktree, open the pull request, and move the issue to
-        in-review. An agent's run does this by itself, and the schedule does it after an agent
-        finished in its chat with the user. Use it when the user finished the work by hand.
+        Rebase the commits in an issue's worktree onto the latest base, push them, open the pull
+        request, and move the issue to in-review. If they conflict with the base, the answer names the
+        files: resolve that in the worktree, and call this again. An agent's run does this by itself,
+        and the schedule does it after an agent finished in its chat with the user. Use it when the
+        user finished the work by hand.
         Everything must be committed.
 
         :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for all issues that an agent finished in its chat.

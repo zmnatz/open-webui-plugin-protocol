@@ -17,8 +17,9 @@ Every few minutes, the plugin looks for an issue that's ready. If GitHub can rea
 1. makes a git worktree, so your own checkout is never touched;
 2. starts your coding agent there, in a chat that belongs to the card;
 3. checks that the work is really committed;
-4. pushes the branch and opens a pull request, with a description that the agent wrote by your repository's own guidelines;
-5. waits for you.
+4. rebases the work onto the latest version of your main branch, and gets the agent to sort out any conflicts;
+5. pushes the branch and opens a pull request, with a description that the agent wrote by your repository's own guidelines;
+6. waits for you.
 
 Once you've merged, it closes the issue and cleans up after itself: the worktree, the caches and the Docker objects that belong to that issue, and nothing else on your machine.
 
