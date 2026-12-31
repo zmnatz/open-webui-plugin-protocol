@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 from fake_github import (  # noqa: E402
     FakeGitHub,
+    Refused,
     Server,
     configure_gh,
     gh_script,
@@ -1697,9 +1698,11 @@ def follow(board, seconds=3600) -> dict:
     return board.step("follow_pull_requests")
 
 
-def check(name="test", conclusion="success"):
+def check(name="test", conclusion="success", id=1):
+    """A check run, or a run of a workflow."""
     status = "completed" if conclusion else "in_progress"
-    return {"name": name, "status": status, "conclusion": conclusion}
+    run = {"id": id, "workflow_id": name, "event": "pull_request"}
+    return {"name": name, "status": status, "conclusion": conclusion, **run}
 
 
 def said(github) -> list[str]:
@@ -1741,9 +1744,16 @@ def test_a_low_stakes_issue_without_ci_is_left_to_a_person(board, github):
     board.step("follow_pull_requests")
     board.step("follow_pull_requests")
     [comment] = said(github)
-    assert "ignores `low-stakes`" in comment and "Set up CI" in comment
+    assert "ignores `low-stakes`" in comment and "set up CI" in comment
     assert not github.pulls[number]["merged"] and board.cards()[12].status == "in-review"
-    assert "Set up CI" in board.status()[0]["low_stakes_not_merged"]["12"]
+    assert "set up CI" in board.status()[0]["low_stakes_not_merged"]["12"]
+    # A new commit does not say it again.
+    tree = board.checkout.parent / "owls-worktrees/issue-12"
+    git(tree, "commit", "--allow-empty", "-m", "more")
+    git(tree, "push", "origin", "HEAD")
+    github.pulls[number]["head"]["sha"] = git(tree, "rev-parse", "HEAD")
+    follow(board)
+    assert len(said(github)) == 1
 
 
 def test_checks_that_only_were_skipped_are_no_ci(board, github):
@@ -1753,7 +1763,7 @@ def test_checks_that_only_were_skipped_are_no_ci(board, github):
     number, sha = low_stakes(board, github)
     github.check_runs[sha] = [check(conclusion="skipped")]
     follow(board)
-    assert not github.pulls[number]["merged"] and "Set up CI" in said(github)[0]
+    assert not github.pulls[number]["merged"] and "set up CI" in said(github)[0]
 
 
 @pytest.mark.parametrize(
@@ -1790,7 +1800,9 @@ def test_a_low_stakes_pull_request_that_needs_a_person(board, github, why, expec
     assert expected in comment
 
 
-@pytest.mark.parametrize("why", ["no label", "valve off", "new commits", "not committed"])
+@pytest.mark.parametrize(
+    "why", ["no label", "valve off", "new commits", "not committed", "draft", "other base"]
+)
 def test_what_the_board_does_not_merge(board, github, why):
     """Without the label or with the valve off, and when the branch is not what the worktree has, a
     passed CI merges nothing.
@@ -1804,10 +1816,51 @@ def test_what_the_board_does_not_merge(board, github, why):
         board.owui.set_valves("repo_board", WORK_ISSUES=True, MERGE_LOW_STAKES=False)
     elif why == "new commits":
         sha = github.pulls[number]["head"]["sha"] = "f" * 40
+    elif why == "draft":
+        github.pulls[number]["draft"] = True
+    elif why == "other base":
+        github.pulls[number]["base"]["ref"] = "main"
     else:
         (tree / "mine.txt").write_text("not committed")
     github.check_runs[sha] = [check()]
     follow(board)
+    assert not github.pulls[number]["merged"]
+
+
+@pytest.mark.parametrize(
+    ("allowed", "method"),
+    [(["merge_commit", "rebase_merge"], "merge"), (["rebase_merge"], "rebase")],
+)
+def test_a_low_stakes_merge_as_the_repository_allows(board, github, allowed, method):
+    """A repository without squash merges gets a merge commit or a rebase. A label with capitals
+    counts, a newer run of a workflow replaces a cancelled one, and a lost answer is still a merge.
+
+    By hand: turn off squash merging in the repository's settings."""
+    number, sha = low_stakes(board, github)
+    github.issues[12]["labels"] = ["in-review", "Low-Stakes"]
+    board.step("sync_repo_board")
+    github.allowed, github.lose_merge = allowed, True
+    github.workflow_runs[sha] = [check(id=2), check(conclusion="cancelled", id=1)]
+    assert follow(board) == {"moved": {"12": "done"}}
+    assert github.pulls[number]["merge_method"] == method
+    assert len(said(github)) == 1 and "CI passed" in said(github)[0]
+
+
+def test_a_low_stakes_pull_request_whose_checks_cannot_be_read(board, github, monkeypatch):
+    """The status says why, and nothing is merged.
+
+    By hand: use a token for `gh` that cannot read checks."""
+    number, sha = low_stakes(board, github)
+    read = github.read
+
+    def refused(path, query):
+        if path.endswith("/check-runs"):
+            raise Refused(403, "Resource not accessible by personal access token")
+        return read(path, query)
+
+    monkeypatch.setattr(github, "read", refused)
+    assert "error" not in follow(board)
+    assert "not accessible" in board.status()[0]["low_stakes_not_merged"]["12"]
     assert not github.pulls[number]["merged"]
 
 
@@ -3248,6 +3301,27 @@ def test_with_a_webhook_the_schedule_leaves_github_alone(board, github, reads, m
     monkeypatch.setitem(clock, "now", lambda: int(later))
     tick(board)
     assert len(reads) > before
+
+
+def test_with_a_webhook_a_low_stakes_pull_request_is_still_watched(board, github, reads):
+    """No delivery says that CI is done, so the schedule reads GitHub at each turn until it is.
+
+    By hand: connect the webhook, and label an issue `low-stakes`."""
+    number, sha = low_stakes(board, github)
+    github.check_runs[sha] = [check(conclusion=None)]
+    deliver(board, connect(board, github, arrives=False), "ping")
+    settle(board)
+    later(board)
+    before = len(reads)
+    tick(board)
+    assert len(reads) > before
+    github.check_runs[sha] = [check()]
+    tick(board)
+    assert github.pulls[number]["merged"]
+    before = len(reads)
+    tick(board)
+    tick(board)
+    assert len(reads) <= before + 1
 
 
 @pytest.mark.parametrize("problem", ["it fails", "it is gone"])

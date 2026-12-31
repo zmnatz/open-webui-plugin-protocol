@@ -139,7 +139,8 @@ class FakeGitHub:
         self.lose_answer = self.strange = False
         self.drop_labels = self.ignore_assignees = False
         self.refuse_label = ""
-        self.not_admin = self.refuse_merge = False
+        self.not_admin = self.refuse_merge = self.lose_merge = False
+        self.allowed = ["squash_merge", "merge_commit"]  # the ways to merge
 
     # What a test, or a person on GitHub's pages, does
 
@@ -188,7 +189,7 @@ class FakeGitHub:
             self.searches.append((query["q"], query.get("sort", "")))
             return {"total_count": len(self.repos), "items": self.repos}
         if path == f"repos/{self.repo}":
-            return {"allow_squash_merge": True, "allow_merge_commit": True}
+            return {f"allow_{way}": True for way in self.allowed}
         match self.inside(path):
             case ["commits", sha, "check-runs"]:
                 found = self.check_runs.get(sha, [])
@@ -273,6 +274,8 @@ class FakeGitHub:
             if body["sha"] != pull["head"]["sha"]:
                 raise Refused(409, "Head branch was modified")
             pull |= {"state": "closed", "merged": True, "merge_method": body["merge_method"]}
+            if self.lose_merge:
+                raise NoAnswer
             return {"merged": True}
         if (method, what) == ("POST", ["labels"]):
             self.labels[body["name"]] = body["description"]

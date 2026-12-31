@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **The label `low-stakes` lets the board merge.** Add it to an issue, and the board merges its pull request after CI passes. Without CI, the board ignores the label and asks you to set CI up ([low stakes](README.md#low-stakes), [#370](https://github.com/zmnatz/open-webui-plugin-protocol/issues/370)).
-- The new valve `MERGE_LOW_STAKES` is on. Turn it off, and the board never merges.
+- **The board merges the pull request of an issue labelled `low-stakes` after CI passes**, and without CI it ignores the label and asks you to set CI up ([low stakes](README.md#low-stakes), [#370](https://github.com/zmnatz/open-webui-plugin-protocol/issues/370)).
+- The new valve `MERGE_LOW_STAKES` is on, and turned off, the board never merges.
 - The board makes the label `low-stakes` in each repository with a board.
 
 ## 0.2.1 (2026-12-30)

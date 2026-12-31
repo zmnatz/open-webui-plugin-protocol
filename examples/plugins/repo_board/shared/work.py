@@ -102,8 +102,9 @@ async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> No
 
 async def follow_pull(user, board: Board, task: Any) -> str:
     """A merge finishes the issue, also when the base is not the default branch (GitHub closes an
-    issue only for that one). The board merges a low-stakes one itself (shared/merge.py). A pull request closed without a merge goes back to a person. Returns
-    the column that the issue moved to, or ""."""
+    issue only for that one). The board merges a low-stakes one itself (shared/merge.py). A pull
+    request closed without a merge goes back to a person. Returns the column that the issue moved
+    to, or ""."""
     kept = task.data[DATA_KEY]
     if not kept.get("pull"):
         return await tidy(user, board, task)

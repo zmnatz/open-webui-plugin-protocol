@@ -233,6 +233,11 @@ class Issue(BaseModel):
         return [label for label in STATE_LABELS if label in self.labels]
 
     @property
+    def low_stakes(self) -> bool:
+        """Whether it has the label. A label's name has no case on GitHub."""
+        return LOW_STAKES in [label.lower() for label in self.labels]
+
+    @property
     def column(self) -> str:
         """The column the labels put it in. Nothing is guessed: an open issue with no state label,
         or with two that disagree, needs triage."""

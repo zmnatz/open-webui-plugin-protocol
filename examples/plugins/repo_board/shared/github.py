@@ -81,7 +81,10 @@ class Pulls:
             return [item for page in pages for item in page[key]]
 
         checks = await listed(f"commits/{sha}/check-runs", "check_runs")
-        checks += await listed("actions/runs", "workflow_runs", head_sha=sha)
+        # A newer run of a workflow replaces the older one, which can be cancelled.
+        runs = await listed("actions/runs", "workflow_runs", head_sha=sha)
+        runs.sort(key=lambda run: run["id"])
+        checks += {(run["workflow_id"], run["event"]): run for run in runs}.values()
         results = [
             (c["name"], c["conclusion"] if c["status"] == "completed" else None) for c in checks
         ]

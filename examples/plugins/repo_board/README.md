@@ -146,26 +146,35 @@ Everything runs as you, on your machine, with the sign-in that `git` and `gh` ha
 
 ## Low stakes
 
-The label `low-stakes` says that nobody needs to review the change. Add it to an issue, together with its state label. The board then merges the pull request of the issue after CI passes on it. The board makes the label in the repository. It does not make it for [another tracker](#another-tracker).
+The label `low-stakes` says that nobody needs to review the change. The board then merges the pull request of the issue after CI passes on it.
+
+**Caution:** the board cannot tell what a check does. A check that runs no tests, such as a preview build, also counts. Use the label only in a repository whose CI tests each pull request.
+
+**Caution:** everybody who can label an issue on GitHub can add `low-stakes`. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
+
+1. Set up CI that tests each pull request.
+2. Add the label `low-stakes` to the issue, together with its state label. The board makes the label in the repository, but not for [another tracker](#another-tracker).
 
 The board's code does the merge, not the agent. It reads check runs, commit statuses and GitHub Actions runs. It merges when all these conditions are true:
 
 - The issue is in **In review**, and has the label.
 - At least one check passed, and no check failed or still runs.
-- The commit is at least two minutes old for the board.
+- The commit is at least five minutes old for the board.
 - The pull request has the same commit as the issue's worktree, and the worktree has no uncommitted files.
 - The pull request does not change `.github/workflows/` or `.github/actions/`.
 - No review asks for changes.
 
 The board uses a squash merge. If the repository does not allow that, it uses a merge commit or a rebase.
 
-**No CI:** if no check passes or fails within 15 minutes, the board ignores the label. It says so once in a comment on the issue, and asks you to set up CI. A person merges the pull request.
+**No CI:** if no check passes or fails within 15 minutes, the board ignores the label. It says so one time in a comment on the issue, and asks you to set up CI. A person merges the pull request.
 
-When the board cannot merge for another reason, the issue also gets one comment. The status of your boards gives the reason. The pull request stays in **In review**.
+The issue also gets a comment, one for each commit, in these cases:
 
-**Caution:** the board cannot tell what a check does. A check that runs no tests, such as a preview build, also counts. Use the label only in a repository whose CI tests each pull request.
+- CI failed.
+- The pull request changes the CI, or a review asks for changes.
+- GitHub refuses the merge.
 
-**Caution:** everybody who can label an issue on GitHub can add `low-stakes`. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
+In all cases, the status of your boards says why a pull request is not merged. It stays in **In review**.
 
 ## Webhook
 
