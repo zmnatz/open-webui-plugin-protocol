@@ -34,6 +34,8 @@ NEW_IN = STATE_LABELS[:4]  # where a new issue can start: nobody works on it, an
 DATA_KEY = "repo_board"  # what a task's `data` keeps about its issue
 ON_ITS_WAY = 60  # seconds that a card moved by hand stays before the sync puts it back
 LOST_AFTER = 300  # a run with no sign of life for this many seconds died with its process
+# An issue with this label says that its pull request can be merged without a review, once CI passed.
+LOW_STAKES = "low-stakes"
 
 
 # An issue's number, or its key in a tracker that has keys, such as OWL-12.
@@ -73,6 +75,13 @@ class WorkSettings(BaseModel):
             "Assign the issues that a board makes to its owner, if the card has no other assignee. "
             "Off, they are assigned to nobody, unless the owner assigned the card to themselves. "
             "With WORK_ANY_ISSUE off, most boards leave these alone until you assign them."
+        ),
+    )
+    MERGE_LOW_STAKES: bool = Field(
+        default=True,
+        description=(
+            "Merge the pull request of an issue labelled low-stakes once CI passed. Off, the board "
+            "never merges."
         ),
     )
     MAX_RUN_MINUTES: int = Field(
@@ -129,6 +138,7 @@ class Board(BaseModel):
     # The webhook of shared/hooks.py: what GitHub signs its deliveries with, and whether they arrive.
     hook_secret: str = ""
     hook_works: bool = False
+    labelled: bool = False  # the repository has the label `low-stakes`, or the board made it
 
     @field_validator("repo")
     @classmethod
@@ -223,6 +233,11 @@ class Issue(BaseModel):
     @property
     def state_labels(self) -> list[str]:
         return [label for label in STATE_LABELS if label in self.labels]
+
+    @property
+    def low_stakes(self) -> bool:
+        """Whether it has the label. A label's name has no case on GitHub."""
+        return LOW_STAKES in [label.lower() for label in self.labels]
 
     @property
     def column(self) -> str:

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The board merges the pull request of an issue labelled `low-stakes` after CI passes**, and without CI it ignores the label and asks you to set CI up ([low stakes](README.md#low-stakes), [#370](https://github.com/zmnatz/open-webui-plugin-protocol/issues/370)).
+- The new valve `MERGE_LOW_STAKES` is on, and turned off, the board never merges.
+- The board makes the label `low-stakes` in each repository with a board.
 - **The architecture diagram is easy to read, also for people who do not write code.** The arrows go around the parts, and do not run over each other. Each label has a place of its own ([the architecture diagram](README.md#the-architecture-diagram), [#372](https://github.com/zmnatz/open-webui-plugin-protocol/issues/372)).
 - Each part can say in plain words what it does. Type `/repo-board-map` to give the parts of your diagram these texts.
 - The cards of the tickets are in a list under the diagram, and have no lines to the parts any more. A part still shows the numbers and the color of its tickets.

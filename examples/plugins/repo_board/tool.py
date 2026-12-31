@@ -554,7 +554,8 @@ class Tools:
         Look at the pull requests of a board's issues. A merged one finishes its issue. One that was
         closed without a merge sends its issue to ready-for-human. It also removes what the work
         that is over left on the machine: the worktree, the issue's caches and its Docker objects.
-        The schedule does this. It never merges.
+        The schedule does this. It merges only the pull request of an issue labelled low-stakes,
+        after CI passed on it.
 
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
@@ -629,6 +630,12 @@ class Tools:
             }
             if behind:
                 shown["not_on_the_canvas"] = behind
+            if held := {
+                number: task.data[DATA_KEY]["not_merged"]
+                for number, task in tasks.items()
+                if task.status == "in-review" and task.data[DATA_KEY].get("not_merged")
+            }:
+                shown["low_stakes_not_merged"] = held
             if left := {
                 number: task.data[DATA_KEY]["left"]
                 for number, task in tasks.items()

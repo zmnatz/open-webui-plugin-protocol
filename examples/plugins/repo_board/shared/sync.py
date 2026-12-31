@@ -13,6 +13,7 @@ from owpp.lib import PLUGIN_ID, plugin_app, plugin_stored_valves
 from shared.boards import (
     COLUMNS,
     DATA_KEY,
+    LOW_STAKES,
     NEW_IN,
     Board,
     BoardError,
@@ -25,6 +26,7 @@ from shared.boards import (
     ref,
 )
 from shared.cards import board_tasks, new_cards, note, show_issue
+from shared.machine import Machine
 from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
@@ -36,6 +38,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
     shown = {}
     async with claimed(f"sync:{board.folder_id}"):  # two at once would make a card twice
         await update_columns(user, board)
+        await make_label(user, board)
         issues = await tracker.open_issues()
         for task in await new_cards(board.folder_id):
             try:
@@ -139,6 +142,27 @@ async def update_columns(user, board: Board) -> None:
         new = [COLUMNS[0] if status == old else status for status in statuses]
         form = FolderUpdateForm(meta={"statuses": new})
         await Folders.update_folder_by_id_and_user_id(folder.id, user.id, form)
+
+
+async def make_label(user, board: Board) -> None:
+    """Make the label `low-stakes` once, so that a person can choose it. A person who deletes it
+    keeps it deleted."""
+    wanted = (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).MERGE_LOW_STAKES
+    if board.labelled or board.tracker or not wanted:
+        return
+    try:
+        if LOW_STAKES not in {name.lower() for name in await tracker_of(user, board).labels()}:
+            form = {
+                "name": LOW_STAKES,
+                "color": "c2e0c6",
+                "description": "Repo Board merges its pull request when CI passes",
+            }
+            await Machine(user, board).write("POST", f"repos/{board.repo}/labels", form)
+    except BoardError as e:  # the next sync tries again
+        log.warning("Repo Board: no label %s in %s: %s", LOW_STAKES, board.repo, e)
+        return
+    board.labelled = True
+    await change_board(user.id, board.folder_id, labelled=True)
 
 
 async def sync_comments(user, board: Board, number: Ticket, task: Any, updated: str = "") -> dict:
