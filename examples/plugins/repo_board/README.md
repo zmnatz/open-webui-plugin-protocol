@@ -116,7 +116,7 @@ A ticket can wait for others. The board uses GitHub's **blocked by** links for t
 With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `ready-for-agent` issue that the board can work, and that waits for no other issue, gets a chat on its card. The chat has the full task, and it shows as unread.
 
 - To start the agent, answer **start** in the chat. You can also ask something first, or say what to do differently.
-- The issue goes to **In progress** at once. When the agent has finished, the board pushes the commits and opens the pull request, as in steps 5 to 7 below.
+- The issue goes to **In progress** at once. When the agent has finished, the board pushes the commits and opens the pull request, as in steps 5 to 8 below.
 - You can start more than one. `MAX_RUN_MINUTES` does not apply, and if the agent stops, the issue stays in **In progress**: go on in the chat.
 - If the issue changes before you answer, the next sync brings the change into the chat.
 - If you move the issue to another column, the unused chat and its worktree go. If you delete the chat, it does not come back until you ask for `start_issue` with the issue's number.
@@ -130,9 +130,10 @@ With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` is
 2. It fetches the base branch, and makes a worktree at `<checkout>-worktrees/issue-<number>`.
 3. It starts a chat of the card in that worktree, with your coding agent. The chat is always in the column of its card.
 4. The agent reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills. The text is a folded section at the end of its reply: click it to read it.
-5. It checks that the agent committed its work, and pushes the branch `agent/issue-<number>`.
-6. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
-7. After the merge, it closes the issue and [cleans up](#what-the-board-removes). You merge, unless the issue is [low stakes](#low-stakes).
+5. It checks that the agent committed its work, and [rebases it onto the latest base](#up-to-date-with-the-base).
+6. It pushes the branch `agent/issue-<number>`.
+7. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
+8. After the merge, it closes the issue and [cleans up](#what-the-board-removes). You merge, unless the issue is [low stakes](#low-stakes).
 
 When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the card's data, and the tool tells it to you.
 
@@ -143,6 +144,24 @@ To try an issue again, move it back to **Ready for agent**. The agent gets a new
 Everything runs as you, on your machine, with the sign-in that `git` and `gh` have there. Open-WebUI's own Git features use the same one.
 
 **Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run stops at the first question.
+
+### Up to date with the base
+
+Other pull requests can land while an agent works. So the board rebases the agent's commits onto the latest base branch before it opens a pull request. Git does this, without the agent. CI then tests the result.
+
+If the commits conflict with the base:
+
+1. The board undoes the rebase. It asks the agent in the chat of the issue to resolve the conflicts. The issue is in **In progress** meanwhile.
+2. The agent rebases, runs the checks again, and writes the text of the pull request again. The board then opens the pull request.
+
+The board asks two times at most. If the work still conflicts, or the agent answers with a question, the issue goes to **Ready for human**. The status of your boards then names the files.
+
+These rules apply:
+
+- `MAX_RUN_MINUTES` starts again each time that the board asks the agent. It applies here with `WORK_ISSUES` off, too.
+- When you call `submit_issue` for one issue, the board does not ask the agent. The answer names the files and the command to run.
+- A pull request that is open is not rebased, because a person can have read its commits. New commits go on top.
+- The board replaces a branch on GitHub only if it has no open pull request, and only if the worktree had all of its commits. It never replaces commits that another person pushed.
 
 ## Low stakes
 
@@ -308,7 +327,7 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. [Removes](#what-the-board-removes) what finished work left. | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. | yes |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
-| `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a card |
+| `submit_issue` | [Rebases](#up-to-date-with-the-base) and pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a card |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
 | `connect_webhook` | Makes the [webhook](#webhook) of a board, or removes it. | no |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
@@ -330,6 +349,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
+| "The work conflicts with the latest" base branch | The agent did not resolve [the conflicts](#up-to-date-with-the-base). Tell it in its chat what to keep. Or rebase in the worktree yourself, and ask for `submit_issue` with the issue's number. |
 | A new card has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
 | A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. |
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
@@ -358,6 +378,8 @@ By hand, on a test repository:
 13. Remove the webhook. It is gone from the settings of the repository.
 14. As a user who is not an admin, look for the tool in a chat. It is not there.
 15. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the card is in **Done**.
+16. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
+17. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
 
 ## Deploy
 

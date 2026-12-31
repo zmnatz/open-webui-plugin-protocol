@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A pull request starts up to date with its base branch.** Before it opens one, the board rebases the agent's commits onto the latest base. If they conflict, the agent resolves that in the chat of the issue, and only then the pull request opens ([up to date with the base](README.md#up-to-date-with-the-base), [#386](https://github.com/zmnatz/open-webui-plugin-protocol/issues/386)).
 - **The board merges the pull request of an issue labelled `low-stakes` after CI passes**, and without CI it ignores the label and asks you to set CI up ([low stakes](README.md#low-stakes), [#370](https://github.com/zmnatz/open-webui-plugin-protocol/issues/370)).
 - The new valve `MERGE_LOW_STAKES` is on, and turned off, the board never merges.
 - The board makes the label `low-stakes` in each repository with a board.

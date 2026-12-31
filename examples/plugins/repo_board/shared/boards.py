@@ -51,6 +51,10 @@ class NotFinished(BoardError):
     """The work itself is not ready, so another try with the same work fails too."""
 
 
+class Conflicts(NotFinished):
+    """The work changes the same lines as the latest base, so git cannot join them by itself."""
+
+
 class WorkSettings(BaseModel):
     """The function's valves that the tool obeys, too."""
 
