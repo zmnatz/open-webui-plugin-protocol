@@ -1,9 +1,9 @@
 ---
-name: "Repo Board: set up a repository"
+name: "Banjo: set up a repository"
 tags: [github, agents]
 ---
 
-Set up a Repo Board for the repository "{{repo | text:placeholder="a name, owner/name, or empty to choose"}}" with the Repo Board tool, in the folder "{{folder | text:placeholder="one of your folders, or empty for a new one"}}". Without a folder's name, make a new one. If you do not have that tool, tell me to turn on **Repo Board** in this chat's tools, and stop.
+Set up Banjo for the repository "{{repo | text:placeholder="a name, owner/name, or empty to choose"}}" with the Banjo tool, in the folder "{{folder | text:placeholder="one of your folders, or empty for a new one"}}". Without a folder's name, make a new one. If you do not have that tool, tell me to turn on **Banjo** in this chat's tools, and stop.
 
 1. **Repository.** Find it with `find_repos`. If I named none, or several match, show me the list and ask. If it has a board already, say so and stop.
 2. **Checkout.** Find its checkout on this chat's machine: a folder whose `origin` is that repository. If you cannot run commands there, ask me for the path. If there is none, ask me before you clone it.
@@ -16,5 +16,5 @@ Set up a Repo Board for the repository "{{repo | text:placeholder="a name, owner
 6. **Map the architecture.** Every board has a diagram of its repository. Read the documents and the code in the checkout, and choose its parts and connections. The `repo-board` skill says how, under "Map a repository". Change nothing in the checkout.
 7. **Confirm.** Show me the repository, the folder, the checkout, the base branch, where its issues are (and how the states of another tracker match the columns), the coding agent's model, the issues that would start, the names of the parts, and the warnings. Wait for my yes.
    With a folder that I have, tell me what changes: its columns become the issue labels, its tasks and chats go to the closest column, and everybody it is shared with sees the issues.
-8. **Create** it with `create_repo_board`: pass the parts and the connections, the folder if I named one, and the command of another tracker as `tracker`. This makes the board and the canvas in its folder. If the answer lists source files that no part has, add them and draw it again with `map_architecture`. If it has `make_it_clearer`, do what that says in the same step.
-9. **Give me** the links to the folder and the canvas, and tell me to open the folder's Tasks and to choose Board under Display options. Tell me too that each ready issue gets a chat, in which I start the agent with an answer. With `WORK_ISSUES` on, in the valves of the function Repo Board, agents start by themselves. If GitHub can reach this Open-WebUI from the internet, offer me `connect_webhook`, so that the board follows GitHub at once. Do not call it without my yes.
+8. **Create** it with `create_board`: pass the parts and the connections, the folder if I named one, and the command of another tracker as `tracker`. This makes the board and the canvas in its folder. If the answer lists source files that no part has, add them and draw it again with `map_architecture`. If it has `make_it_clearer`, do what that says in the same step.
+9. **Give me** the links to the folder and the canvas, and tell me to open the folder's Tasks and to choose Board under Display options. Tell me too that each ready issue gets a chat, in which I start the agent with an answer. With `WORK_ISSUES` on, in the valves of the function Banjo, agents start by themselves. If GitHub can reach this Open-WebUI from the internet, offer me `connect_webhook`, so that the board follows GitHub at once. Do not call it without my yes.

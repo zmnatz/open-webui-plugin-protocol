@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 260" role="img" aria-labelledby="t d">
+<title id="t">Banjo needs you</title>
+<desc id="d">Banjo the sheepdog holds a ticket with a question mark and says: this one needs you.</desc>
+<rect width="520" height="260" rx="24" fill="#e6f1e1"/><g transform="translate(134 138) scale(.92) rotate(-5)"><g id="head" stroke-linejoin="round">
+  <path d="M-84-34-96-134Q-94-142-86-137L-22-88Z" fill="#2b2d38"/>
+  <path d="M-78-62-84-116-48-86Z" fill="#e7a7a0"/>
+  <path d="M22-88 74-124Q82-129 88-121L122-66Q125-56 114-57L82-34Z" fill="#2b2d38"/>
+  <path d="M74-124Q82-129 88-121L122-66Q125-56 114-57L78-72Z" fill="#454858"/>
+  <path d="M0-104C62-104 98-62 96-10 95 28 74 50 56 72 40 94 22 104 0 104S-40 94-56 72C-74 50-95 28-96-10-98-62-62-104 0-104Z" fill="#2b2d38"/>
+  <path d="M0-104C12-104 17-72 18-40 20-8 60 6 60 44 60 82 32 104 0 104S-60 82-60 44C-60 6-20-8-18-40-17-72-12-104 0-104Z" fill="#fff"/>
+  <ellipse cx="-44" cy="-40" rx="11" ry="7" fill="#c98a4b" transform="rotate(-14-44-40)"/>
+  <ellipse cx="44" cy="-40" rx="11" ry="7" fill="#c98a4b" transform="rotate(14 44-40)"/>
+  <circle cx="-42" cy="-12" r="15" fill="#fff"/><circle cx="42" cy="-12" r="15" fill="#fff"/>
+  <circle cx="-40" cy="-11" r="11" fill="#6b3d1e"/><circle cx="40" cy="-11" r="11" fill="#6b3d1e"/>
+  <circle cx="-40" cy="-11" r="6" fill="#111"/><circle cx="40" cy="-11" r="6" fill="#111"/>
+  <circle cx="-36" cy="-16" r="4" fill="#fff"/><circle cx="44" cy="-16" r="4" fill="#fff"/>
+  <path d="M0 40V54Q-6 66-28 60M0 54Q6 66 28 60" fill="none" stroke="#17181f" stroke-width="5" stroke-linecap="round"/>
+  <g transform="translate(0 84) rotate(-5)"><path d="M-74-26H74V-10A10 10 0 0 0 74 10V26H-74V10A10 10 0 0 0-74-10Z" fill="#ff9c94" stroke="#2b2d38" stroke-width="4"/><text y="11" text-anchor="middle" font-size="31" font-weight="700" fill="#2b2d38" font-family="ui-rounded,'SF Pro Rounded',Nunito,'Segoe UI',system-ui,sans-serif">#15 ?</text></g>
+  <path d="M-22 56Q0 70 22 56" fill="none" stroke="#17181f" stroke-width="5" stroke-linecap="round"/>
+  <path d="M-20 18Q0 8 20 18 22 34 0 42-22 34-20 18Z" fill="#17181f"/>
+  <ellipse cx="-6" cy="20" rx="6" ry="3" fill="#6a6d7d"/>
+</g></g>
+<path d="M286 62H474Q492 62 492 80V146Q492 164 474 164H300L262 186 270 146V80Q270 62 286 62Z" fill="#fff" stroke="#2b2d38" stroke-width="4" stroke-linejoin="round"/>
+<text x="382" y="106" text-anchor="middle" font-size="27" font-weight="700" fill="#2b2d38" font-family="ui-rounded,'SF Pro Rounded',Nunito,'Segoe UI',system-ui,sans-serif">This one</text><text x="382" y="140" text-anchor="middle" font-size="27" font-weight="700" fill="#2b2d38" font-family="ui-rounded,'SF Pro Rounded',Nunito,'Segoe UI',system-ui,sans-serif">needs you.</text>
+</svg>

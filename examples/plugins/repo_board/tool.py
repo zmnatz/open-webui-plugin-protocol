@@ -69,7 +69,7 @@ async def as_owner(__user__: dict | None, repo: str, step) -> str:
         return json.dumps(await step(user, found[0]), ensure_ascii=False)
     except Exception as e:
         if not isinstance(e, BoardError):
-            log.exception("Repo Board: a step of %s failed", found[0].repo)
+            log.exception("Banjo: a step of %s failed", found[0].repo)
         return json.dumps({"error": str(e) or type(e).__name__}, ensure_ascii=False)
 
 
@@ -124,7 +124,7 @@ class Tools:
         except Exception as e:  # `gh` is not signed in, or the search refused the query
             return json.dumps({"error": f"GitHub could not be searched: {e}"})
 
-    async def create_repo_board(
+    async def create_board(
         self,
         repo: str,
         directory: str,
@@ -192,7 +192,7 @@ class Tools:
         try:
             made |= await show_map(user, board, *read) | advice(*read[:2])
         except Exception as e:  # the board is there and works: say what is missing
-            log.warning("Repo Board: no diagram for %s", board.repo, exc_info=True)
+            log.warning("Banjo: no diagram for %s", board.repo, exc_info=True)
             made["diagram_failed"] = f"{e}. Draw it with map_architecture."
         return json.dumps(made)
 
@@ -264,7 +264,7 @@ class Tools:
 
         return await as_owner(__user__, repo, step)
 
-    async def sync_repo_board(self, repo: str = "", __user__: dict | None = None) -> str:
+    async def sync_board(self, repo: str = "", __user__: dict | None = None) -> str:
         """
         Read a board's issues from GitHub now, and put each card in the column of its label. One that
         waits for an open issue goes to blocked, unless an agent or a review has it already. The
@@ -284,7 +284,7 @@ class Tools:
                     ).items():
                         comments[way] += count
                 except Exception as e:  # the other issues' comments still count
-                    log.warning("Repo Board: comments of %s %s: %s", board.repo, ref(number), e)
+                    log.warning("Banjo: comments of %s %s: %s", board.repo, ref(number), e)
                     failed.append(f"{ref(number)}: {str(e) or type(e).__name__}")
             await redraw(user, board.folder_id)
             await tell_chats(user, board)
@@ -318,7 +318,7 @@ class Tools:
                 return {"webhook": "removed"}
             return {
                 "address": await connect(user, board, url),
-                "next": "GitHub sends a first delivery now. Look in a moment with repo_board_status: "
+                "next": "GitHub sends a first delivery now. Look in a moment with board_status: "
                 "webhook says works when it arrived. Until then, the schedule goes on as before.",
             }
 
@@ -588,7 +588,7 @@ class Tools:
 
         return await as_owner(__user__, repo, step)
 
-    async def repo_board_status(self, __user__: dict | None = None) -> str:
+    async def board_status(self, __user__: dict | None = None) -> str:
         """
         The user's boards, as of the last sync: how many issues each column has, and why an issue's
         work stopped or did not start.

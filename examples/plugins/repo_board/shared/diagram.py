@@ -341,7 +341,7 @@ async def map_work(user, board: Board, issue: Ticket, task: Any) -> None:
         await change_map(user, board, json.loads(changes), files)
     except Exception as e:
         problem = str(e) or type(e).__name__
-        log.warning("Repo Board: the diagram has no changes of %s", ref(issue), exc_info=True)
+        log.warning("Banjo: the diagram has no changes of %s", ref(issue), exc_info=True)
     await note(user, task.id, mapped=found[1], map_problem=problem)
 
 
@@ -479,7 +479,7 @@ async def redraw(user, folder_id: str) -> None:
         if board.layout < LAYOUT:
             await change_board(user.id, folder_id, layout=LAYOUT)
     except Exception:
-        log.warning("Repo Board: the diagram was not updated", exc_info=True)
+        log.warning("Banjo: the diagram was not updated", exc_info=True)
 
 
 async def note_files(user, board: Board, issue: Ticket, task_id: str) -> None:
@@ -488,7 +488,7 @@ async def note_files(user, board: Board, issue: Ticket, task_id: str) -> None:
         async with asyncio.timeout(60):  # it is only for the diagram: a run must not wait for it
             files = await Machine(user, board).changed_files(issue)
     except (BoardError, TimeoutError) as e:
-        log.warning("Repo Board: the files of %s %s are not known: %s", board.repo, ref(issue), e)
+        log.warning("Banjo: the files of %s %s are not known: %s", board.repo, ref(issue), e)
         return
     await note(user, task_id, files=files[:500])
     await redraw(user, board.folder_id)
@@ -508,7 +508,7 @@ async def tell_chats(user, board: Board) -> None:
         return
     before = (folder.data or {}).get("system_prompt") or ""
     duty = f"""<repo-board>
-This folder is the Repo Board of {board.repo}. The canvas {board.canvas_id} in it shows the \
+This folder is the board of {board.repo} that Banjo looks after. The canvas {board.canvas_id} in it shows the \
 architecture of the repository, and the tickets in work on it.
 
 Keep the canvas true to the work. A change is not finished while the canvas shows the system as it \
@@ -516,7 +516,7 @@ was before. That is so when you add, remove, rename or move a part of the system
 or feeds what, or add source files that no part has. Then update the canvas before you say that you \
 are done:
 
-- With the Repo Board tool: `read_architecture`, then `update_architecture` with only what changed.
+- With the Banjo tool: `read_architecture`, then `update_architecture` with only what changed.
 - When you work an issue of the board: as the issue's message says.
 - Otherwise: say in your last message what is to change on the canvas.
 

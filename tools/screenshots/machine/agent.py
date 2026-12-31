@@ -1,4 +1,4 @@
-"""A stand-in for a coding agent, for the live suite and the screenshots of Repo Board. It speaks the
+"""A stand-in for a coding agent, for the live suite and the screenshots of Banjo. It speaks the
 Agent Client Protocol, as Open Terminal expects, and does real work with git in its directory: what
 WORK says for the number of the issue. While the file /tmp/hold is there, it waits before it ends, so
 that a test can look at an issue in progress."""

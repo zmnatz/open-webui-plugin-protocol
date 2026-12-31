@@ -1,23 +1,23 @@
 ---
 name: repo-board
-description: Set up and run a Repo Board, an Open-WebUI folder that shows a GitHub repository's issues as columns, works the ready ones with a coding agent, and marks them on an architecture diagram. Use when the user asks to make a board for a repository, map its architecture, plan work and break it into tickets, make, start, stop, submit or move an issue, or find out why an issue does not start.
+description: Set up and run a board of Banjo, an Open-WebUI folder that shows a GitHub repository's issues as columns, works the ready ones with a coding agent, and marks them on an architecture diagram. Use when the user asks to make a board for a repository, map its architecture, plan work and break it into tickets, make, start, stop, submit or move an issue, or find out why an issue does not start.
 ---
 
-# Repo Board
+# Banjo
 
 A board is a folder in Open-WebUI. Its task columns are the repository's issue labels, and each issue is a card. An agent works each issue with the label `ready-for-agent`, in a worktree and a chat of its own, and opens a pull request. The user merges. A canvas in the folder shows the architecture, with the tickets in work on it.
 
-You need the **Repo Board** tool. If you do not have it, tell the user to turn it on in this chat's tools, and stop.
+You need the **Banjo** tool. If you do not have it, tell the user to turn it on in this chat's tools, and stop.
 
 ## Make a board
 
-The prompt `/repo-board` has all steps. If the user did not use it, do the same:
+The prompt `/banjo` has all steps. If the user did not use it, do the same:
 
 1. Find the repository with `find_repos`, its checkout on this chat's machine, and the branch that pull requests go into.
 2. Read in the repository's instructions where its issues are. If they are not on GitHub, write the command that reaches them: [references/own-tracker.md](references/own-tracker.md).
 3. Map the repository (below). A board always has its diagram.
 4. Show the user what you found, the issues that would start at once, and the parts. Wait for a yes.
-5. Call `create_repo_board`. It makes the folder, the cards and the canvas. Give `folder` to turn a folder that the user has into the board.
+5. Call `create_board`. It makes the folder, the cards and the canvas. Give `folder` to turn a folder that the user has into the board.
 
 ## Map a repository
 
@@ -39,7 +39,7 @@ The answer lists the files that no part has. Add the source files, and call `map
 
 ## Plan tickets
 
-The prompt `/repo-board-plan` interviews the user about an idea, and then makes the tickets. Do the second half of it when the user planned something in another way, for example with the skill `grill-with-docs`, and wants tickets for it. Read [references/plan.md](references/plan.md) first.
+The prompt `/banjo-plan` interviews the user about an idea, and then makes the tickets. Do the second half of it when the user planned something in another way, for example with the skill `grill-with-docs`, and wants tickets for it. Read [references/plan.md](references/plan.md) first.
 
 ## Run it
 
@@ -47,8 +47,8 @@ The schedule does these steps by itself. Call them when the user does not want t
 
 | The user wants | Call |
 | --- | --- |
-| to see the board, or why an issue stopped | `repo_board_status` |
-| the newest issues, labels and comments | `sync_repo_board` |
+| to see the board, or why an issue stopped | `board_status` |
+| the newest issues, labels and comments | `sync_board` |
 | a new issue | `create_issue`. With `blocked_by`, it is in the column `blocked` until those issues are closed. |
 | an issue in another column | `move_issue` |
 | an issue assigned to them, or not any more | `assign_issue`. Assigning the card by hand does the same. |
@@ -56,7 +56,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | to stop an agent | `stop_issue` |
 | a pull request from work that they finished by hand | `submit_issue` |
 | a merged pull request to finish its issue | `follow_pull_requests` |
-| changes on GitHub to show at once | `connect_webhook`. Ask first: it makes a webhook in the repository's settings, where its admins see the address of this Open-WebUI, and GitHub must reach that address from the internet. Then look at `webhook` in `repo_board_status`. |
+| changes on GitHub to show at once | `connect_webhook`. Ask first: it makes a webhook in the repository's settings, where its admins see the address of this Open-WebUI, and GitHub must reach that address from the internet. Then look at `webhook` in `board_status`. |
 | the diagram to show a change of the code | `update_architecture` |
 
 - The issue is the source of truth: its label on GitHub, or its state in the repository's own tracker. Move a card with `move_issue`, not with the task tools.

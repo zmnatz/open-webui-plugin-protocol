@@ -121,5 +121,5 @@ async def try_merge(user, board: Board, task: Any, pull: dict) -> bool:
         text = f"Merged: the issue is `{LOW_STAKES}`, and CI passed on {sha[:12]}."
         await tracker_of(user, board).comment(kept["issue"], text)
     except BoardError as e:  # it is merged all the same
-        log.warning("Repo Board: no comment on %s %s: %s", board.repo, ref(kept["issue"]), e)
+        log.warning("Banjo: no comment on %s %s: %s", board.repo, ref(kept["issue"]), e)
     return True

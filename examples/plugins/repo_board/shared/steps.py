@@ -70,17 +70,17 @@ async def run_step(user, board: Board, name: str, **arguments: Any) -> dict[str,
         answer = await call_tool(user, source, repo=board.repo, **arguments)
     except Exception as e:  # this function installs the tool, so something is wrong
         log.exception(
-            "Repo Board: %s of %s did not run. The tool %r must be installed and on, the "
+            "Banjo: %s of %s did not run. The tool %r must be installed and on, the "
             "board's owner must have access to it, and Open-WebUI's tool sandbox must be off",
             name,
             board.repo,
             PLUGIN_ID,
         )
-        answer = {"error": f"The Repo Board tool did not run: {e}"}
+        answer = {"error": f"The Banjo tool did not run: {e}"}
     if answer.get("error") or answer.get("comments_failed"):
         memory().read.pop(board.folder_id, None)  # the schedule tries again at its next turn
     if answer.get("error"):
-        log.warning("Repo Board: %s of %s: %s", name, board.repo, answer["error"])
+        log.warning("Banjo: %s of %s: %s", name, board.repo, answer["error"])
     return answer
 
 
@@ -90,13 +90,13 @@ async def walk(user, board: Board) -> None:
     async with one_at_a_time(board):
         memory().waiting.discard(board.folder_id)  # what comes from here on needs another look
         memory().read[board.folder_id] = now()  # a step that fails takes this back
-        answer = await run_step(user, board, "sync_repo_board")
+        answer = await run_step(user, board, "sync_board")
         columns = answer.get("columns") or {}
         if not answer.get("error"):
             followed = await run_step(user, board, "follow_pull_requests")
             if columns.get("blocked") and "done" in (followed.get("moved") or {}).values():
                 # A merge can free the issues that waited for it.
-                answer = await run_step(user, board, "sync_repo_board")
+                answer = await run_step(user, board, "sync_board")
                 columns = answer.get("columns") or columns
             await run_step(user, board, "recover_lost_runs")
             await run_step(user, board, "submit_issue")
@@ -145,6 +145,6 @@ async def wake_up(user, board: Board) -> None:
         await walk(user, board)
     except Exception:
         read_anew()
-        log.exception("Repo Board: %s did not follow a change on GitHub", board.repo)
+        log.exception("Banjo: %s did not follow a change on GitHub", board.repo)
     finally:
         memory().waiting.discard(board.folder_id)

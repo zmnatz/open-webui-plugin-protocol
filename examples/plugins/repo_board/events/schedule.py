@@ -44,4 +44,4 @@ class Schedule(PluginScheduledSync):
                         await check(user, board)
                 except Exception:  # one board must not stop the others
                     read_anew()
-                    log.exception("Repo Board: the schedule of %s failed", board.repo)
+                    log.exception("Banjo: the schedule of %s failed", board.repo)

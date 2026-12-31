@@ -1,4 +1,4 @@
-"""GitHub, as far as Repo Board uses it: a server that the real GitHub CLI talks to.
+"""GitHub, as far as Banjo uses it: a server that the real GitHub CLI talks to.
 
 `gh` has a setting, `http_unix_socket`, that sends all of its requests to a socket. So the tests run
 the real `gh`, with its own arguments, `--jq`, pages, exit codes and messages, and nothing leaves this

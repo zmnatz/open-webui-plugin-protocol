@@ -44,7 +44,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
             try:
                 issues = await make_issue(user, board, task, issues)
             except Exception as e:  # the next sync tries again
-                log.warning("Repo Board: no issue for a card of %s: %s", board.repo, e)
+                log.warning("Banjo: no issue for a card of %s: %s", board.repo, e)
                 await note(user, task.id, error=f"The issue was not made: {e}")
         tasks = await board_tasks(board.folder_id)
         for issue in issues:
@@ -57,7 +57,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
             try:
                 await show_issue(user, board, await tracker.issue(number), task)
             except BoardError as e:  # it was deleted or transferred: the others go on
-                log.warning("Repo Board: %s %s: %s", board.repo, ref(number), e)
+                log.warning("Banjo: %s %s: %s", board.repo, ref(number), e)
                 await note(user, task.id, error=f"The issue cannot be read: {e}")
     return shown
 
@@ -162,11 +162,11 @@ async def make_label(user, board: Board) -> None:
             form = {
                 "name": LOW_STAKES,
                 "color": "c2e0c6",
-                "description": "Repo Board merges its pull request when CI passes",
+                "description": "Banjo merges its pull request when CI passes",
             }
             await Machine(user, board).write("POST", f"repos/{board.repo}/labels", form)
     except BoardError as e:  # the next sync tries again
-        log.warning("Repo Board: no label %s in %s: %s", LOW_STAKES, board.repo, e)
+        log.warning("Banjo: no label %s in %s: %s", LOW_STAKES, board.repo, e)
         return
     board.labelled = True
     await change_board(user.id, board.folder_id, labelled=True)

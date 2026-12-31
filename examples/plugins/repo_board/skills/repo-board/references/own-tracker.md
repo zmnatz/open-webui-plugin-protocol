@@ -35,6 +35,6 @@ It runs in the checkout. It prints one JSON object on each line, and nothing els
 
 ## Try it
 
-Run `list`, `get` and `comments` and look at the answers. Do not try `create`, `assign`, `block`, `move` or `comment` on a real issue without asking the user. Then give the script's absolute path to `create_repo_board` as `tracker`. The tool runs `list` before it makes the board, and says what does not fit.
+Run `list`, `get` and `comments` and look at the answers. Do not try `create`, `assign`, `block`, `move` or `comment` on a real issue without asking the user. Then give the script's absolute path to `create_board` as `tracker`. The tool runs `list` before it makes the board, and says what does not fit.
 
 Pull requests stay on GitHub, through `gh`. Their text names the issue. After the merge, the board moves the issue to `done`.

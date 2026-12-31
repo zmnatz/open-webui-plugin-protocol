@@ -1,16 +1,19 @@
-# Repo Board changelog
+# Banjo changelog
 
 ## Unreleased
 
+- **Repo Board is now Banjo, the task herder.** Your boards, valves and webhooks stay as they are, because the plugin's id is still `repo_board` ([names that stay](README.md#names-that-stay), [#352](https://github.com/zmnatz/open-webui-plugin-protocol/issues/352)).
+- **The prompts have new names:** `/banjo`, `/banjo-plan` and `/banjo-map`. The update removes `/repo-board`, `/repo-board-plan` and `/repo-board-map`.
+- Three tool methods have new names: `create_board`, `sync_board` and `board_status`. Before, they were `create_repo_board`, `sync_repo_board` and `repo_board_status`. Change them if your own prompts or skills name them.
 - **Issues that wait for other issues have a column of their own, Blocked.** It is before **Ready for agent**, and it follows GitHub's **blocked by** links. When the last issue that blocks one is closed, its card moves to the column of its label. The first sync adds the column to the boards that you have ([blocked issues](README.md#blocked-issues), [#368](https://github.com/zmnatz/open-webui-plugin-protocol/issues/368)).
 - **A pull request starts up to date with its base branch.** Before it opens one, the board rebases the agent's commits onto the latest base. If they conflict, the agent resolves that in the chat of the issue, and only then the pull request opens ([up to date with the base](README.md#up-to-date-with-the-base), [#386](https://github.com/zmnatz/open-webui-plugin-protocol/issues/386)).
 - **The board merges the pull request of an issue labelled `low-stakes` after CI passes**, and without CI it ignores the label and asks you to set CI up ([low stakes](README.md#low-stakes), [#370](https://github.com/zmnatz/open-webui-plugin-protocol/issues/370)).
 - The new valve `MERGE_LOW_STAKES` is on, and turned off, the board never merges.
 - The board makes the label `low-stakes` in each repository with a board.
 - **The architecture diagram is easy to read, also for people who do not write code.** The arrows go around the parts, and do not run over each other. Each label has a place of its own ([the architecture diagram](README.md#the-architecture-diagram), [#372](https://github.com/zmnatz/open-webui-plugin-protocol/issues/372)).
-- Each part can say in plain words what it does. Type `/repo-board-map` to give the parts of your diagram these texts.
+- Each part can say in plain words what it does. Type `/banjo-map` to give the parts of your diagram these texts.
 - The cards of the tickets are in a list under the diagram, and have no lines to the parts any more. A part still shows the numbers and the color of its tickets.
-- When a map is hard to read, `map_architecture` and `create_repo_board` tell the model what to change, for example too many parts or arrows without a label.
+- When a map is hard to read, `map_architecture` and `create_board` tell the model what to change, for example too many parts or arrows without a label.
 - The next sync arranges each diagram again, once. Parts that you moved by hand get a new place then.
 
 ## 0.2.1 (2026-12-30)

@@ -1,4 +1,4 @@
-"""Repo Board on a real Open-WebUI: from the setup in the chat to the pull requests. The machine is a
+"""Banjo on a real Open-WebUI: from the setup in the chat to the pull requests. The machine is a
 real one, with stand-ins for GitHub and for the coding agent (machine/)."""
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ USUAL = {"width": 1280, "height": 800}
 
 
 def test_from_the_setup_to_the_pull_request(admin, shot):
-    """By hand: in a chat on a machine that has the checkout, type /repo-board and answer yes. Turn
+    """By hand: in a chat on a machine that has the checkout, type /banjo and answer yes. Turn
     on WORK_ISSUES, open the board, and drag cards to Ready for agent. Answer an agent's question
     with a comment on its card, and drag the card back. Look at the canvas in the folder on the way."""
     with Stage() as stage:
@@ -20,7 +20,7 @@ def test_from_the_setup_to_the_pull_request(admin, shot):
             admin,
             "repo_board",
             "1-setup",
-            "/repo-board in a chat: the agent finds the repository, reads its code, and shows what "
+            "/banjo in a chat: the agent finds the repository, reads its code, and shows what "
             "it would set up. It makes nothing before you say yes.",
             illustrates=[
                 "test_the_setup_prompt_is_installed",

@@ -1,9 +1,9 @@
 ---
-name: "Repo Board: plan tickets"
+name: "Banjo: plan tickets"
 tags: [github, agents]
 ---
 
-Plan "{{idea | textarea:placeholder="what you want, or the number of an issue"}}" with me, and make tickets for it on my board for "{{repo | text:placeholder="owner/name, or empty with one board"}}" with the Repo Board tool. If you do not have that tool, tell me to turn on **Repo Board** in this chat's tools, and stop.
+Plan "{{idea | textarea:placeholder="what you want, or the number of an issue"}}" with me, and make tickets for it on my board for "{{repo | text:placeholder="owner/name, or empty with one board"}}" with the Banjo tool. If you do not have that tool, tell me to turn on **Banjo** in this chat's tools, and stop.
 
 1. **Read** "Plan tickets" in the skill `repo-board`, and its `references/plan.md`. They have the details of each step.
 2. **Look** at the repository in its checkout on this chat's machine: its instructions, glossary, decision records, and the code that this touches. If I gave the number of an issue, read the issue and its comments. Look for open issues about the same thing.

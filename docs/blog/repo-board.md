@@ -4,7 +4,7 @@ You've got a coding agent, and it's good. You've also got a list of small issues
 
 At some point you notice that the agent isn't the slow part. You are.
 
-[Repo Board](https://zmnatz.github.io/open-webui-plugin-protocol/examples/repo_board/) takes over the bits in between. Put the label `ready-for-agent` on an issue, and go do something else. Next time you look, there's a pull request.
+[Banjo](https://zmnatz.github.io/open-webui-plugin-protocol/examples/repo_board/) is a task herder: like a good sheepdog, it takes over the running around in between. (You may know it as Repo Board. Same plugin, better name.) Put the label `ready-for-agent` on an issue, and go do something else. Next time you look, there's a pull request.
 
 ## How it works
 
@@ -31,7 +31,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Got an idea? Add a card.** It turns into an issue on GitHub, assigned to you. New cards land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the card and does the work, so you don't have to explain it all again.
 
-**A bigger idea? Get grilled first.** Type `/repo-board-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn in **Blocked**, so you can queue up a whole plan and it moves along as you merge.
+**A bigger idea? Get grilled first.** Type `/banjo-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn in **Blocked**, so you can queue up a whole plan and it moves along as you merge.
 
 **Comments go both ways.** Yours on the card end up on the issue, and the issue's comments show up on the card.
 
@@ -47,7 +47,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Keep your hand on the wheel.** Don't want agents starting on their own? Leave `WORK_ISSUES` off. Each ready issue gets a chat with the task laid out. Open it, say "use the existing date helper, and start", and off it goes.
 
-**Turn "we should really have dark mode" into work.** Run `/repo-board-plan`, answer the awkward questions, and you've got four tickets in the right order instead of one vague one. Merge the first, and the second can start.
+**Turn "we should really have dark mode" into work.** Run `/banjo-plan`, answer the awkward questions, and you've got four tickets in the right order instead of one vague one. Merge the first, and the second can start.
 
 **Park a thought.** You're deep in one thing and spot another that's broken. Ask for an issue right there in the chat, or add a card. It'll be in **Needs triage** when you're ready.
 
@@ -107,7 +107,7 @@ You **don't need owpp** to use this. It's a regular Open-WebUI function once it'
 1. Download the [finished, single-file version](https://zmnatz.github.io/open-webui-plugin-protocol/examples/downloads/repo_board.py).
 2. In **Admin Panel > Functions**, create a new function with the id `repo_board`, paste it in and save.
 3. Turn it on.
-4. Start a chat with your coding agent, turn on the **Repo Board** tool, and type `/repo-board`. It looks around, shows you the plan, and waits for your yes.
+4. Start a chat with your coding agent, turn on the **Banjo** tool, and type `/banjo`. It looks around, shows you the plan, and waits for your yes.
 5. Open the new folder's **Tasks**, and pick **Board** under **Display options**.
 6. Drag a card to **Ready for agent**. In a few minutes it has a chat. Open it and answer "start".
 7. Happy with what you see? Turn on `WORK_ISSUES` in the function's valves, and agents start by themselves.
@@ -127,7 +127,7 @@ This is optional, but handy if you like your functions in git and updates that a
 
 - [GitHub repository](https://github.com/zmnatz/open-webui-plugin-protocol)
 - [Documentation](https://zmnatz.github.io/open-webui-plugin-protocol/)
-- [Repo Board documentation](https://zmnatz.github.io/open-webui-plugin-protocol/examples/repo_board/)
+- [Banjo documentation](https://zmnatz.github.io/open-webui-plugin-protocol/examples/repo_board/)
 - [Source code of the plugin](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/repo_board)
 - [GitHub CLI](https://cli.github.com)
 - [Get started with owpp](https://zmnatz.github.io/open-webui-plugin-protocol/getting-started/)

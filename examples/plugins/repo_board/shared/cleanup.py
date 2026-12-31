@@ -43,7 +43,7 @@ async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
     else:
         left = await problem_of(machine.remove_folders(issue))
     if left and left != kept.get("left"):
-        log.warning("Repo Board: %s %s is not tidied up: %s", board.repo, ref(issue), left)
+        log.warning("Banjo: %s %s is not tidied up: %s", board.repo, ref(issue), left)
     done = {} if left else {"spent": None, **({"cleaned": True} if everything else {})}
     await note(user, task.id, left=left or None, **done)
     return ""

@@ -21,7 +21,7 @@
     {
       "match": {
         "model": "screenshot-model",
-        "toolName": "create_repo_board",
+        "toolName": "create_board",
         "userMessage": "Yes, make the board",
         "toolResultContains": "/folders/"
       },
@@ -32,13 +32,13 @@
     {
       "match": {
         "model": "screenshot-model",
-        "toolName": "create_repo_board",
+        "toolName": "create_board",
         "userMessage": "Yes, make the board"
       },
       "response": {
         "toolCalls": [
           {
-            "name": "create_repo_board",
+            "name": "create_board",
             "arguments": {
               "repo": "ada/owl-post",
               "directory": "/home/user/code/owl-post",
@@ -138,7 +138,7 @@
       "match": {
         "model": "screenshot-model",
         "toolName": "find_repos",
-        "userMessage": "Set up a Repo Board for the repository",
+        "userMessage": "Set up Banjo for the repository",
         "toolResultContains": "ada/owl-post"
       },
       "response": {
@@ -149,7 +149,7 @@
       "match": {
         "model": "screenshot-model",
         "toolName": "find_repos",
-        "userMessage": "Set up a Repo Board for the repository"
+        "userMessage": "Set up Banjo for the repository"
       },
       "response": {
         "toolCalls": [

@@ -1,4 +1,4 @@
-"""What the live tests and the screenshots of Repo Board share: the scripted machine (machine/)
+"""What the live tests and the screenshots of Banjo share: the scripted machine (machine/)
 connected to Open-WebUI, and the board as a person makes and uses it in the browser."""
 
 from __future__ import annotations
@@ -136,7 +136,7 @@ class Stage:
     # The pages
 
     def ask_for_a_board(self, page) -> None:
-        """Type /repo-board in a new chat on the machine, and send the filled-in prompt. The model
+        """Type /banjo in a new chat on the machine, and send the filled-in prompt. The model
         finds the repository and asks whether to go on."""
         page.goto(f"{url()}/?models={MODEL}")
         machine = page.get_by_role("button", name=re.compile("^(Machine|Workstation)$"))
@@ -145,8 +145,8 @@ class Stage:
             machine.click()
             page.get_by_text("Workstation").first.click()
         page.locator("#chat-input").click()
-        page.keyboard.type("/repo-board")
-        page.locator("button", has_text="Repo Board: set up").first.click()
+        page.keyboard.type("/banjo")
+        page.locator("button", has_text="Banjo: set up").first.click()
         page.get_by_placeholder("a name, owner/name, or empty to choose").fill("owl-post")
         page.get_by_role("button", name="Save").click()
         page.locator("#send-message-button").click()

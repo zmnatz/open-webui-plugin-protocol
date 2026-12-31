@@ -1,0 +1,63 @@
+name: preview
+# Puts the docs of the branch feat/banjo on the site, at /kennel/, beside the latest release. No page links to it, and
+# search engines are asked to leave it out. It is not a secret: this repository is public.
+# GitHub Pages holds one site, so this publishes the latest release again with the preview in it. The next release
+# publishes without it.
+# Once: Settings > Environments > github-pages must allow the branch feat/banjo.
+# Delete this file before the branch merges.
+on:
+  push:
+    branches: [feat/banjo]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-preview
+  cancel-in-progress: true
+jobs:
+  site:
+    if: github.ref == 'refs/heads/feat/banjo'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: preview
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: Check out the latest release
+        run: |
+          tag=$(git -C preview describe --tags --abbrev=0 --match 'v*' origin/main)
+          echo "The site is $tag"
+          git -C preview worktree add ../release "$tag"
+      - name: Build the release as docs.yml does
+        working-directory: release
+        run: |
+          uv sync --group docs
+          GITHUB_SHA=$(git rev-parse HEAD) uv run python tools/build_docs.py
+      - uses: zmnatz/github-workflows/google-analytics@v1.2.1
+        with:
+          site-dir: release/site
+          tag-id: ${{ secrets.GA_ID }}
+      - name: Build the preview
+        working-directory: preview
+        run: |
+          sed -i 's|^\(site_url = ".*/\)"$|\1kennel/"|' zensical.toml
+          grep -q '/kennel/"' zensical.toml
+          uv sync --group docs
+          uv run python tools/build_docs.py
+          find site -name '*.html' -exec sed -i 's|<head>|<head><meta name="robots" content="noindex">|' {} +
+          cp -R site ../release/site/kennel
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: release/site
+  deploy:
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://zmnatz.github.io/open-webui-plugin-protocol/kennel/examples/repo_board/
+    steps:
+      - uses: actions/deploy-pages@v5
