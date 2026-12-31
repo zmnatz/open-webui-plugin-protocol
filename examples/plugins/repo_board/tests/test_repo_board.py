@@ -1951,13 +1951,19 @@ def subjects(board, number) -> list[str]:
 
 
 def asked(board, number) -> list[str]:
-    """What the agent was asked in the chat of the issue."""
+    """What the agent was asked in the chat of the issue, the oldest first. It follows the links of the
+    messages: Open-WebUI sorts those of the same second by their random ids."""
     from open_webui.models.chats import Chats
 
     kept = board.cards()[number].data["repo_board"]
-    chat = board.owui.run(Chats.get_chat_by_id(kept["chat"]))
-    messages = chat.chat["history"]["messages"].values()
-    return [m["content"] for m in messages if m["role"] == "user"]
+    history = board.owui.run(Chats.get_chat_by_id(kept["chat"])).chat["history"]
+    found, at = [], history["currentId"]
+    while at:
+        message = history["messages"][at]
+        if message["role"] == "user":
+            found.insert(0, message["content"])
+        at = message["parentId"]
+    return found
 
 
 def test_a_pull_request_starts_on_the_latest_base(board, github):
