@@ -17,6 +17,8 @@ from shared.machine import LABEL
 from shared.owner import owner_request
 from shared.tracker import Remark
 
+STARTING = 60  # seconds from a new reply until its run must be there
+
 ASKING = """\
 Ask only when the answer changes what you build, and ask everything at one time, before you build on \
 it. Use your tool for questions if you have one: then the work goes on here after the answer. Decide \
@@ -283,15 +285,31 @@ def open_request(reply: dict) -> dict[str, str] | None:
     return {"id": id, "for": kind, "what": " ".join(what.split())[:1000]}
 
 
-async def last_reply(chat_id: str | None) -> dict:
-    """The message that the chat ends with, if it is a reply that the agent finished."""
+async def current_reply(chat_id: str | None) -> dict:
+    """The reply that the chat ends with, also when it is not finished. Empty without a chat."""
     from open_webui.models.chats import Chats
 
     chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
     history = (chat.chat.get("history") or {}) if chat else {}
     last = (history.get("messages") or {}).get(history.get("currentId")) or {}
-    done = last.get("role") == "assistant" and last.get("done") and not last.get("error")
-    return last if done else {}
+    return last if last.get("role") == "assistant" else {}
+
+
+async def at_work(chat_id: str, reply: dict) -> bool:
+    """Whether the agent still works on this reply, or waits for its user in it. A restart of
+    Open-WebUI leaves a reply open that nobody works on."""
+    from open_webui.runs import has_active_runs
+
+    if reply.get("done") or reply.get("error"):
+        return False
+    starting = now() - (reply.get("timestamp") or 0) < STARTING
+    return starting or await has_active_runs(plugin_app().state.redis, chat_id)
+
+
+async def last_reply(chat_id: str | None) -> dict:
+    """The message that the chat ends with, if it is a reply that the agent finished."""
+    last = await current_reply(chat_id)
+    return last if last.get("done") and not last.get("error") else {}
 
 
 async def finished_turn(chat_id: str | None) -> str:

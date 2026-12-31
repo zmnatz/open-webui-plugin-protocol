@@ -22,7 +22,6 @@ from shared.agent import (
 )
 from shared.boards import (
     DATA_KEY,
-    LOST_AFTER,
     Board,
     BoardError,
     Issue,
@@ -35,12 +34,13 @@ from shared.boards import (
     now,
     ref,
 )
-from shared.cards import board_tasks, note, show_issue, waits_until
+from shared.cards import board_tasks, is_alive, note, show_issue, waits_until
 from shared.cleanup import tidy
-from shared.diagram import architecture, map_work, note_files, redraw
+from shared.diagram import architecture, map_work, note_files
 from shared.github import Pulls
 from shared.homes import home_of, work_at_home
 from shared.machine import Machine
+from shared.needs import show_work
 from shared.offers import answered, make_offer, renew_offer, withdraw
 from shared.sync import sync_board, sync_comments
 from shared.tracker import tracker_of
@@ -92,6 +92,7 @@ async def wait_for_reply(
             request, since = waits["id"], now()
             waiting = {k: waits[k] for k in ("for", "what")} | {"since": since} if request else None
             await note(user, task_id, waiting=waiting)
+            await show_work(user, board.folder_id)
         if not request and now() > deadline:
             raise BoardError(f"The agent was not done after {minutes} minutes.")
         if now() - looked >= HEARTBEAT:
@@ -248,8 +249,7 @@ async def each(user, board: Board, steps: dict[str, Any]) -> dict:
                 continue
             if to:
                 moved[number] = to
-    if moved:
-        await redraw(user, board.folder_id)
+    await show_work(user, board.folder_id)
     return {"moved": moved, **({"error": "; ".join(failed)} if failed else {})}
 
 
@@ -347,12 +347,7 @@ async def work(
             await note(user, task.id, alive=1)  # long ago: the next sync recovers it
     if not started.done():
         started.set_result({"error": problem})
-    await redraw(user, board.folder_id)
-
-
-def is_alive(task: Any) -> bool:
-    """Whether a run of this card showed a sign of life of late."""
-    return now() - (task.data[DATA_KEY].get("alive") or 0) <= LOST_AFTER
+    await show_work(user, board.folder_id)
 
 
 def busy(shown: dict, minutes: int) -> str:
@@ -447,6 +442,8 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
         started = asyncio.get_running_loop().create_future()
         home_id = home.id if home else ""
         in_background(work(user, board, issue, task, settings.MAX_RUN_MINUTES, started, home_id))
+        # After the run: a chat that is stopped here must not lose it.
+        await show_work(user, board.folder_id)
     finally:
         await plugin_unclaim(claim)  # from here on, the card says that the board is busy
     # Shielded: a chat that is stopped here must not stop the run.
@@ -487,6 +484,7 @@ async def prepare(
         except Exception as e:  # the others still get theirs
             log.warning("Banjo: no chat for %s %s: %s", board.repo, ref(issue.number), e)
             failed.append(f"{ref(issue.number)}: {str(e) or type(e).__name__}")
+    await show_work(user, board.folder_id)
     return {
         "waiting_for_you": chats,
         "next": "WORK_ISSUES is off, so no agent started. Open a chat, and answer start in it.",

@@ -12,6 +12,10 @@
 - If Open-WebUI restarts while an agent waits, a person gets the issue, with the question as the reason.
 - **When an agent stops because it cannot do an issue, the status of your boards gives its question,** with the choices and what the agent recommends. Before, it only said "The agent made no commits." The comment on the issue stays general ([the agent stops with a question](README.md#the-agent-stops-with-a-question), [#359](https://github.com/zmnatz/open-webui-plugin-protocol/issues/359)).
 - A run that ends with such a question opens no pull request, also when the agent made commits. If the reply has the text of a pull request too, the pull request opens.
+- **One mark for every card that needs you.** The tag `needs-you` is on each card that waits for a start, an answer, an approval, a look at a failure, or a review. It goes when you have acted. Filter the tasks by it. Your other tags stay ([find what needs you](README.md#find-what-needs-you), [#360](https://github.com/zmnatz/open-webui-plugin-protocol/issues/360)).
+- The status of your boards has a new list, `needs_you`, with the longest wait first and the link to where you act.
+- On the architecture diagram, ✋ now means "needs you", also for an issue in progress or in review. Before, it was only for an issue whose agent stopped. The first sync changes the diagrams and the cards that you have.
+- When an agent that you started in a prepared chat asks something or stops, the card now shows it.
 
 ## 0.2.1 (2026-12-30)
 

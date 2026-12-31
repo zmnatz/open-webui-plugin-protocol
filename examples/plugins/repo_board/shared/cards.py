@@ -8,6 +8,7 @@ from typing import Any
 from shared.boards import (
     COLUMNS,
     DATA_KEY,
+    LOST_AFTER,
     ON_ITS_WAY,
     Board,
     BoardError,
@@ -157,6 +158,11 @@ async def place_chats(user, task: Any) -> None:
                 {"chat_id": chat_id, "data": {"type": "chat:list"}},
                 room=f"user:{user.id}",
             )
+
+
+def is_alive(task: Any) -> bool:
+    """Whether a run of this card showed a sign of life of late."""
+    return now() - (task.data[DATA_KEY].get("alive") or 0) <= LOST_AFTER
 
 
 def waits_until(task: Any, minutes: int) -> int | None:

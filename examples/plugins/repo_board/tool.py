@@ -24,15 +24,14 @@ from shared.boards import (
     ref,
     ticket,
 )
-from shared.cards import board_tasks, new_cards, note, show_issue
+from shared.cards import board_tasks, is_alive, new_cards, note, show_issue
 from shared.cleanup import tidy
 from shared.diagram import (
-    MARKS,
+    IN_WORK,
     architecture,
     change_map,
     note_files,
     read_map,
-    redraw,
     show_map,
     tell_chats,
 )
@@ -40,12 +39,13 @@ from shared.github import search_repos
 from shared.homes import can_move, move_in
 from shared.hooks import connect, disconnect
 from shared.machine import Machine
+from shared.needs import needs_of, show_work
 from shared.offers import answered
 from shared.owner import owner_of
 from shared.setup import create_board
 from shared.sync import make_ticket, sync_board, sync_comments
 from shared.tracker import tracker_of
-from shared.work import each, follow_pull, go_on, is_alive, recover, start, submit
+from shared.work import each, follow_pull, go_on, recover, start, submit
 
 log = logging.getLogger(__name__)
 
@@ -254,7 +254,7 @@ class Tools:
                 raise BoardError("Say what changed.")
             more = await Machine(user, board).working_files()
             for task in (await board_tasks(board.folder_id)).values():
-                if task.status in MARKS:
+                if task.status in IN_WORK:
                     more += task.data[DATA_KEY].get("files") or []
             change = {"parts": parts, "connections": connections, "remove": remove}
             return await change_map(user, board, change, more)
@@ -282,7 +282,7 @@ class Tools:
                 except Exception as e:  # the other issues' comments still count
                     log.warning("Banjo: comments of %s %s: %s", board.repo, ref(number), e)
                     failed.append(f"{ref(number)}: {str(e) or type(e).__name__}")
-            await redraw(user, board.folder_id)
+            await show_work(user, board.folder_id)
             await tell_chats(user, board)
             answer = {"columns": columns(await board_tasks(board.folder_id)), "comments": comments}
             return {**answer, **({"comments_failed": failed} if failed else {})}
@@ -427,7 +427,7 @@ class Tools:
             moved = await tracker.move(await tracker.issue(number), column, reopen=True)
             await note(user, task.id, error=None)
             await show_issue(user, board, moved, task)
-            await redraw(user, board.folder_id)
+            await show_work(user, board.folder_id)
             return {"issue": number, "column": moved.column}
 
         return await as_owner(__user__, repo, step)
@@ -451,6 +451,7 @@ class Tools:
             assigned = await tracker_of(user, board).assign(number, to_me)
             await note(user, task.id, error=None)
             await show_issue(user, board, assigned, task)
+            await show_work(user, board.folder_id)
             return {"issue": number, "assigned_to_you": assigned.mine}
 
         return await as_owner(__user__, repo, step)
@@ -542,6 +543,7 @@ class Tools:
                 raise BoardError(f"{ref(number)} is in {found.column}: there is no work to submit.")
             pull = await submit(user, board, found, task)
             await note_files(user, board, number, task.id)
+            await show_work(user, board.folder_id)
             return {"pull_request": f"https://github.com/{board.repo}/pull/{pull}"}
 
         return await as_owner(__user__, repo, step)
@@ -578,10 +580,10 @@ class Tools:
 
     async def board_status(self, __user__: dict | None = None) -> str:
         """
-        The user's boards, as of the last sync: how many issues each column has, why an issue's work
-        stopped or did not start (it can be the agent's question to the user), and which agents wait
-        for an answer or an approval, with the link to the chat. The user answers there: do not answer
-        for them.
+        The user's boards, as of the last sync. needs_you lists what waits for the user, the longest
+        wait first: a start, a question, an approval, a failure or a review, with the link to where
+        they act. Do not act or answer for them. The rest says how many issues each column has, and
+        why an issue's work stopped or did not start (it can be the agent's question to the user).
         """
         from open_webui.models.canvases import Canvases
         from open_webui.models.users import Users
@@ -597,7 +599,18 @@ class Tools:
                 for number, task in tasks.items()
                 if task.status not in ("done", "wontfix") and task.data[DATA_KEY].get("error")
             }
-            shown = {"repo": board.repo, "columns": columns(tasks), "stopped": stopped}
+            needs = [
+                {
+                    "issue": number,
+                    "kind": need["kind"],
+                    "what": need["what"],
+                    "minutes": (now() - need["since"]) // 60,
+                    "link": need["link"],
+                }
+                for number, need in (await needs_of(board, tasks)).items()
+            ]
+            shown = {"repo": board.repo, "columns": columns(tasks), "needs_you": needs}
+            shown["stopped"] = stopped
             if board.canvas_id and await Canvases.get_canvas_by_id(board.canvas_id):
                 shown["canvas"] = f"/canvases/{board.canvas_id}"
             else:

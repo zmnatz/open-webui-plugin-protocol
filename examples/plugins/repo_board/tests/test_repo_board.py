@@ -954,7 +954,7 @@ def answer_in(board, number, text) -> None:
     finish_answer(board, number, send_in(board, number, text))
 
 
-def send_in(board, number, text) -> str:
+def send_in(board, number, text, **form) -> str:
     """The user writes in the chat of a card, as the chat page sends it. Returns the reply's id."""
     chat = chat_of(board, number)
     last, new = chat.chat["history"]["currentId"], f"{chat.id}-answer"
@@ -972,6 +972,7 @@ def send_in(board, number, text) -> str:
             "session_id": "a-browser",
             "machine_id": "box",
             "background_tasks": {},
+            **form,
         },
     )
     sent.raise_for_status()
@@ -1981,7 +1982,7 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
     board.until(1, "ready-for-human")
     board.step("sync_board")
     nodes, _ = drawing(board)
-    assert nodes["part-store"]["text"] == "Scores\n✋ #1 needs a person"
+    assert nodes["part-store"]["text"] == "Scores\n✋ #1 needs you: failure"
     assert nodes["part-store"]["color"] == "1"
 
     github.issues[1] |= {"state": "CLOSED", "state_reason": "COMPLETED"}
@@ -2039,7 +2040,7 @@ def test_the_work_on_a_ticket_changes_the_diagram(board, github, wrong):
         assert "nowhere/" in kept["map_problem"] and "1" in status["not_on_the_canvas"]
         return
     assert "not_on_the_canvas" not in status
-    assert nodes["part-work"]["text"] == "Work log\n👁 #1 in review"
+    assert nodes["part-work"]["text"] == "Work log\n✋ #1 needs you: review"
     ends = {(e["fromNode"], e["toNode"]): e.get("label") for e in edges.values()}
     assert ends["part-nest", "part-work"] == "writes"
     assert ends["part-nest", "part-store"] == "saves"
@@ -3686,3 +3687,290 @@ def test_a_talk_elsewhere_does_nothing(board, github, reads):
     board.owui.run(board.plugin.instance.event(event, "chat.response_completed"))
     settle(board)
     assert len(github.writes) == before
+
+
+def tags(board, number) -> set:
+    """The tags of a card in Open-WebUI."""
+    from open_webui.models.tags import Tags
+
+    card = board.cards()[number].id
+    return {tag.name for tag in board.owui.run(Tags.get_tags_by_resource("task", card))}
+
+
+def filtered(board, tag) -> set:
+    """The cards that the filter of Open-WebUI's Tasks page finds by a tag."""
+    found = board.owui.client(board.ada).get("/api/v1/tasks/", params={"tag": tag})
+    found.raise_for_status()
+    ids = {task["id"] for task in found.json()["tasks"]}
+    return {number for number, card in board.cards().items() if card.id in ids}
+
+
+def needs(board) -> dict:
+    """What the status says of the cards that need the user, without the time."""
+    listed = board.status()[0]["needs_you"]
+    assert all(entry["minutes"] == 0 for entry in listed), listed
+    return {e["issue"]: (e["kind"], e["what"], e["link"]) for e in listed}
+
+
+def until_tagged(board, number, tagged=True) -> None:
+    """Let Open-WebUI run until the card has the tag, or does not have it any more."""
+    deadline = time.monotonic() + 30
+    while ("needs-you" in tags(board, number)) != tagged:
+        if time.monotonic() > deadline:
+            pytest.fail(f"The tag of #{number} is wrong: {board.cards()[number].data}")
+        board.owui.run(asyncio.sleep(0.1))
+
+
+def test_a_start_needs_the_user(board, github):
+    """A card with a prepared chat has the tag needs-you, until the user starts the agent or moves the
+    card. The user's own tags stay, and Open-WebUI finds the cards by the tag. The agent works then, so
+    nothing needs the user. With WORK_ISSUES on, the board starts the agent itself.
+
+    By hand: turn WORK_ISSUES off, move two issues to Ready for agent, and add a tag of your own to the
+    first card. After a sync, filter the tasks by needs-you: both cards show. Answer start in one chat,
+    and move the other card to Needs info. Both tags go at once, and your own tag stays."""
+    github.add(1, "SLOW DESCRIBED", "ready-for-agent")
+    github.add(2, "Other", "ready-for-agent")
+    github.add(3, "Not mine", "ready-for-agent", mine=False)
+    github.add(4, "New", "needs-triage")
+    board.make()
+    api = board.owui.client(board.ada)
+    url = f"/api/v1/tasks/id/{board.cards()[1].id}/tags"
+    api.post(url, json={"name": "owls"}).raise_for_status()
+    board.sync()
+    assert tags(board, 1) == {"owls", "needs-you"} and filtered(board, "needs-you") == {1, 2}
+    shown = needs(board)
+    assert {n: (kind, link) for n, (kind, _, link) in shown.items()} == {
+        n: ("start", f"/c/{chat_of(board, n).id}") for n in (1, 2)
+    }
+
+    # The tag is the board's: one that a person sets or removes does not stay.
+    other = f"/api/v1/tasks/id/{board.cards()[4].id}/tags"
+    api.post(other, json={"name": "needs-you"}).raise_for_status()
+    api.request("DELETE", url, json={"name": "needs-you"}).raise_for_status()
+    board.step("sync_board")
+    assert filtered(board, "needs-you") == {1, 2} and tags(board, 4) == set()
+
+    reply = send_in(board, 1, "start")
+    until_tagged(board, 1, False)
+    assert board.cards()[1].status == "in-progress" and tags(board, 1) == {"owls"}
+    move(board, 2, "needs-info", wait=False)
+    until_tagged(board, 2, False)
+    assert needs(board) == {}
+    board.go_on()
+    finish_answer(board, 1, reply)
+    settle(board)
+    assert board.cards()[1].status == "in-review" and tags(board, 1) == {"owls", "needs-you"}
+
+    github.add(5, "HANG", "ready-for-agent")
+    board.sync()
+    assert "needs-you" in tags(board, 5)
+    github.issues[5]["labels"] = ["needs-info"]
+    github.add(6, "Next", "ready-for-agent")
+    board.step("sync_board")
+    assert "needs-you" not in tags(board, 5)
+    board.sync(work=True)  # an agent starts, and the next issue waits for the board only
+    assert tags(board, 6) == set() and set(needs(board)) == {1}
+
+
+def test_a_ticket_that_waits_in_the_chat_that_made_it_needs_the_user(board, github):
+    """With WORK_ISSUES off, the user starts such a ticket in its own chat. The tag says so.
+
+    By hand: turn WORK_ISSUES off, and ask for a ready ticket in a chat with your coding agent. Its card
+    has the tag needs-you, and the status links to that chat."""
+    board.make()
+    chat = talk(board)
+    arguments = {"title": "NOTHING", "column": "ready-for-agent", "confirmed": True}
+    board.step("create_issue", chat_id=chat, **arguments)
+    board.sync()
+    assert "needs-you" in tags(board, 1)
+    kind, _, link = needs(board)[1]
+    assert (kind, link) == ("start", f"/c/{chat}")
+
+
+@pytest.mark.parametrize("who", ["the board", "the user"])
+@pytest.mark.parametrize("kind", ["question", "approval"])
+def test_an_agent_that_waits_needs_the_user(board, github, kind, who):
+    """An agent that asks something, or needs an approval, puts the tag on its card, also when the user
+    started it. The diagram shows the card with a hand, although the issue is in progress. The tag goes
+    with the answer, while the agent still works.
+
+    By hand: give an agent an issue that leaves a decision open. When it asks, look at the tags of the
+    card and at the canvas. Answer in the chat, and look again. Do this with WORK_ISSUES on, and with it
+    off. For an approval, set your tool permission mode to Ask."""
+    from open_webui.models.users import Users
+
+    if kind == "approval":
+        board.owui.config["chat.tool_permissions.enable"] = True
+        mode = {"ui": {"params": {"tool_approval_mode": "ask"}}}
+        board.owui.run(Users.update_user_settings_by_id(board.ada.id, mode))
+    add_files(board, "src/nest/owl.ts")
+    title = "ASKS SLOW DESCRIBED" if kind == "question" else "PERMIT SLOW DESCRIBED"
+    github.add(1, title, "ready-for-agent", body="Fix `src/nest/owl.ts`, please.")
+    parts = [{"id": "nest", "name": "Nest", "paths": ["src/nest/"]}]
+    made = board.create(parts=parts)
+    assert "canvas" in made, made
+    board.sync(work=who == "the board")
+    if who == "the user":
+        params = {"tool_approval_mode": "ask"} if kind == "approval" else {}
+        send_in(board, 1, "start", params=params)
+        board.owui.run(asyncio.sleep(0.1))
+    deadline = time.monotonic() + 30
+    while needs(board).get(1, ("start",))[0] == "start" and time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.1))
+    until_tagged(board, 1)
+    assert board.cards()[1].status == "in-progress"
+    found = needs(board)[1]
+    assert found[0] == kind and found[2] == f"/c/{chat_of(board, 1).id}"
+    assert ("Which owls?" if kind == "question" else "Run make") in found[1]
+    nodes, _ = drawing(board)
+    assert nodes["part-nest"]["text"] == f"Nest\n✋ #1 needs you: {kind}"
+    assert nodes["part-nest"]["color"] == nodes["ticket-1"]["color"] == "1"
+
+    if kind == "question":
+        resolve(board, 1, owl={"type": "option", "label": "snowy"})
+    else:
+        resolve(board, 1, "approve")
+    until_tagged(board, 1, False)
+    assert board.cards()[1].status == "in-progress" and needs(board) == {}
+    nodes, _ = drawing(board)
+    assert nodes["part-nest"]["text"] == "Nest\n▶ #1 in progress"
+    board.go_on()
+    board.until(1, "in-review")
+
+
+@pytest.mark.parametrize(
+    ("title", "kind", "why"),
+    [("NOTHING", "failure", "no commits"), ("NOTHING QUESTION", "question", "- barn owls")],
+)
+def test_an_agent_that_stopped_needs_the_user(board, github, title, kind, why):
+    """An issue whose agent failed, or stopped with a question, has the tag. An answer in its chat takes
+    it off while the agent works, and it comes back when the agent stops again. A move of the card takes
+    it off, too. An issue that a person put in Ready for human has no agent to look at, and no tag.
+
+    By hand: give an agent an issue that it cannot do. The card in Ready for human has the tag. Answer in
+    its chat, and look at the card while the agent works, and after it. Move it to Needs info."""
+    github.add(1, title, "ready-for-agent")
+    github.add(2, "For a person", "ready-for-human")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    settle(board)
+    assert "needs-you" in tags(board, 1) and tags(board, 2) == set()
+    found = needs(board)
+    assert found.keys() == {1} and found[1][0] == kind and why in found[1][1]
+    assert found[1][2] == f"/c/{chat_of(board, 1).id}"
+
+    reply = send_in(board, 1, "SLOW: say NOTHING yet")
+    until_tagged(board, 1, False)
+    assert needs(board) == {}
+    board.go_on()
+    finish_answer(board, 1, reply)
+    until_tagged(board, 1)
+    move(board, 1, "needs-info")
+    assert tags(board, 1) == set() and needs(board) == {}
+
+
+def test_a_failure_without_a_chat_needs_the_user(board, github):
+    """The work failed before the agent had a chat. The status links to the card then.
+
+    By hand: make the folder `<checkout>-worktrees` read-only, and label an issue ready-for-agent."""
+    (board.checkout.parent / "owls-worktrees").write_text("not a folder")
+    github.add(1, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    card = board.until(1, "ready-for-human")
+    settle(board)
+    kind, what, link = needs(board)[1]
+    assert "needs-you" in tags(board, 1)
+    assert (kind, link) == ("failure", f"/tasks/{card.id}")
+    assert what == card.data["repo_board"]["error"]
+
+
+def test_a_talk_that_the_user_started_needs_an_answer(board, github, monkeypatch):
+    """The user asked something in a prepared chat, and the agent answered. The issue is in progress, and
+    nothing happens before the user goes on. A reply that Open-WebUI did not finish needs them, too.
+
+    By hand: ask a question in a prepared chat. After the reply, the card has the tag."""
+    from open_webui.models.chats import Chats
+
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.make()
+    board.sync()
+    answer_in(board, 1, "What will you do?")
+    settle(board)
+    assert "needs-you" in tags(board, 1) and needs(board)[1][0] == "question"
+
+    # As a restart leaves it: the reply is open, and no run works on it.
+    chat = chat_of(board, 1)
+    change = Chats.upsert_message_to_chat_by_id_and_message_id
+    board.owui.run(change(chat.id, chat.chat["history"]["currentId"], {"done": False}))
+    clock = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    monkeypatch.setitem(clock, "now", lambda: int(time.time()) + 600)
+    tick(board)
+    kind, what, _ = needs(board)[1]
+    assert kind == "failure" and "before the agent was done" in what
+
+
+def test_a_review_needs_the_user(board, github):
+    """A card in review has the tag, and the status links to the pull request. The merge takes the tag off.
+
+    By hand: wait for the pull request of an issue. Its card has the tag. Merge, and sync."""
+    github.add(1, "DESCRIBED", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "in-review")
+    settle(board)
+    [number] = github.pulls
+    assert "needs-you" in tags(board, 1)
+    kind, what, link = needs(board)[1]
+    assert (kind, link) == ("review", f"https://github.com/{REPO}/pull/{number}")
+    assert f"#{number}" in what
+    github.pulls[number] |= {"state": "closed", "merged": True}
+    tick(board)
+    assert board.cards()[1].status == "done"
+    assert tags(board, 1) == set() and board.status()[0]["needs_you"] == []
+
+
+def test_the_one_that_waits_longest_is_first(board, github):
+    """The status lists the oldest wait first, with its minutes. A board from an older version gets the
+    tags at its first sync, and its cards count from when they came to their column. The legend of its
+    diagram changes with it.
+
+    By hand: let two issues wait, and ask for the status of your boards."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.tags import Tags
+    from open_webui.models.tasks import Task
+
+    github.add(1, "DESCRIBED", "ready-for-agent")
+    github.add(2, "NOTHING", "ready-for-agent")
+    board.make()
+    by_hand(board, {"action": "update", "id": "legend", "changes": {"text": "✋ needs a person"}})
+    for number, column in ((1, "in-review"), (2, "ready-for-human")):
+        board.start(issue=number) if number == 1 else None
+        board.sync(work=True)
+        board.until(number, column)
+        settle(board)
+
+    async def older(number, minutes):
+        async with get_async_db_context() as db:
+            card = await db.get(Task, cards[number].id)
+            kept = {k: v for k, v in card.data["repo_board"].items() if k != "needs"}
+            card.data = {**card.data, "repo_board": kept}
+            card.status_at = int(time.time()) - minutes * 60
+            await db.commit()
+        await Tags.remove_tag_from_resource("task", cards[number].id, "needs-you", board.ada.id)
+
+    cards = board.cards()
+    board.owui.run(older(1, 10))
+    board.owui.run(older(2, 90))
+    assert tags(board, 1) == tags(board, 2) == set()
+    board.step("sync_board")
+    assert "needs-you" in tags(board, 1) & tags(board, 2)
+    listed = board.status()[0]["needs_you"]
+    assert [(e["issue"], e["kind"], e["minutes"]) for e in listed] == [
+        (2, "failure", 90),
+        (1, "review", 10),
+    ]
+    legend = drawing(board)[0]["legend"]["text"]
+    assert "✋ needs you" in legend and "a person" not in legend
