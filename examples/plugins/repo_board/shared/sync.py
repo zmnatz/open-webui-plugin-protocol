@@ -1,4 +1,4 @@
-# Bringing issues and cards together: the issue wins, and comments go both ways.
+# Bringing issues and tasks together: the issue wins, and comments go both ways.
 
 from __future__ import annotations
 
@@ -34,10 +34,10 @@ log = logging.getLogger(__name__)
 
 
 async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
-    """Bring every card up to date. Returns the open issues with their cards."""
+    """Bring every task up to date. Returns the open issues with their tasks."""
     tracker = tracker_of(user, board)
     shown = {}
-    async with claimed(f"sync:{board.folder_id}"):  # two at once would make a card twice
+    async with claimed(f"sync:{board.folder_id}"):  # two at once would make a task twice
         await update_folder(user, board)
         await make_label(user, board)
         issues = await tracker.open_issues()
@@ -45,7 +45,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
             try:
                 issues = await make_issue(user, board, task, issues)
             except Exception as e:  # the next sync tries again
-                log.warning("Banjo: no issue for a card of %s: %s", board.repo, e)
+                log.warning("Banjo: no issue for a task of %s: %s", board.repo, e)
                 await note(user, task.id, error=f"The issue was not made: {e}")
         tasks = await board_tasks(board.folder_id)
         for issue in issues:
@@ -70,7 +70,7 @@ async def assign_new() -> bool:
 
 
 async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list[Issue]:
-    """The issue of a card that the owner added. Returns the open issues with it."""
+    """The issue of a task that the owner added. Returns the open issues with it."""
     from open_webui.models.tasks import Tasks
 
     tracker = tracker_of(user, board)
@@ -89,10 +89,10 @@ async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list
         await note(user, task.id, new="tried")
         column = task.status if task.status in NEW_IN else NEW_IN[0]
         made = await tracker.create(task.title.strip(), body, column, mine)
-    # The column that the card had then: a move in the meantime shows as a move by hand.
+    # The column that the task had then: a move in the meantime shows as a move by hand.
     await note(user, task.id, issue=made.number, column=task.status, new=None, error=None)
     now = await Tasks.get_task_by_id(task.id)
-    if now and now.status != task.status:  # its event came before the card had an issue
+    if now and now.status != task.status:  # its event came before the task had an issue
         made = await tracker.move(made, now.status)
     if now and now.assignee_id != task.assignee_id:
         made = await tracker.assign(made.number, now.assignee_id == user.id)
@@ -108,10 +108,10 @@ async def make_ticket(
     blocked_by: list[Ticket],
     labels: tuple[str, ...] = (),
 ) -> Issue:
-    """A new issue and its card, from a chat. One that waits for others comes to its column last: no
+    """A new issue and its task, from a chat. One that waits for others comes to its column last: no
     agent can start on it before the board knows what it waits for."""
     tracker = tracker_of(user, board)
-    async with claimed(f"sync:{board.folder_id}"):  # a sync would make the card, too
+    async with claimed(f"sync:{board.folder_id}"):  # a sync would make the task, too
         others = [await tracker.issue(number) for number in dict.fromkeys(blocked_by)]
         others = [other for other in others if other.column not in ("done", "wontfix")]
         made = await tracker.create(
@@ -149,7 +149,7 @@ def in_checkout(board: Board, data: dict) -> dict:
 
 
 async def update_folder(user, board: Board) -> None:
-    """Repair the folder of a board. From an older version, it can put a new card in ready-for-agent,
+    """Repair the folder of a board. From an older version, it can put a new task in ready-for-agent,
     where an agent starts, have no column for blocked issues, or start its chats in the machine's default
     folder."""
     from open_webui.models.folders import Folders, FolderUpdateForm
@@ -195,7 +195,7 @@ async def make_label(user, board: Board) -> None:
 
 
 async def sync_comments(user, board: Board, number: Ticket, task: Any, updated: str = "") -> dict:
-    """New comments go both ways between an issue and its card. To the issue go only the owner's own
+    """New comments go both ways between an issue and its task. To the issue go only the owner's own
     comments: it would show anybody else's as the owner's, and agents trust those. With `updated`,
     the issue is read only when it changed since the last time.
 
@@ -223,7 +223,7 @@ async def sync_comments(user, board: Board, number: Ticket, task: Any, updated: 
 
     state = plugin_app().state
     if not hasattr(state, "repo_board_seen"):
-        state.repo_board_seen = {}  # by card: when its issue last changed. Lost with the process.
+        state.repo_board_seen = {}  # by task: when its issue last changed. Lost with the process.
     result = {"from_issue": 0, "to_issue": 0}
     async with claimed(f"comments:{task.id}"):
         task = await Tasks.get_task_by_id(task.id) or task
@@ -245,7 +245,7 @@ async def sync_comments(user, board: Board, number: Ticket, task: Any, updated: 
         tracker = tracker_of(user, board)
         theirs = await tracker.comments(number)
 
-        # The ids of comments sent from here are with the card as well: a deleted comment has no
+        # The ids of comments sent from here are with the task as well: a deleted comment has no
         # meta, and must not come back.
         sent = set((task.data[DATA_KEY] or {}).get("sent") or [])
         known = {(c.meta or {}).get(DATA_KEY, {}).get("id"): c for c in mine} | dict.fromkeys(sent)

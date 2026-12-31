@@ -1,7 +1,7 @@
 # What the work on an issue leaves on the machine, and when it goes. The work is over when its pull
 # request is merged or closed, or its issue is closed. Then the worktree, the issue's own folders and
 # its Docker objects go. After each run of the agent, only the folders go. What cannot go stays on
-# the card, and the next sync tries again.
+# the task, and the next sync tries again.
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 
 
 async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
-    """Remove what the card's work does not need any more. Returns "", as a step that moves nothing."""
+    """Remove what the task's work does not need any more. Returns "", as a step that moves nothing."""
     from open_webui.models.tasks import Tasks
 
     task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
@@ -35,7 +35,7 @@ async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
         return ""
     if await is_answering(kept.get("chat")):
         if everything:
-            busy = "An agent still answers in the chat of the card, so nothing is removed yet."
+            busy = "An agent still answers in the chat of the task, so nothing is removed yet."
             await note(user, task.id, left=busy)
         return ""
     machine, issue = Machine(user, board), kept["issue"]

@@ -394,7 +394,7 @@ async def current_reply(chat_id: str | None) -> dict:
 
 
 async def stopped(chat_id: str | None, why: str) -> dict:
-    """What the card keeps when the work stopped: why, and the reply of the chat that it is about."""
+    """What the task keeps when the work stopped: why, and the reply of the chat that it is about."""
     return {"error": why, "stopped_at": (await current_reply(chat_id)).get("id")}
 
 
@@ -426,7 +426,7 @@ async def question_in(chat_id: str | None) -> str:
     """What the agent asks at the end of the chat's last reply, or "". It is why there is no work."""
     reply = await last_reply(chat_id)
     _, text = last_block(reply.get("content") or "", "question") or ("", "")
-    return text[:4000]  # the card keeps it
+    return text[:4000]  # the task keeps it
 
 
 async def pull_text(chat_id: str | None) -> tuple[str, str]:
@@ -435,7 +435,7 @@ async def pull_text(chat_id: str | None) -> tuple[str, str]:
 
 
 async def latest(chat_id: str | None, kind: str) -> tuple[str, str] | None:
-    """The last block of a kind, in the latest reply of the card's chat that has one."""
+    """The last block of a kind, in the latest reply of the task's chat that has one."""
     from open_webui.models.chats import Chats
 
     chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
@@ -459,7 +459,7 @@ async def make_chat(
     answer: str = "",
     reading: bool = False,
 ) -> tuple[str, dict, str]:
-    """A chat of the card with the prompt, in the issue's worktree or, for `reading`, in a copy of the
+    """A chat of the task with the prompt, in the issue's worktree or, for `reading`, in a copy of the
     code. Returns the chat's id, the prompt's message and the id of the reply. `answer` is a reply that is there already: without it,
     the reply is the agent's, and is still to come."""
     from open_webui.models.chats import ChatForm, Chats
@@ -562,7 +562,7 @@ async def set_directory(
 
 
 async def start_chat(user, board: Board, issue: Issue, task: Any, prompt: str) -> tuple[str, str]:
-    """A chat of the card with the agent at work. Returns the ids of the chat and of the reply. The
+    """A chat of the task with the agent at work. Returns the ids of the chat and of the reply. The
     chat is saved first: the folder's own directory would win over the worktree in a chat that the
     request makes."""
     chat_id, question, reply = await make_chat(user, board, issue, task, prompt)

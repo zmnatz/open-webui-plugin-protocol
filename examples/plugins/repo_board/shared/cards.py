@@ -1,4 +1,4 @@
-# The cards of a board: Open-WebUI's tasks, one for each issue.
+# The tasks of a board, one for each issue.
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ async def board_tasks(folder_id: str) -> dict[Ticket, Any]:
 
 
 async def new_cards(folder_id: str) -> list[Any]:
-    """The cards that the owner added, and that have no issue yet."""
+    """The tasks that the owner added, and that have no issue yet."""
     kept = [(task, (task.data or {}).get(DATA_KEY) or {}) for task in await folder_tasks(folder_id)]
     return [task for task, data in kept if data.get("new") and not data.get("issue")]
 
@@ -53,8 +53,8 @@ async def new_cards(folder_id: str) -> list[Any]:
 async def show_issue(
     user, board: Board, issue: Issue, task: Any = None, settled: bool = False
 ) -> Any:
-    """Make the card match the issue. The issue wins: a card that somebody moved by hand goes back,
-    unless the move is still on its way to the issue. With `settled`, it has arrived. The card
+    """Make the task match the issue. The issue wins: a task that somebody moved by hand goes back,
+    unless the move is still on its way to the issue. With `settled`, it has arrived. The task
     keeps the column that the issue had, which is how a move by hand shows. It does the same for whether the issue is the owner's."""
     from open_webui.models.tasks import TaskForm, Tasks
 
@@ -129,7 +129,7 @@ def state_of(kept: dict) -> dict:
 
 def description_of(issue: Issue, triage: dict) -> str:
     """The text of the issue. The answer of its triage is above it until a person decided. It stays in
-    Open-WebUI: nothing sends the description of a card to its issue."""
+    Open-WebUI: nothing sends the description of a task to its issue."""
     text = f"{issue.url}\n\n{issue.body}".strip()
     state = state_of(triage) if triage else {}
     if not state or state.get("under_way") or issue.own_column not in TRIAGED_IN:
@@ -148,31 +148,31 @@ def description_of(issue: Issue, triage: dict) -> str:
 
 
 def moved_by_hand(task: Any) -> bool:
-    """Whether the card is in another column than its issue was at the last sync."""
+    """Whether the task is in another column than its issue was at the last sync."""
     return (task.data[DATA_KEY].get("column") or task.status) != task.status
 
 
 def own_column(task: Any) -> str:
-    """Where the card is, or where a blocked one goes when nothing blocks it any more."""
+    """Where the task is, or where a blocked one goes when nothing blocks it any more."""
     kept = task.data[DATA_KEY].get("own_column")
     return kept if task.status == "blocked" and kept else task.status
 
 
 def assignee(user, task: Any, mine: bool) -> str | None:
-    """Who the card is assigned to when the issue is the owner's, or is not. The board does not know
-    who the other users are in the tracker, so one of them stays on a card that is not the owner's."""
+    """Who the task is assigned to when the issue is the owner's, or is not. The board does not know
+    who the other users are in the tracker, so one of them stays on a task that is not the owner's."""
     if mine:
         return user.id
     return None if task.assignee_id == user.id else task.assignee_id
 
 
 def assigned_by_hand(user, task: Any) -> bool:
-    """Whether the card became the owner's, or stopped being theirs, since the last sync."""
+    """Whether the task became the owner's, or stopped being theirs, since the last sync."""
     return (task.assignee_id == user.id) != bool(task.data[DATA_KEY].get("mine"))
 
 
 async def put_back(user, task: Any, *what: str) -> None:
-    """Undo a change by hand of the card's `status` or `assignee_id`."""
+    """Undo a change by hand of the task's `status` or `assignee_id`."""
     from open_webui.models.tasks import Tasks
 
     kept = task.data[DATA_KEY]
@@ -199,7 +199,7 @@ async def tell_browsers(user, task: Any) -> None:
 
 
 async def place_chats(user, task: Any) -> None:
-    """Put the chats of a card in the card's column. A chat has a column of its own."""
+    """Put the chats of a task in the task's column. A chat has a column of its own."""
     from open_webui.internal.db import get_async_db_context
     from open_webui.models.chats import Chat, Chats
     from open_webui.socket.main import sio
@@ -223,26 +223,26 @@ async def place_chats(user, task: Any) -> None:
 
 
 def is_alive(task: Any) -> bool:
-    """Whether a run of this card showed a sign of life of late."""
+    """Whether a run of this task showed a sign of life of late."""
     return now() - (task.data[DATA_KEY].get("alive") or 0) <= LOST_AFTER
 
 
 def waits_until(task: Any, minutes: int) -> int | None:
-    """When the agent of the card has waited so long for its user that the next issue may start. None
+    """When the agent of the task has waited so long for its user that the next issue may start. None
     when it does not wait."""
     waiting = task.data[DATA_KEY].get("waiting")
     return waiting["since"] + minutes * 60 if waiting else None
 
 
 async def note(user, task_id: str, **values: Any) -> Any:
-    """Keep something about the run with the card: its chat, its pull request, why it stopped."""
+    """Keep something about the run with the task: its chat, its pull request, why it stopped."""
     from open_webui.models.tasks import Tasks
 
     # One at a time: a sign of life must not write over a request to stop.
     async with claimed(f"card:{task_id}"):
         task = await Tasks.get_task_by_id(task_id)
         if task is None:
-            raise BoardError("The issue's card was deleted.")
+            raise BoardError("The issue's task was deleted.")
         data = dict(task.data or {})
         data[DATA_KEY] = {**(data.get(DATA_KEY) or {}), **values}
         return await Tasks.update_task(task_id, user.id, {"data": data}, COLUMNS)

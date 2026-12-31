@@ -8,9 +8,9 @@ The board is Open-WebUI's own: a folder with its tasks. Banjo keeps the issues, 
 
 Banjo was called Repo Board before. [Some names stay](#names-that-stay).
 
-The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. A repository can also have [a tracker of its own](#another-tracker). Your move changes the label at once. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
+The labels are the source of truth. To move an issue, drag its task, or change the label on GitHub. A repository can also have [a tracker of its own](#another-tracker). Your move changes the label at once. The task goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A task that you drag to **Done** closes the issue.
 
-If its agent asked you something, [answer with a comment](#answer-with-a-comment) on the card. To add to another ticket, write a comment on its card, then drag the card to **Ready for agent**. The comment goes to the issue, and the agent reads it before it starts. The agent starts at the next sync, which is at most `SYNC_INTERVAL_MINUTES` later, or at once with a [webhook](#webhook). To start it now without one, ask for `start_issue` in a chat. See [Comments](#comments).
+If its agent asked you something, [answer with a comment](#answer-with-a-comment) on the task. To add to another ticket, write a comment on its task, then drag the task to **Ready for agent**. The comment goes to the issue, and the agent reads it before it starts. The agent starts at the next sync, which is at most `SYNC_INTERVAL_MINUTES` later, or at once with a [webhook](#webhook). To start it now without one, ask for `start_issue` in a chat. See [Comments](#comments).
 
 | Column | The issue |
 | --- | --- |
@@ -24,9 +24,9 @@ If its agent asked you something, [answer with a comment](#answer-with-a-comment
 
 The board uses GitHub's **blocked by** links. An open issue that waits for another open issue is in **Blocked**, and no agent starts on it.
 
-- The issue keeps its label. When all issues that block it are closed, the next sync moves its card to the column of that label. A merge that the board finds also does this at once.
-- To choose where it goes later, drag its card to that column. The label changes, and the card goes back to **Blocked**.
-- You cannot drag a card into **Blocked**. Add the link on GitHub instead.
+- The issue keeps its label. When all issues that block it are closed, the next sync moves its task to the column of that label. A merge that the board finds also does this at once.
+- To choose where it goes later, drag its task to that column. The label changes, and the task goes back to **Blocked**.
+- You cannot drag a task into **Blocked**. Add the link on GitHub instead.
 - An issue in **In progress** or **In review** stays there.
 - The board has no label for this column. It leaves a label `blocked` of your own alone.
 - The first sync adds the column to a board from an older version. If you delete the column, the next sync adds it again.
@@ -39,11 +39,11 @@ The board uses GitHub's **blocked by** links. An open issue that waits for anoth
 | Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
 | Ship a small change without a review | Add the label `low-stakes` to the issue. The board merges the pull request after CI passes. See [Low stakes](#low-stakes). |
 | Build a feature that is too large for one pull request | Type `/banjo-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
-| Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
+| Keep a problem that you found during other work | Ask for an issue in the chat, or add a task. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
-| Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the card, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
-| Answer an agent that asks something | Answer in the chat of the card, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
+| Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the task, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
+| Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
@@ -69,9 +69,9 @@ Do not use it for an issue that nobody has decided on yet: an agent builds what 
 
 1. Start a chat with your coding agent, on the machine that has the checkout. Turn on the **Banjo** tool.
 2. Type `/banjo`, and give the name of the repository, or leave it empty to choose one.
-3. The agent finds the repository, its checkout and its base branch, reads where its issues are, reads the code for the [architecture diagram](#the-architecture-diagram), and shows you what it found. Say yes to make the board. The folder then has the cards and the canvas.
+3. The agent finds the repository, its checkout and its base branch, reads where its issues are, reads the code for the [architecture diagram](#the-architecture-diagram), and shows you what it found. Say yes to make the board. The folder then has the tasks and the canvas.
 4. Open the folder, then its **Tasks** tab. Under **Display options**, select **Board**. The browser remembers it.
-5. Move an issue to **Ready for agent**. After the next sync, its card has a chat. Open the chat, and answer **start**.
+5. Move an issue to **Ready for agent**. After the next sync, its task has a chat. Open the chat, and answer **start**.
 6. To let agents start by themselves, turn on `WORK_ISSUES` in the function's valves.
 7. Optional: connect the [webhook](#webhook), so that the board follows GitHub at once.
 
@@ -85,45 +85,45 @@ Give `/banjo` the name of the folder. Its chats, tasks, files and instructions s
 
 - Its columns become the issue labels. Your own columns go.
 - Tasks and chats in a column that is gone go to the closest one: from a column of finished work to **Done**, for example.
-- The repository's open issues come in as cards.
+- The repository's open issues come in as tasks.
 
 The tasks that are in the folder already stay ordinary tasks, without an issue. A task that you add later [becomes an issue](#make-an-issue). If you share the folder, the people who can open it see the issues too.
 
 ## Make an issue
 
-- **On the board:** select **New task**, and write a title and a description. The card becomes an issue in its column, and it is assigned to you. If you choose another person for the card, the issue is assigned to nobody. To do that for all cards without an assignee, turn off `ASSIGN_NEW_ISSUES` in the valves.
+- **On the board:** select **New task**, and write a title and a description. The task becomes an issue in its column, and it is assigned to you. If you choose another person for the task, the issue is assigned to nobody. To do that for all tasks without an assignee, turn off `ASSIGN_NEW_ISSUES` in the valves.
 - **In a chat:** turn on the **Banjo** tool, and ask for an issue. The agent shows you the title, the text, the column and the labels, and asks whether they are right. The tool makes nothing at the first call. It gives the agent the labels that the repository has, and refuses others.
 
 **Caution:** the issue is published under your name. Everybody who can see the repository's issues can read it.
 
 ### The chat becomes the chat of the ticket
 
-You can ask for the issue in a chat outside the board's folder. After your yes, that chat moves to the folder, onto the card of the new issue. The agent then works the issue there, and knows what you talked about.
+You can ask for the issue in a chat outside the board's folder. After your yes, that chat moves to the folder, onto the task of the new issue. The agent then works the issue there, and knows what you talked about.
 
 - With `WORK_ISSUES` on, the board goes on in the chat by itself when the issue is ready. With it off, tell the agent to start.
 - The work starts after the current turn, in the issue's own worktree. Your checkout stays as it is.
 - To leave the chat where it is, say so when the agent asks. Everybody who can open the board's folder can read the chats in it.
-- A chat belongs to one card. A second issue from the same chat gets a chat of its own. So do the tickets of a [plan](#plan-tickets).
+- A chat belongs to one task. A second issue from the same chat gets a chat of its own. So do the tickets of a [plan](#plan-tickets).
 - In a chat without a coding agent on the board's machine, the work also gets a chat of its own. A chat that uses another machine does not move.
 
 ### What the board does with it
 
-- A card for which you choose no column goes to **Needs triage**. To start an agent on it, choose **Ready for agent**.
-- The dialog for a new card has no field for other labels, such as `bug`. Add those on GitHub, or make the issue in a chat. With [another tracker](#another-tracker), the board sets only the column.
-- A new issue cannot start in a column of work that is in progress, in review or finished. Such a card goes to **Needs triage**.
-- After that, the issue is the source of truth. Change its title and its text on GitHub: a sync overwrites a change on the card. To add something, write a comment.
-- If GitHub does not take the issue, the card stays, and the next sync tries again. The status of your boards gives the reason.
-- Only new cards of the board's owner become issues. A card of another person stays an ordinary task, and so does a task that you move to the folder.
+- A task for which you choose no column goes to **Needs triage**. To start an agent on it, choose **Ready for agent**.
+- The dialog for a new task has no field for other labels, such as `bug`. Add those on GitHub, or make the issue in a chat. With [another tracker](#another-tracker), the board sets only the column.
+- A new issue cannot start in a column of work that is in progress, in review or finished. Such a task goes to **Needs triage**.
+- After that, the issue is the source of truth. Change its title and its text on GitHub: a sync overwrites a change on the task. To add something, write a comment.
+- If GitHub does not take the issue, the task stays, and the next sync tries again. The status of your boards gives the reason.
+- Only new tasks of the board's owner become issues. A task of another person stays without an issue, and so does a task that you move to the folder.
 
 ## Assign an issue
 
-A board works only the issues that are assigned to you, unless `WORK_ANY_ISSUE` is on. To assign an issue, assign its card to yourself, or change it on GitHub.
+A board works only the issues that are assigned to you, unless `WORK_ANY_ISSUE` is on. To assign an issue, assign its task to yourself, or change it on GitHub.
 
-- Your change on the card goes to GitHub at once. A change on GitHub shows on the card at the next sync.
-- When you unassign your card, or give it to another person, the issue is not yours any more. The other assignees on GitHub stay.
+- Your change on the task goes to GitHub at once. A change on GitHub shows on the task at the next sync.
+- When you unassign your task, or give it to another person, the issue is not yours any more. The other assignees on GitHub stay.
 - The board does not know who the other users of Open-WebUI are on GitHub. So it assigns the issue only to you, and never to them.
-- Only you can do this. If another person assigns a card to you, or takes it from you, the card goes back.
-- The card also goes back if GitHub does not take the change. The status of your boards gives the reason.
+- Only you can do this. If another person assigns a task to you, or takes it from you, the task goes back.
+- The task also goes back if GitHub does not take the change. The status of your boards gives the reason.
 
 ## Plan tickets
 
@@ -143,9 +143,9 @@ An agent can read an issue in **Needs triage** before the work starts. It says "
 
 **Caution:** read the text of the issue first. The agent runs on your machine, with your access, and [the limits](#the-limits-of-the-agent-that-reads) are not a full guard.
 
-1. In a chat with the **Banjo** tool, ask for the triage of the issue, with its number. The answer has the link to a new chat on the card.
+1. In a chat with the **Banjo** tool, ask for the triage of the issue, with its number. The answer has the link to a new chat on the task.
 2. Wait for the end of the run. It takes at most 15 minutes. You can stop it in its chat.
-3. Read the answer on the card, above the text of the issue. The status of your boards has it too.
+3. Read the answer on the task, above the text of the issue. The status of your boards has it too.
 4. Answer the questions in the text of the issue on GitHub, or in a comment.
 5. If the issue is ready, move it to **Ready for agent**. The triage never moves an issue.
 
@@ -154,8 +154,8 @@ These rules apply:
 - The questions stay in Open-WebUI. The board does not send them to GitHub.
 - The agent reads the text of the issue, and the comments of the repository's owner, members and collaborators.
 - An issue is triaged once. If you ask again, you get the same answer. A new run starts only after a change of the title, the text or one of these comments, or after a run without an answer.
-- When the title or the text changes, the next sync says on the card that the triage is old. It does not say this for a new comment.
-- The card shows the answer while it is in **Needs triage** or **Needs info**.
+- When the title or the text changes, the next sync says on the task that the triage is old. It does not say this for a new comment.
+- The task shows the answer while it is in **Needs triage** or **Needs info**.
 - A triage does not count as the one agent of the board. Other issues can start at the same time.
 
 ### The limits of the agent that reads
@@ -177,7 +177,7 @@ The first message of the work shows the ticket: its number, title, link, text an
 
 ### You start the agent
 
-With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `ready-for-agent` issue that the board can work, and that waits for no other issue, gets a chat on its card. The chat has the full task, and it shows as unread.
+With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `ready-for-agent` issue that the board can work, and that waits for no other issue, gets a chat on its task. The chat has the full task, and it shows as unread.
 
 - To start the agent, answer **start** in the chat. You can also ask something first, or say what to do differently.
 - The issue goes to **In progress** at once. When the agent has finished, the board pushes the commits and opens the pull request, as in steps 5 to 8 below.
@@ -192,14 +192,14 @@ With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` is
 
 1. It sets the label `in-progress`.
 2. It fetches the base branch, and makes a worktree at `<checkout>-worktrees/issue-<number>`.
-3. It starts a chat of the card in that worktree, with your coding agent. The chat is always in the column of its card.
+3. It starts a chat of the task in that worktree, with your coding agent. The chat is always in the column of its task.
 4. The agent reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills. The text is a folded section at the end of its reply: click it to read it.
 5. It checks that the agent committed its work, and [rebases it onto the latest base](#up-to-date-with-the-base).
 6. It pushes the branch `agent/issue-<number>`.
 7. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
 8. After the merge, it closes the issue and [cleans up](#what-the-board-removes). You merge, unless the issue is [low stakes](#low-stakes).
 
-When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the card's data, and the tool tells it to you.
+When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the task's data, and the tool tells it to you.
 
 You can go on with the agent in the issue's chat, for example to answer its question. An issue in **Ready for human** goes to **In progress** at once when you write there. When the agent finishes the work there, the board opens the pull request. The same is true during the review: the agent's new commits go to the open pull request.
 
@@ -231,9 +231,9 @@ An agent that cannot do an issue ends its reply with a folded section, **A quest
 
 To answer, do one of these:
 
-- Answer in the chat of the card. The card goes to **In progress**. When the agent finishes the work there, the board opens the pull request.
-- [Answer with a comment](#answer-with-a-comment) on the card.
-- To start again with a new agent, change the issue, and drag the card to **Ready for agent**.
+- Answer in the chat of the task. The task goes to **In progress**. When the agent finishes the work there, the board opens the pull request.
+- [Answer with a comment](#answer-with-a-comment) on the task.
+- To start again with a new agent, change the issue, and drag the task to **Ready for agent**.
 
 These rules apply:
 
@@ -243,7 +243,7 @@ These rules apply:
 
 ### Answer with a comment
 
-When a card has an open question, your comment on the card is the answer. The agent gets it in the same chat, and the card goes to **In progress**. Do not drag the card. A card has an open question when [the kind of its need](#find-what-needs-you) is `question`.
+When a task has an open question, your comment on the task is the answer. The agent gets it in the same chat, and the task goes to **In progress**. Do not drag the task. A task has an open question when [the kind of its need](#find-what-needs-you) is `question`.
 
 **Caution:** the comment is also [published on the issue](#comments). Give a private answer only in the chat.
 
@@ -252,10 +252,10 @@ These rules apply:
 - If the agent waits in its run, that run goes on. If the agent stopped, the comment is the next message in its chat.
 - If the agent asks several things at once, it gets the whole comment as the answer to each of them.
 - If the comment is the name of one of the choices, it selects that choice.
-- Only your comments on the card count. Comments of other people, and comments that you write on GitHub, are no answer.
+- Only your comments on the task count. Comments of other people, and comments that you write on GitHub, are no answer.
 - The first comment is the answer. If you write another one while the agent works, it goes only to the issue. To add something for the agent, write in the chat.
 - A comment does not approve a tool. It also does not start an agent that failed without a question.
-- A question during the review takes the card to **In progress** too. The pull request stays open. After an answer in the chat, the card stays in **In review**.
+- A question during the review takes the task to **In progress** too. The pull request stays open. After an answer in the chat, the task stays in **In review**.
 - This works with `WORK_ISSUES` off too. As in [a chat that you started](#you-start-the-agent), `MAX_RUN_MINUTES` does not apply to an agent that goes on after it stopped.
 - If the comment does not reach the agent, for example because the machine is off, the status of your boards says so. Then answer in the chat.
 
@@ -263,20 +263,20 @@ These rules apply:
 
 While a pull request is open, each sync reads its checks and its reviews. They decide whose turn it is:
 
-| The pull request | The card |
+| The pull request | The task |
 | --- | --- |
 | has checks that still run | does not need you. The status of your boards lists it in `waiting_for_checks`. |
 | has a failed check, or a reviewer asked for changes to its last commit | goes to **In progress** when the board starts the agent. Otherwise it needs you, with the kind `failure`. |
 | has only checks that passed, or no checks | needs you, with the kind `review`. A [low-stakes](#low-stakes) one does not need you while the board waits to merge it. |
 
-For a failed check or a requested change, the chat of the card gets a message for the agent.
+For a failed check or a requested change, the chat of the task gets a message for the agent.
 
 **With `WORK_ISSUES` on**, the board starts the agent on it:
 
-- The card and the label go to **In progress**. When the agent is done, the board pushes its commits to the open pull request, and the card goes back to **In review**.
+- The task and the label go to **In progress**. When the agent is done, the board pushes its commits to the open pull request, and the task goes back to **In review**.
 - If another agent works on the board, the pull request waits for it. The status lists it in `repair_waits_for_another_agent`. It comes before the next ready issue.
 - The board starts the agent once. If the pull request still needs a change after that, you start it. To allow more tries in a row, raise the valve `MAX_REPAIRS`. The count starts again when the pull request has only checks that passed, and no open request for changes.
-- If the agent makes no new commit, the board does not start it again for the same problem. The card needs you then.
+- If the agent makes no new commit, the board does not start it again for the same problem. The task needs you then.
 - If the agent stops before it is done, the issue goes to **Ready for human**. The pull request stays open.
 - The board works only [the issues that it can start](#valves): with `WORK_ANY_ISSUE` off, you start the agent on an issue that is not yours.
 
@@ -290,7 +290,7 @@ These rules apply:
 
 - The message has the name and the link of each failed check. It does not have the output of the check, because anybody can have written text in it.
 - The message has the text of a review, and its comments on lines, only when their author is an owner, a member or a collaborator of the repository.
-- The board opens the pull request as you, and GitHub does not let you ask for changes on your own. Write what you want in the chat of the card.
+- The board opens the pull request as you, and GitHub does not let you ask for changes on your own. Write what you want in the chat of the task.
 - When another person asks for changes, the pull request still waits for your review. The status gives the link to that review.
 - After new commits, a request for changes does not hold the pull request any more. The status names it, so that you can look again.
 - An offer in the chat changes while you do not answer: for example, when another check fails. When nothing is wrong any more, it says so.
@@ -301,49 +301,49 @@ These rules apply:
 
 ## Find what needs you
 
-Each card that waits for you has the tag `needs-you`. The board removes the tag when you have acted.
+Each task that waits for you has the tag `needs-you`. The board removes the tag when you have acted.
 
-To see only these cards:
+To see only these tasks:
 
-1. Open the folder of the board, then its **Tasks** tab. To see the cards of all your boards that are assigned to you, open **Tasks** in Open-WebUI's own menu.
+1. Open the folder of the board, then its **Tasks** tab. To see the tasks of all your boards that are assigned to you, open **Tasks** in Open-WebUI's own menu.
 2. Select **Filter**, then **Tags**, then `needs-you`.
 
 You can also ask for the status of your boards. Its list `needs_you` has the longest wait first. Each entry has the issue, the kind, the question or the reason, the minutes, and the link to where you act.
 
-| Kind | The card | The tag goes when you |
+| Kind | The task | The tag goes when you |
 | --- | --- | --- |
-| `start` | is in **Ready for agent**, and [you start its agent](#you-start-the-agent) | start the agent, move the card, or delete the prepared chat |
-| `question` | has an agent that asks something, or that ended its reply before the work was done | answer in the chat or [with a comment](#answer-with-a-comment), or move the card |
+| `start` | is in **Ready for agent**, and [you start its agent](#you-start-the-agent) | start the agent, move the task, or delete the prepared chat |
+| `question` | has an agent that asks something, or that ended its reply before the work was done | answer in the chat or [with a comment](#answer-with-a-comment), or move the task |
 | `approval` | has an agent that needs your approval for a tool | approve or refuse it |
-| `failure` | has an agent that stopped before the work was done, or a pull request that [needs a change](#the-pull-request-needs-a-change) | write in its chat, or move the card |
-| `review` | is in **In review**, and [its checks passed](#the-pull-request-needs-a-change) | merge the pull request, or ask the agent for a change in the chat. If you close it without a merge, the card becomes a `failure`. |
+| `failure` | has an agent that stopped before the work was done, or a pull request that [needs a change](#the-pull-request-needs-a-change) | write in its chat, or move the task |
+| `review` | is in **In review**, and [its checks passed](#the-pull-request-needs-a-change) | merge the pull request, or ask the agent for a change in the chat. If you close it without a merge, the task becomes a `failure`. |
 
 These rules apply:
 
-- While an agent works, its card does not have the tag. If the agent stops or asks something, the tag comes back.
+- While an agent works, its task does not have the tag. If the agent stops or asks something, the tag comes back.
 - An issue that a person put in **Ready for human**, and that no agent worked, does not have the tag.
 - With `WORK_ISSUES` on, a ready issue waits for the board and not for you. So it does not have the tag.
 - The tag changes at once when you act in Open-WebUI. After a change on GitHub, such as a merge, or after you delete a chat, it changes at the next sync.
-- The board sets and removes only this tag. Your other tags stay. If you set or remove `needs-you` on the card of an issue yourself, the next sync undoes that.
+- The board sets and removes only this tag. Your other tags stay. If you set or remove `needs-you` on the task of an issue yourself, the next sync undoes that.
 - The tag is only in Open-WebUI. The issue on GitHub does not get a label.
 
 ### The board calls you
 
-When a card gets a `question`, an `approval` or a `failure`, the board does two things at once:
+When a task gets a `question`, an `approval` or a `failure`, the board does two things at once:
 
-- It writes a comment on the card, with the question or the reason, and a link to the chat.
+- It writes a comment on the task, with the question or the reason, and a link to the chat.
 - It adds an entry for that comment to your inbox in Open-WebUI.
 
-**Caution:** a reply on the card is also [published on the issue](#comments). Give a private answer only in the chat.
+**Caution:** a reply on the task is also [published on the issue](#comments). Give a private answer only in the chat.
 
 These rules apply:
 
 - There is one comment and one entry for each question, approval or failure, however often the board syncs.
 - The comment has no author, so Open-WebUI shows "Unknown User". It never goes to the issue. People who can open the folder can read it.
-- A reply on the card [answers a question](#answer-with-a-comment). It does not approve a tool.
+- A reply on the task [answers a question](#answer-with-a-comment). It does not approve a tool.
 - In a chat where you talk with the agent, only its first reply without a section for its question brings a comment.
 - A start and a review bring no comment. A failed check or a request for changes on the last commit does. A talk in the chat about the same problem does not bring another one.
-- After an update from a version without this, the first sync writes one comment for each card that waits.
+- After an update from a version without this, the first sync writes one comment for each task that waits.
 - Without comments in Open-WebUI, there is no comment and no entry. Without notifications, there is only the comment. The tag and the status work all the same.
 
 ### Up to date with the base
@@ -427,7 +427,7 @@ These rules apply:
 
 To remove the webhook, ask for that in the chat. Do this before you delete the folder of the board: GitHub keeps the webhook otherwise.
 
-What you do in Open-WebUI needs no webhook. The board follows a move of a card, a comment, and an answer in the chat of a card at once.
+What you do in Open-WebUI needs no webhook. The board follows a move of a task, a comment, and an answer in the chat of a task at once.
 
 ## What the board removes
 
@@ -477,7 +477,7 @@ These rules apply:
 | --- | --- | --- |
 | `WORK_ISSUES` | off | Starts an agent on each ready issue, and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
-| `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the card has no other assignee. Off, they are assigned to nobody, unless you assigned the card to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
+| `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the task has no other assignee. Off, they are assigned to nobody, unless you assigned the task to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MERGE_LOW_STAKES` | on | Merges the pull request of an issue with the label `low-stakes` after CI passes. See [Low stakes](#low-stakes). Off, the board never merges. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. The time that the agent waits for you does not count. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | Starts the next ready issue when an agent has [waited for you](#the-agent-asks-you) this long. With `0`, it starts at the next sync. |
@@ -507,15 +507,15 @@ If they name another tracker, your agent writes a small command for it on your m
 
 ## Comments
 
-New comments go both ways between an issue and its card.
+New comments go both ways between an issue and its task.
 
-- **From GitHub:** every comment on an open issue shows on the card at the next sync, with the name of its author. An edit on GitHub shows there too.
-- **To GitHub:** your own comments on the card go to the issue at once, under your name. **Everybody who can see the issue can read them.**
-- If the agent of the card has an open question, your comment is also [the answer](#answer-with-a-comment).
-- Comments of other people on the card stay in Open-WebUI. On GitHub they would be yours, and agents trust your comments.
+- **From GitHub:** every comment on an open issue shows on the task at the next sync, with the name of its author. An edit on GitHub shows there too.
+- **To GitHub:** your own comments on the task go to the issue at once, under your name. **Everybody who can see the issue can read them.**
+- If the agent of the task has an open question, your comment is also [the answer](#answer-with-a-comment).
+- Comments of other people on the task stay in Open-WebUI. On GitHub they would be yours, and agents trust your comments.
 - Comments from before the board had this stay in Open-WebUI.
 - The comments with which [the board calls you](#the-board-calls-you) stay in Open-WebUI.
-- If you edit or delete a comment on the card, GitHub keeps it as it was.
+- If you edit or delete a comment on the task, GitHub keeps it as it was.
 
 Open-WebUI's comments are off by default. An admin turns them on in the settings, or with `ENABLE_COMMENTS=true`. Without them, nothing is copied.
 
@@ -547,16 +547,16 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 
 | Method | What it does | The schedule calls it |
 | --- | --- | --- |
-| `sync_board` | Reads the issues, and puts each card in its column. Copies new [comments](#comments). | yes |
-| `create_issue` | Makes [an issue](#make-an-issue) and its card. The issue can [wait for others](#plan-tickets). | no. For a card that you add, `sync_board` makes the issue. |
-| `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
-| `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a card to yourself, or unassign it |
-| `sync_issue_comments` | Copies the new comments of one issue. It does not [answer an agent](#answer-with-a-comment). | when you comment on a card |
+| `sync_board` | Reads the issues, and puts each task in its column. Copies new [comments](#comments). | yes |
+| `create_issue` | Makes [an issue](#make-an-issue) and its task. The issue can [wait for others](#plan-tickets). | no. For a task that you add, `sync_board` makes the issue. |
+| `move_issue` | Moves an issue to another column: it changes the label. | when you drag a task |
+| `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a task to yourself, or unassign it |
+| `sync_issue_comments` | Copies the new comments of one issue. It does not [answer an agent](#answer-with-a-comment). | when you comment on a task |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. For an open one, it finds out [whose turn it is](#the-pull-request-needs-a-change). [Removes](#what-the-board-removes) what finished work left. | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. | yes |
 | `triage_issue` | Lets an agent read an issue, and say what it leaves open. See [Triage an issue](#triage-an-issue). | no |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
-| `submit_issue` | [Rebases](#up-to-date-with-the-base) and pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a card |
+| `submit_issue` | [Rebases](#up-to-date-with-the-base) and pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a task |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
 | `connect_webhook` | Makes the [webhook](#webhook) of a board, or removes it. | no |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
@@ -565,27 +565,27 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 
 `start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you (unless `WORK_ANY_ISSUE` is on), not blocked by an open issue, and the only one in work. The exception is an agent that [waits for you](#the-agent-asks-you). It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
 
-When no issue can start, the reason is on the cards that wait. Ask for the status of your boards to see it.
+When no issue can start, the reason is on the tasks that wait. Ask for the status of your boards to see it.
 
 ## When something does not work
 
 ![Banjo holds a ticket with a question mark, and says: this one needs you](../../../docs/assets/banjo/needs-you.svg)
 
-Ask for the status of your boards in a chat with the tool. It gives the reason for each card that waits or stopped. To ask why, [ask Banjo](#ask-banjo).
+Ask for the status of your boards in a chat with the tool. It gives the reason for each task that waits or stopped. To ask why, [ask Banjo](#ask-banjo).
 
 | You see | Do this |
 | --- | --- |
-| No agent starts | With `WORK_ISSUES` off, open the chat of the card, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
+| No agent starts | With `WORK_ISSUES` off, open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
 | An issue stays in **In progress**, and nothing happens | Its agent can wait for you. Look for the tag [`needs-you`](#find-what-needs-you). |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
-| An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there. If the agent asked something, you can [answer with a comment](#answer-with-a-comment). |
+| An issue is in **Ready for human** | Open the chat of its task, and read the last reply. Answer there. If the agent asked something, you can [answer with a comment](#answer-with-a-comment). |
 | An issue stays in **In review** without the tag `needs-you` | [Its checks still run](#the-pull-request-needs-a-change), or an agent works in its chat. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
 | "A triage needs Open-WebUI's tool permissions" | Turn on tool permissions in the admin settings. |
 | "The work conflicts with the latest" base branch | The agent did not resolve [the conflicts](#up-to-date-with-the-base). Tell it in its chat what to keep. Or rebase in the worktree yourself, and ask for `submit_issue` with the issue's number. |
-| A new card has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
-| A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. A card that goes back to **Blocked** [waits for another issue](#blocked-issues). |
+| A new task has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
+| A task goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. A task that goes back to **Blocked** [waits for another issue](#blocked-issues). |
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
 | Comments do not arrive | Turn on comments in the admin settings. |
 | Your inbox has no entry for a question | Turn on comments and notifications in the admin settings. |
@@ -607,28 +607,28 @@ These names still say `repo_board` or `repo-board`. Boards from before the new n
 
 By hand, on a test repository:
 
-1. Make a board with `/banjo`. The folder has a card for each open issue, and the canvas shows the architecture.
-2. Drag a card to another column. The label of its issue on GitHub changes, and its other labels stay.
-3. Unassign a card, and then assign it to yourself. The assignees of its issue on GitHub change in the same way.
-4. Add a card with **New task**, without choosing a column. The repository has a new issue with the label `needs-triage`, and the card has its number.
-5. Write a comment on a card. It is on the issue. Write one on the issue. After a sync, it is on the card.
-6. Label an issue `ready-for-agent`, with `WORK_ISSUES` off. After a sync, its card has an unread chat, and no agent works. The chat starts with the closed section **Instructions for the agent**, and then shows the ticket. Answer **start**. After the agent has finished and the next sync, there is a pull request.
-7. Turn on `WORK_ISSUES`, and label an issue `ready-for-agent`. After a sync, its card is in **In progress**, and has a chat. The canvas marks the parts that change.
-8. Wait for the agent. The card is in **In review**, and the pull request has the agent's text. In the chat of the card, that text is a folded section, and no tags show.
-9. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
-10. Give an agent an issue that contradicts itself, and tell it in the issue not to use its tool for questions. The card comes to **Ready for human**. The status shows the question, the choices and the recommendation. The comment on the issue does not. Answer in a comment on the card. The card goes to **In progress** without a drag, the chat has your comment as its next message, and the agent goes on. Do it again, and answer in the chat: the card moves in the same way.
-11. With `WORK_ISSUES` on, start an issue that leaves a decision open, and tell the agent in the issue to ask. The status shows the question, and the issue stays in **In progress**. The card has one comment with the question, and your inbox has one entry. After three syncs there is still one of each, and the issue on GitHub has none. Answer in the chat. The same agent goes on, and opens the pull request. Do it again, and answer with a comment on the card. The same agent goes on, and there is no new message in the chat.
+1. Make a board with `/banjo`. The folder has a task for each open issue, and the canvas shows the architecture.
+2. Drag a task to another column. The label of its issue on GitHub changes, and its other labels stay.
+3. Unassign a task, and then assign it to yourself. The assignees of its issue on GitHub change in the same way.
+4. Add a task with **New task**, without choosing a column. The repository has a new issue with the label `needs-triage`, and the task has its number.
+5. Write a comment on a task. It is on the issue. Write one on the issue. After a sync, it is on the task.
+6. Label an issue `ready-for-agent`, with `WORK_ISSUES` off. After a sync, its task has an unread chat, and no agent works. The chat starts with the closed section **Instructions for the agent**, and then shows the ticket. Answer **start**. After the agent has finished and the next sync, there is a pull request.
+7. Turn on `WORK_ISSUES`, and label an issue `ready-for-agent`. After a sync, its task is in **In progress**, and has a chat. The canvas marks the parts that change.
+8. Wait for the agent. The task is in **In review**, and the pull request has the agent's text. In the chat of the task, that text is a folded section, and no tags show.
+9. Merge the pull request. After a sync, the issue is closed, the task is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
+10. Give an agent an issue that contradicts itself, and tell it in the issue not to use its tool for questions. The task comes to **Ready for human**. The status shows the question, the choices and the recommendation. The comment on the issue does not. Answer in a comment on the task. The task goes to **In progress** without a drag, the chat has your comment as its next message, and the agent goes on. Do it again, and answer in the chat: the task moves in the same way.
+11. With `WORK_ISSUES` on, start an issue that leaves a decision open, and tell the agent in the issue to ask. The status shows the question, and the issue stays in **In progress**. The task has one comment with the question, and your inbox has one entry. After three syncs there is still one of each, and the issue on GitHub has none. Answer in the chat. The same agent goes on, and opens the pull request. Do it again, and answer with a comment on the task. The same agent goes on, and there is no new message in the chat.
 12. Do that again with two ready issues and `WAIT_FOR_ANSWER_MINUTES` at `1`, and do not answer. The second issue starts after the next sync. Ask to stop the first one. It goes to **Ready for human**.
 13. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With the label `ready-for-agent` on both, the second one is in **Blocked**. It starts only after the merge of the first one.
-14. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
+14. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The task moves in a few seconds.
 15. Remove the webhook. It is gone from the settings of the repository.
 16. As a user who is not an admin, look for the tool in a chat. It is not there.
 17. Type `/banjo-help`, and ask why no agent starts on an issue that is not assigned to you. The answer gives the reason and what to do, and nothing on the board changes. Say that this is a mistake of Banjo. The model shows you the text of an issue, and waits for your yes.
-18. Give a card a tag of your own, and drag it to **Ready for agent** with `WORK_ISSUES` off. After a sync, filter the tasks by `needs-you`: the card is there. Answer **start**. The tag `needs-you` goes, and your own tag stays. When the pull request is open and its checks passed, a sync brings the tag back, and the canvas shows ✋ on the parts of the issue. Merge, and sync. The tag is gone.
-19. With `WORK_ISSUES` off, let a check of a pull request fail. After a sync, the status gives the name and the link of the check, and the chat of the card is unread. No agent works. Answer **start**. The agent repairs it, the tag goes, and the pull request has a new commit. It comes back when the checks passed. Do it again with `WORK_ISSUES` on: the card goes to **In progress** without an answer, and comes back to **In review** with a new commit.
-20. As a collaborator, ask for changes on a pull request, with a comment on a line. After a sync, the chat of the card has both texts. Do the same from an account that cannot write to the repository. The status has only the link.
-21. Turn on tool permissions, and put an issue that leaves a decision open in **Needs triage**. Ask for its triage in a chat. The card shows the questions, and nothing changes on GitHub. Ask again: the same answer comes back, and there is no new chat. Change the text of the issue, sync, and ask again. A new chat starts. Drag the card to another column, and sync. The folder `<checkout>-triage/issue-<number>` is gone.
-22. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the card is in **Done**.
+18. Give a task a tag of your own, and drag it to **Ready for agent** with `WORK_ISSUES` off. After a sync, filter the tasks by `needs-you`: the task is there. Answer **start**. The tag `needs-you` goes, and your own tag stays. When the pull request is open and its checks passed, a sync brings the tag back, and the canvas shows ✋ on the parts of the issue. Merge, and sync. The tag is gone.
+19. With `WORK_ISSUES` off, let a check of a pull request fail. After a sync, the status gives the name and the link of the check, and the chat of the task is unread. No agent works. Answer **start**. The agent repairs it, the tag goes, and the pull request has a new commit. It comes back when the checks passed. Do it again with `WORK_ISSUES` on: the task goes to **In progress** without an answer, and comes back to **In review** with a new commit.
+20. As a collaborator, ask for changes on a pull request, with a comment on a line. After a sync, the chat of the task has both texts. Do the same from an account that cannot write to the repository. The status has only the link.
+21. Turn on tool permissions, and put an issue that leaves a decision open in **Needs triage**. Ask for its triage in a chat. The task shows the questions, and nothing changes on GitHub. Ask again: the same answer comes back, and there is no new chat. Change the text of the issue, sync, and ask again. A new chat starts. Drag the task to another column, and sync. The folder `<checkout>-triage/issue-<number>` is gone.
+22. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the task is in **Done**.
 23. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
 24. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
 

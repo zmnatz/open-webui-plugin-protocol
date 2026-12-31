@@ -112,7 +112,7 @@ class GitHubIssues(Tracker):
         return remarks
 
     async def move(self, issue: Issue, column: str, reopen: bool = False) -> Issue:
-        """Change the state label, which is what moves the card. Reads the issue first, because
+        """Change the state label, which is what moves the task. Reads the issue first, because
         the call replaces all of its labels. `reopen` is for a person who moves a finished one."""
         check_column(column)
         issue = await self.issue(issue.number)

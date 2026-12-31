@@ -1,4 +1,4 @@
-# A person wrote a comment on a card.
+# A person wrote a comment on a task.
 #
 # Open-WebUI waits for a handler while a person waits for their click. So the work goes on in the
 # background. Changes that the plugin makes itself send no events.
@@ -19,7 +19,7 @@ class Comments(PluginEvents):
         in_background(self.follow_comment(event["subject"]["id"]))
 
     async def follow_comment(self, comment_id: str) -> None:
-        """The owner wrote a comment on a card: it goes to the issue. If the agent of the card has an open
+        """The owner wrote a comment on a task: it goes to the issue. If the agent of the task has an open
         question, it is the answer, too."""
         from open_webui.internal.db import get_async_db_context
         from open_webui.models.comments import Comment

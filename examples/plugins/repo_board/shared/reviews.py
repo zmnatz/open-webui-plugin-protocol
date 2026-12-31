@@ -1,6 +1,6 @@
 # Whose turn it is while a pull request is open. It waits for its checks, for a change by the agent, or
 # for the review of the board's owner. With WORK_ISSUES on, the agent makes a change by itself, in the chat
-# of the card (`repair` in shared/work.py). Otherwise it is offered there, and the owner starts it, as in a
+# of the task (`repair` in shared/work.py). Otherwise it is offered there, and the owner starts it, as in a
 # prepared chat (shared/offers.py).
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ FIX_OVER = """\
 
 
 def unlooked(head: str = "") -> dict:
-    """What a card keeps right after a push of `head`: nobody knows yet what the checks say."""
+    """What a task keeps right after a push of `head`: nobody knows yet what the checks say."""
     return {"state": "running", "why": "", "head": head, "at": now()}
 
 
@@ -65,10 +65,10 @@ def login_of(review: dict) -> str:
 
 
 async def follow_review(user, board: Board, task: Any, pull: dict) -> str:
-    """Read the checks and the reviews of the open pull request, and keep on the card whose turn it is.
+    """Read the checks and the reviews of the open pull request, and keep on the task whose turn it is.
     Returns what the agent has to be asked, or "" when nothing is wrong."""
     kept, number, head = task.data[DATA_KEY], pull["number"], pull["head"]["sha"]
-    # A card from before the board did this has been in review for long enough.
+    # A task from before the board did this has been in review for long enough.
     before = kept.get("look") or {"head": head, "at": 0}
     fresh = now() - before["at"] < SETTLES
     if fresh and before["head"] not in ("", head):  # GitHub does not show the push yet
@@ -182,7 +182,7 @@ async def ask_fix(user, board: Board, task: Any, text: str) -> str:
 
 
 async def offer_fix(user, board: Board, task: Any, text: str, why: str = "") -> None:
-    """Put the text in the chat of the card, with a reply that waits for the owner. While they did not
+    """Put the text in the chat of the task, with a reply that waits for the owner. While they did not
     answer, a newer text takes its place. One that they answered does not come again."""
     from open_webui.models.chats import Chats
     from open_webui.models.tasks import Tasks
@@ -249,7 +249,7 @@ async def write(chat_id: str, message_id: str, message: dict) -> None:
         chat_id, message_id, message, touch=False
     )
     if done is None:
-        raise BoardError("Open-WebUI did not add the message to the chat of the card.")
+        raise BoardError("Open-WebUI did not add the message to the chat of the task.")
 
 
 async def tell_chat_list(user, chat_id: str) -> None:

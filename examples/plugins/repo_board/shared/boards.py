@@ -18,7 +18,7 @@ from owpp.lib import PLUGIN_ID, plugin_app, plugin_claim, plugin_unclaim
 # The columns, in order. An open issue's column is the label with the column's id, so the ids are
 # the label names. Two have no label: "done" is an issue closed as completed, and "blocked" is one that
 # waits for others. Its label says where it goes after that.
-# Open-WebUI puts a new card in the first column with the glyph "todo", when nobody chose one. That
+# Open-WebUI puts a new task in the first column with the glyph "todo", when nobody chose one. That
 # must not be ready-for-agent: an agent would start on it.
 COLUMNS = [
     {"id": "needs-triage", "name": "Needs triage", "glyph": "todo", "color": "gray"},
@@ -32,10 +32,10 @@ COLUMNS = [
     {"id": "wontfix", "name": "Won't fix", "glyph": "canceled", "color": "gray"},
 ]
 STATE_LABELS = [column["id"] for column in COLUMNS if column["id"] not in ("done", "blocked")]
-TRIAGED_IN = STATE_LABELS[:2]  # where a card shows the answer of its triage: nobody decided yet
+TRIAGED_IN = STATE_LABELS[:2]  # where a task shows the answer of its triage: nobody decided yet
 NEW_IN = STATE_LABELS[:4]  # where a new issue can start: nobody works on it, and it is open
 DATA_KEY = "repo_board"  # what a task's `data` keeps about its issue
-ON_ITS_WAY = 60  # seconds that a card moved by hand stays before the sync puts it back
+ON_ITS_WAY = 60  # seconds that a task moved by hand stays before the sync puts it back
 LOST_AFTER = 300  # a run with no sign of life for this many seconds died with its process
 # An issue with this label says that its pull request can be merged without a review, once CI passed.
 LOW_STAKES = "low-stakes"
@@ -80,8 +80,8 @@ class WorkSettings(BaseModel):
     ASSIGN_NEW_ISSUES: bool = Field(
         default=True,
         description=(
-            "Assign the issues that a board makes to its owner, if the card has no other assignee. "
-            "Off, they are assigned to nobody, unless the owner assigned the card to themselves. "
+            "Assign the issues that a board makes to its owner, if the task has no other assignee. "
+            "Off, they are assigned to nobody, unless the owner assigned the task to themselves. "
             "With WORK_ANY_ISSUE off, most boards leave these alone until you assign them."
         ),
     )
@@ -161,7 +161,7 @@ class Board(BaseModel):
     canvas_id: str = ""  # the architecture diagram, once somebody made one
     parts: list[Part] = Field(default_factory=list)
     layout: int = 0  # the LAYOUT of shared/layout.py that the diagram has
-    # Comments on the cards from before this moment (in nanoseconds) stay here: nobody who wrote
+    # Comments on the tasks from before this moment (in nanoseconds) stay here: nobody who wrote
     # them knew that they would go to GitHub.
     comments_since: int = 0
     # The webhook of shared/hooks.py: what GitHub signs its deliveries with, and whether they arrive.
@@ -274,7 +274,7 @@ class Issue(BaseModel):
 
     @property
     def column(self) -> str:
-        """The column of its card. One that waits for other issues is blocked, unless somebody works
+        """The column of its task. One that waits for other issues is blocked, unless somebody works
         on it already."""
         return "blocked" if self.blocked and self.own_column in NEW_IN else self.own_column
 

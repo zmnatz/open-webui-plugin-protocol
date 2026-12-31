@@ -8,7 +8,7 @@ An admin changes them in **Admin Panel > Functions > Banjo**. They apply to all 
 | --- | --- | --- |
 | `WORK_ISSUES` | off | On: starts an agent on each ready issue and on each pull request that needs a change, one at a time. Off: prepares a chat for each, in which the user starts the agent. |
 | `WORK_ANY_ISSUE` | off | On: works each ready issue, whoever has it. Off: only those of the board's owner, unless the board was made for all issues. |
-| `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the card has no other assignee. Off: to nobody, unless the owner assigned the card to themselves. |
+| `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the task has no other assignee. Off: to nobody, unless the owner assigned the task to themselves. |
 | `MERGE_LOW_STAKES` | on | On: merges the pull request of an issue with the label `low-stakes` after CI passed. Off: Banjo never merges. |
 | `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work. Then the issue goes to `ready-for-human`. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
@@ -27,16 +27,16 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `find_repos` | Searches for repositories on GitHub | nothing |
 | `read_architecture` | The parts and the connections of the diagram | nothing |
 | `create_board` | Makes a board, in a new folder or in one that the user has | Open-WebUI, and it can start agents |
-| `sync_board` | Reads the issues and the comments now | cards, and issues for new cards |
+| `sync_board` | Reads the issues and the comments now | tasks, and issues for new tasks |
 | `create_issue` | Makes an issue. The first call only shows what it would make. | the issues |
 | `move_issue` | Changes the state label. Refused while an agent works on the issue. | the issue |
 | `assign_issue` | Assigns the issue to the owner, or takes it from them | the issue |
-| `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the card |
-| `triage_issue` | Lets an agent read one issue in `needs-triage` and the code, and say "ready" or ask its questions | the card, and a copy of the code on the machine |
+| `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the task |
+| `triage_issue` | Lets an agent read one issue in `needs-triage` and the code, and say "ready" or ask its questions | the task, and a copy of the code on the machine |
 | `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. | the issue and the machine |
 | `stop_issue` | Stops an agent that the board started. The issue goes to `ready-for-human`. | the issue |
 | `submit_issue` | Rebases committed work onto the latest base, pushes it, and opens the pull request. If it conflicts, the answer names the files. | the repository |
-| `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, and cleans up | the issues, the repository, the chats of the cards and the machine |
+| `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, and cleans up | the issues, the repository, the chats of the tasks and the machine |
 | `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |
 | `connect_webhook` | Makes the webhook on GitHub, or removes it | the repository's settings |
 | `map_architecture` | Draws the diagram anew | the canvas |
@@ -46,9 +46,9 @@ The schedule calls the same methods as a chat, so a step does the same from both
 
 | Key | Meaning |
 | --- | --- |
-| `columns` | How many cards each column has |
-| `needs_you` | All that waits for the user, the longest wait first: the cards with the tag `needs-you` |
-| `stopped` | For each issue, why its work stopped, did not start, or why a change of its card failed |
+| `columns` | How many tasks each column has |
+| `needs_you` | All that waits for the user, the longest wait first: the tasks with the tag `needs-you` |
+| `stopped` | For each issue, why its work stopped, did not start, or why a change of its task failed |
 | `wait_for_this_many_open_issues` | Issues that others block |
 | `waiting_for_your_answer` | Agents that asked something or need an approval, with the chat |
 | `triage` | For each issue in `needs-triage` or `needs-info` that had a triage: `answer` (`ready` or `questions`) with its `text`, `under_way`, or the `problem`. `outdated`: the title or the text of the issue changed after it. |
@@ -56,7 +56,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `waiting_for_checks` | Issues in review whose checks still run. They do not need the user yet. |
 | `repair_waits_for_another_agent` | Issues in review whose pull request needs a change. Banjo starts their agent when the one at work is done. |
 | `low_stakes_not_merged` | For each `low-stakes` issue in review, why Banjo did not merge its pull request |
-| `cards_without_an_issue` | New cards whose issue is not made yet, and why |
+| `tasks_without_an_issue` | New tasks whose issue is not made yet, and why |
 | `webhook` | `works`, or that no delivery arrived. Without the key, the board has no webhook. |
 | `canvas`, `canvas_missing` | The diagram, or that there is none |
 | `not_on_the_canvas` | A change of the architecture that an agent gave and that Banjo could not draw |
@@ -68,7 +68,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 - At most five new prepared chats in one sync.
 - A triage can take 15 minutes. It does not count as the one agent of the board.
 - A command on the machine can take five minutes.
-- A person's move of a card stays for 60 seconds before a sync puts it back, so that it can reach the issue.
+- A person's move of a task stays for 60 seconds before a sync puts it back, so that it can reach the issue.
 - One board for each repository and user. Several users can each have one: the label `in-progress` keeps the others away from an issue.
 
 ## What Banjo needs
