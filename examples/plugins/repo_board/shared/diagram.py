@@ -39,9 +39,11 @@ from shared.routes import arrange, grown, reach
 log = logging.getLogger(__name__)
 
 
-# How a ticket shows on the diagram, by its column. The first one that a part has gives its color.
+IN_WORK = ("ready-for-human", "in-progress", "in-review")  # the columns that the diagram shows
+
+# How a ticket shows on the diagram. The first one that a part has gives its color.
 MARKS = {
-    "ready-for-human": ("✋", "1", "needs a person"),
+    "needs-you": ("✋", "1", "needs you"),
     "in-progress": ("▶", "3", "in progress"),
     "in-review": ("👁", "6", "in review"),
 }
@@ -50,6 +52,30 @@ MARKS = {
 LEGEND = "\n".join(
     [*(f"{symbol} {words}" for symbol, _, words in MARKS.values()), "┄ dashed: happens later"]
 )
+
+
+def mark_of(task: Any) -> str:
+    """The mark of a ticket in work. One in ready-for-human that needs nobody has an agent at work."""
+    if task.data[DATA_KEY].get("needs"):
+        return "needs-you"
+    return "in-review" if task.status == "in-review" else "in-progress"
+
+
+def lines_of(tasks: dict[Ticket, Any]) -> tuple[list[str], str | None]:
+    """What a part says of the tickets on it, in a line for each state and each thing that they need,
+    and the color of the first line."""
+    groups: dict[tuple[str, str], list[Ticket]] = {}
+    for number, task in tasks.items():
+        need = task.data[DATA_KEY].get("needs")
+        groups.setdefault((mark_of(task), need["kind"] if need else ""), []).append(number)
+    lines, color = [], None
+    for mark, kind in sorted(groups, key=lambda group: list(MARKS).index(group[0])):
+        (symbol, its, words), here = MARKS[mark], groups[mark, kind]
+        more = f" +{len(here) - 2}" if len(here) > 2 else ""
+        why = f": {kind}" if kind else ""
+        lines.append(f"{symbol} {', '.join(map(ref, here[:2]))}{more} {words}{why}")
+        color = color or its
+    return lines, color
 
 
 def one_line(label: str | None) -> str:
@@ -361,8 +387,12 @@ def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: 
     shown = {
         number: task
         for number, task in sorted(tasks.items(), key=lambda item: by_age(item[0]))
-        if task.status in MARKS
-        and (task.status == "in-progress" or task.data[DATA_KEY].get("chat"))
+        if task.status in IN_WORK
+        and (
+            task.status == "in-progress"
+            or task.data[DATA_KEY].get("chat")
+            or task.data[DATA_KEY].get("needs")
+        )
     }
     parts = {number: touched(board, task) for number, task in shown.items()}
     changes: list[dict] = []
@@ -374,6 +404,10 @@ def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: 
             if change["id"] in nodes:
                 nodes[change["id"]] |= change["changes"]
 
+    # An older version had other words in it.
+    if "legend" in nodes and nodes["legend"].get("text") != LEGEND:
+        changes.append({"action": "update", "id": "legend", "changes": {"text": LEGEND}})
+
     # Each part: what it is, and the tickets that touch it, in a line for each state.
     ends = [(edge["fromNode"], edge["toNode"]) for edge in edges.values()]
     ends = [pair for pair in ends if all(end.startswith("part-") for end in pair)]
@@ -384,13 +418,7 @@ def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: 
     for part in board.parts:
         if part.node not in nodes:
             continue  # somebody removed it from the canvas
-        marks, color = [], None
-        for status, (symbol, its, words) in MARKS.items():
-            here = [n for n in shown if shown[n].status == status and part in parts[n]]
-            if here:
-                more = f" +{len(here) - 2}" if len(here) > 2 else ""
-                marks.append(f"{symbol} {', '.join(map(ref, here[:2]))}{more} {words}")
-                color = color or its
+        marks, color = lines_of({n: task for n, task in shown.items() if part in parts[n]})
         text = "\n".join([part_text(part.name, part.about), *marks])
         node = nodes[part.node]
         if node.get("text") == text and node.get("color") == color:
@@ -438,7 +466,7 @@ def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: 
         and not (again and id.startswith("ticket-"))
     }
     for number, task in shown.items():
-        id, color = f"ticket-{number}", MARKS[task.status][1]
+        id, color = f"ticket-{number}", MARKS[mark_of(task)][1]
         others = [node for other, node in taken.items() if other != id]
         place = {}
         if id not in taken or any(overlap(nodes[id], other) for other in others):
