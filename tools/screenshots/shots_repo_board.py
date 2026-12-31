@@ -12,8 +12,8 @@ USUAL = {"width": 1280, "height": 800}
 
 def test_from_the_setup_to_the_pull_request(admin, shot):
     """By hand: in a chat on a machine that has the checkout, type /banjo and answer yes. Turn
-    on WORK_ISSUES, open the board, and drag cards to Ready for agent. Answer an agent's question
-    with a comment on its card, and drag the card back. Look at the canvas in the folder on the way."""
+    on WORK_ISSUES, open the board, and drag tasks to Ready for agent. Answer an agent's question
+    with a comment on its task, and drag the task back. Look at the canvas in the folder on the way."""
     with Stage() as stage:
         stage.ask_for_a_board(admin)
         shot(
@@ -64,7 +64,7 @@ def test_from_the_setup_to_the_pull_request(admin, shot):
             admin,
             "repo_board",
             "2-board",
-            "The board: the columns are the issue labels, and each card is an issue. An agent works "
+            "The board: the columns are the issue labels, and each task is an issue. An agent works "
             "#6. #3 has a pull request and #5 has a question, so both have the tag needs-you.",
             illustrates=[
                 "test_the_columns_are_the_issues_labels",
@@ -103,7 +103,7 @@ def test_from_the_setup_to_the_pull_request(admin, shot):
             admin,
             "repo_board",
             "4-card",
-            "The card of an issue, with the chat of its agent. The comment answers the agent's "
+            "The task of an issue, with the chat of its agent. The comment answers the agent's "
             "question, and goes to the issue on GitHub, too.",
             illustrates=[
                 "test_comments_go_both_ways",
@@ -142,7 +142,7 @@ def test_from_the_setup_to_the_pull_request(admin, shot):
             admin,
             "repo_board",
             "6-new-issue",
-            "A new card on the board becomes an issue on GitHub, in the column that you choose. "
+            "A new task on the board becomes an issue on GitHub, in the column that you choose. "
             "Without a choice it needs triage, so no agent starts on it.",
             illustrates=["test_a_new_card_becomes_an_issue"],
         )

@@ -31,7 +31,7 @@ async def own_folder(user, wanted: str) -> Any:
 
 
 async def adopt_folder(user, folder: Any, board: Board) -> None:
-    """Give a folder the board's columns. All that is in it stays: cards and chats go to the column
+    """Give a folder the board's columns. All that is in it stays: tasks and chats go to the column
     that is closest to the one they are in. Its chats start in the checkout from now on: see
     `in_checkout` for what stays."""
     from open_webui.internal.db import get_async_db_context

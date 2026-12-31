@@ -36,7 +36,7 @@ async def delivered(folder_id: str, request: Request) -> dict:
         raise unknown
     if not board.hook_works:
         await change_board(user.id, folder_id, hook_works=True)
-    # Each push to the repository has checks. They concern only the cards in review.
+    # Each push to the repository has checks. They concern only the tasks in review.
     if request.headers.get("X-GitHub-Event") != "check_suite" or await in_review(board):
         wake(user, board)
     return {"ok": True}

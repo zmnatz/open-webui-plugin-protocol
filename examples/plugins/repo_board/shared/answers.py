@@ -1,5 +1,5 @@
-# The owner answers an agent, in the chat of a card or with a comment on the card. The work goes on in the
-# same chat, and the card goes back to in-progress: nobody drags it.
+# The owner answers an agent, in the chat of a task or with a comment on the task. The work goes on in the
+# same chat, and the task goes back to in-progress: nobody drags it.
 
 from __future__ import annotations
 
@@ -18,11 +18,11 @@ from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
 
-ANSWERED_IN = ("ready-for-human", "in-review")  # where a card with an open question can be
+ANSWERED_IN = ("ready-for-human", "in-review")  # where a task with an open question can be
 
 
 async def give_answer(user, board: Board, task_id: str, text: str) -> str:
-    """The owner commented on a card. If its agent has an open question, the comment is the answer: a run
+    """The owner commented on a task. If its agent has an open question, the comment is the answer: a run
     that waits goes on with it, and for one that stopped it is the next message in the chat. Returns the id
     of the chat that has a new message, or ""."""
     from open_webui.models.tasks import Tasks
@@ -52,7 +52,7 @@ async def give_answer(user, board: Board, task_id: str, text: str) -> str:
 
 
 async def send(user, board: Board, task: Any, last: dict, text: str) -> str:
-    """The next message in the chat of the card, after its last reply. Returns the id of the new reply."""
+    """The next message in the chat of the task, after its last reply. Returns the id of the new reply."""
     from open_webui.models.chats import Chats
 
     kept = task.data[DATA_KEY]
@@ -65,7 +65,7 @@ async def send(user, board: Board, task: Any, last: dict, text: str) -> str:
 
 
 async def back_to_work(user, board: Board, task_id: str, *columns: str) -> None:
-    """The agent has its answer: a card in one of the `columns` goes to in-progress. When that fails, the
+    """The agent has its answer: a task in one of the `columns` goes to in-progress. When that fails, the
     agent works all the same, and its pull request still opens."""
     from open_webui.models.tasks import Tasks
 
@@ -84,4 +84,4 @@ async def back_to_work(user, board: Board, task_id: str, *columns: str) -> None:
             await show_issue(user, board, moved, await note(user, task_id, error=None))
         await show_work(user, board.folder_id)
     except Exception as e:
-        log.warning("Banjo: the card %s did not go to in-progress: %s", task_id, e)
+        log.warning("Banjo: the task %s did not go to in-progress: %s", task_id, e)

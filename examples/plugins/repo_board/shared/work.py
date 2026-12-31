@@ -1,4 +1,4 @@
-# An issue's way from ready-for-agent to done. Code moves the cards, after it checked the facts. The
+# An issue's way from ready-for-agent to done. Code moves the tasks, after it checked the facts. The
 # agent only writes commits.
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ async def heartbeat(user, task_id: str) -> None:
         try:
             await note(user, task_id, alive=now())
         except Exception as e:  # the next one can arrive
-            log.warning("Banjo: no sign of life for the card %s: %s", task_id, e)
+            log.warning("Banjo: no sign of life for the task %s: %s", task_id, e)
 
 
 async def wait_for_reply(
@@ -218,7 +218,7 @@ async def repair(user, board: Board, task: Any, text: str) -> str:
         await note(user, task.id, alive=now(), repairing=True, **fresh)
         try:
             issue = await tracker.move(issue, "in-progress")
-        except Exception as e:  # nothing started: say why on the card
+        except Exception as e:  # nothing started: say why on the task
             await note(user, task.id, **RUN_ENDED, error=str(e) or type(e).__name__)
             raise
         task = await show_issue(user, board, issue, await note(user, task.id, repairs=tries + 1))
@@ -307,7 +307,7 @@ async def finish(user, board: Board, task: Any) -> str:
 
 
 async def go_on(user, board: Board, task: Any) -> str:
-    """What the user did in the chat of a card: they started the agent in a prepared chat, or the
+    """What the user did in the chat of a task: they started the agent in a prepared chat, or the
     agent finished there. Returns the column that the issue moved to, or ""."""
     from open_webui.models.tasks import Tasks
 
@@ -346,7 +346,7 @@ async def follow_chat_of(user, board: Board, task: Any) -> str:
 
 
 async def each(user, board: Board, steps: dict[str, Any]) -> dict:
-    """The answer of a step for each card of a column: the issues that moved, and to which column.
+    """The answer of a step for each task of a column: the issues that moved, and to which column.
     One that fails does not stop the others."""
     moved, failed = {}, []
     for number, task in (await board_tasks(board.folder_id)).items():
@@ -391,7 +391,7 @@ async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
         raise BoardError(
             f"The commits are pushed to {branch}, but GitHub did not open a pull request: {e}"
         ) from e
-    look = unlooked(head)  # before the card is in review: it does not need its owner yet
+    look = unlooked(head)  # before the task is in review: it does not need its owner yet
     task = await note(user, task.id, pull=pull, turn=turn, look=look, repairing=None)
     await review(user, board, issue, task)
     return pull
@@ -409,7 +409,7 @@ async def review(user, board: Board, issue: Issue, task: Any) -> None:
 
 async def brief(user, board: Board, issue: Issue, task: Any, together: bool = False) -> str:
     """What the agent is asked."""
-    # What the user wrote on the card belongs to the task, too.
+    # What the user wrote on the task belongs to the work, too.
     await sync_comments(user, board, issue.number, task)
     current = next((b for b in await load_boards(user.id) if b.repo == board.repo), board)
     try:
@@ -436,7 +436,7 @@ async def begin(
 
 
 async def begin_fix(user, board: Board, issue: Issue, task: Any, text: str) -> tuple[str, str]:
-    """Ask the agent to change its open pull request, in the chat that the card has. Returns the ids of
+    """Ask the agent to change its open pull request, in the chat that the task has. Returns the ids of
     the chat and of the reply."""
     await Machine(user, board).add_worktree(issue.number)
     return task.data[DATA_KEY]["chat"], await ask_fix(user, board, task, text)
@@ -522,7 +522,7 @@ def busy(cards: Iterable[Any], minutes: int) -> str:
     board only for so many minutes."""
     for task in cards:
         kept = task.data[DATA_KEY]
-        # The issue's own column: somebody can have moved only the card.
+        # The issue's own column: somebody can have moved only the task.
         if (kept.get("column") or task.status) != "in-progress" or not is_alive(task):
             continue
         until = waits_until(task, minutes)
@@ -608,7 +608,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 **dict.fromkeys(("closed", "cleaned", "spent", "left", "stopped_at")),
             )
             issue = await tracker_of(user, board).move(issue, "in-progress")
-        except Exception as e:  # nothing started: say why on the card
+        except Exception as e:  # nothing started: say why on the task
             await note(user, task.id, alive=None, error=str(e) or type(e).__name__)
             raise
         task = await show_issue(user, board, issue, await note(user, task.id))
@@ -619,7 +619,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
         # After the run: a chat that is stopped here must not lose it.
         await show_work(user, board.folder_id)
     finally:
-        await plugin_unclaim(claim)  # from here on, the card says that the board is busy
+        await plugin_unclaim(claim)  # from here on, the task says that the board is busy
     # Shielded: a chat that is stopped here must not stop the run.
     answer = await asyncio.shield(started)
     if "error" in answer:

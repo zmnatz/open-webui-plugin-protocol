@@ -1,4 +1,4 @@
-# The board calls its owner: a comment on the card with the question or the reason, and an entry for it in
+# The board calls its owner: a comment on the task with the question or the reason, and an entry for it in
 # their inbox. Nothing of it goes to the issue, because `sync_comments` sends only what the owner wrote.
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ async def call_owner(user, task: Any, need: dict) -> None:
             await add_to_inbox(user, task, id)
             await note(user, task.id, called=id, called_for=problem)
     except Exception:
-        log.warning("Banjo: the owner was not called for the card %s", task.id, exc_info=True)
+        log.warning("Banjo: the owner was not called for the task %s", task.id, exc_info=True)
 
 
 def call_id(task: Any, need: dict) -> str:

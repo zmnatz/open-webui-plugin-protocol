@@ -1,4 +1,4 @@
-# Somebody wrote in the chat of a card, or its agent finished an answer there. Open-WebUI sends no such
+# Somebody wrote in the chat of a task, or its agent finished an answer there. Open-WebUI sends no such
 # events for the runs that the board starts itself: those report to the board on their own.
 
 from __future__ import annotations
@@ -24,9 +24,9 @@ class ChatTurns(PluginEvents):
         in_background(self.follow_chat(event["subject"]["id"]))
 
     async def follow_chat(self, chat_id: str, turn: bool = False, actor: str | None = None) -> None:
-        """The user started the agent in a prepared chat, or the agent finished the work: the card
+        """The user started the agent in a prepared chat, or the agent finished the work: the task
         moves, or the pull request opens. A `turn` that begins now can come to need the user. When the
-        owner began it, a card in ready-for-human goes back to in-progress."""
+        owner began it, a task in ready-for-human goes back to in-progress."""
         from open_webui.internal.db import get_async_db_context
         from open_webui.models.chats import Chat
         from sqlalchemy import select

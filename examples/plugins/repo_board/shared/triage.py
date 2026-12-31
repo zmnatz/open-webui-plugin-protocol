@@ -53,7 +53,7 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
     issue = await tracker.issue(number)
     if issue.own_column != "needs-triage":
         raise BoardError(f"{ref(number)} is in {issue.own_column}, not in needs-triage.")
-    # What the user wrote on the card belongs to the issue, too.
+    # What the user wrote on the task belongs to the issue, too.
     await sync_comments(user, board, number, task)
     comments = await tracker.comments(number)
     async with claimed(f"triage:{task.id}"):
@@ -100,7 +100,7 @@ async def needs_permissions() -> None:
 
 
 def triages(tasks: dict[Ticket, Any]) -> dict[Ticket, dict]:
-    """The triages of the cards that still wait for a decision."""
+    """The triages of the tasks that still wait for a decision."""
     shown = {}
     for number, task in tasks.items():
         kept = task.data[DATA_KEY].get("triage")
@@ -113,7 +113,7 @@ def triages(tasks: dict[Ticket, Any]) -> dict[Ticket, dict]:
 async def read_issue(
     user, board: Board, issue: Issue, task: Any, prompt: str, kept: dict, started: asyncio.Future
 ) -> None:
-    """The run, from the copy of the code to the answer on the card. `started` gets the link of the chat, or
+    """The run, from the copy of the code to the answer on the task. `started` gets the link of the chat, or
     why there is none."""
     chat_id = ""
     try:
@@ -124,7 +124,7 @@ async def read_issue(
         kept = {**kept, "chat": chat_id}
         await note(user, task.id, triage=kept)
         await ask(user, board, issue.number, chat_id, question, reply_id, reading=True)
-        started.set_result({"chat": f"/c/{chat_id}", "next": "The answer comes to the card."})
+        started.set_result({"chat": f"/c/{chat_id}", "next": "The answer comes to the task."})
         result = await wait_for_answer(user, chat_id, reply_id)
     except Exception as e:
         result = {"problem": str(e) or type(e).__name__}

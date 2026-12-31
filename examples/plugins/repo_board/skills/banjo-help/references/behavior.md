@@ -1,6 +1,6 @@
 # What Banjo does by itself
 
-The issue is the source of truth, and the card shows it. Banjo acts as the owner of the board: with their Open-WebUI account, and with the sign-in that `git` and `gh` have on their machine. It merges a pull request only for an issue with the label `low-stakes`.
+The issue is the source of truth, and the task shows it. Banjo acts as the owner of the board: with their Open-WebUI account, and with the sign-in that `git` and `gh` have on their machine. It merges a pull request only for an issue with the label `low-stakes`.
 
 ## When it does something
 
@@ -8,17 +8,17 @@ The issue is the source of truth, and the card shows it. Banjo acts as the owner
 | --- | --- | --- |
 | The schedule's turn | All steps below, for each board | Every `SYNC_INTERVAL_MINUTES`. With a webhook that works, it reads GitHub only once an hour, and finishes work that is here at each turn. |
 | GitHub sends a delivery to the webhook | All steps below, for that board | At once |
-| The owner moves a card | Changes the label of the issue | At once |
-| The owner assigns a card to themselves, or takes it from themselves | Does the same to the issue | At once |
-| The owner adds a card | Makes an issue from it | At once |
-| The owner writes a comment on a card | Sends it to the issue. If the agent of the card has an open question, the comment also answers it. | At once |
-| Somebody writes in the chat of a card, or its agent finishes an answer | Moves the card, or opens the pull request. When the owner writes there, a card in `ready-for-human` goes to `in-progress`. Updates the tag `needs-you`, also when an agent that the user started there asks something or stops. | At once |
+| The owner moves a task | Changes the label of the issue | At once |
+| The owner assigns a task to themselves, or takes it from themselves | Does the same to the issue | At once |
+| The owner adds a task | Makes an issue from it | At once |
+| The owner writes a comment on a task | Sends it to the issue. If the agent of the task has an open question, the comment also answers it. | At once |
+| Somebody writes in the chat of a task, or its agent finishes an answer | Moves the task, or opens the pull request. When the owner writes there, a task in `ready-for-human` goes to `in-progress`. Updates the tag `needs-you`, also when an agent that the user started there asks something or stops. | At once |
 | Open-WebUI starts, the function is turned on, or an admin saves its valves | All steps, for all boards | At once |
 | The plugin is updated | All steps, for all boards | At the next turn |
 
 The steps, in this order:
 
-1. Read the open issues, put each card in the column of its label, make issues from new cards, and copy comments.
+1. Read the open issues, put each task in the column of its label, make issues from new tasks, and copy comments.
 2. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones. With `WORK_ISSUES` on, start the agent on one that needs a change.
 3. Recover runs that died with Open-WebUI.
 4. Open the pull requests of work that an agent finished in its chat with the user.
@@ -41,11 +41,11 @@ New chats in the board's folder start in the checkout. A sync sets the folder's 
 | `wontfix` | is closed as not planned or as a duplicate, or has only this state label |
 
 - A move to `done` closes the issue. A move to `wontfix` sets the label, and does not close an issue on GitHub. A move from a finished column to an open one opens the issue again.
-- A card in `blocked` goes to the column of its label when no open issue blocks it any more. A move of the card changes that label, and the card goes back to `blocked`. Nobody can move a card into `blocked`: the user adds or removes the **blocked by** link on GitHub.
+- A task in `blocked` goes to the column of its label when no open issue blocks it any more. A move of the task changes that label, and the task goes back to `blocked`. Nobody can move a task into `blocked`: the user adds or removes the **blocked by** link on GitHub.
 - A move keeps all labels that are not states.
-- Only the owner's moves count. The card goes back when another person moved it, when an agent works on the issue, or when GitHub refuses.
-- A change of the title or the text on the card is overwritten. A person changes them on GitHub.
-- A new card becomes an issue only when the owner adds it in the board's folder. Without a chosen column, it goes to `needs-triage`, and so does one in a column of work that is under way or finished. A task of another person stays an ordinary task.
+- Only the owner's moves count. The task goes back when another person moved it, when an agent works on the issue, or when GitHub refuses.
+- A change of the title or the text on the task is overwritten. A person changes them on GitHub.
+- A new task becomes an issue only when the owner adds it in the board's folder. Without a chosen column, it goes to `needs-triage`, and so does one in a column of work that is under way or finished. A task of another person stays without an issue.
 
 ## The triage
 
@@ -53,7 +53,7 @@ Only a person starts it, with `triage_issue` in a chat, for one issue in `needs-
 
 - An agent reads the issue, the comments that a worker gets too, and a copy of the base branch at `<checkout>-triage/issue-<number>`, which is not a Git repository. It ends with "ready", or with its questions.
 - Its permission mode is Ask, and Banjo refuses each request for approval at once. So it needs Open-WebUI's tool permissions. This is not a full guard: some agents do not ask, and the user's own settings for the agent can allow commands.
-- The answer is on the card, above the text of the issue, while the issue is in `needs-triage` or `needs-info`. It is also in `board_status`. It does not go to GitHub.
+- The answer is on the task, above the text of the issue, while the issue is in `needs-triage` or `needs-info`. It is also in `board_status`. It does not go to GitHub.
 - The issue does not move. A person moves it.
 - A second call gives the same answer, until the title, the text or a comment that the agent reads changes. A run without an answer does not count.
 
@@ -68,7 +68,7 @@ An issue can start when all of these are true:
 
 The oldest issue starts first. Each board has its own turn: two boards can each have an agent at work.
 
-**With `WORK_ISSUES` off** (the default), no agent starts by itself. Each issue that can start gets a chat on its card, which shows as unread. The agent starts when the user answers **start** there. A sync prepares at most five new chats. A chat that the user deleted comes back only after `start_issue` with the issue's number. The user can start several at the same time.
+**With `WORK_ISSUES` off** (the default), no agent starts by itself. Each issue that can start gets a chat on its task, which shows as unread. The agent starts when the user answers **start** there. A sync prepares at most five new chats. A chat that the user deleted comes back only after `start_issue` with the issue's number. The user can start several at the same time.
 
 **With `WORK_ISSUES` on**, Banjo sets the label `in-progress`, and starts the agent.
 
@@ -85,7 +85,7 @@ It has the tool permission mode that the owner has in Open-WebUI. Banjo does not
 
 ## While it works
 
-- The agent can ask a question, or wait for the approval of a tool. The issue stays in `in-progress`, and `board_status` shows it under `waiting_for_your_answer`, with the link to the chat. The user answers there, or answers a question with a comment on the card, and the same agent goes on. No time limit ends the wait.
+- The agent can ask a question, or wait for the approval of a tool. The issue stays in `in-progress`, and `board_status` shows it under `waiting_for_your_answer`, with the link to the chat. The user answers there, or answers a question with a comment on the task, and the same agent goes on. No time limit ends the wait.
 - After `WAIT_FOR_ANSWER_MINUTES`, the next ready issue can start. After the answer, both agents work.
 - A run ends after `MAX_RUN_MINUTES`. The time that it waited for the user does not count. This applies only to runs that the board started.
 
@@ -103,7 +103,7 @@ When a run that the board started fails or is stopped, the issue goes to `ready-
 
 An agent that cannot do an issue ends its answer with the section **A question for you**, and stops. This is not the same as an agent that waits. In a run that the board started, no pull request opens, commits stay in the worktree, and the question is the reason in `stopped`. The public comment does not have it. If the answer also has the text of the pull request, the pull request opens, and the question is only in the chat.
 
-To answer a question, the user writes in the chat or a comment on the card (see "Comments"). The card goes to `in-progress`, and the same agent goes on in the same chat. Nobody drags the card.
+To answer a question, the user writes in the chat or a comment on the task (see "Comments"). The task goes to `in-progress`, and the same agent goes on in the same chat. Nobody drags the task.
 
 To try again, move the issue to `ready-for-agent`. The agent gets a new chat, the same worktree and the new comments.
 
@@ -111,13 +111,13 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 
 ## Whose turn it is in `in-review`
 
-| The pull request | The card |
+| The pull request | The task |
 | --- | --- |
 | Checks still run, or the last push was less than a minute ago and there are no checks yet | Does not need the user. `board_status` lists it under `waiting_for_checks`. |
 | A check failed, or a reviewer asked for changes to the last commit | Goes to `in-progress` when Banjo starts the agent on it. Otherwise it needs the user, with the kind `failure`, and the reason has the names and the links. |
 | All checks passed, or there are none | Needs the user, with the kind `review` |
 
-- For a failed check or a requested change, Banjo adds a message for the agent to the chat of the card. The new commits go to the same pull request.
+- For a failed check or a requested change, Banjo adds a message for the agent to the chat of the task. The new commits go to the same pull request.
 - With `WORK_ISSUES` on, Banjo sets `in-progress` and starts the agent on that message. It waits while another agent works on the board (`repair_waits_for_another_agent`), and comes before the next ready issue. When the agent is done, the issue goes back to `in-review`. When it stops before that, the issue goes to `ready-for-human`.
 - Banjo starts it at most `MAX_REPAIRS` times in a row (default 1). The count starts again when the pull request is ready for a review. A higher value also starts an offer that waits. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not the owner's, unless the board works all issues or `WORK_ANY_ISSUE` is on.
 - With `WORK_ISSUES` off, after `MAX_REPAIRS` tries, or on an issue that is not the owner's, the message is an offer: the user answers **start** there.
@@ -133,46 +133,46 @@ With `MERGE_LOW_STAKES` on, Banjo merges the pull request of an issue with the l
 - At least one check must have passed, and none can have failed or still run. The commit must be five minutes old for Banjo.
 - It does not merge a draft, a change of `.github/workflows/` or `.github/actions/`, a pull request with a request for changes, or a branch that differs from the worktree.
 - Without CI, it ignores the label after 15 minutes, says so on the issue, and a person merges.
-- While it waits for CI to merge, the card does not need the user. `low_stakes_not_merged` says why it did not merge.
+- While it waits for CI to merge, the task does not need the user. `low_stakes_not_merged` says why it did not merge.
 - With `WORK_ISSUES` on, a failed check also starts the agent, as above.
 
 ## What needs the user
 
-Each card that waits for the board's owner has the tag `needs-you`. `board_status` lists them under `needs_you`, the longest wait first, with the kind, the question or the reason, the minutes, and the link to where the user acts.
+Each task that waits for the board's owner has the tag `needs-you`. `board_status` lists them under `needs_you`, the longest wait first, with the kind, the question or the reason, the minutes, and the link to where the user acts.
 
-| Kind | The card | The tag goes when the user |
+| Kind | The task | The tag goes when the user |
 | --- | --- | --- |
-| `start` | is in `ready-for-agent`, and the user starts its agent | starts the agent, moves the card, or deletes the prepared chat |
-| `question` | has an agent that asks something, or that ended its reply before the work was done | answers in the chat or with a comment on the card, or moves the card |
+| `start` | is in `ready-for-agent`, and the user starts its agent | starts the agent, moves the task, or deletes the prepared chat |
+| `question` | has an agent that asks something, or that ended its reply before the work was done | answers in the chat or with a comment on the task, or moves the task |
 | `approval` | has an agent that needs approval for a tool | approves or refuses it |
-| `failure` | has an agent that stopped before the work was done, or a pull request with a failed check or a request for changes | writes in its chat, or moves the card |
+| `failure` | has an agent that stopped before the work was done, or a pull request with a failed check or a request for changes | writes in its chat, or moves the task |
 | `review` | is in `in-review`, and its checks passed or it has none | merges the pull request, or asks the agent for a change. A close without a merge makes it a `failure`. |
 
-- A card does not have the tag while its agent works, or while the checks of its pull request run.
+- A task does not have the tag while its agent works, or while the checks of its pull request run.
 - An issue that a person put in `ready-for-human`, and that no agent worked, does not have it.
 - With `WORK_ISSUES` on, a ready issue waits for the board, so it does not have it.
 - The tag changes at once when the user acts in Open-WebUI. After a change on GitHub, or a deleted chat, it changes at the next sync.
-- Banjo sets and removes only this tag. A change of it by hand on an issue's card does not stay. Other tags stay. GitHub gets no label for it.
+- Banjo sets and removes only this tag. A change of it by hand on an issue's task does not stay. Other tags stay. GitHub gets no label for it.
 
 For a `question`, an `approval` or a `failure`, Banjo also calls the user:
 
-- It writes one comment on the card, with the question or the reason and a link to the chat, and adds one entry to their inbox in Open-WebUI. More syncs do not repeat it. A deleted comment does not come back.
+- It writes one comment on the task, with the question or the reason and a link to the chat, and adds one entry to their inbox in Open-WebUI. More syncs do not repeat it. A deleted comment does not come back.
 - The comment has no author ("Unknown User"), and never goes to the issue. People who can open the folder can read it.
-- A reply of the user on the card is published on the issue. It answers a `question`, but approves nothing. The chat is the place for private details.
+- A reply of the user on the task is published on the issue. It answers a `question`, but approves nothing. The chat is the place for private details.
 - While the user talks with an agent in its chat, only the first reply without a section for its question brings a comment.
 - A failed check or a request for changes on the last commit is a `failure`, so it brings one. A talk in the chat about the same problem does not bring another one.
 - A `start` and a `review` bring none. Neither does an issue in `ready-for-human` without a known reason.
 - Without comments in Open-WebUI there is no comment and no entry. Without notifications there is only the comment. The tag and `needs_you` work all the same.
-- The first sync after an update from a version without this calls the user for each card that waits already.
+- The first sync after an update from a version without this calls the user for each task that waits already.
 
 ## Comments
 
-- Each comment on an open issue comes to its card, with its author. A later edit comes too.
-- Only the owner's own comments go from the card to the issue, under their name. Everybody who can see the issue can read them. An edit or a deletion on the card does not reach GitHub.
-- When a card needs the user with the kind `question`, the owner's comment on it is the answer. A run that waits goes on with it. For an agent that stopped, it is the next message in its chat. The card goes to `in-progress`, also from `in-review`, and also with `WORK_ISSUES` off.
+- Each comment on an open issue comes to its task, with its author. A later edit comes too.
+- Only the owner's own comments go from the task to the issue, under their name. Everybody who can see the issue can read them. An edit or a deletion on the task does not reach GitHub.
+- When a task needs the user with the kind `question`, the owner's comment on it is the answer. A run that waits goes on with it. For an agent that stopped, it is the next message in its chat. The task goes to `in-progress`, also from `in-review`, and also with `WORK_ISSUES` off.
 - The first comment is the answer. Another one while the agent works goes only to the issue. A comment of another person, or one written on GitHub, is no answer.
 - The comments with which Banjo calls the user stay in Open-WebUI.
-- Comments must be on in Open-WebUI. Comments on the cards from before the board had this feature stay in Open-WebUI.
+- Comments must be on in Open-WebUI. Comments on the tasks from before the board had this feature stay in Open-WebUI.
 
 ## The webhook
 

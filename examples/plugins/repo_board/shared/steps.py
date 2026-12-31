@@ -53,8 +53,8 @@ async def board_in(folder_id: str):
 
 
 async def board_of(task_id: str, issue: bool = True):
-    """The card, its board and the board's owner, or None when it is not a card of a board. With
-    `issue`, only a card that has an issue counts."""
+    """The task, its board and the board's owner, or None when it is not a task of a board. With
+    `issue`, only a task that has an issue counts."""
     from open_webui.models.tasks import Tasks
 
     task = await Tasks.get_task_by_id(task_id)
@@ -85,7 +85,7 @@ async def run_step(user, board: Board, name: str, **arguments: Any) -> dict[str,
 
 
 async def walk(user, board: Board) -> None:
-    """The steps of the workflow that wait for nobody. When no issue can start, the cards that are
+    """The steps of the workflow that wait for nobody. When no issue can start, the tasks that are
     ready for an agent say why: nobody reads the log of a board that does nothing."""
     async with one_at_a_time(board):
         memory().waiting.discard(board.folder_id)  # what comes from here on needs another look
@@ -130,7 +130,7 @@ async def next_may_start(board: Board, last: int) -> bool:
 
 
 async def in_review(board: Board) -> list[Any]:
-    """The cards whose pull request is open."""
+    """The tasks whose pull request is open."""
     cards = (await board_tasks(board.folder_id)).values()
     return [t for t in cards if t.status == "in-review" and t.data[DATA_KEY].get("pull")]
 
@@ -151,7 +151,7 @@ async def told_by_github(board: Board) -> bool:
         data = task.data[DATA_KEY]  # no delivery says that CI is done
         if task.status == "in-review" and data.get("low_stakes") and data.get("ci_wait"):
             return False
-    return not await new_cards(board.folder_id)  # a card whose issue GitHub did not take
+    return not await new_cards(board.folder_id)  # a task whose issue GitHub did not take
 
 
 def wake(user, board: Board) -> None:

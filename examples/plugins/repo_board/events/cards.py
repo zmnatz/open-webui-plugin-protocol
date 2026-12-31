@@ -1,4 +1,4 @@
-# A person added a card, moved one, or assigned one.
+# A person added a task, moved one, or assigned one.
 #
 # Open-WebUI waits for a handler while a person waits for their click. So the work goes on in the
 # background. Changes that the plugin makes itself send no events.
@@ -20,7 +20,7 @@ class Cards(PluginEvents):
         in_background(self.make_issue(event["subject"]["id"], actor))
 
     async def make_issue(self, task_id: str, actor: str | None) -> None:
-        """The owner added a card: it becomes an issue. A card of another person stays a task, because
+        """The owner added a task: it becomes an issue. A task of another person stays without one, because
         the issue would be the owner's, and agents trust those. The sync makes the issue, so it also
         tries again when this fails."""
         found = await board_of(task_id, issue=False)
@@ -35,9 +35,9 @@ class Cards(PluginEvents):
         in_background(self.follow_card(event["subject"]["id"], actor))
 
     async def follow_card(self, task_id: str, actor: str | None) -> None:
-        """A person moved a card: its issue gets the label of that column. Or they assigned it to the
+        """A person moved a task: its issue gets the label of that column. Or they assigned it to the
         owner, or took it from them: the same happens to the issue. Only the owner's changes count,
-        because an agent then works as the owner. Another person's card goes back."""
+        because an agent then works as the owner. Another person's task goes back."""
         async with claimed(f"move:{task_id}"):  # two quick changes, one after the other
             found = await board_of(task_id)
             if not found:

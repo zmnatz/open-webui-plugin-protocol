@@ -1,11 +1,11 @@
 ---
 name: banjo-help
-description: Explain how Banjo (Repo Board) behaves and why it did something, from its own code and the state of the user's boards, and help write a bug report or a feature request about Banjo itself. Use when the user asks what Banjo does by itself, when or why an issue, card, tag, agent, comment, webhook, diagram or cleanup did or did not do something, what a valve or a tool method does, or wants to report a problem with Banjo. To set up or run a board, use repo-board.
+description: Explain how Banjo (Repo Board) behaves and why it did something, from its own code and the state of the user's boards, and help write a bug report or a feature request about Banjo itself. Use when the user asks what Banjo does by itself, when or why an issue, task, tag, agent, comment, webhook, diagram or cleanup did or did not do something, what a valve or a tool method does, or wants to report a problem with Banjo. To set up or run a board, use repo-board.
 ---
 
 # Questions about Banjo
 
-Banjo works in the background, so the user often sees only a result: a card that moved, a chat that appeared, an agent that did not start. Say what Banjo did, why, and what the user can do now.
+Banjo works in the background, so the user often sees only a result: a task that moved, a chat that appeared, an agent that did not start. Say what Banjo did, why, and what the user can do now.
 
 Banjo is the Open-WebUI plugin `repo_board`. It has a function (the schedule and the event handlers), the **Banjo** tool (all steps of the workflow), the skills `repo-board` and `banjo-help`, and the prompts `/banjo`, `/banjo-plan`, `/banjo-map` and `/banjo-help`.
 
@@ -15,7 +15,7 @@ Banjo is the Open-WebUI plugin `repo_board`. It has a function (the schedule and
    - [references/behavior.md](references/behavior.md): what happens by itself and when, the columns, how an agent starts, works, waits and ends, the tag `needs-you`, comments, the webhook, the diagram, the cleanup.
    - [references/settings.md](references/settings.md): the valves, the methods of the tool, the limits that are not valves, and what Banjo can and cannot do.
    - [references/problems.md](references/problems.md): what the user sees, why, and what to do. Read this for each "why" question.
-2. **Look at the board** when the question is about the user's own issue or card. Call `board_status` of the Banjo tool: it changes nothing, and it has the reason for most things. If you do not have the tool, ask the user to turn on **Banjo** in this chat's tools, and answer in general until then.
+2. **Look at the board** when the question is about the user's own issue or task. Call `board_status` of the Banjo tool: it changes nothing, and it has the reason for most things. If you do not have the tool, ask the user to turn on **Banjo** in this chat's tools, and answer in general until then.
 3. **Read the code** when the pages do not say it, or when the user sees something else than they say. [Where the code is](#where-the-code-is) has the file for each subject.
 4. **Answer** the question first, in a few sentences. Then give the reason, and what the user can do. Name the valve, the column or the method. Say where you have it from: the page, the status or the file.
 
@@ -36,17 +36,17 @@ The code is public: `examples/plugins/repo_board/` in `zmnatz/open-webui-plugin-
 | The valves | `function.py`, and `WorkSettings` in `shared/boards.py` |
 | The methods of the tool, and what `board_status` shows | `tool.py` |
 | The schedule, and which steps it does | `events/schedule.py`, `shared/steps.py` |
-| A card that somebody added, moved or assigned | `events/cards.py`, `shared/cards.py` |
-| A message or a finished answer in the chat of a card | `events/chats.py` |
-| A comment on a card | `events/comments.py`, `sync_comments` in `shared/sync.py` |
+| A task that somebody added, moved or assigned | `events/cards.py`, `shared/cards.py` |
+| A message or a finished answer in the chat of a task | `events/chats.py` |
+| A comment on a task | `events/comments.py`, `sync_comments` in `shared/sync.py` |
 | The webhook | `events/webhooks.py`, `shared/hooks.py` |
 | The columns, the labels, where a board is saved, the names of branches and folders | `shared/boards.py` |
 | Making a board, or making one from a folder | `shared/setup.py` |
-| Reading the issues, and making issues from cards | `shared/sync.py` |
+| Reading the issues, and making issues from tasks | `shared/sync.py` |
 | Which issue starts, a run, its end, the pull request | `shared/work.py` |
 | The triage of an issue, and its limits | `shared/triage.py` |
 | The comment and the inbox entry with which Banjo calls the user | `shared/calls.py` |
-| An answer in the chat or in a comment that takes a card back to work | `shared/answers.py` |
+| An answer in the chat or in a comment that takes a task back to work | `shared/answers.py` |
 | A prepared chat, with `WORK_ISSUES` off | `shared/offers.py` |
 | The chat that a ticket was made in | `shared/homes.py` |
 | Merging the pull request of a `low-stakes` issue | `shared/merge.py` |

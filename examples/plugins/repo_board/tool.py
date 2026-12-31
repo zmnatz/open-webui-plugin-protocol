@@ -76,14 +76,14 @@ async def as_owner(__user__: dict | None, repo: str, step) -> str:
 
 
 def columns(tasks: dict[Ticket, Any]) -> dict[str, int]:
-    """How many cards each column has."""
+    """How many tasks each column has."""
     return dict(Counter(task.status for task in tasks.values()))
 
 
 async def card_of(board: Board, number: Ticket) -> Any:
     task = (await board_tasks(board.folder_id)).get(number)
     if task is None:
-        raise BoardError(f"{ref(number)} has no card on the board of {board.repo}. Sync it first.")
+        raise BoardError(f"{ref(number)} has no task on the board of {board.repo}. Sync it first.")
     return task
 
 
@@ -153,7 +153,7 @@ class Tools:
         :param connections: The arrows between parts, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}, as in map_architecture.
         :param agent_model: The coding agent's model id, such as agent:<machine>:claude-code:<model>. Leave out in a chat with a coding agent, to use that one.
         :param only_assigned_to_me: Only work issues that are assigned to the user.
-        :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its cards move to the closest one.
+        :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its tasks move to the closest one.
         :param tracker: Only when the repository's own instructions say that its issues are not on GitHub: the absolute path of the command that reaches them, which you wrote as the skill repo-board says. Leave out for GitHub's issues.
         """
         from open_webui.models.users import Users
@@ -268,10 +268,10 @@ class Tools:
 
     async def sync_board(self, repo: str = "", __user__: dict | None = None) -> str:
         """
-        Read a board's issues from GitHub now, and put each card in the column of its label. One that
+        Read a board's issues from GitHub now, and put each task in the column of its label. One that
         waits for an open issue goes to blocked, unless an agent or a review has it already. The
         schedule does this every few minutes. It also brings new comments from the issues to the
-        cards, and sends the user's new comments on the cards to the issues.
+        tasks, and sends the user's new comments on the tasks to the issues.
 
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
@@ -340,7 +340,7 @@ class Tools:
         __metadata__: dict | None = None,
     ) -> str:
         """
-        Make a new issue in the board's repository, with a card on the board. It is assigned to the
+        Make a new issue in the board's repository, with a task on the board. It is assigned to the
         user, unless the valve ASSIGN_NEW_ISSUES is off, and published under their name, where everybody
         who can see the repository's issues can read it. So this takes two calls. The first one makes
         nothing: it answers with what would be made, and with the repository's labels. Show the user
@@ -351,8 +351,8 @@ class Tools:
         :param body: The text, in Markdown: what is wrong or missing, how to see it, and when it is done. An agent works from this text alone.
         :param column: needs-triage, needs-info, ready-for-agent or ready-for-human. An agent starts on a ready-for-agent issue soon after, so use that only when the user asked for it.
         :param labels: The other labels, such as ["bug"], from those that the repository has. Not the column's own label.
-        :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed: its card is in blocked, and then goes to its column. Make those issues first.
-        :param this_chat: Move this chat to the board's folder, on the ticket's card, so that the ticket is worked in it. False when the chat is about more than this ticket, or when it makes several tickets.
+        :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed: its task is in blocked, and then goes to its column. Make those issues first.
+        :param this_chat: Move this chat to the board's folder, on the ticket's task, so that the ticket is worked in it. False when the chat is about more than this ticket, or when it makes several tickets.
         :param confirmed: True only after the user said yes to this column, these labels, and the move of the chat. For several tickets, one yes to a list that shows them for each ticket is enough.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
@@ -416,8 +416,8 @@ class Tools:
     ) -> str:
         """
         Move an issue to another column of its board, by changing its label on GitHub. Moving the
-        card by hand does the same. An agent works an issue in ready-for-agent soon after. done
-        closes the issue as completed, and a column of open issues opens a closed one again. A card
+        task by hand does the same. An agent works an issue in ready-for-agent soon after. done
+        closes the issue as completed, and a column of open issues opens a closed one again. A task
         stays in blocked while an issue that blocks it is open, and then goes to this column.
 
         :param issue: The issue's number on GitHub, or its key in the board's own tracker.
@@ -448,7 +448,7 @@ class Tools:
         """
         Assign an issue of a board to the user, or take it from them. Its other assignees stay. Most
         boards work only the user's own issues, so an agent can start on a ready-for-agent issue soon
-        after. Assigning the card by hand does the same.
+        after. Assigning the task by hand does the same.
 
         :param issue: The issue's number on GitHub, or its key in the board's own tracker.
         :param to_me: False to take the issue from the user.
@@ -470,8 +470,8 @@ class Tools:
         self, issue: str, repo: str = "", __user__: dict | None = None
     ) -> str:
         """
-        Bring the comments of one issue and of its card together now: new comments from GitHub to
-        the card, and the user's own new comments on the card to GitHub, where everybody who can
+        Bring the comments of one issue and of its task together now: new comments from GitHub to
+        the task, and the user's own new comments on the task to GitHub, where everybody who can
         see the issue can read them. The sync does this too.
 
         :param issue: The issue's number on GitHub, or its key in the board's own tracker.
@@ -490,7 +490,7 @@ class Tools:
         "ready", or with the questions that another agent would have to guess at. Call it only when the
         user asks for the triage of this issue: the text of an issue can come from anybody, and nothing
         can hold the agent to reading. This returns the link to its chat, and the answer comes later, on
-        the card and in board_status. An issue that did not change keeps its answer. The answer moves
+        the task and in board_status. An issue that did not change keeps its answer. The answer moves
         nothing: only the user decides that an issue is ready-for-agent. It is not on the issue either,
         so do not publish the questions there.
 
@@ -587,7 +587,7 @@ class Tools:
         closed without a merge sends its issue to ready-for-human. It also removes what the work
         that is over left on the machine: the worktree, the issue's caches and its Docker objects.
         For an open one, it reads the checks and the reviews. For a failed check or a requested
-        change, the agent goes on in the chat of the card. When the valve WORK_ISSUES is off, the chat
+        change, the agent goes on in the chat of the task. When the valve WORK_ISSUES is off, the chat
         gets an offer instead, and the user starts the agent there. The schedule does this. It merges
         only the pull request of an issue labelled low-stakes, after CI passed on it.
 
@@ -697,7 +697,7 @@ class Tools:
             }:
                 shown["waiting_for_your_start"] = offers
             if new := await new_cards(board.folder_id):
-                shown["cards_without_an_issue"] = {
+                shown["tasks_without_an_issue"] = {
                     task.title: task.data[DATA_KEY].get("error") or "The next sync makes it."
                     for task in new
                 }
