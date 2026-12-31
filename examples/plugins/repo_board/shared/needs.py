@@ -9,7 +9,7 @@ from typing import Any
 
 from owpp.lib import PLUGIN_ID, plugin_stored_valves
 
-from shared.agent import at_work, current_reply, last_block, open_request
+from shared.agent import at_work, current_reply, last_block, open_request, stopped
 from shared.boards import (
     DATA_KEY,
     Board,
@@ -128,14 +128,9 @@ def since(task: Any, need: dict) -> int:
     return task.status_at if first else now()
 
 
-async def stopped(chat_id: str | None, why: str) -> dict:
-    """What the card keeps when the work stopped: why, and the reply of the chat that it is about."""
-    return {"error": why, "stopped_at": (await current_reply(chat_id)).get("id")}
-
-
 async def show_work(user, folder_id: str) -> None:
-    """Bring the tags of the cards and the diagram up to date. They only show the work, so a problem
-    with them stops nothing."""
+    """Bring the tags of the cards and the diagram up to date, and call the owner to a card that came to
+    need them. All of this only shows the work, so a problem with it stops nothing."""
     try:
         async with claimed(f"needs:{folder_id}"):  # the last one to look must be the last to write
             board = next((b for b in await load_boards(user.id) if b.folder_id == folder_id), None)
@@ -152,6 +147,12 @@ async def tag_cards(user, board: Board) -> None:
     from open_webui.models.tags import Tags, get_tag_id
 
     tasks = await board_tasks(board.folder_id)
+    for number, task in tasks.items():
+        kept = task.data[DATA_KEY]
+        halted = task.status in ("in-progress", "ready-for-human") and kept.get("error")
+        if halted and "stopped_at" not in kept:  # it stopped before the cards kept that
+            at = (await stopped(kept.get("chat"), ""))["stopped_at"]
+            tasks[number] = await note(user, task.id, stopped_at=at)
     needs = await needs_of(board, tasks)
     tags = await Tags.get_tags_by_resources("task", [task.id for task in tasks.values()])
     for number, task in tasks.items():

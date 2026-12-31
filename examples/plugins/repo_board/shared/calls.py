@@ -28,11 +28,16 @@ async def call_owner(user, task: Any, need: dict) -> None:
     nothing: the next sync tries again."""
     if need["kind"] not in LEADS or need["what"] == NO_REASON:
         return
-    id = call_id(task, need)
-    if task.data[DATA_KEY].get("called") == id:
+    id, kept = call_id(task, need), task.data[DATA_KEY]
+    before = kept.get("needs") or need
+    # A deleted chat makes a failure of a question that the owner was called for.
+    same = before["kind"] != need["kind"] and before["what"] == need["what"]
+    if kept.get("called") == id:
         return
     try:
-        if await write_comment(task, id, call_text(need)):
+        if same and kept.get("called"):
+            await note(user, task.id, called=id)
+        elif await write_comment(task, id, call_text(need)):
             await add_to_inbox(user, task, id)
             await note(user, task.id, called=id)
     except Exception:

@@ -19,6 +19,7 @@ from shared.agent import (
     set_directory,
     start_chat,
     stop_agent,
+    stopped,
 )
 from shared.boards import (
     DATA_KEY,
@@ -40,7 +41,7 @@ from shared.diagram import architecture, map_work, note_files
 from shared.github import Pulls
 from shared.homes import home_of, work_at_home
 from shared.machine import Machine
-from shared.needs import show_work, stopped
+from shared.needs import show_work
 from shared.offers import answered, make_offer, renew_offer, withdraw
 from shared.sync import sync_board, sync_comments
 from shared.tracker import tracker_of
@@ -103,7 +104,9 @@ async def wait_for_reply(
 
 async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> None:
     """Stop, and leave the issue to a person. The issue may be public, so it gets no details."""
-    kept = (await note(user, task.id)).data[DATA_KEY]
+    kept = (await note(user, task.id)).data[
+        DATA_KEY
+    ]  # as it is now: `task` can be from before the chat
     await note(user, task.id, waiting=None, **await stopped(kept.get("chat"), why))
     tracker = tracker_of(user, board)
     moved = await tracker.move(issue, "ready-for-human")

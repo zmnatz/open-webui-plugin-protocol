@@ -3995,6 +3995,8 @@ def test_a_failure_without_a_chat_needs_the_user(board, github):
     assert "needs-you" in tags(board, 1)
     assert (kind, link) == ("failure", f"/tasks/{card.id}")
     assert what == card.data["repo_board"]["error"]
+    [said] = calls(board, 1)
+    assert what in said and "It has no chat" in said and len(inbox(board)) == 1
 
 
 def test_a_talk_that_the_user_started_needs_an_answer(board, github, monkeypatch):
@@ -4099,9 +4101,8 @@ def calls(board, number) -> list[str]:
 
 @pytest.mark.parametrize("kind", ["question", "approval"])
 def test_an_agent_that_waits_calls_the_user(board, github, kind):
-    """When an agent asks something, or needs an approval, the card gets one comment with it, and the
-    inbox one entry, however often the board syncs. The comment links to the chat, has no author, and
-    never goes to the issue. A reply of the owner does. The pull request brings no other call.
+    """A question or an approval brings one comment on the card and one entry in the inbox, however often
+    the board syncs. The comment never goes to the issue, but a reply of the owner does.
 
     By hand: with WORK_ISSUES on, start an issue that leaves a decision open. When the agent asks, look at
     the comments of the card and at your inbox. Sync three times: there is still one of each, and none on
@@ -4145,10 +4146,8 @@ def test_an_agent_that_waits_calls_the_user(board, github, kind):
 
 
 def test_an_agent_that_stopped_calls_the_user(board, github):
-    """The card gets the question that an agent ended its work with, or the reason of a failure. The issue
-    gets only the short comment without it. When the user goes on in the chat, the old reason does not
-    call them again: not while the agent works, and not when it is done. A later question does. A comment
-    that the user deleted stays away.
+    """The card gets the question that an agent ended its work with, or the reason of a failure, and the
+    issue does not. After the user went on in the chat, or deleted the comment, it does not come back.
 
     By hand: give an agent an issue that contradicts itself. When it stops, the question is on the card and
     in your inbox. Answer in the chat. When the pull request is open, there is no second comment."""
@@ -4194,8 +4193,7 @@ def test_an_agent_that_stopped_calls_the_user(board, github):
 
 def test_a_talk_in_the_chat_calls_the_user_once(board, github):
     """The user talks with the agent in a prepared chat. The card has the tag after each reply, but only
-    the first one without a question of its own writes a comment. After a stop, a reply in the chat does
-    not bring the old reason back.
+    the first one writes a comment.
 
     By hand: ask three questions in a prepared chat. The card has one comment about it."""
     github.add(1, "NOTHING yet", "ready-for-agent")
@@ -4213,8 +4211,8 @@ def test_a_talk_in_the_chat_calls_the_user_once(board, github):
 
 @pytest.mark.parametrize("off", ["comments.enable", "notifications.enable"])
 def test_no_call_without_comments_or_notifications(board, github, off):
-    """Without comments in Open-WebUI there is no call. Without notifications, there is only the comment.
-    The tag and the status work all the same.
+    """Without comments there is no call, and without notifications there is only the comment. The tag and
+    the status work all the same.
 
     By hand: turn off comments in the admin settings, and let an agent ask something. The card has the tag.
     Do it again with comments on, and notifications off."""
@@ -4230,6 +4228,69 @@ def test_no_call_without_comments_or_notifications(board, github, off):
     board.owui.config["comments.enable"] = board.owui.config["notifications.enable"] = True
     assert len(calls(board, 1)) == (0 if off == "comments.enable" else 1)
     assert inbox(board) == [] and github.said == []
+
+
+def test_a_stopped_card_from_an_older_version_calls_once(board, github):
+    """A card that stopped before the update gets one call. A later reply in its chat, or the end of the
+    chat, does not bring the old reason again.
+
+    By hand: update Banjo with an issue in Ready for human. After a sync, its card has one comment. Go on in
+    the chat without finishing the work: no other comment has the old reason."""
+    from open_webui.models.chats import Chats
+    from open_webui.models.tasks import Tasks
+
+    github.add(1, "NOTHING", "ready-for-agent")
+    github.add(2, "NOTHING QUESTION", "ready-for-agent")
+    board.make()
+    board.owui.config["comments.enable"] = False
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    settle(board)
+    tick(board)
+    board.until(2, "ready-for-human")
+    settle(board)
+    card = board.cards()[1]
+    new = ("needs", "stopped_at", "called")
+    kept = {k: v for k, v in card.data["repo_board"].items() if k not in new}
+    data = {"data": {**card.data, "repo_board": kept}}
+    board.owui.run(Tasks.update_task(card.id, board.ada.id, data, []))
+    board.owui.config["comments.enable"] = True
+    tick(board)
+    tick(board)
+    assert len(calls(board, 1)) == len(calls(board, 2)) == 1
+
+    later_turn(board, 1, "Which owls do you mean?")
+    board.owui.run(Chats.delete_chat_by_id(chat_of(board, 2).id))
+    tick(board)
+    assert ["no commits" in text for text in calls(board, 1)] == [True, False]
+    assert len(calls(board, 2)) == 1 and needs(board)[2][0] == "failure"
+
+
+def test_a_call_that_failed_comes_with_the_next_sync(board, github, monkeypatch):
+    """When the inbox does not take the entry, the tag still comes, and the next sync adds the entry without
+    a second comment. A card that a person moved to Ready for human has no reason to call for.
+
+    By hand: not practical, the database must fail for a moment."""
+    from open_webui.models import notifications
+
+    async def broken(**_):
+        raise RuntimeError("no inbox")
+
+    github.add(1, "NOTHING", "ready-for-agent")
+    board.make()
+    with monkeypatch.context() as patch:
+        patch.setattr(notifications, "insert_notifications", broken)
+        board.sync(work=True)
+        board.until(1, "ready-for-human")
+        settle(board)
+        assert "needs-you" in tags(board, 1) and inbox(board) == []
+    tick(board)
+    assert len(calls(board, 1)) == len(inbox(board)) == 1
+
+    move(board, 1, "needs-info")
+    move(board, 1, "ready-for-human")
+    assert needs(board)[1][1] == "It needs a person."
+    assert len(calls(board, 1)) == len(inbox(board)) == 1
 
 
 @pytest.fixture

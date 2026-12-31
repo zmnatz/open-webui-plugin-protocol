@@ -10,6 +10,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from owpp.lib import PLUGIN_ID, plugin_app, plugin_stored_valves
 
+from shared.agent import stopped
 from shared.boards import (
     COLUMNS,
     DATA_KEY,
@@ -55,7 +56,8 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
                 await show_issue(user, board, await tracker.issue(number), task)
             except BoardError as e:  # it was deleted or transferred: the others go on
                 log.warning("Banjo: %s %s: %s", board.repo, ref(number), e)
-                await note(user, task.id, error=f"The issue cannot be read: {e}")
+                why = f"The issue cannot be read: {e}"
+                await note(user, task.id, **await stopped(task.data[DATA_KEY].get("chat"), why))
     return shown
 
 
