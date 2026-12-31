@@ -24,6 +24,8 @@ The steps, in this order:
 4. Open the pull requests of work that an agent finished in its chat with the user.
 5. Start the next ready issue. With `WORK_ISSUES` off, prepare the chats instead.
 
+New chats in the board's folder start in the checkout. A sync sets the folder's machine and directory again if it has no directory, or one that only contains the checkout, such as the home folder. A directory inside the checkout or elsewhere stays, and so does another machine: the user changes it in the folder's settings.
+
 ## The columns
 
 | Column | An issue is in it when it |

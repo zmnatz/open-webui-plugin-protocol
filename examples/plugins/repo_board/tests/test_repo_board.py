@@ -1439,6 +1439,44 @@ def test_a_folder_that_is_there_becomes_the_board(board, github):
     assert "is the board of ada/owls already" in second["error"]
 
 
+@pytest.mark.parametrize(
+    ("before", "stays"),
+    [
+        ({"machine_id": "box", "working_directory": None}, False),  # the machine's default folder
+        ({"machine_id": "box", "working_directory": "{parent}"}, False),
+        ({"machine_id": "box", "working_directory": "{checkout}/docs"}, True),
+        ({"machine_id": "box", "working_directory": "/srv/other"}, True),
+        ({"machine_id": "laptop", "working_directory": None}, True),
+    ],
+)
+def test_a_boards_folder_starts_in_the_checkout(board, github, before, stays):
+    """A folder without a directory, or with one that only holds the checkout, gets the checkout, when
+    it becomes a board and at each sync. A directory or a machine that says more stays.
+
+    By hand: give the board's folder a machine and no directory, and sync. New chats in it start in the
+    checkout."""
+    from open_webui.models.folders import FolderForm, Folders, FolderUpdateForm
+
+    checkout = str(board.checkout)
+    paths = {"{parent}": str(board.checkout.parent), "{checkout}/docs": f"{checkout}/docs"}
+    data = before | {"working_directory": paths.get(*[before["working_directory"]] * 2)}
+    wanted = data if stays else {"machine_id": "box", "working_directory": checkout}
+
+    def chosen(folder_id):
+        kept = board.owui.run(Folders.get_folder_by_id(folder_id)).data
+        return {key: kept.get(key) for key in wanted}
+
+    form = FolderForm(name="Owls", data=data)
+    folder = board.owui.run(Folders.insert_new_folder(board.ada.id, form))
+    assert "error" not in board.create(folder="owls")
+    assert chosen(folder.id) == wanted
+
+    change = FolderUpdateForm(data=data)
+    board.owui.run(Folders.update_folder_by_id_and_user_id(folder.id, board.ada.id, change))
+    board.step("sync_board")
+    assert chosen(folder.id) == wanted
+
+
 async def all_tasks(folder_id):
     from open_webui.internal.db import get_async_db_context
     from open_webui.models.tasks import Task, TaskModel
