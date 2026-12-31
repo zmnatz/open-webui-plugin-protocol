@@ -65,7 +65,7 @@ def test_from_the_setup_to_the_pull_request(admin, shot):
             "repo_board",
             "2-board",
             "The board: the columns are the issue labels, and each card is an issue. An agent works "
-            "#6, #3 has a pull request, and #5 needs a person.",
+            "#6. #3 has a pull request and #5 has a question, so both have the tag needs-you.",
             illustrates=[
                 "test_the_columns_are_the_issues_labels",
                 "test_a_card_moved_by_hand_moves_the_issue",
@@ -82,7 +82,7 @@ def test_from_the_setup_to_the_pull_request(admin, shot):
             "repo_board",
             "3-architecture",
             "The architecture diagram, a canvas in the board's folder. Each ticket in work is on "
-            "the part that it changes: in progress, in review, or in need of a person.",
+            "the part that it changes: in progress, or in need of you.",
             illustrates=[
                 "test_the_diagram_shows_the_tickets_in_work",
                 "test_a_board_comes_with_its_diagram",

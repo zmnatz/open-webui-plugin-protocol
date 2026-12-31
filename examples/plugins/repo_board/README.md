@@ -28,6 +28,7 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | Build a feature that is too large for one pull request | Type `/banjo-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
+| See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
 | Answer an agent that asks something | Answer in the chat of the card, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
@@ -184,6 +185,34 @@ These rules apply:
 - If the reply has a question but no text for a pull request, no pull request opens. Commits that the agent made stay in the worktree.
 - If the reply also has the text of a pull request, the work is finished, and the pull request opens. Read the question in the chat.
 
+## Find what needs you
+
+Each card that waits for you has the tag `needs-you`. The board removes the tag when you have acted.
+
+To see only these cards:
+
+1. Open the folder of the board, then its **Tasks** tab. To see the cards of all your boards that are assigned to you, open **Tasks** in Open-WebUI's own menu.
+2. Select **Filter**, then **Tags**, then `needs-you`.
+
+You can also ask for the status of your boards. Its list `needs_you` has the longest wait first. Each entry has the issue, the kind, the question or the reason, the minutes, and the link to where you act.
+
+| Kind | The card | The tag goes when you |
+| --- | --- | --- |
+| `start` | is in **Ready for agent**, and [you start its agent](#you-start-the-agent) | start the agent, move the card, or delete the prepared chat |
+| `question` | has an agent that asks something, or that ended its reply before the work was done | answer in the chat, or move the card |
+| `approval` | has an agent that needs your approval for a tool | approve or refuse it |
+| `failure` | has an agent that stopped before the work was done | write in its chat, or move the card |
+| `review` | is in **In review** | merge the pull request, or ask the agent for a change in the chat. If you close it without a merge, the card becomes a `failure`. |
+
+These rules apply:
+
+- While an agent works, its card does not have the tag. If the agent stops or asks something, the tag comes back.
+- An issue that a person put in **Ready for human**, and that no agent worked, does not have the tag.
+- With `WORK_ISSUES` on, a ready issue waits for the board and not for you. So it does not have the tag.
+- The tag changes at once when you act in Open-WebUI. After a change on GitHub, such as a merge, or after you delete a chat, it changes at the next sync.
+- The board sets and removes only this tag. Your other tags stay. If you set or remove `needs-you` on the card of an issue yourself, the next sync undoes that.
+- The tag is only in Open-WebUI. The issue on GitHub does not get a label.
+
 ## Webhook
 
 The board reads GitHub every `SYNC_INTERVAL_MINUTES`. With a webhook, GitHub tells the board about a change, and the board syncs at once. The webhook reports changes of issues, comments, **blocked by** links and pull requests.
@@ -304,12 +333,13 @@ Each board has one: a canvas in its folder with the parts of the system. The set
 
 | Mark | Color | The ticket |
 | --- | --- | --- |
-| ▶ | yellow | is in progress |
-| 👁 | purple | is in review |
-| ✋ | red | stopped, and needs a person |
+| ✋ | red | [needs you](#find-what-needs-you), also when it is in progress or in review. The kind is next to it. |
+| ▶ | yellow | has an agent at work, or is in progress |
+| 👁 | purple | is in review, and does not need you now |
 
 - Each ticket is a live card, with a dashed line to each part that it touches. The parts take its color and symbol. When tickets share a part, red wins over yellow, and yellow over purple.
 - A ticket touches the parts whose files its worktree changed. Before the first change, the paths that the issue names count.
+- A ticket in **Ready for agent** is not on the diagram, also when it needs you: its work did not start.
 - A finished ticket goes off the diagram, and its parts look as before.
 - When an agent's work adds, removes or renames a part, or changes a connection, the agent says so with its pull request. The plugin checks it and draws it before the merge. If the agent made a mistake in it, the tool's status tells it.
 - The folder's instructions tell every other chat in the folder to update the diagram with its work too. The plugin keeps its own block in them, between `<repo-board>` and `</repo-board>`, and your instructions stay.
@@ -352,7 +382,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | You see | Do this |
 | --- | --- |
 | No agent starts | With `WORK_ISSUES` off, open the chat of the card, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
-| An issue stays in **In progress**, and nothing happens | Its agent can wait for you. The status of your boards has the question and the link to the chat. |
+| An issue stays in **In progress**, and nothing happens | Its agent can wait for you. Look for the tag [`needs-you`](#find-what-needs-you). |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
@@ -394,8 +424,9 @@ By hand, on a test repository:
 13. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
 14. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
 15. Remove the webhook. It is gone from the settings of the repository.
-16. Type `/banjo-help`, and ask why no agent starts on an issue that is not assigned to you. The answer gives the reason and what to do, and nothing on the board changes. Say that this is a mistake of Banjo. The model shows you the text of an issue, and waits for your yes.
-17. As a user who is not an admin, look for the tool in a chat. It is not there.
+16. As a user who is not an admin, look for the tool in a chat. It is not there.
+17. Type `/banjo-help`, and ask why no agent starts on an issue that is not assigned to you. The answer gives the reason and what to do, and nothing on the board changes. Say that this is a mistake of Banjo. The model shows you the text of an issue, and waits for your yes.
+18. Give a card a tag of your own, and drag it to **Ready for agent** with `WORK_ISSUES` off. After a sync, filter the tasks by `needs-you`: the card is there. Answer **start**. The tag `needs-you` goes, and your own tag stays. When the pull request is open, the tag is back, and the canvas shows ✋ on the parts of the issue. Merge, and sync. The tag is gone.
 
 ## Deploy
 

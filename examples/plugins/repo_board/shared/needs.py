@@ -1,0 +1,172 @@
+# What waits for the board's owner, on one card or another: the tag `needs-you`, the ✋ on the diagram and
+# the list in the status all come from here.
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+from owpp.lib import PLUGIN_ID, plugin_stored_valves
+
+from shared.agent import at_work, current_reply, last_block, open_request
+from shared.boards import (
+    DATA_KEY,
+    Board,
+    Ticket,
+    WorkSettings,
+    by_age,
+    claimed,
+    load_boards,
+    now,
+)
+from shared.cards import board_tasks, is_alive, note, tell_browsers
+from shared.diagram import redraw
+from shared.homes import home_of
+from shared.offers import answered
+
+log = logging.getLogger(__name__)
+
+NEEDS_TAG = "needs-you"
+
+
+async def needs_of(board: Board, tasks: dict[Ticket, Any]) -> dict[Ticket, dict]:
+    """The cards that wait for the owner, the longest wait first. Each has its kind (start, question,
+    approval, failure or review), what it is about, since when, and the link to where they act."""
+    settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
+    needs = {}
+    for number, task in tasks.items():
+        if need := await need_of(board, task, settings):
+            needs[number] = {**need, "since": since(task, need)}
+    return dict(sorted(needs.items(), key=lambda item: (item[1]["since"], by_age(item[0]))))
+
+
+async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | None:
+    if task.status == "ready-for-agent":
+        return await start_of(board, task, settings)
+    if task.status not in ("in-progress", "ready-for-human", "in-review"):
+        return None
+    kept = task.data[DATA_KEY]
+    if task.status == "in-progress" and kept.get("alive"):  # the board's own run
+        waiting = kept.get("waiting") if is_alive(task) else None  # else nobody can answer it
+        if not waiting:
+            return None
+        about = {"kind": waiting["for"], "what": waiting["what"], "since": waiting["since"]}
+        return {**about, "link": f"/c/{kept['chat']}"}
+
+    reply = await current_reply(kept.get("chat"))
+    link = f"/c/{kept['chat']}" if reply else f"/tasks/{task.id}"
+    if reply and await at_work(kept["chat"], reply):  # the owner wrote there, and it goes on
+        asked = open_request(reply)
+        return {"kind": asked["for"], "what": asked["what"], "link": link} if asked else None
+    text = reply.get("content") or ""
+    finished = last_block(text, "pull_request")
+    if (asks := last_block(text, "question")) and not finished:
+        return {"kind": "question", "what": asks[1][:4000], "link": link}
+
+    error = kept.get("error") or ""
+    if task.status == "in-review":
+        if pull := kept.get("pull"):
+            what = f"Pull request #{pull} waits for your review. {error}".strip()
+            return {
+                "kind": "review",
+                "what": what,
+                "link": f"https://github.com/{board.repo}/pull/{pull}",
+            }
+        return (
+            {"kind": "review", "what": error or "It is in review.", "link": link} if reply else None
+        )
+    if task.status == "ready-for-human":
+        # Without a chat or a failed start, no agent was here: a person put the issue there.
+        if not reply and not (kept.get("worked") and error):
+            return None
+        return {"kind": "failure", "what": error or "It needs a person.", "link": link}
+    if not reply:  # in progress, and not by the board
+        return None
+    if reply.get("error"):
+        what = "The agent stopped with an error: see its chat."
+    elif not reply.get("done"):
+        what = "Open-WebUI stopped before the agent was done. Go on in its chat."
+    elif not finished:
+        return {"kind": "question", "what": "The agent waits for you in its chat.", "link": link}
+    elif error:
+        what = error
+    else:  # the board opens the pull request now
+        return None
+    return {"kind": "failure", "what": what, "link": link}
+
+
+async def start_of(board: Board, task: Any, settings: WorkSettings) -> dict | None:
+    """The owner starts the agent, in the prepared chat or in the one that the ticket was made in."""
+    kept = task.data[DATA_KEY]
+    only_mine = board.only_mine and not settings.WORK_ANY_ISSUE
+    if settings.WORK_ISSUES or kept.get("blocked") or (only_mine and not kept.get("mine")):
+        return None
+    if home := await home_of(board, task):
+        chat = home.id
+    elif kept.get("offer") and await answered(task) is False:
+        chat = kept["chat"]
+    else:
+        return None
+    return {"kind": "start", "what": "Answer start in its chat.", "link": f"/c/{chat}"}
+
+
+def since(task: Any, need: dict) -> int:
+    """When this wait began. The card keeps that. One from before it did has the time of its column."""
+    kept = task.data[DATA_KEY]
+    if "since" in need:
+        return need["since"]
+    before = kept.get("needs")
+    asked = need["kind"] in ("question", "approval")  # another question is another wait
+    if before and before["kind"] == need["kind"] and (not asked or before["what"] == need["what"]):
+        return before["since"]
+    first = "needs" not in kept and need["kind"] in ("failure", "review")
+    return task.status_at if first else now()
+
+
+async def show_work(user, folder_id: str) -> None:
+    """Bring the tags of the cards and the diagram up to date. They only show the work, so a problem
+    with them stops nothing."""
+    try:
+        async with claimed(f"needs:{folder_id}"):  # the last one to look must be the last to write
+            board = next((b for b in await load_boards(user.id) if b.folder_id == folder_id), None)
+            if board:
+                await tag_cards(user, board)
+    except Exception:
+        log.warning("Banjo: the tags of the cards were not updated", exc_info=True)
+    await redraw(user, folder_id)
+
+
+async def tag_cards(user, board: Board) -> None:
+    """The tag is the board's own on the cards of issues: one that a person sets or removes there does
+    not stay. Their other tags do."""
+    from open_webui.models.tags import Tags, get_tag_id
+
+    tasks = await board_tasks(board.folder_id)
+    needs = await needs_of(board, tasks)
+    tags = await Tags.get_tags_by_resources("task", [task.id for task in tasks.values()])
+    for number, task in tasks.items():
+        need = needs.get(number)
+        if task.data[DATA_KEY].get("needs") != need:
+            task = await note(user, task.id, needs=need)
+        tagged = any(tag["id"] == get_tag_id(NEEDS_TAG) for tag in tags.get(task.id, []))
+        if tagged == bool(need):
+            continue
+        change = Tags.add_tag_to_resource if need else Tags.remove_tag_from_resource
+        await change("task", task.id, NEEDS_TAG, user.id)
+        await tell_browsers(user, task)
+
+
+async def watch(user, folder_id: str, chat_id: str) -> None:
+    """Follow a turn that the owner started in the chat of a card. Open-WebUI does not tell when its
+    agent asks something, gets the answer, or is stopped."""
+    asked = ""
+    reply = await current_reply(chat_id)
+    while reply and await at_work(chat_id, reply):
+        asks = (open_request(reply) or {}).get("id") or ""
+        if asks != asked:
+            asked = asks
+            await show_work(user, folder_id)
+        await asyncio.sleep(1)
+        reply = await current_reply(chat_id)
+    await show_work(user, folder_id)
