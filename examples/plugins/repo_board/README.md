@@ -2,7 +2,7 @@
 
 Banjo, the task herder, moves a GitHub repository's issues across a board in Open-WebUI. The columns are the issue labels. A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
 
-![Banjo the sheepdog, beside three sheep that carry ticket numbers and walk to a gate with the sign "merged"](../../../docs/assets/banjo/banner.svg)
+![Banjo the Australian shepherd, beside three sheep that carry ticket numbers and walk to a gate with the sign "merged"](../../../docs/assets/banjo/banner.svg)
 
 The board is Open-WebUI's own: a folder with its tasks. Banjo keeps the issues, the agents and the pull requests moving on it. You are the shepherd: only you merge.
 
