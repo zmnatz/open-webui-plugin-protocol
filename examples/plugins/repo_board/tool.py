@@ -37,6 +37,7 @@ from shared.diagram import (
 )
 from shared.github import search_repos
 from shared.homes import can_move, move_in
+from shared.hooks import connect, disconnect
 from shared.machine import Machine
 from shared.offers import answered
 from shared.owner import owner_of
@@ -46,6 +47,11 @@ from shared.tracker import tracker_of
 from shared.work import each, follow_pull, go_on, is_alive, recover, start, submit
 
 log = logging.getLogger(__name__)
+
+NO_DELIVERY = (
+    "GitHub made it, but no delivery arrived, or the last one failed. The board reads GitHub on its "
+    "schedule. See Settings > Webhooks > Recent Deliveries in the repository."
+)
 
 
 async def as_owner(__user__: dict | None, repo: str, step) -> str:
@@ -279,6 +285,37 @@ class Tools:
             await tell_chats(user, board)
             answer = {"columns": columns(await board_tasks(board.folder_id)), "comments": comments}
             return {**answer, **({"comments_failed": failed} if failed else {})}
+
+        return await as_owner(__user__, repo, step)
+
+    async def connect_webhook(
+        self,
+        url: str = "",
+        remove: bool = False,
+        repo: str = "",
+        __user__: dict | None = None,
+    ) -> str:
+        """
+        Let GitHub tell a board about each change at once, instead of a look every few minutes. This
+        makes a webhook in the repository's settings, where its admins see the address of this
+        Open-WebUI. So ask the user first. GitHub must reach the address from the internet, and the
+        user of the GitHub CLI must be an admin of the repository. Calling it again replaces the
+        webhook, for example after a new address.
+
+        :param url: The address of this Open-WebUI on the internet, such as https://chat.example.com. Leave out for the one in Open-WebUI's settings.
+        :param remove: True to remove the board's webhook. The board then reads GitHub on its schedule again.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            if remove:
+                await disconnect(user, board)
+                return {"webhook": "removed"}
+            return {
+                "address": await connect(user, board, url),
+                "next": "GitHub sends a first delivery now. Look in a moment with repo_board_status: "
+                "webhook says works when it arrived. Until then, the schedule goes on as before.",
+            }
 
         return await as_owner(__user__, repo, step)
 
@@ -562,6 +599,8 @@ class Tools:
                 shown["canvas"] = f"/canvases/{board.canvas_id}"
             else:
                 shown["canvas_missing"] = "Read the code, and draw it with map_architecture."
+            if board.hook_secret:
+                shown["webhook"] = "works" if board.hook_works else NO_DELIVERY
             if blocked := {
                 number: task.data[DATA_KEY]["blocked"]
                 for number, task in tasks.items()

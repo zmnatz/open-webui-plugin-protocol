@@ -12,7 +12,7 @@ Each repository gets a folder in Open-WebUI, shown as a board. The columns are t
 
 The labels are the truth. Drag a card and the label changes on GitHub. Change the label on GitHub and the card moves.
 
-Every few minutes, the plugin looks for an issue that's ready. Then it:
+Every few minutes, the plugin looks for an issue that's ready. If GitHub can reach your Open-WebUI, connect the webhook and it doesn't have to look: GitHub tells it. Then it:
 
 1. makes a git worktree, so your own checkout is never touched;
 2. starts your coding agent there, in a chat that belongs to the card;
@@ -33,6 +33,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 **A bigger idea? Get grilled first.** Type `/repo-board-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn, so you can queue up a whole plan and it moves along as you merge.
 
 **Comments go both ways.** Yours on the card end up on the issue, and the issue's comments show up on the card.
+
+**No waiting around.** Ask for the webhook in a chat, and a label you change on GitHub moves the card seconds later. The board still checks once an hour, in case a message got lost. Running Open-WebUI only at home? Skip it, and the board keeps looking every few minutes.
 
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow for in progress, purple for in review, red when it needs you. When the ticket is done, it disappears.
 
@@ -74,7 +76,7 @@ With [owpp](https://zmnatz.github.io/open-webui-plugin-protocol/), any plugin ca
 repo_board/
   function.py      # the valves, and which handlers there are
   tool.py
-  events/          # cards.py, comments.py, schedule.py
+  events/          # cards.py, comments.py, webhooks.py, ...
   shared/          # machine.py, github.py, tracker.py, ...
 ```
 
@@ -88,7 +90,7 @@ repo_board/
 | `WORK_ANY_ISSUE` | off | Works any issue that's ready, whoever it's assigned to. Handy for a team. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues you make on the board to you, unless you pick somebody else for the card. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. |
-| `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues. |
+| `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues when there's no webhook. |
 
 ## Try it
 

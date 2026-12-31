@@ -4,7 +4,7 @@ Shows a GitHub repository's issues as a board in Open-WebUI. The columns are the
 
 The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. A repository can also have [a tracker of its own](#another-tracker). Your move changes the label at once. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
 
-To add to a ticket, write a comment on its card, then drag the card to **Ready for agent**. The comment goes to the issue, and the agent reads it before it starts. The agent starts at the next sync, which is at most `SYNC_INTERVAL_MINUTES` later. To start it now, ask for `start_issue` in a chat. See [Comments](#comments).
+To add to a ticket, write a comment on its card, then drag the card to **Ready for agent**. The comment goes to the issue, and the agent reads it before it starts. The agent starts at the next sync, which is at most `SYNC_INTERVAL_MINUTES` later, or at once with a [webhook](#webhook). To start it now without one, ask for `start_issue` in a chat. See [Comments](#comments).
 
 | Column | The issue |
 | --- | --- |
@@ -48,6 +48,7 @@ Do not use it for an issue that nobody has decided on yet: an agent builds what 
 4. Open the folder, then its **Tasks** tab. Under **Display options**, select **Board**. The browser remembers it.
 5. Move an issue to **Ready for agent**. After the next sync, its card has a chat. Open the chat, and answer **start**.
 6. To let agents start by themselves, turn on `WORK_ISSUES` in the function's valves.
+7. Optional: connect the [webhook](#webhook), so that the board follows GitHub at once.
 
 ### Use a folder that you have
 
@@ -114,7 +115,7 @@ A ticket can wait for others. The board uses GitHub's **blocked by** links for t
 With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `ready-for-agent` issue that the board can work, and that waits for no other issue, gets a chat on its card. The chat has the full task, and it shows as unread.
 
 - To start the agent, answer **start** in the chat. You can also ask something first, or say what to do differently.
-- At the next sync, the issue goes to **In progress**. When the agent has finished, the board pushes the commits and opens the pull request, as in steps 5 to 7 below.
+- The issue goes to **In progress** at once. When the agent has finished, the board pushes the commits and opens the pull request, as in steps 5 to 7 below.
 - You can start more than one. `MAX_RUN_MINUTES` does not apply, and if the agent stops, the issue stays in **In progress**: go on in the chat.
 - If the issue changes before you answer, the next sync brings the change into the chat.
 - If you move the issue to another column, the unused chat and its worktree go. If you delete the chat, it does not come back until you ask for `start_issue` with the issue's number.
@@ -134,13 +135,43 @@ With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` is
 
 When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the card's data, and the tool tells it to you. The plugin never merges.
 
-You can go on with the agent in the issue's chat, for example to answer its question. When the agent finishes the work there, the next sync opens the pull request. The same is true during the review: the agent's new commits go to the open pull request.
+You can go on with the agent in the issue's chat, for example to answer its question. When the agent finishes the work there, the board opens the pull request. The same is true during the review: the agent's new commits go to the open pull request.
 
 To try an issue again, move it back to **Ready for agent**. The agent gets a new chat, and goes on from what is in the worktree.
 
 Everything runs as you, on your machine, with the sign-in that `git` and `gh` have there. Open-WebUI's own Git features use the same one.
 
 **Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run stops at the first question.
+
+## Webhook
+
+The board reads GitHub every `SYNC_INTERVAL_MINUTES`. With a webhook, GitHub tells the board about a change, and the board syncs at once. The webhook reports changes of issues, comments, **blocked by** links and pull requests.
+
+It needs these things:
+
+- an address of Open-WebUI that GitHub can reach from the internet, with `https`
+- a proxy or firewall that lets `POST` requests through to `/repo_board/github/` without a sign-in
+- a GitHub user of `gh` who is an admin of the repository
+
+**Caution:** the admins of the repository see the address of your Open-WebUI in its settings.
+
+To connect it:
+
+1. In a chat with the **Repo Board** tool, ask for the webhook of the board. The address comes from the settings of Open-WebUI. To use another one, give it.
+2. Ask for the status of your boards. After the first delivery, `webhook` says `works`.
+
+These rules apply:
+
+- When deliveries arrive, the schedule reads GitHub only once an hour. GitHub does not send a lost delivery again, and this finds what was lost.
+- After a step that failed, the schedule reads GitHub at its next turn, and tries again.
+- If the hourly sync finds that GitHub's last delivery failed, or that the webhook is gone, the board goes back to `SYNC_INTERVAL_MINUTES`. The next delivery that arrives ends this.
+- A board with [another tracker](#another-tracker) reads that tracker at each turn. Its webhook reports the pull requests.
+- The address is open to the internet. The board answers only requests that GitHub signed with the secret of this board. It gives all others the answer 404.
+- With more than one worker or replica, restart Open-WebUI after you install or update the plugin. Without that, only one of them has the address.
+
+To remove the webhook, ask for that in the chat. Do this before you delete the folder of the board: GitHub keeps the webhook otherwise.
+
+What you do in Open-WebUI needs no webhook. The board follows a move of a card, a comment, and an answer in the chat of a card at once.
 
 ## What the board removes
 
@@ -172,7 +203,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the card has no other assignee. Off, they are assigned to nobody, unless you assigned the card to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. |
-| `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues. The default comes from `REPO_BOARD_SYNC_MINUTES`. |
+| `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues, if the board has no working [webhook](#webhook). The default comes from `REPO_BOARD_SYNC_MINUTES`. |
 
 ### Share the work
 
@@ -241,8 +272,9 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `follow_pull_requests` | Finishes the issue of a merged pull request. One that was closed without a merge sends its issue to `ready-for-human`. [Removes](#what-the-board-removes) what finished work left. | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. | yes |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
-| `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes |
+| `submit_issue` | Pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a card |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
+| `connect_webhook` | Makes the [webhook](#webhook) of a board, or removes it. | no |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
 | `find_repos`, `create_repo_board`, `repo_board_status` | Find a repository, make its board, and show your boards. | no |
@@ -264,6 +296,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
 | A new card has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
 | A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. |
+| `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
 | Comments do not arrive | Turn on comments in the admin settings. |
 
 ## Test
@@ -285,7 +318,9 @@ By hand, on a test repository:
 9. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
 10. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
 11. Type `/repo-board-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
-12. As a user who is not an admin, look for the tool in a chat. It is not there.
+12. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
+13. Remove the webhook. It is gone from the settings of the repository.
+14. As a user who is not an admin, look for the tool in a chat. It is not there.
 
 ## Deploy
 

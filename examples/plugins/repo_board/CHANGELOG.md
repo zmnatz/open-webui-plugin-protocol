@@ -1,5 +1,12 @@
 # Repo Board changelog
 
+## Unreleased
+
+- **The board can follow GitHub at once.** Ask for the webhook in a chat with the tool. GitHub then reports each change of an issue, a comment or a pull request, and the schedule reads GitHub only once an hour. It is off until you ask for it, and Open-WebUI must be reachable from the internet ([webhook](README.md#webhook), [#349](https://github.com/zmnatz/open-webui-plugin-protocol/issues/349)).
+- The new tool method `connect_webhook` makes the webhook and removes it.
+- **A chat does not wait for the schedule any more.** Your answer in a prepared chat moves the card at once, and the pull request opens when the agent has finished. This needs no webhook.
+- The function has a new address without a sign-in, `/repo_board/github/<folder>`. It accepts only requests that GitHub signed for that board.
+
 ## 0.2.0 (2026-12-30)
 
 - **Assign a card to yourself, and the issue is assigned to you.** Before, only the card changed, and no agent started until you also assigned the issue on GitHub. Unassigning works in the same way ([assign an issue](README.md#assign-an-issue), [#339](https://github.com/zmnatz/open-webui-plugin-protocol/issues/339)).

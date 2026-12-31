@@ -49,6 +49,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | to stop an agent | `stop_issue` |
 | a pull request from work that they finished by hand | `submit_issue` |
 | a merged pull request to finish its issue | `follow_pull_requests` |
+| changes on GitHub to show at once | `connect_webhook`. Ask first: it makes a webhook in the repository's settings, where its admins see the address of this Open-WebUI, and GitHub must reach that address from the internet. Then look at `webhook` in `repo_board_status`. |
 | the diagram to show a change of the code | `update_architecture` |
 
 - The issue is the source of truth: its label on GitHub, or its state in the repository's own tracker. Move a card with `move_issue`, not with the task tools.

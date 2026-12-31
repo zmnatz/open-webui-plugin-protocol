@@ -1,4 +1,5 @@
-# The schedule: every few minutes, the steps of the workflow for each board.
+# The schedule: every few minutes, the steps of the workflow for each board. It does not read GitHub for a
+# board that GitHub tells about its changes (events/webhooks.py), except once an hour.
 
 from __future__ import annotations
 
@@ -6,10 +7,10 @@ import logging
 
 from owpp.lib import PluginScheduledSync, on
 
-from shared.boards import DATA_KEY, Board, load_boards
-from shared.cards import board_tasks, note
+from shared.boards import load_boards
+from shared.hooks import check
 from shared.owner import owner_of
-from shared.steps import run_step
+from shared.steps import look_here, read_anew, told_by_github, walk
 
 log = logging.getLogger(__name__)
 
@@ -34,23 +35,11 @@ class Schedule(PluginScheduledSync):
                 if not await Folders.get_folder_by_id_and_user_id(board.folder_id, user.id):
                     continue  # the user deleted the folder, and the board with it
                 try:
-                    await self.walk(user, board)
+                    if await told_by_github(board):
+                        await look_here(user, board)
+                    else:
+                        await walk(user, board)
+                        await check(user, board)
                 except Exception:  # one board must not stop the others
+                    read_anew()
                     log.exception("Repo Board: the schedule of %s failed", board.repo)
-
-    async def walk(self, user, board: Board) -> None:
-        """The steps of the workflow that wait for nobody. When no issue can start, the cards that
-        are ready for an agent say why: nobody reads the log of a board that does nothing."""
-        answer = await run_step(user, board, "sync_repo_board")
-        ready = (answer.get("columns") or {}).get("ready-for-agent")
-        if not answer.get("error"):
-            await run_step(user, board, "follow_pull_requests")
-            await run_step(user, board, "recover_lost_runs")
-            await run_step(user, board, "submit_issue")
-            if ready:  # with WORK_ISSUES off, this only prepares the chats
-                answer = await run_step(user, board, "start_issue")
-        problem = answer.get("error") or answer.get("not_started")
-        for number, task in (await board_tasks(board.folder_id)).items():
-            waits = task.status == "ready-for-agent" and number != answer.get("issue")
-            if waits and task.data[DATA_KEY].get("error") != problem:
-                await note(user, task.id, error=problem)

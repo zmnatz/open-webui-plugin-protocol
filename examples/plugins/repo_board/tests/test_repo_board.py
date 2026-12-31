@@ -5,6 +5,7 @@ agent stands in for Claude Code. Run with `owpp test repo_board`."""
 import asyncio
 import gc
 import hashlib
+import hmac
 import json
 import os
 import shutil
@@ -939,7 +940,12 @@ def chat_of(board, number):
 
 
 def answer_in(board, number, text) -> None:
-    """The user writes in the chat of a card, as the chat page sends it, and the agent finishes."""
+    """The user writes in the chat of a card, and the agent finishes."""
+    finish_answer(board, number, send_in(board, number, text))
+
+
+def send_in(board, number, text) -> str:
+    """The user writes in the chat of a card, as the chat page sends it. Returns the reply's id."""
     chat = chat_of(board, number)
     last, new = chat.chat["history"]["currentId"], f"{chat.id}-answer"
     question = {"id": f"{chat.id}-asked", "parentId": last, "role": "user", "content": text}
@@ -959,6 +965,10 @@ def answer_in(board, number, text) -> None:
         },
     )
     sent.raise_for_status()
+    return new
+
+
+def finish_answer(board, number, new) -> None:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         board.owui.run(asyncio.sleep(0.2))
@@ -1701,6 +1711,7 @@ def test_work_that_is_not_there_goes_to_a_person(board, github, title, why):
     board.make()
     board.sync(work=True)
     card = board.until(3, "in-review", "ready-for-human")
+    settle(board)  # the comment comes after the move
     assert card.status == "ready-for-human"
     assert why in card.data["repo_board"]["error"]
     assert github.pulls == {}
@@ -2266,6 +2277,7 @@ def test_an_agent_can_be_stopped(board, github):
     assert board.step("recover_lost_runs") == {"moved": {}}  # it is alive
     assert board.step("stop_issue", issue=1) == {"stopping": 1}
     kept = board.until(1, "ready-for-human").data["repo_board"]
+    settle(board)  # the comment comes after the move
     assert "stop_issue" in kept["error"]
     assert not board.owui.run(has_active_runs(None, kept["chat"]))
     assert len(github.said) == 1 and github.pulls == {}
@@ -2915,3 +2927,294 @@ def test_an_agent_that_takes_too_long_is_stopped(board, github, monkeypatch):
     kept = card.data["repo_board"]
     assert "not done after 1 minutes" in kept["error"]
     assert not board.owui.run(has_active_runs(None, kept["chat"]))
+
+
+ADDRESS = "https://chat.example"
+
+
+def connect(board, github, arrives=True) -> dict:
+    """Connect the board's webhook. Returns the one that GitHub has. GitHub sends a ping at once."""
+    answer = board.step("connect_webhook", url=ADDRESS)
+    assert "address" in answer, answer
+    [hook] = github.hooks.values()
+    if arrives:
+        assert deliver(board, hook, "ping").status_code == 202
+        settle(board)
+    return hook
+
+
+def deliver(board, hook, event="issues", signature=None, body=b'{"action": "labeled"}'):
+    """What GitHub sends to the address of its webhook. Nobody is signed in."""
+    if signature is None:
+        key = hook["config"]["secret"].encode()
+        signature = "sha256=" + hmac.new(key, body, hashlib.sha256).hexdigest()
+    headers = {"X-GitHub-Event": event, "Content-Type": "application/json"}
+    headers |= {"X-Hub-Signature-256": signature} if signature else {}
+    path = hook["config"]["url"].removeprefix(ADDRESS)
+    return board.owui.client().post(path, content=body, headers=headers)
+
+
+def test_a_delivery_counts_more_than_the_one_before_it(board, github):
+    """When a delivery arrives after one that failed, GitHub can still have the answer to the old one.
+    The webhook works all the same.
+
+    By hand: none, it is a matter of milliseconds."""
+    board.make()
+    hook = connect(board, github)
+    hook["last_response"] = {"code": 502, "status": "failed", "message": "Bad Gateway"}
+    deliver(board, hook)
+    settle(board)
+    assert board.status()[0]["webhook"] == "works"
+
+
+def tick(board):
+    """The schedule's next turn."""
+    board.owui.run(board.plugin.instance.sync())
+
+
+@pytest.fixture
+def reads(github, monkeypatch):
+    """How often the board read the list of the issues from GitHub: `len(reads)`."""
+    seen, read = [], github.read
+    github.one_answer = threading.Event()  # a test clears it, to let the board wait
+    github.one_answer.set()
+
+    def counted(path, query):
+        github.one_answer.wait(20)
+        if path.endswith("/issues"):
+            seen.append(path)
+        return read(path, query)
+
+    monkeypatch.setattr(github, "read", counted)
+    return seen
+
+
+def test_a_change_on_github_arrives_at_once(board, github):
+    """GitHub tells the board about a change, and the board follows it without the schedule: the card
+    moves, a new comment comes, a ready issue gets its chat, and a merge finishes the issue.
+
+    By hand: ask for the webhook in a chat with the tool, on an Open-WebUI that GitHub can reach. Then
+    change a label on GitHub, and look at the card."""
+    github.add(1, "DESCRIBED owls", "needs-info")
+    board.make()
+    hook = connect(board, github)
+    assert hook["events"] == ["issues", "issue_comment", "issue_dependencies", "pull_request"]
+    assert hook["config"]["content_type"] == "json" and hook["config"]["insecure_ssl"] == "0"
+
+    github.issues[1]["labels"] = ["ready-for-agent"]
+    github.say(1, "Barn owls too.")
+    assert deliver(board, hook).status_code == 202
+    settle(board)
+    assert board.cards()[1].status == "ready-for-agent"
+    assert [c["content"] for c in comments(board, 1)] == ["Barn owls too."]
+    assert board.status()[0]["waiting_for_your_start"].keys() == {"1"}
+
+    answer_in(board, 1, "start")
+    settle(board)
+    [pull] = github.pulls.values()
+    pull |= {"state": "closed", "merged": True}
+    deliver(board, hook, "pull_request")
+    settle(board)
+    assert board.cards()[1].status == "done"
+
+
+def test_only_github_can_wake_the_board(board, github, reads):
+    """The address is open to the internet. Without the signature that only GitHub can make, the answer
+    is the same as for a board that is not there, and nothing happens.
+
+    By hand: send a request to the address with curl. The answer is 404."""
+    board.make()
+    hook = connect(board, github)
+    before = len(reads)
+    other = {"config": {**hook["config"], "url": f"{ADDRESS}/repo_board/github/nowhere"}}
+    unsigned = [deliver(board, hook, signature=s) for s in ("", "sha256=", "sha256=0", "sha1=00")]
+    unsigned.append(deliver(board, {"config": {**hook["config"], "secret": "guess"}}))
+    unsigned.append(deliver(board, {"config": {**hook["config"], "secret": ""}}))
+    unsigned.append(deliver(board, other))
+    assert {(answer.status_code, answer.text) for answer in unsigned} == {
+        (404, '{"detail":"Not Found"}')
+    }
+    settle(board)
+    assert len(reads) == before
+    assert deliver(board, hook, body=b" " * (25 * 1024 * 1024 + 1)).status_code == 413
+
+
+def test_a_board_without_a_webhook_takes_no_delivery(board, github, reads):
+    """An empty secret must not be a secret that everybody knows.
+
+    By hand: send a request that is signed with an empty key to a board without a webhook."""
+    folder = board.make()
+    before = len(reads)
+    config = {"url": f"{ADDRESS}/repo_board/github/{folder}", "secret": ""}
+    assert deliver(board, {"config": config}).status_code == 404
+    settle(board)
+    assert len(reads) == before
+
+
+def test_with_a_webhook_the_schedule_leaves_github_alone(board, github, reads, monkeypatch):
+    """Once a delivery arrived, the schedule reads GitHub once an hour, because GitHub does not send a
+    lost delivery again. Before that, and after a step that failed, it reads at each turn.
+
+    By hand: connect the webhook, and look at the card of an issue that changes while Open-WebUI is
+    off. After the start, the card is right."""
+    github.add(1, "Work", "needs-info")
+    board.make()
+    connect(board, github, arrives=False)
+    assert "no delivery" in board.status()[0]["webhook"]
+    for _ in range(2):
+        before = len(reads)
+        tick(board)
+        assert len(reads) > before
+
+    [hook] = github.hooks.values()
+    deliver(board, hook, "ping")
+    settle(board)
+    assert board.status()[0]["webhook"] == "works"
+    before = len(reads)
+    tick(board)
+    assert len(reads) == before
+
+    board.sync()  # a person who saves the valves wants to see what they do
+    assert len(reads) > before
+
+    github.strange = True
+    deliver(board, hook)
+    settle(board)
+    github.strange, before = False, len(reads)
+    tick(board)
+    assert len(reads) > before
+    before = len(reads)
+    tick(board)
+    assert len(reads) == before
+
+    clock = type(board.plugin.instance).sync.__globals__
+    later = time.time() + 3700
+    monkeypatch.setitem(clock, "now", lambda: int(later))
+    tick(board)
+    assert len(reads) > before
+
+
+@pytest.mark.parametrize("problem", ["it fails", "it is gone"])
+def test_the_schedule_takes_over_when_deliveries_fail(board, github, reads, problem):
+    """GitHub says that its last delivery did not arrive, or somebody removed the webhook. The board
+    reads at each turn of the schedule again, until a delivery arrives.
+
+    By hand: connect the webhook, delete it on GitHub, save the valves, and ask for
+    the status."""
+    board.make()
+    hook = connect(board, github)
+    if problem == "it fails":
+        hook["last_response"] = {"code": 502, "status": "failed", "message": "Bad Gateway"}
+    else:
+        github.hooks.clear()
+    board.sync()
+    assert "no delivery" in board.status()[0]["webhook"]
+    before = len(reads)
+    tick(board)
+    assert len(reads) > before
+    deliver(board, hook)
+    assert board.status()[0]["webhook"] == "works"
+    settle(board)
+
+
+def test_many_deliveries_are_one_more_look(board, github, reads):
+    """One change on GitHub can send several deliveries, and the board's own changes send some, too.
+    Those that come while the board looks cause one more look, and not one each.
+
+    By hand: none, the log of Open-WebUI would have to show it."""
+    board.make()
+    hook = connect(board, github)
+    before = len(reads)
+    deliver(board, hook)
+    settle(board)
+    one = len(reads) - before
+    before = len(reads)
+    github.one_answer.clear()  # the first look waits for GitHub
+    for _ in range(8):
+        assert deliver(board, hook).status_code == 202
+    github.one_answer.set()
+    settle(board)
+    assert one <= len(reads) - before <= 2 * one
+
+
+def test_a_webhook_is_made_again_and_removed(board, github):
+    """Another call replaces the board's own webhook, and leaves those of others. Removing it makes the
+    schedule read again. Without the rights of an admin, the answer says what is missing.
+
+    By hand: connect the webhook two times, look at the settings of the repository, and remove it."""
+    folder = board.make()
+    theirs = {"config": {"url": "https://ci.example/hook"}, "events": ["push"]}
+    github.hooks[1] = {"id": 1, "active": True, "last_response": {"code": 200}, **theirs}
+    board.owui.config["webui.url"] = "https://other.example/"
+    made = board.step("connect_webhook")
+    assert made["address"] == f"https://other.example/repo_board/github/{folder}"
+    first = max(github.hooks)
+    secret = github.hooks[first]["config"]["secret"]
+    assert len(secret) >= 32 and secret not in json.dumps([made, board.status()])
+    board.step("connect_webhook", url=ADDRESS)
+    assert len(github.hooks) == 2 and first not in github.hooks
+    assert github.hooks[max(github.hooks)]["config"]["secret"] != secret
+
+    assert board.step("connect_webhook", remove=True) == {"webhook": "removed"}
+    assert list(github.hooks) == [1] and "webhook" not in board.status()[0]
+
+    for url in ("http://chat.example", "chat.example", "https://"):
+        assert "https" in board.step("connect_webhook", url=url)["error"]
+    github.not_admin = True
+    assert "admin of the repository" in board.step("connect_webhook", url=ADDRESS)["error"]
+    assert "webhook" not in board.status()[0]
+
+
+def test_a_chat_does_not_wait_for_the_schedule(board, github):
+    """An answer in a prepared chat moves the card at once, and the end of the agent's work opens the
+    pull request. This needs no webhook: Open-WebUI itself tells the plugin.
+
+    By hand: answer start in a prepared chat, and look at the card. When the agent has finished, look
+    at the pull requests."""
+    github.add(1, "SLOW DESCRIBED", "ready-for-agent")
+    board.make()
+    board.sync()
+    reply = send_in(board, 1, "start")
+    deadline = time.monotonic() + 20
+    while (1, ["in-progress"]) not in github.moves and time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.05))
+    assert github.moves == [(1, ["in-progress"])]
+    assert github.pulls == {}
+    board.go_on()
+    finish_answer(board, 1, reply)
+    settle(board)
+    assert board.cards()[1].status == "in-review" and len(github.pulls) == 1
+
+
+def test_two_workers_do_not_submit_the_same_work(board, github):
+    """The schedule and a chat can be on two workers. While one submits the work of a card, the other
+    one leaves it alone. The next turn finds what is left.
+
+    By hand: none, it needs two workers at the same moment."""
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    commit(board, 1, "the work")
+    later_turn(board, 1, FINISHED)
+    jobs = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    claim = f"go-on:{board.cards()[1].id}"
+    assert board.owui.run(jobs["plugin_claim"](claim, 300))
+    assert board.step("submit_issue") == {"moved": {}}
+    assert github.pulls == {}
+    board.owui.run(jobs["plugin_unclaim"](claim))
+    assert board.step("submit_issue") == {"moved": {"1": "in-review"}}
+    assert len(github.pulls) == 1
+
+
+def test_a_talk_elsewhere_does_nothing(board, github, reads):
+    """A chat that is on no card, or that is not the one of its card's work, is not the board's.
+
+    By hand: write in another chat, and look at the board."""
+    github.add(1, "DESCRIBED", "ready-for-agent")
+    board.make()
+    before = len(github.writes)
+    event = {"subject": {"id": talk(board)}, "data": {}}
+    board.owui.run(board.plugin.instance.event(event, "chat.response_completed"))
+    settle(board)
+    assert len(github.writes) == before

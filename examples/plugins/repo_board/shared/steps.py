@@ -3,31 +3,65 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import Any
 
-from owpp.lib import PLUGIN_ID
+from owpp.lib import PLUGIN_ID, plugin_app
 
-from shared.boards import DATA_KEY, Board, load_boards
+from shared.boards import DATA_KEY, Board, in_background, load_boards, now
+from shared.cards import board_tasks, new_cards, note
 from shared.owner import call_tool, owner_of
 
 log = logging.getLogger(__name__)
+
+READ_AGAIN = 3600  # seconds: GitHub does not send a delivery again that got lost
+
+
+def memory() -> Any:
+    """What this process knows of each board, by folder. The server keeps it: every deploy replaces
+    this module."""
+    state = plugin_app().state
+    if not hasattr(state, "repo_board_walks"):
+        state.repo_board_walks = SimpleNamespace(locks={}, waiting=set(), read={})
+    return state.repo_board_walks
+
+
+def read_anew() -> None:
+    """The schedule reads all boards at its next turn, also those with a webhook."""
+    memory().read.clear()
+
+
+@asynccontextmanager
+async def one_at_a_time(board: Board):
+    """The schedule, a delivery and a chat can want the same steps at the same moment."""
+    async with memory().locks.setdefault(board.folder_id, asyncio.Lock()):
+        yield
+
+
+async def board_in(folder_id: str):
+    """The board that has this folder, and its owner, or None."""
+    from open_webui.models.folders import Folders
+
+    folder = await Folders.get_folder_by_id(folder_id)
+    boards = await load_boards(folder.user_id) if folder else []
+    board = next((b for b in boards if b.folder_id == folder_id), None)
+    user = await owner_of(folder.user_id) if board else None
+    return (board, user) if user else None
 
 
 async def board_of(task_id: str, issue: bool = True):
     """The card, its board and the board's owner, or None when it is not a card of a board. With
     `issue`, only a card that has an issue counts."""
-    from open_webui.models.folders import Folders
     from open_webui.models.tasks import Tasks
 
     task = await Tasks.get_task_by_id(task_id)
     if task is None or (issue and not ((task.data or {}).get(DATA_KEY) or {}).get("issue")):
         return None
-    folder = await Folders.get_folder_by_id(task.folder_id)
-    boards = await load_boards(folder.user_id) if folder else []
-    board = next((b for b in boards if b.folder_id == task.folder_id), None)
-    user = await owner_of(folder.user_id) if board else None
-    return (task, board, user) if user else None
+    found = await board_in(task.folder_id) if task.folder_id else None
+    return (task, *found) if found else None
 
 
 async def run_step(user, board: Board, name: str, **arguments: Any) -> dict[str, Any]:
@@ -42,7 +76,65 @@ async def run_step(user, board: Board, name: str, **arguments: Any) -> dict[str,
             board.repo,
             PLUGIN_ID,
         )
-        return {"error": f"The Repo Board tool did not run: {e}"}
+        answer = {"error": f"The Repo Board tool did not run: {e}"}
+    if answer.get("error") or answer.get("comments_failed"):
+        memory().read.pop(board.folder_id, None)  # the schedule tries again at its next turn
     if answer.get("error"):
         log.warning("Repo Board: %s of %s: %s", name, board.repo, answer["error"])
     return answer
+
+
+async def walk(user, board: Board) -> None:
+    """The steps of the workflow that wait for nobody. When no issue can start, the cards that are
+    ready for an agent say why: nobody reads the log of a board that does nothing."""
+    async with one_at_a_time(board):
+        memory().waiting.discard(board.folder_id)  # what comes from here on needs another look
+        memory().read[board.folder_id] = now()  # a step that fails takes this back
+        answer = await run_step(user, board, "sync_repo_board")
+        ready = (answer.get("columns") or {}).get("ready-for-agent")
+        if not answer.get("error"):
+            await run_step(user, board, "follow_pull_requests")
+            await run_step(user, board, "recover_lost_runs")
+            await run_step(user, board, "submit_issue")
+            if ready:  # with WORK_ISSUES off, this only prepares the chats
+                answer = await run_step(user, board, "start_issue")
+        problem = answer.get("error") or answer.get("not_started")
+        for number, task in (await board_tasks(board.folder_id)).items():
+            waits = task.status == "ready-for-agent" and number != answer.get("issue")
+            if waits and task.data[DATA_KEY].get("error") != problem:
+                await note(user, task.id, error=problem)
+
+
+async def look_here(user, board: Board) -> None:
+    """The steps that need nothing from GitHub, as long as there is nothing to do."""
+    async with one_at_a_time(board):
+        await run_step(user, board, "recover_lost_runs")
+        await run_step(user, board, "submit_issue")
+
+
+async def told_by_github(board: Board) -> bool:
+    """Whether the schedule can leave GitHub alone: deliveries arrive, and the last look at all of
+    the board was not long ago and left nothing to try again."""
+    if not board.hook_works or board.tracker:  # its issues are not on GitHub
+        return False
+    if now() - memory().read.get(board.folder_id, 0) >= READ_AGAIN:
+        return False
+    return not await new_cards(board.folder_id)  # a card whose issue GitHub did not take
+
+
+def wake(user, board: Board) -> None:
+    """Walk the board now, in the background. However often this is called, one walk waits at most."""
+    waiting = memory().waiting
+    if board.folder_id not in waiting:
+        waiting.add(board.folder_id)
+        in_background(wake_up(user, board))
+
+
+async def wake_up(user, board: Board) -> None:
+    try:
+        await walk(user, board)
+    except Exception:
+        read_anew()
+        log.exception("Repo Board: %s did not follow a change on GitHub", board.repo)
+    finally:
+        memory().waiting.discard(board.folder_id)
