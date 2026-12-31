@@ -640,7 +640,7 @@ def test_a_new_card_that_got_no_issue_is_tried_again(board, github):
     board.make()
     github.read_only = True
     add_card(board, "Refused")
-    [why] = board.status()[0]["cards_without_an_issue"].values()
+    [why] = board.status()[0]["tasks_without_an_issue"].values()
     assert "not accessible" in why and not github.issues
     github.read_only, github.lose_answer = False, True
     board.step("sync_board")
@@ -649,7 +649,7 @@ def test_a_new_card_that_got_no_issue_is_tried_again(board, github):
     board.step("sync_board")
     assert len(github.issues) == 1
     assert board.cards()[1].title == "#1 Refused"
-    assert "cards_without_an_issue" not in board.status()[0]
+    assert "tasks_without_an_issue" not in board.status()[0]
 
 
 def add_writer(board):
@@ -3639,7 +3639,7 @@ def test_a_new_card_goes_to_the_own_tracker(board, github, own_tracker):
     script = Path(command)
     script.write_text(script.read_text().replace('do == "create"', 'do == "nothing"'))
     add_card(board, "Later")
-    [why] = board.status()[0]["cards_without_an_issue"].values()
+    [why] = board.status()[0]["tasks_without_an_issue"].values()
     assert "did not say which issue" in why
 
 

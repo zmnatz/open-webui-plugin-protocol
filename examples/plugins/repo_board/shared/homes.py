@@ -26,7 +26,7 @@ def agent_of(chat: Any, board: Board) -> str:
 
 async def can_move(user, board: Board, chat_id: str) -> Any:
     """The chat, if it can become the chat of a new ticket: it is the user's, it belongs to no other
-    card, and it does not run on another machine than the folder."""
+    task, and it does not run on another machine than the folder."""
     from open_webui.models.chats import Chats
 
     chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
@@ -36,7 +36,7 @@ async def can_move(user, board: Board, chat_id: str) -> Any:
 
 
 async def move_in(user, board: Board, task: Any, chat: Any) -> str:
-    """Put the chat on the card. Returns what the user can expect of it."""
+    """Put the chat on the task. Returns what the user can expect of it."""
     from open_webui.internal.db import get_async_db_context
     from open_webui.models.chats import Chat
     from open_webui.socket.main import sio
@@ -49,10 +49,10 @@ async def move_in(user, board: Board, task: Any, chat: Any) -> str:
     event = {"chat_id": chat.id, "data": {"type": "chat:list"}}
     await sio.emit("events", event, room=f"user:{user.id}")
     if not agent_of(chat, board):
-        return "This chat is on the card now. The work gets a chat of its own, with a coding agent."
+        return "This chat is on the task now. The work gets a chat of its own, with a coding agent."
     await note(user, task.id, home=chat.id)
     return (
-        "This chat is on the card now, and the ticket is worked in it. Change no files for it before "
+        "This chat is on the task now, and the ticket is worked in it. Change no files for it before "
         "that. When the user wants to start, call start_issue."
     )
 

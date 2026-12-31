@@ -1,6 +1,6 @@
 # What the user sees, and why
 
-Call `board_status` first. The text in quotes is what Banjo says, there or on the card. For "what waits for me", give its `needs_you` list.
+Call `board_status` first. The text in quotes is what Banjo says, there or on the task. For "what waits for me", give its `needs_you` list.
 
 ## No agent starts
 
@@ -22,10 +22,10 @@ Go through these in this order:
 | It is in `blocked` | An open issue blocks it | Close that issue, or remove the **blocked by** link on GitHub |
 | It stays in `in-progress` | Its agent works, waits for the user, or is one that the user started: `MAX_RUN_MINUTES` does not end that one | Look at `waiting_for_your_answer`, and open the chat |
 | The agent is finished in a chat that the user started or went on in, but there is no pull request | Its last answer does not have the text of the pull request, so Banjo does not take the work as finished. It can end with a question. | Answer the question, or ask the agent in the chat to finish. For finished work, call `submit_issue` with the number. |
-| A card goes back | An agent works on it, another person than the owner moved it, or GitHub refused | `stopped` has the reason. Stop the agent with `stop_issue`. |
-| The tag `needs-you` is missing, or does not go | An agent works on the card, the checks of the pull request run (`waiting_for_checks`), `WORK_ISSUES` is on for a ready issue, or the change was on GitHub or a deleted chat | Wait for the next sync, or call `sync_board` |
-| A changed title or text on the card is gone | The issue wins | Change it on GitHub, or write a comment |
-| A new card has no number | GitHub did not take the issue, or another person than the owner made the card | See `cards_without_an_issue`. The next sync tries again. |
+| A task goes back | An agent works on it, another person than the owner moved it, or GitHub refused | `stopped` has the reason. Stop the agent with `stop_issue`. |
+| The tag `needs-you` is missing, or does not go | An agent works on the task, the checks of the pull request run (`waiting_for_checks`), `WORK_ISSUES` is on for a ready issue, or the change was on GitHub or a deleted chat | Wait for the next sync, or call `sync_board` |
+| A changed title or text on the task is gone | The issue wins | Change it on GitHub, or write a comment |
+| A new task has no number | GitHub did not take the issue, or another person than the owner made the task | See `cards_without_an_issue`. The next sync tries again. |
 
 ## The work stopped
 
@@ -34,7 +34,7 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 | Reason | What happened | What to do |
 | --- | --- | --- |
 | "The work conflicts with the latest …" | The agent did not resolve a conflict with the base | Tell it in its chat what to keep. Or rebase in the worktree, and call `submit_issue` with the number. |
-| A question, with choices and a recommendation | The agent could not do the issue as it is written | Answer in the chat, or with a comment on the card. The same agent goes on, and the card moves by itself. The comment is public if the issue is. |
+| A question, with choices and a recommendation | The agent could not do the issue as it is written | Answer in the chat, or with a comment on the task. The same agent goes on, and the task moves by itself. The comment is public if the issue is. |
 | "Your comment did not reach the agent: …" | The machine or its agent did not answer. The comment is on the issue. | Turn on the machine, and answer in the chat |
 | "The agent made no commits." | The agent did nothing, and did not say why in the section for a question | Read the chat, and answer there |
 | "The agent left changes that it did not commit." | The worktree has files that are not committed | Ask the agent in the chat to commit and finish |
@@ -58,7 +58,7 @@ With `WORK_ISSUES` on, Banjo starts the agent by itself, and the issue does not 
 
 | Reason | What to do |
 | --- | --- |
-| "The check … failed" | Answer **start** in the chat of the card, and the agent repairs it. For a check that failed by chance, run it again on GitHub. |
+| "The check … failed" | Answer **start** in the chat of the task, and the agent repairs it. For a check that failed by chance, run it again on GitHub. |
 | "… asked for changes" | Answer **start** in the chat, or say there what to do differently |
 | "Its checks cannot be read with the sign-in of `gh`" (the kind is `review`) | Look at the checks on GitHub. To let Banjo read them, sign `gh` in with `gh auth login`. |
 

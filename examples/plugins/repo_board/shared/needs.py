@@ -1,4 +1,4 @@
-# What waits for the board's owner, on one card or another: the tag `needs-you`, the ✋ on the diagram and
+# What waits for the board's owner, on one task or another: the tag `needs-you`, the ✋ on the diagram and
 # the list in the status all come from here.
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ NEEDS_TAG = "needs-you"
 
 
 async def needs_of(board: Board, tasks: dict[Ticket, Any]) -> dict[Ticket, dict]:
-    """The cards that wait for the owner, the longest wait first. Each has its kind (start, question,
+    """The tasks that wait for the owner, the longest wait first. Each has its kind (start, question,
     approval, failure or review), what it is about, since when, and the link to where they act."""
     settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
     needs = {}
@@ -43,7 +43,7 @@ async def needs_of(board: Board, tasks: dict[Ticket, Any]) -> dict[Ticket, dict]
 
 
 async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | None:
-    column = own_column(task)  # an agent can wait for the owner in a card that is blocked now
+    column = own_column(task)  # an agent can wait for the owner in a task that is blocked now
     if column == "ready-for-agent":
         return await start_of(board, task, settings)
     if column not in ("in-progress", "ready-for-human", "in-review"):
@@ -73,7 +73,7 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
     if column == "in-review":
         if pull := kept.get("pull"):
             page = f"https://github.com/{board.repo}/pull/{pull}"
-            # Without it, the card is from before the board looked at the checks.
+            # Without it, the task is from before the board looked at the checks.
             look = kept.get("look") or {"state": "ready", "why": ""}
             error = "" if went_on else error
             why = f"{look['why']} {error}".strip()
@@ -128,7 +128,7 @@ async def start_of(board: Board, task: Any, settings: WorkSettings) -> dict | No
 
 
 def since(task: Any, need: dict) -> int:
-    """When this wait began. The card keeps that. One from before it did has the time of its column."""
+    """When this wait began. The task keeps that. One from before it did has the time of its column."""
     kept = task.data[DATA_KEY]
     if "since" in need:
         return need["since"]
@@ -143,7 +143,7 @@ def since(task: Any, need: dict) -> int:
 
 
 async def show_work(user, folder_id: str) -> None:
-    """Bring the tags of the cards and the diagram up to date, and call the owner to a card that came to
+    """Bring the tags of the tasks and the diagram up to date, and call the owner to a task that came to
     need them. All of this only shows the work, so a problem with it stops nothing."""
     try:
         async with claimed(f"needs:{folder_id}"):  # the last one to look must be the last to write
@@ -151,12 +151,12 @@ async def show_work(user, folder_id: str) -> None:
             if board:
                 await tag_cards(user, board)
     except Exception:
-        log.warning("Banjo: the tags of the cards were not updated", exc_info=True)
+        log.warning("Banjo: the tags of the tasks were not updated", exc_info=True)
     await redraw(user, folder_id)
 
 
 async def tag_cards(user, board: Board) -> None:
-    """The tag is the board's own on the cards of issues: one that a person sets or removes there does
+    """The tag is the board's own on the tasks of issues: one that a person sets or removes there does
     not stay. Their other tags do."""
     from open_webui.models.tags import Tags, get_tag_id
 
@@ -166,7 +166,7 @@ async def tag_cards(user, board: Board) -> None:
         halted = own_column(task) in ("in-progress", "ready-for-human", "in-review") and kept.get(
             "error"
         )
-        if halted and "stopped_at" not in kept:  # it stopped before the cards kept that
+        if halted and "stopped_at" not in kept:  # it stopped before the tasks kept that
             at = (await stopped(kept.get("chat"), ""))["stopped_at"]
             tasks[number] = await note(user, task.id, stopped_at=at)
     needs = await needs_of(board, tasks)
@@ -186,7 +186,7 @@ async def tag_cards(user, board: Board) -> None:
 
 
 async def watch(user, folder_id: str, chat_id: str) -> None:
-    """Follow a turn that the owner started in the chat of a card. Open-WebUI does not tell when its
+    """Follow a turn that the owner started in the chat of a task. Open-WebUI does not tell when its
     agent asks something, gets the answer, or is stopped."""
     asked = ""
     reply = await current_reply(chat_id)

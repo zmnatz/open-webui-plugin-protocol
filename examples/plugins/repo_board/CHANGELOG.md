@@ -37,6 +37,7 @@
 - The cards of the tickets are in a list under the diagram, and have no lines to the parts any more. A part still shows the numbers and the color of its tickets.
 - When a map is hard to read, `map_architecture` and `create_board` tell the model what to change, for example too many parts or arrows without a label.
 - The next sync arranges each diagram again, once. Parts that you moved by hand get a new place then.
+- Banjo's docs, status and messages say **task**, as Open-WebUI does, for what they called a card. In the status of your boards, `cards_without_an_issue` is now `tasks_without_an_issue` ([#390](https://github.com/zmnatz/open-webui-plugin-protocol/issues/390)).
 
 ## 0.2.1 (2026-12-30)
 
