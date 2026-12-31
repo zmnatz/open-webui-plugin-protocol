@@ -69,14 +69,16 @@ this block after the pull request, in the same form, as JSON, with only what cha
 <summary>Changes to the architecture diagram</summary>
 
 ```json
-{{"parts": [{{"id": "sound", "name": "Sound effects", "paths": ["src/sound/"], "area": "Game", \
-"shape": "rectangle"}}], "connections": [{{"from": "engine", "to": "sound", "label": "plays"}}], \
-"remove": ["the id of a part that is gone"]}}
+{{"parts": [{{"id": "sound", "name": "Sound effects", "about": "Plays a sound for \
+each move", "paths": ["src/sound/"], "area": "Game", "shape": "rectangle"}}], "connections": \
+[{{"from": "engine", "to": "sound", "label": "plays"}}], "remove": ["the id of a part that is gone"]}}
 ```
 
 </details>
 
-A part that is there already is replaced, so give all of it. The shapes are rectangle, cylinder (a \
+A part that is there already is replaced, so give all of it. People who do not write code read the \
+diagram: `about` says in up to 8 plain words what a part does, and an arrow has a label of 2 to 4 \
+words. Add an arrow only for something that a reader must know. The shapes are rectangle, cylinder (a \
 data store), cloud (an outside service), person and hexagon. If nothing of this changed, leave the \
 block out. The diagram now, as data:
 

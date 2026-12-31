@@ -2,28 +2,49 @@
 
 from __future__ import annotations
 
-# Where the parts go. Open-WebUI's own layout knows arrows and no frames: it puts the parts of two
-# areas in one column, so that their frames overlap. This one places each area as a block of its own,
-# and leaves room under each part for a ticket's card.
-TICKET = {"width": 240, "height": 72}
-ROWS = 8  # an area starts another column after this many parts
-LINE, GAP = 24, 12
-PAD = 40  # between a frame and what is in it
-ROW = 40 + LINE + GAP + TICKET["height"] + 32  # a part, a line of ticket on it, and a card
-ACROSS = 150  # between columns: the labels of the arrows are there
-LAYOUT = 1  # raise it to have every diagram arranged again
+import textwrap
+
+# Open-WebUI's own layout knows arrows and no frames, and its arrows run through the boxes between
+# their ends. So the parts get their places here, and the arrows their paths in shared/routes.py.
+# Everything is on a grid: boxes begin and end on its lines, and the arrows run on them.
+STEP = 20
+LINE = 20  # a line of text in a box
+GROW = 2 * STEP  # free under a part: it gets a line for each state of the tickets on it
+PAD = 30  # between a frame and its parts. Its border is then never on a line of the grid.
+ROWS = 5  # an area starts another column after this many parts
+WORK = 2_000_000  # how much is compared at most. A count, so that a slow computer draws the same
+LAYOUT = 2  # raise it to have every diagram arranged again
+
+# What a shape needs around its text, as Open-WebUI draws it. Its arrows' paths only hold while a
+# box is as big as the canvas says, so a box must never have to grow for its text.
+AROUND = {"cylinder": (40, 44), "cloud": (120, 52), "hexagon": (64, 28), "person": (16, 56)}
+
+Box = dict[str, int]
+Block = list[list[str]]  # columns of ids
 
 
-def part_size(text: str) -> dict[str, int]:
-    """The size of a part's box. Wide enough for "▶ #123 in progress", so it does not change."""
+def part_text(name: str, about: str = "") -> str:
+    """What a part's box says: its name, and what it does."""
+    return "\n".join([*textwrap.wrap(name, 28), *textwrap.wrap(about, 32)])
+
+
+def label_text(label: str) -> str:
+    """An arrow's label, in lines short enough to stand between two columns."""
+    return "\n".join(textwrap.wrap(label, max(20, len(label) // 2 + 4)))
+
+
+def part_size(text: str, shape: str = "rectangle", arrows: int = 0) -> Box:
+    """The size of a part's box, with room for a line about a ticket."""
     lines = text.split("\n")
-    width = max(190, min(300, round(len(lines[0]) * 8.6) + 40))
-    return {"width": width, "height": 40 + LINE * (len(lines) - 1)}
+    wide, tall = AROUND.get(shape, (32, 16))
+    width = max(240, wide + round(max(map(len, lines)) * 7.8))
+    height = max(tall + LINE * (len(lines) + 1), 120 if arrows > 6 else 0)
+    # Its middle is on a line of the grid, too.
+    return {"width": -(-width // 40) * 40, "height": -(-height // 40) * 40}
 
 
-def columns_of(ids: list[str], links: list[tuple[str, str]]) -> list[list[str]]:
-    """The ids in columns, so that arrows point to the right. An arrow back in a circle is left out.
-    In a column, each one is near those that point to it."""
+def columns_of(ids: list[str], links: list[tuple[str, str]]) -> Block:
+    """The ids in columns, so that arrows point to the right. An arrow back in a circle is left out."""
     out = {id: [b for a, b in links if a == id and b in ids and b != id] for id in ids}
     state: dict[str, str] = {}
     order: list[str] = []
@@ -45,84 +66,8 @@ def columns_of(ids: list[str], links: list[tuple[str, str]]) -> list[list[str]]:
         for to in out[id]:
             if order.index(to) > i:
                 rank[to] = max(rank[to], rank[id] + 1)
-
-    columns: list[list[str]] = []
-    row: dict[str, float] = {}
-    for level in sorted(set(rank.values())):
-        members = [id for id in ids if rank[id] == level]
-
-        before = {id: [row[a] for a, b in links if b == id and a in row] for id in members}
-        members.sort(key=lambda id, at=before: sum(at[id]) / len(at[id]) if at[id] else 0)
-        row |= {id: i - (len(members) - 1) / 2 for i, id in enumerate(members)}
-        columns.append(members)
-    return columns
-
-
-def arrange(
-    parts: list[tuple[str, str, str]], links: list[tuple[str, str]]
-) -> tuple[dict[str, dict], dict[str, dict]]:
-    """The boxes of the parts, by id, and the frames of the areas, by name. `parts` are (id, text,
-    area), and `links` the pairs of ids with an arrow."""
-    text = {id: words for id, words, _ in parts}
-    block = {id: f"area {area}" if area else f"part {id}" for id, _, area in parts}
-    members: dict[str, list[str]] = {}
-    for id in text:
-        members.setdefault(block[id], []).append(id)
-
-    # Each block by itself, from its own corner.
-    inside: dict[str, dict[str, dict]] = {}
-    size: dict[str, tuple[int, int]] = {}
-    for name, ids in members.items():
-        columns = []
-        for column in columns_of(ids, links):
-            parts_of = -(-len(column) // ROWS)  # as even as possible: 10 become 5 and 5
-            each = -(-len(column) // parts_of)
-            columns += [column[i : i + each] for i in range(0, len(column), each)]
-        tallest = max(map(len, columns))
-        boxes, x = {}, PAD
-        for n, column in enumerate(columns):
-            # Every second column is half a row lower, so that an arrow over it hits no part.
-            top = PAD + (tallest - len(column)) // 2 * ROW + n % 2 * ROW // 2
-            wide = max(TICKET["width"], *(part_size(text[id])["width"] for id in column))
-            for i, id in enumerate(column):
-                box = part_size(text[id])
-                boxes[id] = {"x": x + (wide - box["width"]) // 2, "y": top + i * ROW, **box}
-            x += wide + ACROSS
-        inside[name] = boxes
-        lower = max(box["y"] for box in boxes.values()) + ROW + PAD - 32
-        size[name] = (x - ACROSS + PAD, lower)
-
-    # Then the blocks, in columns too.
-    between = [(block[a], block[b]) for a, b in links if a in block and b in block]
-    levels = columns_of(list(members), between)
-    gap = 80
-    heights = [sum(size[n][1] for n in level) + gap * (len(level) - 1) for level in levels]
-    placed: dict[str, dict] = {}
-    frames: dict[str, dict] = {}
-    x = 0
-    for level, height in zip(levels, heights, strict=True):
-        y = (max(heights) - height) // 2
-        wide = max(size[name][0] for name in level)
-        for name in level:
-            left = x + (wide - size[name][0]) // 2
-            for id, box in inside[name].items():
-                placed[id] = {**box, "x": left + box["x"], "y": y + box["y"]}
-            if name.startswith("area "):
-                width, tall = size[name]
-                frames[name[5:]] = {"x": left, "y": y, "width": width, "height": tall}
-            y += size[name][1] + gap
-        x += wide + ACROSS
-    return placed, frames
-
-
-def sides(start: dict, end: dict) -> dict[str, str]:
-    """Where an arrow leaves and arrives. From the side it runs between the columns, and not
-    through the other parts of one."""
-    if end["x"] >= start["x"] + start["width"]:
-        return {"fromSide": "right", "toSide": "left"}
-    if start["x"] >= end["x"] + end["width"]:
-        return {"fromSide": "left", "toSide": "right"}
-    return {}
+    columns = [[id for id in ids if rank[id] == level] for level in sorted(set(rank.values()))]
+    return [column[i : i + ROWS] for column in columns for i in range(0, len(column), ROWS)]
 
 
 def overlap(a: dict, b: dict, margin: int = 0) -> bool:
@@ -138,23 +83,167 @@ def overlap(a: dict, b: dict, margin: int = 0) -> bool:
     return meet("x", "width") and meet("y", "height")
 
 
-def beside(part: dict, taken: list[dict]) -> dict:
-    """The free place for a ticket's card that is closest to its part, and under it if it can be."""
-    x = round(part["x"] + ((part.get("width") or 0) - TICKET["width"]) / 2)
-    y = round(part["y"] + (part.get("height") or 0) + GAP)
-    wide, tall = TICKET["width"] + 2 * GAP, TICKET["height"] + GAP
-    steps = [(i * wide, j * tall) for i in range(-6, 7) for j in range(-12, 13)]
-    # Above the part costs a bit more than below it.
-    steps.sort(key=lambda s: (abs(s[0]) + abs(s[1]) + (tall if s[1] < 0 else 0), s))
-    for dx, dy in steps:
-        box = {"x": x + dx, "y": y + dy, **TICKET}
-        if not any(overlap(box, other, GAP - 1) for other in taken):
-            return {"x": box["x"], "y": box["y"]}
-    return {"x": x, "y": y}
+def middle(box: dict) -> tuple[float, float]:
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
 
-def under(nodes: list[dict]) -> dict:
+def cross(a: tuple, b: tuple, c: tuple, d: tuple) -> bool:
+    """Whether the straight lines a-b and c-d cross."""
+
+    def side(p: tuple, q: tuple, r: tuple) -> bool:
+        return (r[1] - p[1]) * (q[0] - p[0]) > (q[1] - p[1]) * (r[0] - p[0])
+
+    return side(a, c, d) != side(b, c, d) and side(a, b, c) != side(a, b, d)
+
+
+def hits(a: tuple, b: tuple, box: dict) -> bool:
+    """Whether the straight line a-b runs through a box."""
+    left, top = box["x"], box["y"]
+    right, bottom = left + box["width"], top + box["height"]
+    if max(a[0], b[0]) < left or min(a[0], b[0]) > right:
+        return False
+    if max(a[1], b[1]) < top or min(a[1], b[1]) > bottom:
+        return False
+    corners = ((left, top), (right, bottom)), ((left, bottom), (right, top))
+    return any(cross(a, b, *ends) for ends in corners)
+
+
+class Places:
+    """The parts of a diagram in their areas. An area is a block with columns of its own, and the
+    blocks stand in columns, too. A part without an area is a block by itself."""
+
+    def __init__(
+        self, sizes: dict[str, Box], areas: dict[str, str], links: list[tuple[str, str]]
+    ) -> None:
+        self.sizes = sizes
+        self.links = [(a, b) for a, b in links if a in sizes and b in sizes and a != b]
+        self.block = {id: f"area {areas[id]}" if areas[id] else f"part {id}" for id in sizes}
+        members: dict[str, list[str]] = {}
+        for id in sizes:
+            members.setdefault(self.block[id], []).append(id)
+        self.inside = {name: columns_of(ids, self.links) for name, ids in members.items()}
+        between = [(self.block[a], self.block[b]) for a, b in self.links]
+        self.blocks = columns_of(list(members), between)
+
+    def boxes(self, across: int, down: int) -> tuple[dict[str, Box], dict[str, Box]]:
+        """The boxes of the parts, by id, and the frames of the areas, by name, with this much
+        room between the columns and between the rows."""
+
+        def even(length: float) -> int:
+            return int(length // (2 * STEP)) * STEP  # half of it, on the grid
+
+        def height(id: str) -> int:
+            return self.sizes[id]["height"] + GROW
+
+        # Each block by itself, from its own corner.
+        inside: dict[str, dict[str, Box]] = {}
+        size: dict[str, tuple[int, int]] = {}
+        for name, columns in self.inside.items():
+            tall = [sum(map(height, column)) + down * (len(column) - 1) for column in columns]
+            boxes, x = {}, 0
+            for column, length in zip(columns, tall, strict=True):
+                y, wide = even(max(tall) - length), max(self.sizes[id]["width"] for id in column)
+                for id in column:
+                    left = x + even(wide - self.sizes[id]["width"])
+                    boxes[id] = {"x": left, "y": y, **self.sizes[id]}
+                    y += height(id) + down
+                x += wide + across
+            inside[name], size[name] = boxes, (x - across, max(tall))
+
+        # Then the blocks. Between two frames is the same room as between two columns, and the
+        # name of a frame is above it.
+        gap = down + 3 * STEP
+        tall = [sum(size[n][1] for n in level) + gap * (len(level) - 1) for level in self.blocks]
+        placed: dict[str, Box] = {}
+        frames: dict[str, Box] = {}
+        x = 0
+        for level, length in zip(self.blocks, tall, strict=True):
+            y, wide = even(max(tall) - length), max(size[name][0] for name in level)
+            for name in level:
+                left = x + even(wide - size[name][0])
+                for id, box in inside[name].items():
+                    placed[id] = {**box, "x": left + box["x"], "y": y + box["y"]}
+                if name.startswith("area "):
+                    width, bottom = size[name]
+                    frames[name[5:]] = {
+                        "x": left - PAD,
+                        "y": y - PAD,
+                        "width": width + 2 * PAD,
+                        "height": bottom - GROW + 2 * PAD + STEP,
+                    }
+                y += size[name][1] + gap
+            x += wide + across + 2 * STEP
+        return placed, frames
+
+    def cost(self) -> float:
+        """How hard the diagram is to read, with straight lines for its arrows: long ones, ones
+        that cross or run through a part, and ones that point back to the left."""
+        boxes, _ = self.boxes(160, 80)
+        at = {id: middle(box) for id, box in boxes.items()}
+        lines = [(at[a], at[b]) for a, b in self.links]
+        total = 0.0
+        for i, (a, b) in enumerate(lines):
+            total += abs(a[0] - b[0]) + abs(a[1] - b[1]) + (250 if b[0] < a[0] else 0)
+            ends = self.links[i]
+            for j in range(i):
+                if not set(ends) & set(self.links[j]) and cross(a, b, *lines[j]):
+                    total += 300
+            total += 400 * sum(hits(a, b, box) for id, box in boxes.items() if id not in ends)
+        wide = max(box["x"] + box["width"] for box in boxes.values())
+        tall = max(box["y"] + box["height"] for box in boxes.values())
+        return total + 2 * max(wide, 1.7 * tall)  # as a screen is
+
+    def improve(self) -> None:
+        """Move one part or one area at a time for as long as that makes it easier to read. The
+        same parts and arrows always give the same places."""
+        best, tries, better = self.cost(), 0, True
+        arrows = len(self.links)
+        most = WORK // (arrows * arrows // 2 + arrows * len(self.sizes) + 1)
+        while better:
+            better = False
+            for columns, limit in [*((c, ROWS) for c in self.inside.values()), (self.blocks, 99)]:
+                for id in [id for column in columns for id in column]:
+                    for other in elsewhere(columns, id, limit):
+                        if tries >= min(most, 4000):
+                            return
+                        tries += 1
+                        before, columns[:] = list(columns), other
+                        if (cost := self.cost()) < best - 1:
+                            best, better = cost, True
+                        else:
+                            columns[:] = before
+
+
+def elsewhere(columns: Block, id: str, limit: int) -> list[Block]:
+    """The columns with one id in each other place: in one of them, or in a new one."""
+    rest = [column for old in columns if (column := [other for other in old if other != id])]
+    found = [
+        [*rest[:n], [*column[:row], id, *column[row:]], *rest[n + 1 :]]
+        for n, column in enumerate(rest)
+        if len(column) < limit
+        for row in range(len(column) + 1)
+    ]
+    found += [[*rest[:n], [id], *rest[n:]] for n in range(len(rest) + 1)]
+    return [other for other in found if other != columns]
+
+
+def under(nodes: list[dict]) -> Box:
     """The place and the size of the legend: under everything, on the left."""
     left = min((node["x"] for node in nodes), default=0)
     bottom = max((node["y"] + (node.get("height") or 0) for node in nodes), default=0)
-    return {"x": left, "y": bottom + 60, "width": 190, "height": 88}
+    return {"x": left, "y": bottom + 60, "width": 220, "height": 100}
+
+
+def card_size(title: str) -> Box:
+    """The size of a ticket's card. Open-WebUI writes its title on one line, however long it is."""
+    return {"width": max(240, 40 + round(len(title) * 7.8)), "height": 72}
+
+
+def beside(legend: dict, size: Box, taken: list[dict]) -> Box:
+    """The first free place for a ticket's card in the list next to the legend, under the diagram.
+    There it hides no part and no arrow."""
+    x = legend["x"] + legend["width"] + 40
+    box = {"x": x, "y": legend["y"], **size}
+    while any(overlap(box, other, 11) for other in taken):
+        box["y"] += size["height"] + 12
+    return box
