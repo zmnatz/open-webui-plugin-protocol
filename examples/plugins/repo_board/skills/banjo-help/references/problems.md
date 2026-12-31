@@ -1,0 +1,68 @@
+# What the user sees, and why
+
+Call `board_status` first. The text in quotes is what Banjo says, there or on the card.
+
+## No agent starts
+
+Go through these in this order:
+
+1. `WORK_ISSUES` is off. Then an agent never starts by itself. `waiting_for_your_start` has the chats: the user answers **start** there.
+2. "No issue has the label ready-for-agent.": the issue is in another column. With two state labels, it is in `needs-triage`.
+3. "No ready issue is assigned to you": the user assigns the issue to themselves, or an admin turns on `WORK_ANY_ISSUE`.
+4. The issue waits for an open issue "that must be done first": see `wait_for_this_many_open_issues`. The blocking issue must be closed.
+5. "An agent works on #… already": one at a time.
+6. "The agent of #… waits for you": answer in its chat, or wait for `WAIT_FOR_ANSWER_MINUTES`.
+7. The last sync was before the change: at most `SYNC_INTERVAL_MINUTES`, or call `sync_board` and `start_issue`. With `SYNC_INTERVAL_MINUTES` at `0`, there is no schedule.
+8. The schedule does not run: the function is off, the owner lost the permission to use automations, or the tool sandbox is on. The log of Open-WebUI has the error.
+
+## An issue does not move
+
+| The user sees | Why | What to do |
+| --- | --- | --- |
+| It stays in `in-progress` | Its agent works, waits for the user, or is one that the user started: `MAX_RUN_MINUTES` does not end that one | Look at `waiting_for_your_answer`, and open the chat |
+| The agent is finished in a chat that the user started or went on in, but there is no pull request | Its last answer does not have the text of the pull request, so Banjo does not take the work as finished. It can end with a question. | Answer the question, or ask the agent in the chat to finish. For finished work, call `submit_issue` with the number. |
+| A card goes back | An agent works on it, another person than the owner moved it, or GitHub refused | `stopped` has the reason. Stop the agent with `stop_issue`. |
+| A changed title or text on the card is gone | The issue wins | Change it on GitHub, or write a comment |
+| A new card has no number | GitHub did not take the issue, or another person than the owner made the card | See `cards_without_an_issue`. The next sync tries again. |
+
+## The work stopped
+
+The issue is in `ready-for-human`. When the user started the agent in a prepared chat, it can still be in `in-progress`.
+
+| Reason | What happened | What to do |
+| --- | --- | --- |
+| A question, with choices and a recommendation | The agent could not do the issue as it is written | Answer in the chat, or write a comment on the card and move the issue back. The comment is public if the issue is. |
+| "The agent made no commits." | The agent did nothing, and did not say why in the section for a question | Read the chat, and answer there |
+| "The agent left changes that it did not commit." | The worktree has files that are not committed | Ask the agent in the chat to commit and finish |
+| "The agent left the issue's branch." | The worktree is on another branch | Ask the agent to go back to `agent/issue-<number>` |
+| "The agent was not done after … minutes." | `MAX_RUN_MINUTES` | Go on in the chat, or raise the valve |
+| "The agent was stopped with stop_issue." | Somebody stopped it | Go on in the chat, or move the issue back |
+| "The agent stopped with an error: see its chat." | The coding agent failed, for example at a usage limit | Read the chat, then move the issue back |
+| "The chat was deleted." | Somebody deleted the chat during the run | Move the issue back |
+| "Open-WebUI stopped while the agent worked." | A restart or an update of Open-WebUI | Move the issue back: the worktree is still there |
+| "Open-WebUI stopped while the agent waited for …" | The same, during a question. The text has the question. | Write the answer as a comment, and move the issue back |
+| "The pull request was closed without a merge." | A person closed it | Write a comment that says what is wrong, and move the issue back |
+| "The commits are pushed to …, but GitHub did not open a pull request" | GitHub refused the pull request | Read the rest of the text, then call `submit_issue` |
+
+To answer in the chat goes on with the same work. To move the issue to `ready-for-agent` starts a new chat, which goes on from the worktree and gets the comments.
+
+## The machine and GitHub
+
+| The user sees | What to do |
+| --- | --- |
+| "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there |
+| "The board's machine did not answer." | Turn on the machine, and look at its connection in Open-WebUI |
+| "… was not done after 5 minutes." | A `git` or `gh` command hung: run it by hand on the machine |
+| "… is not a checkout of …" | The `origin` of the folder is another repository |
+| `webhook` says that no delivery arrived | Look at **Settings > Webhooks > Recent Deliveries** in the repository. A redirect or a 401 comes from a proxy that asks for a sign-in. After a 404 with more than one worker, restart Open-WebUI. |
+| `left_on_your_machine` | It names what stays. Commit and push it, or remove it by hand. |
+
+## Open-WebUI
+
+| The user sees | What to do |
+| --- | --- |
+| "Tasks are off in Open-WebUI" | An admin turns on Tasks in the settings |
+| "You need the permission to use automations" | An admin gives it to the user |
+| The folder shows a list and no columns | In the folder's **Tasks**, choose **Board** under **Display options** |
+| Comments do not arrive | An admin turns on comments in the settings |
+| The tool or the prompts are not there | The user is not an admin, or the function is off |

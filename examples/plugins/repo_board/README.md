@@ -32,13 +32,14 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
+| Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
 | Use a repository whose issues are in Jira | Make the board as usual. The setup writes a command for the tracker. See [Another tracker](#another-tracker). |
 
 Do not use it for an issue that nobody has decided on yet: an agent builds what the text says. Plan it first, or leave it in **Needs info**.
 
 ## What it needs
 
-- An admin. The plugin installs a tool, the prompts `/banjo`, `/banjo-plan` and `/banjo-map`, and the skill `repo-board`. They are for admins only, because a board runs commands on a machine.
+- An admin. The plugin installs a tool, the prompts `/banjo`, `/banjo-plan`, `/banjo-map` and `/banjo-help`, and the skills `repo-board` and `banjo-help`. They are for admins only, because a board runs commands on a machine.
 - Open-WebUI's **Tasks** on. They are off by default. An admin turns them on in the admin settings, or with `ENABLE_TASKS=true`. Without them, the tool makes no board.
 - Optional: the skills `tdd`, `code-review` and `pr` for the work, and `grilling` and `domain-modeling` for [planning](#plan-tickets). The agent uses them if you have them. The plugin does not install these. They are in [mattpocock/skills](https://github.com/mattpocock/skills).
 - Open-WebUI v0.14.3 or newer, and the permission to use automations.
@@ -235,6 +236,24 @@ The status of your boards lists what is left, and why. The next sync tries again
 
 **Caution:** a cache of its own starts empty, so each issue downloads its packages again. For a large Python project, that can be hundreds of megabytes.
 
+## Ask Banjo
+
+Banjo does most of its work in the background. To find out what it does, or why it did something, ask it: type `/banjo-help` and your question. You can also ask in your own words, in a chat with a model that can use skills.
+
+Some questions that it answers:
+
+- Why does no agent start on issue 12?
+- What happens when I close the pull request?
+- Which of my comments go to GitHub?
+
+These rules apply:
+
+- The answer comes from [the skill `banjo-help`](skills/banjo-help/SKILL.md), which describes this version of the plugin. For what the skill does not say, the model reads the plugin's code, on GitHub or in Open-WebUI.
+- For a question about your own issue, turn on the **Banjo** tool in the chat. The model then looks at the status of your boards. It changes nothing.
+- If Banjo has a mistake, or you miss something, the model offers to write an issue for Banjo's own repository with you. It shows you the text, and sends nothing without your yes.
+
+**Caution:** that issue is public, and it is published under your name. Before you say yes, make sure that nothing private is in the text.
+
 ## Valves
 
 | Valve | Default | Effect |
@@ -328,7 +347,7 @@ When no issue can start, the reason is on the cards that wait. Ask for the statu
 
 ![Banjo holds a ticket with a question mark, and says: this one needs you](../../../docs/assets/banjo/needs-you.svg)
 
-Ask for the status of your boards in a chat with the tool. It gives the reason for each card that waits or stopped.
+Ask for the status of your boards in a chat with the tool. It gives the reason for each card that waits or stopped. To ask why, [ask Banjo](#ask-banjo).
 
 | You see | Do this |
 | --- | --- |
@@ -375,7 +394,8 @@ By hand, on a test repository:
 13. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
 14. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
 15. Remove the webhook. It is gone from the settings of the repository.
-16. As a user who is not an admin, look for the tool in a chat. It is not there.
+16. Type `/banjo-help`, and ask why no agent starts on an issue that is not assigned to you. The answer gives the reason and what to do, and nothing on the board changes. Say that this is a mistake of Banjo. The model shows you the text of an issue, and waits for your yes.
+17. As a user who is not an admin, look for the tool in a chat. It is not there.
 
 ## Deploy
 
