@@ -1,10 +1,13 @@
 # Banjo changelog
 
-## 0.2.1 (2026-12-30)
+## Unreleased
 
 - **Repo Board is now Banjo, the task herder.** Your boards, valves and webhooks stay as they are, because the plugin's id is still `repo_board` ([names that stay](README.md#names-that-stay), [#352](https://github.com/zmnatz/open-webui-plugin-protocol/issues/352)).
 - **The prompts have new names:** `/banjo`, `/banjo-plan` and `/banjo-map`. The update removes `/repo-board`, `/repo-board-plan` and `/repo-board-map`.
 - Three tool methods have new names: `create_board`, `sync_board` and `board_status`. Before, they were `create_repo_board`, `sync_repo_board` and `repo_board_status`. Change them if your own prompts or skills name them.
+
+## 0.2.1 (2026-12-30)
+
 - **The board can follow GitHub at once.** Ask for the webhook in a chat with the tool. GitHub then reports each change of an issue, a comment or a pull request, and the schedule reads GitHub only once an hour. It is off until you ask for it, and Open-WebUI must be reachable from the internet ([webhook](README.md#webhook), [#349](https://github.com/zmnatz/open-webui-plugin-protocol/issues/349)).
 - The new tool method `connect_webhook` makes the webhook and removes it.
 - **A chat does not wait for the schedule any more.** Your answer in a prepared chat moves the card at once, and the pull request opens when the agent has finished. This needs no webhook.
