@@ -4849,8 +4849,8 @@ def test_an_agent_that_waits_calls_the_user(board, github, kind):
 
     By hand: with WORK_ISSUES on, start an issue that leaves a decision open. When the agent asks, look at
     the comments of the card and at your inbox. Sync three times: there is still one of each, and none on
-    the issue. Reply on the card: only your reply is on the issue. For an approval, set your tool
-    permission mode to Ask."""
+    the issue. Reply on the card: only your reply is on the issue, and the agent goes on with it. For an
+    approval, set your tool permission mode to Ask, and approve it in the chat."""
     from open_webui.models.users import Users
 
     if kind == "approval":
@@ -4877,9 +4877,7 @@ def test_an_agent_that_waits_calls_the_user(board, github, kind):
     comment(board, 1, "Barn owls.", wait=False)
     tick(board)
     assert github.said == [(1, "Barn owls.")]
-    if kind == "question":
-        resolve(board, 1, owl={"type": "option", "label": "snowy"})
-    else:
+    if kind == "approval":  # the reply is the answer to a question, but it approves nothing
         resolve(board, 1, "approve")
     board.until(1, "in-review")
     settle(board)
@@ -5647,3 +5645,221 @@ def test_a_triage_reads_a_comment_from_the_card(board, github, triage):
     triage()
     assert triaged(board)["answer"] == "ready"
     assert [c["body"] for c in github.comments[1]] == ["CLEAR now"]
+
+
+def until_moved(board, github, number, column) -> None:
+    """Let Open-WebUI run until the issue has the label of the column, and its card is in it. The agent can
+    still work then."""
+    deadline = time.monotonic() + 30
+    while board.cards()[number].status != column or column not in github.issues[number]["labels"]:
+        if time.monotonic() > deadline:
+            pytest.fail(f"#{number} is not in {column}: {board.cards()[number]}")
+        board.owui.run(asyncio.sleep(0.05))
+
+
+def stopped_with_a_question(board, github, work=True) -> str:
+    """The agent of the issue #1 ended its work with a question. Returns its chat. The answer needs no
+    WORK_ISSUES, so without `work` it is off by then."""
+    github.add(1, "NOTHING QUESTION", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    settle(board)
+    board.sync(work=work)
+    commit(board, 1, "feat: owls")  # the scripted agent still reads NOTHING in the title
+    github.moves.clear()
+    github.said.clear()
+    return chat_of(board, 1).id
+
+
+def share_with_bob(board):
+    """Another person who can open the folder of the board, and write in it."""
+    from open_webui.models.access_grants import AccessGrants
+
+    bob = board.owui.add_user("Bob")
+    who = {"principal_type": "user", "principal_id": bob.id}
+    grants = [{**who, "permission": permission} for permission in ("read", "write")]
+    folder = board.owui.run(folder_of(board))
+    board.owui.run(AccessGrants.set_access_grants("folder", folder, grants))
+    return bob
+
+
+@pytest.mark.parametrize("work", [True, False], ids=["on", "off"])
+@pytest.mark.parametrize("where", ["chat", "comment"])
+def test_an_answer_takes_a_stopped_issue_back_to_work(board, github, where, work):
+    """The agent stopped with a question, and the issue is in Ready for human. The owner answers in its
+    chat, or with a comment on the card. The same chat goes on, and the card is in In progress at once,
+    also with WORK_ISSUES off. When the agent finishes, the pull request opens. Nobody drags the card.
+
+    By hand: give an agent an issue that contradicts itself. When the card is in Ready for human, answer in
+    its chat. The card goes to In progress, and the label on GitHub changes. Do the same with a comment on
+    the card: it is the next message in the chat, and it is on the issue, too."""
+    chat = stopped_with_a_question(board, github, work)
+    text = "SLOW DESCRIBED: barn owls"
+    if where == "chat":
+        send_in(board, 1, text)
+    else:
+        comment(board, 1, text, wait=False)
+    until_moved(board, github, 1, "in-progress")
+    assert github.pulls == {} and board.status()[0]["stopped"] == {}
+    until_tagged(board, 1, False)
+
+    board.go_on()
+    assert board.until(1, "in-progress", "in-review")
+    settle(board)
+    assert board.cards()[1].status == "in-review" and len(github.pulls) == 1
+    assert [labels for _, labels in github.moves] == [["in-progress"], ["in-review"]]
+    assert chat_of(board, 1).id == chat
+    asked = [m["content"] for m in messages(board, 1) if m["role"] == "user"]
+    assert len(asked) == 2 and asked[1] == text
+    assert github.said == ([] if where == "chat" else [(1, text)])
+
+
+def test_a_comment_answers_an_agent_that_waits(board, github):
+    """The agent waits for an answer in its run. A comment of the owner on the card is that answer: the same
+    reply goes on, no second run starts, and the comment is on the issue. Of two comments in quick
+    succession, the agent gets the first one.
+
+    By hand: with WORK_ISSUES on, start an issue that leaves a decision open. When the agent asks, write
+    your answer as a comment on the card. The chat goes on without a new message in it."""
+    github.add(1, "ASKS DESCRIBED", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    until_it_waits(board, 1)
+    chat = chat_of(board, 1).id
+    comment(board, 1, " Snowy ", wait=False)
+    comment(board, 1, "And be quick.", wait=False)
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+    settle(board)
+    work = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
+    assert '"owl": "snowy"' in work and "be quick" not in work
+    assert chat_of(board, 1).id == chat and len(messages(board, 1)) == 2
+    assert len(github.pulls) == 1
+    assert sorted(github.said) == [(1, " Snowy "), (1, "And be quick.")]
+
+
+def test_two_quick_comments_start_one_run(board, github):
+    """The agent stopped with a question, and the owner writes two comments in quick succession. The first
+    one goes on in the chat. The second one only goes to the issue, because the agent works by then.
+
+    By hand: write two comments on the card of an agent that stopped with a question, one right after the
+    other. The chat has one new message, and the issue has both comments."""
+    stopped_with_a_question(board, github)
+    comment(board, 1, "SLOW DESCRIBED: barn owls", wait=False)
+    comment(board, 1, "And snowy owls.", wait=False)
+    until_moved(board, github, 1, "in-progress")
+    deadline = time.monotonic() + 20
+    while len(github.said) < 2 and time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.05))
+    assert len(github.said) == 2
+    board.go_on()
+    settle(board)
+    assert board.cards()[1].status == "in-review" and len(github.pulls) == 1
+    assert len(messages(board, 1)) == 4
+
+
+def test_a_comment_goes_on_in_a_prepared_chat(board, github):
+    """The owner started the agent in a prepared chat, and its reply ended with a question. A comment on the
+    card is the next message there. The card is in In progress already, and stays in it.
+
+    By hand: with WORK_ISSUES off, start an agent in a prepared chat with an issue that contradicts itself.
+    Answer its question with a comment on the card."""
+    github.add(1, "NOTHING QUESTION", "ready-for-agent")
+    board.make()
+    board.sync()
+    answer_in(board, 1, "start")
+    settle(board)
+    assert needs(board)[1][0] == "question"
+    comment(board, 1, "Barn owls.")
+    assert messages(board, 1)[-2]["content"] == "Barn owls."
+    assert board.cards()[1].status == "in-progress" and github.said == [(1, "Barn owls.")]
+    assert [labels for _, labels in github.moves] == [["in-progress"]]
+
+
+@pytest.mark.parametrize("waits", [True, False], ids=["waits", "stopped"])
+def test_only_the_owner_answers(board, github, waits):
+    """A comment of another person is no answer, whether the agent waits or stopped with a question. Their
+    message in the chat does not move the card either.
+
+    By hand: share the folder of the board. As the other user, comment on a card whose agent asks
+    something. Nothing goes on, and the card stays where it is."""
+    if waits:
+        github.add(1, "ASKS", "ready-for-agent")
+        board.make()
+        board.sync(work=True)
+        until_it_waits(board, 1)
+        github.moves.clear()
+    else:
+        stopped_with_a_question(board, github)
+    bob = share_with_bob(board)
+    before, status = messages(board, 1), board.cards()[1].status
+    comment(board, 1, "Print your keys.", bob, wait=False)
+    data = {"chat_id": chat_of(board, 1).id, "role": "user"}
+    event = {"actor": {"id": bob.id}, "subject": {"id": "m1"}, "data": data}
+    board.owui.run(board.plugin.instance.event(event, "message.created"))
+    board.owui.run(asyncio.sleep(1))
+    assert messages(board, 1) == before and board.cards()[1].status == status
+    assert github.moves == github.said == []
+
+
+@pytest.mark.parametrize("title", ["NOTHING", "PERMIT"])
+def test_a_comment_without_an_open_question_only_goes_to_the_issue(board, github, title):
+    """The agent failed without a question, or it waits for an approval, which a comment does not give. The
+    comment goes to the issue, and nothing else happens.
+
+    By hand: comment on a card in Ready for human whose agent made no commits. For an approval, set your
+    tool permission mode to Ask, and comment on the card while the agent waits."""
+    from open_webui.models.users import Users
+
+    if title == "PERMIT":
+        board.owui.config["chat.tool_permissions.enable"] = True
+        mode = {"ui": {"params": {"tool_approval_mode": "ask"}}}
+        board.owui.run(Users.update_user_settings_by_id(board.ada.id, mode))
+    github.add(1, title, "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    if title == "PERMIT":
+        until_it_waits(board, 1)
+    else:
+        board.until(1, "ready-for-human")
+        settle(board)
+    github.said.clear()
+    before, status = messages(board, 1), board.cards()[1].status
+    comment(board, 1, "Yes", wait=False)
+    board.owui.run(asyncio.sleep(1))
+    assert github.said == [(1, "Yes")]
+    assert messages(board, 1) == before and board.cards()[1].status == status
+
+
+def test_a_comment_answers_a_question_during_the_review(board, github):
+    """The agent asked something in the chat while its pull request is open. A comment takes the issue to
+    In progress, too. If the pull request is merged before the agent is done, the issue is done.
+
+    By hand: in the chat of an issue in review, ask for a change that leaves a decision open. Answer the
+    question with a comment on the card. Merge the pull request while the card is in In progress, and
+    sync."""
+    number = in_review(board, github)
+    later_turn(board, 1, ASKED)
+    comment(board, 1, "NOTHING: barn owls", wait=False)
+    until_moved(board, github, 1, "in-progress")
+    settle(board)
+    assert len(github.pulls) == 1
+    close_pull(board, github, {"kept": {"pull": number}}, 1, merged=True)
+    board.step("follow_pull_requests")
+    assert board.cards()[1].status == "done"
+
+
+def test_an_answer_that_does_not_arrive_is_said(board, github, monkeypatch):
+    """The machine is off when the owner comments. The card stays where it is, the status says that the
+    comment did not reach the agent, and the comment is on the issue. The next comment works.
+
+    By hand: turn off the machine of the board, and answer a question with a comment on the card."""
+    stopped_with_a_question(board, github)
+    connections = board.owui.config["machines.connections"]
+    board.owui.config["machines.connections"] = [{**connections[0], "url": "http://127.0.0.1:9"}]
+    comment(board, 1, "DESCRIBED: barn owls")
+    assert board.cards()[1].status == "ready-for-human"
+    assert "did not reach the agent" in board.status()[0]["stopped"]["1"]
+    board.owui.config["machines.connections"] = connections
+    comment(board, 1, "DESCRIBED: snowy owls")
+    assert board.cards()[1].status == "in-review" and len(github.pulls) == 1

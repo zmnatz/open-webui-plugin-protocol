@@ -106,5 +106,5 @@ async def ask_next(user, board: Board, issue: Issue, chat_id: str, last: str, pr
     """Send the message that comes after the reply `last`. Returns the id of the agent's reply."""
     question = {"id": str(uuid4()), "parentId": last, "role": "user", "content": prompt}
     reply = str(uuid4())
-    await ask(user, board, issue, chat_id, question, reply)
+    await ask(user, board, issue.number, chat_id, question, reply)
     return reply

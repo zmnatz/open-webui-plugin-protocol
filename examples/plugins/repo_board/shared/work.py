@@ -131,7 +131,8 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     request closed without a merge goes back to a person. Returns the column that the issue moved
     to, or ""."""
     kept = task.data[DATA_KEY]
-    if not kept.get("pull"):
+    submitting = task.status == "in-progress" and kept.get("alive")
+    if not kept.get("pull") or submitting:
         return await tidy(user, board, task)
     pull = await Pulls(user, board).read(kept["pull"])
     head = pull.get("head") or {}

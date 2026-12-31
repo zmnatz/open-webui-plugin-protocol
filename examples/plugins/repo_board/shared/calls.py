@@ -59,7 +59,12 @@ def call_id(task: Any, need: dict) -> str:
 def call_text(need: dict) -> str:
     what = in_its_place(need["what"][:4000])
     public = "A reply here is also published on the issue"
-    if need["link"].startswith("/c/"):
+    if need["kind"] == "question":
+        last = (
+            f"Answer with a comment here, or [in the chat]({need['link']}). {public}, so give a private "
+            "answer only in the chat."
+        )
+    elif need["link"].startswith("/c/"):
         last = (
             f"[Answer in the chat]({need['link']}). {public}, so give a private answer only there."
         )

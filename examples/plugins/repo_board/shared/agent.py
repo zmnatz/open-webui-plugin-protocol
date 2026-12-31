@@ -328,7 +328,7 @@ def json_in_a_fold(data: dict) -> str:
     return re.sub(r"<(?=/?details)|&(?=\w+;|#)", lambda found: f"\\u{ord(found[0]):04x}", text)
 
 
-def open_request(reply: dict) -> dict[str, str] | None:
+def open_request(reply: dict) -> dict[str, Any] | None:
     """What the agent waits for in this reply, if it does: a question to the user, or an approval of a
     tool. Its run goes on by itself once the chat has the answer."""
     from open_webui.utils.session_records import has_pending_tool_approval
@@ -343,11 +343,11 @@ def open_request(reply: dict) -> dict[str, str] | None:
         asked = json.loads(call.get("arguments") or "{}")
     except ValueError:
         asked = {}
-    asked = asked if isinstance(asked, dict) else {}
+    asked, questions = asked if isinstance(asked, dict) else {}, []
     if call.get("name") == "ask_user":
-        kind, questions = "question", asked.get("questions")
-        questions = questions if isinstance(questions, list) else []
-        what = " ".join(str(q.get("question") or "") for q in questions if isinstance(q, dict))
+        kind, listed = "question", asked.get("questions")
+        questions = [q for q in listed if isinstance(q, dict)] if isinstance(listed, list) else []
+        what = " ".join(str(q.get("question") or "") for q in questions)
     else:  # the chat shows the whole call
         kind, name = "approval", str(call.get("name") or "")
         if name == "agent_tool":  # some agents do not name the tool
@@ -355,7 +355,32 @@ def open_request(reply: dict) -> dict[str, str] | None:
             name = str(next((text for text in about if text), name))
         what = name
     id = call.get("call_id") or call.get("id")
-    return {"id": id, "for": kind, "what": " ".join(what.split())[:1000]}
+    what = " ".join(what.split())[:1000]
+    return {"id": id, "for": kind, "what": what, "questions": questions}
+
+
+async def answer_request(user, chat_id: str, reply: dict, text: str) -> bool:
+    """Answer the question that the agent waits with in this reply, as the chat page does. The text is the
+    answer to each part of it, or the option that it names. False when there is nothing to answer."""
+    from fastapi import HTTPException
+    from open_webui.utils.tool_approval import ResolveToolCallForm, resolve_tool_call_output
+
+    asked = open_request(reply)
+    if not asked or asked["for"] != "question":
+        return False
+    text, answers = text.strip(), {}
+    for question in asked["questions"]:
+        options = [o for o in question.get("options") or [] if isinstance(o, dict)]
+        labels = [str(option.get("label") or "") for option in options]
+        named = next((label for label in labels if label.lower() == text.lower()), None)
+        answer = {"type": "option", "label": named} if named else {"type": "other", "text": text}
+        answers[str(question.get("id"))] = answer
+    form = ResolveToolCallForm(call_id=asked["id"], action="answer", answers=answers)
+    try:
+        await resolve_tool_call_output(chat_id, reply["id"], form, user)
+    except HTTPException:  # it has an answer already, and the agent did not take it yet
+        return False
+    return True
 
 
 async def current_reply(chat_id: str | None) -> dict:
@@ -541,14 +566,14 @@ async def start_chat(user, board: Board, issue: Issue, task: Any, prompt: str) -
     chat is saved first: the folder's own directory would win over the worktree in a chat that the
     request makes."""
     chat_id, question, reply = await make_chat(user, board, issue, task, prompt)
-    await ask(user, board, issue, chat_id, question, reply)
+    await ask(user, board, issue.number, chat_id, question, reply)
     return chat_id, reply
 
 
 async def ask(
     user,
     board: Board,
-    issue: Issue,
+    issue: Ticket,
     chat_id: str,
     question: dict,
     reply: str,
@@ -558,7 +583,7 @@ async def ask(
     ask for all else."""
     prompt = question["content"]
     request = await owner_request(user)
-    await set_directory(user, board, issue.number, chat_id, reading)
+    await set_directory(user, board, issue, chat_id, reading)
     form: dict[str, Any] = {
         "model": board.model,
         "messages": [{"role": "user", "content": prompt}],
