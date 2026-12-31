@@ -150,8 +150,8 @@ def in_checkout(board: Board, data: dict) -> dict:
 
 async def update_folder(user, board: Board) -> None:
     """Repair the folder of a board. From an older version, it can put a new card in ready-for-agent,
-    where an agent starts, have no column for blocked issues, or start its chats in the machine's
-    default folder."""
+    where an agent starts, have no column for blocked issues, or start its chats in the machine's default
+    folder."""
     from open_webui.models.folders import Folders, FolderUpdateForm
 
     folder = await Folders.get_folder_by_id(board.folder_id)

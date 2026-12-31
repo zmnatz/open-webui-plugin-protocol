@@ -65,7 +65,8 @@ class WorkSettings(BaseModel):
         default=False,
         description=(
             "Start an agent on the issues labelled ready-for-agent. Off, each of them gets a chat "
-            "with the work prepared, and the agent starts when you answer there."
+            "with the work prepared, and the agent starts when you answer there. The same is true for "
+            "a pull request that needs a change, such as one with a failed check."
         ),
     )
     WORK_ANY_ISSUE: bool = Field(
@@ -105,6 +106,16 @@ class WorkSettings(BaseModel):
         description=(
             "Start the next ready issue when an agent has waited this long for your answer or your "
             "approval. The agent that waits goes on after your answer."
+        ),
+    )
+    MAX_REPAIRS: int = Field(
+        default=1,
+        ge=0,
+        description=(
+            "With WORK_ISSUES on, how many times in a row an agent starts by itself on a pull "
+            "request that needs a change, such as one with a failed check. After that, you start "
+            "it in the chat. The count starts again when the pull request is ready for your review. "
+            "With 0, you always start it."
         ),
     )
 

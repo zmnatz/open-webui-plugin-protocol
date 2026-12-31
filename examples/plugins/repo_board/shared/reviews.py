@@ -1,6 +1,7 @@
 # Whose turn it is while a pull request is open. It waits for its checks, for a change by the agent, or
-# for the review of the board's owner. A change is offered to the agent in the chat of the card, and the
-# owner starts it there, as in a prepared chat (shared/offers.py).
+# for the review of the board's owner. With WORK_ISSUES on, the agent makes a change by itself, in the chat
+# of the card (`repair` in shared/work.py). Otherwise it is offered there, and the owner starts it, as in a
+# prepared chat (shared/offers.py).
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from shared.agent import at_work, current_reply, in_its_place, last_block, set_directory, work_in
+from shared.answers import send
 from shared.boards import DATA_KEY, Board, BoardError, Ticket, claimed, now
 from shared.cards import note
 from shared.github import Pulls
@@ -29,10 +31,14 @@ form as before: it tells the board to push your commits.
 {problems}"""
 
 FIX_OFFER = """\
-**The pull request needs a change, and I have not started.** Answer **start**, and I repair what the \
-message above says. You can also tell me first what to do differently.
+**The pull request needs a change, and I have not started.** {why}Answer **start**, and I repair \
+what the message above says. You can also tell me first what to do differently.
 
 *Banjo wrote this.*"""
+
+GAVE_UP = "I already tried by myself, as often as the valve `MAX_REPAIRS` allows. "
+NOT_ALLOWED = "The valve `MAX_REPAIRS` is 0, so I do not start by myself. "
+NOT_YOURS = "The issue is not assigned to you, so I do not start by myself. "
 
 FIX_OVER = """\
 **There is nothing to start here any more.** The pull request changed after I offered this.
@@ -58,15 +64,15 @@ def login_of(review: dict) -> str:
     return (review.get("user") or {}).get("login") or "ghost"
 
 
-async def follow_review(user, board: Board, task: Any, pull: dict) -> None:
-    """Read the checks and the reviews of the open pull request, keep on the card whose turn it is,
-    and bring the offer in its chat up to date."""
+async def follow_review(user, board: Board, task: Any, pull: dict) -> str:
+    """Read the checks and the reviews of the open pull request, and keep on the card whose turn it is.
+    Returns what the agent has to be asked, or "" when nothing is wrong."""
     kept, number, head = task.data[DATA_KEY], pull["number"], pull["head"]["sha"]
     # A card from before the board did this has been in review for long enough.
     before = kept.get("look") or {"head": head, "at": 0}
     fresh = now() - before["at"] < SETTLES
     if fresh and before["head"] not in ("", head):  # GitHub does not show the push yet
-        return
+        return ""
     pulls, hidden = Pulls(user, board), ""
     try:
         checks = await pulls.checks(head)
@@ -102,9 +108,11 @@ async def follow_review(user, board: Board, task: Any, pull: dict) -> None:
         await note(user, task.id, look=look)
     if state != "wrong":
         await withdraw_fix(user, task)
-        return
+        if state == "ready" and kept.get("repairs"):
+            await note(user, task.id, repairs=None)
+        return ""
     remarks = await pulls.remarks(number, [review["id"] for review in wanted]) if wanted else {}
-    await offer_fix(user, board, task, fix_for(board, kept["issue"], pull, failed, wanted, remarks))
+    return fix_for(board, kept["issue"], pull, failed, wanted, remarks)
 
 
 def fix_for(
@@ -139,13 +147,47 @@ def fix_for(
     )
 
 
-async def offer_fix(user, board: Board, task: Any, text: str) -> None:
+def digest_of_fix(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+async def can_ask(task: Any, text: str) -> bool:
+    """Whether the board can send this text to the agent now. Not a second time, except when it was only
+    offered, and the owner did not answer."""
+    from open_webui.models.chats import Chats
+
+    kept = task.data[DATA_KEY]
+    chat = await Chats.get_chat_by_id(kept["chat"]) if kept.get("chat") else None
+    last = await current_reply(chat.id) if chat else {}
+    fix = kept.get("fix") or {}
+    if not last or last["id"] == fix.get("reply"):
+        return bool(last)
+    return fix.get("about") != digest_of_fix(text) and await is_free(chat.id, last, kept)
+
+
+async def ask_fix(user, board: Board, task: Any, text: str) -> str:
+    """Send the text to the agent, as the owner. An offer that waits gets its answer. Returns the id of
+    the reply."""
+    kept = task.data[DATA_KEY]
+    fix, last, message = kept.get("fix") or {}, await current_reply(kept["chat"]), text
+    if not last:
+        raise BoardError("The chat was deleted.")
+    if last["id"] == fix.get("reply"):
+        await write(kept["chat"], fix["question"], {"content": text})
+        message = "start"
+    reply = await send(user, board, task, last, message)
+    # Without the id of the reply: this one is the agent's, and not an offer that the board can change.
+    await note(user, task.id, fix={"about": digest_of_fix(text), "reply": ""})
+    return reply
+
+
+async def offer_fix(user, board: Board, task: Any, text: str, why: str = "") -> None:
     """Put the text in the chat of the card, with a reply that waits for the owner. While they did not
     answer, a newer text takes its place. One that they answered does not come again."""
     from open_webui.models.chats import Chats
     from open_webui.models.tasks import Tasks
 
-    about = hashlib.sha256(text.encode()).hexdigest()[:16]
+    about, offer = digest_of_fix(text), FIX_OFFER.format(why=why)
     async with claimed(f"fix:{task.id}"):  # two workers would offer it twice
         task = await Tasks.get_task_by_id(task.id) or task
         kept = task.data[DATA_KEY]
@@ -158,7 +200,7 @@ async def offer_fix(user, board: Board, task: Any, text: str) -> None:
         if fix and last.get("id") == fix["reply"]:
             asked, reply = fix["question"], fix["reply"]
             await write(chat.id, asked, {"content": text})
-            await write(chat.id, reply, {"content": FIX_OFFER})
+            await write(chat.id, reply, {"content": offer})
         else:
             if not last or not await is_free(chat.id, last, kept):
                 return  # the next look tries again
@@ -167,7 +209,7 @@ async def offer_fix(user, board: Board, task: Any, text: str) -> None:
             question = {"parentId": last["id"], "role": "user", "models": [model]}
             await write(chat.id, asked, {"id": asked, "content": text, **question})
             answer = {"parentId": asked, "role": "assistant", "model": model, "done": True}
-            await write(chat.id, reply, {"id": reply, "content": FIX_OFFER, **answer})
+            await write(chat.id, reply, {"id": reply, "content": offer, **answer})
             theirs = board.model_copy(update={"model": model})
             await work_in(user, theirs, kept["issue"], chat.id, reply)
             if kept.get("stopped_at") == last["id"]:  # nobody went on: the reason is still true

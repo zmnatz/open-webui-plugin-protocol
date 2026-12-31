@@ -51,7 +51,7 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
     its last triage keeps that answer."""
     tracker = tracker_of(user, board)
     issue = await tracker.issue(number)
-    if issue.own_column != "needs-triage":  # also while it is blocked
+    if issue.own_column != "needs-triage":
         raise BoardError(f"{ref(number)} is in {issue.own_column}, not in needs-triage.")
     # What the user wrote on the card belongs to the issue, too.
     await sync_comments(user, board, number, task)

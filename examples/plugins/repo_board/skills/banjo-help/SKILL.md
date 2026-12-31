@@ -49,6 +49,7 @@ The code is public: `examples/plugins/repo_board/` in `zmnatz/open-webui-plugin-
 | An answer in the chat or in a comment that takes a card back to work | `shared/answers.py` |
 | A prepared chat, with `WORK_ISSUES` off | `shared/offers.py` |
 | The chat that a ticket was made in | `shared/homes.py` |
+| Merging the pull request of a `low-stakes` issue | `shared/merge.py` |
 | Whose turn it is with an open pull request: checks, reviews, and the offer in the chat | `shared/reviews.py` |
 | What waits for the user: the tag `needs-you` and the list `needs_you` | `shared/needs.py` |
 | What the agent is told, its questions, the text of the pull request | `shared/agent.py` |
@@ -56,7 +57,7 @@ The code is public: `examples/plugins/repo_board/` in `zmnatz/open-webui-plugin-
 | What Banjo removes, and when | `shared/cleanup.py` |
 | Searching for repositories, opening pull requests, and reading their checks and reviews | `shared/github.py` |
 | GitHub's issues, or another tracker | `shared/tracker.py` |
-| The architecture diagram, and the places on it | `shared/diagram.py`, `shared/layout.py` |
+| The architecture diagram, and the places on it | `shared/diagram.py`, `shared/layout.py`, `shared/routes.py` |
 | As whom Banjo acts, and the permission that it needs | `shared/owner.py` |
 
 ## Report a problem with Banjo

@@ -143,14 +143,14 @@ async def told_by_github(board: Board) -> bool:
     last = memory().read.get(board.folder_id, 0)
     if now() - last >= READ_AGAIN or await next_may_start(board, last):
         return False
-    for task in await in_review(board):  # no delivery says that CI is done
-        data = task.data[DATA_KEY]
-        if data.get("low_stakes") and data.get("ci_wait"):
-            return False
     # GitHub does not report each kind of check, and not that there are none.
     looks = [task.data[DATA_KEY].get("look") for task in await in_review(board)]
     if any(look and look["state"] != "ready" for look in looks):
         return False
+    for task in (await board_tasks(board.folder_id)).values():
+        data = task.data[DATA_KEY]  # no delivery says that CI is done
+        if task.status == "in-review" and data.get("low_stakes") and data.get("ci_wait"):
+            return False
     return not await new_cards(board.folder_id)  # a card whose issue GitHub did not take
 
 

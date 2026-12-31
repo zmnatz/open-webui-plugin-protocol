@@ -586,10 +586,10 @@ class Tools:
         Look at the pull requests of a board's issues. A merged one finishes its issue. One that was
         closed without a merge sends its issue to ready-for-human. It also removes what the work
         that is over left on the machine: the worktree, the issue's caches and its Docker objects.
-        For an open one, it reads the checks and the reviews. Failed checks and requested changes go
-        into the chat of the card as an offer: the user starts the agent there. The schedule does
-        this. It merges only the pull request of an issue labelled low-stakes,
-        after CI passed on it.
+        For an open one, it reads the checks and the reviews. For a failed check or a requested
+        change, the agent goes on in the chat of the card. When the valve WORK_ISSUES is off, the chat
+        gets an offer instead, and the user starts the agent there. The schedule does this. It merges
+        only the pull request of an issue labelled low-stakes, after CI passed on it.
 
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
@@ -682,6 +682,14 @@ class Tools:
                 and number not in {need["issue"] for need in needs}
             ]:
                 shown["waiting_for_checks"] = running
+            if repairs := [
+                number
+                for number, task in tasks.items()
+                if task.status == "in-review"
+                and task.data[DATA_KEY].get("repair_waits")
+                and number not in {need["issue"] for need in needs}
+            ]:
+                shown["repair_waits_for_another_agent"] = repairs
             if offers := {
                 number: f"/c/{task.data[DATA_KEY]['chat']}"
                 for number, task in tasks.items()

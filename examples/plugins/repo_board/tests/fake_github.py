@@ -129,8 +129,7 @@ class FakeGitHub:
         self.reviews: dict[int, list[dict]] = {}  # by pull request
         self.review_comments: dict[int, list[dict]] = {}
         self.first_pull = 1
-        self.check_runs = self.checks  # by the name that GitHub's answer has
-        self.workflow_runs: dict[str, list[dict]] = {}
+        self.workflow_runs: dict[str, list[dict]] = {}  # by commit
         self.files: dict[int, list[str]] = {}  # of a pull request
         # What the board did.
         self.moves, self.said, self.writes = [], [], []
@@ -140,7 +139,8 @@ class FakeGitHub:
         self.lose_answer = self.strange = False
         self.drop_labels = self.ignore_assignees = False
         self.refuse_label = ""
-        self.not_admin = self.hide_checks = self.refuse_merge = self.lose_merge = False
+        self.not_admin = self.hide_checks = False
+        self.refuse_merge = self.lose_merge = False
         self.allowed = ["squash_merge", "merge_commit"]  # the ways to merge
 
     # What a test, or a person on GitHub's pages, does

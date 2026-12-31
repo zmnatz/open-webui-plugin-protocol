@@ -22,7 +22,7 @@ from shared.boards import (
     load_boards,
     ref,
 )
-from shared.cards import board_tasks, note
+from shared.cards import board_tasks, note, own_column
 from shared.layout import (
     LAYOUT,
     beside,
@@ -49,11 +49,6 @@ MARKS = {
 }
 
 
-LEGEND = "\n".join(
-    [*(f"{symbol} {words}" for symbol, _, words in MARKS.values()), "┄ dashed: happens later"]
-)
-
-
 def mark_of(task: Any) -> str:
     """The mark of a ticket in work. One in ready-for-human that needs nobody has an agent at work."""
     if task.data[DATA_KEY].get("needs"):
@@ -61,24 +56,12 @@ def mark_of(task: Any) -> str:
     return "in-review" if task.status == "in-review" else "in-progress"
 
 
-def lines_of(tasks: dict[Ticket, Any]) -> tuple[list[str], str | None]:
-    """What a part says of the tickets on it, in a line for each state and each thing that they need,
-    and the color of the first line."""
-    groups: dict[tuple[str, str], list[Ticket]] = {}
-    for number, task in tasks.items():
-        need = task.data[DATA_KEY].get("needs")
-        groups.setdefault((mark_of(task), need["kind"] if need else ""), []).append(number)
-    lines, color = [], None
-    for mark, kind in sorted(groups, key=lambda group: list(MARKS).index(group[0])):
-        (symbol, its, words), here = MARKS[mark], groups[mark, kind]
-        more = f" +{len(here) - 2}" if len(here) > 2 else ""
-        why = f": {kind}" if kind else ""
-        lines.append(f"{symbol} {', '.join(map(ref, here[:2]))}{more} {words}{why}")
-        color = color or its
-    return lines, color
+LEGEND = "\n".join(
+    [*(f"{symbol} {words}" for symbol, _, words in MARKS.values()), "┄ dashed: happens later"]
+)
 
 
-def on_one_line(label: str | None) -> str:
+def label_line(label: str | None) -> str:
     return " ".join((label or "").split())
 
 
@@ -86,7 +69,7 @@ def layout_of(parts: list[Part], links: list[dict]) -> tuple[dict, dict, list[di
     """The place of each part, by its node, and of each area, by its name, and what each arrow
     needs: its label in lines, its sides and its path."""
     ends = [(link["fromNode"], link["toNode"]) for link in links]
-    labels = [label_text(on_one_line(link.get("label"))) for link in links]
+    labels = [label_text(label_line(link.get("label"))) for link in links]
     boxes, frames, arrows = arrange(
         {part.node: base_size(part, ends) for part in parts},
         {part.node: part.area for part in parts},
@@ -295,7 +278,7 @@ async def map_of(board: Board) -> tuple[list[dict], list[dict]]:
                 {
                     "fromNode": ends[0],
                     "toNode": ends[1],
-                    "label": on_one_line(edge.get("label")) or None,
+                    "label": label_line(edge.get("label")) or None,
                 }
                 | {"dashed": bool(edge.get("dashed"))}
             )
@@ -387,7 +370,7 @@ def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: 
     shown = {
         number: task
         for number, task in sorted(tasks.items(), key=lambda item: by_age(item[0]))
-        if task.status in IN_WORK
+        if own_column(task) in IN_WORK
         and (
             task.status == "in-progress"
             or task.data[DATA_KEY].get("chat")
@@ -418,7 +401,16 @@ def diagram_changes(board: Board, tasks: dict[Ticket, Any], nodes: dict, edges: 
     for part in board.parts:
         if part.node not in nodes:
             continue  # somebody removed it from the canvas
-        marks, color = lines_of({n: task for n, task in shown.items() if part in parts[n]})
+        marks, color = [], None
+        for mark, (symbol, its, words) in MARKS.items():
+            here = [n for n in shown if mark_of(shown[n]) == mark and part in parts[n]]
+            if here:
+                more = f" +{len(here) - 2}" if len(here) > 2 else ""
+                line = f"{symbol} {', '.join(map(ref, here[:2]))}{more} {words}"
+                needs = [shown[n].data[DATA_KEY].get("needs") for n in here]
+                kinds = dict.fromkeys(need["kind"] for need in needs if need)
+                marks.append(f"{line}: {', '.join(kinds)}" if kinds else line)
+                color = color or its
         text = "\n".join([part_text(part.name, part.about), *marks])
         node = nodes[part.node]
         if node.get("text") == text and node.get("color") == color:

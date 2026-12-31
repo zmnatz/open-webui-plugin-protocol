@@ -4,7 +4,7 @@ Banjo, the task herder, moves a GitHub repository's issues across a board in Ope
 
 ![Banjo the Australian shepherd, beside three sheep that carry ticket numbers and walk to a gate with the sign "merged"](../../../docs/assets/banjo/banner.svg)
 
-The board is Open-WebUI's own: a folder with its tasks. Banjo keeps the issues, the agents and the pull requests moving on it. You are the shepherd: you merge, except for an issue that you label [`low-stakes`](#low-stakes).
+The board is Open-WebUI's own: a folder with its tasks. Banjo keeps the issues, the agents and the pull requests moving on it. You are the shepherd: only you merge, except for an issue that you label [`low-stakes`](#low-stakes).
 
 Banjo was called Repo Board before. [Some names stay](#names-that-stay).
 
@@ -42,7 +42,7 @@ The board uses GitHub's **blocked by** links. An open issue that waits for anoth
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a card. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
-| Have the agent repair a failed check, or answer a review | Open the chat of the card, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
+| Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the card, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
 | Answer an agent that asks something | Answer in the chat of the card, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
@@ -259,24 +259,6 @@ These rules apply:
 - This works with `WORK_ISSUES` off too. As in [a chat that you started](#you-start-the-agent), `MAX_RUN_MINUTES` does not apply to an agent that goes on after it stopped.
 - If the comment does not reach the agent, for example because the machine is off, the status of your boards says so. Then answer in the chat.
 
-### Up to date with the base
-
-Other pull requests can land while an agent works. So the board rebases the agent's commits onto the latest base branch before it opens a pull request. Git does this, without the agent. CI then tests the result.
-
-If the commits conflict with the base:
-
-1. The board undoes the rebase. It asks the agent in the chat of the issue to resolve the conflicts. The issue is in **In progress** meanwhile.
-2. The agent rebases, runs the checks again, and writes the text of the pull request again. The board then opens the pull request.
-
-The board asks two times at most. If the work still conflicts, or the agent answers with a question, the issue goes to **Ready for human**. The status of your boards then names the files, or gives [the question](#the-agent-stops-with-a-question).
-
-These rules apply:
-
-- `MAX_RUN_MINUTES` starts again each time that the board asks the agent. It applies here with `WORK_ISSUES` off, too.
-- When you call `submit_issue` for one issue, the board does not ask the agent. The answer names the files and the command to run.
-- A pull request that is open is not rebased, because a person can have read its commits. New commits go on top.
-- The board replaces a branch on GitHub only if it has no open pull request, and only if the worktree had all of its commits. It never replaces commits that another person pushed.
-
 ### The pull request needs a change
 
 While a pull request is open, each sync reads its checks and its reviews. They decide whose turn it is:
@@ -284,10 +266,21 @@ While a pull request is open, each sync reads its checks and its reviews. They d
 | The pull request | The card |
 | --- | --- |
 | has checks that still run | does not need you. The status of your boards lists it in `waiting_for_checks`. |
-| has a failed check, or a reviewer asked for changes to its last commit | needs you, with the kind `failure` |
-| has only checks that passed, or no checks | needs you, with the kind `review` |
+| has a failed check, or a reviewer asked for changes to its last commit | goes to **In progress** when the board starts the agent. Otherwise it needs you, with the kind `failure`. |
+| has only checks that passed, or no checks | needs you, with the kind `review`. A [low-stakes](#low-stakes) one does not need you while the board waits to merge it. |
 
-For a failed check or a requested change, the chat of the card gets a message for the agent, and shows as unread. No agent starts by itself.
+For a failed check or a requested change, the chat of the card gets a message for the agent.
+
+**With `WORK_ISSUES` on**, the board starts the agent on it:
+
+- The card and the label go to **In progress**. When the agent is done, the board pushes its commits to the open pull request, and the card goes back to **In review**.
+- If another agent works on the board, the pull request waits for it. The status lists it in `repair_waits_for_another_agent`. It comes before the next ready issue.
+- The board starts the agent once. If the pull request still needs a change after that, you start it. To allow more tries in a row, raise the valve `MAX_REPAIRS`. The count starts again when the pull request has only checks that passed, and no open request for changes.
+- If the agent makes no new commit, the board does not start it again for the same problem. The card needs you then.
+- If the agent stops before it is done, the issue goes to **Ready for human**. The pull request stays open.
+- The board works only [the issues that it can start](#valves): with `WORK_ANY_ISSUE` off, you start the agent on an issue that is not yours.
+
+**With `WORK_ISSUES` off**, or when the board does not start the agent, the chat shows as unread, and you start it:
 
 1. Open the chat. If it was open already, load the page again.
 2. Read what failed, or what the reviewer wrote.
@@ -300,43 +293,11 @@ These rules apply:
 - The board opens the pull request as you, and GitHub does not let you ask for changes on your own. Write what you want in the chat of the card.
 - When another person asks for changes, the pull request still waits for your review. The status gives the link to that review.
 - After new commits, a request for changes does not hold the pull request any more. The status names it, so that you can look again.
-- The message changes while you do not answer: for example, when another check fails. When nothing is wrong any more, it says so.
+- An offer in the chat changes while you do not answer: for example, when another check fails. When nothing is wrong any more, it says so.
 - The board adds no message while an agent works in the chat, or after a question of the agent that you did not answer.
 - A canceled check counts as failed, unless a newer run of it is there.
 - GitHub can show the checks some time after a push. So the board believes that there are no checks only one minute after it.
 - If `gh` is signed in with a token that cannot read the checks, the pull request waits for your review, and the status says why.
-
-## Low stakes
-
-The label `low-stakes` says that nobody needs to review the change. The board then merges the pull request of the issue after CI passes on it.
-
-**Caution:** the board cannot tell what a check does. A check that runs no tests, such as a preview build, also counts. Use the label only in a repository whose CI tests each pull request.
-
-**Caution:** everybody who can label an issue on GitHub can add `low-stakes`. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
-
-1. Set up CI that tests each pull request.
-2. Add the label `low-stakes` to the issue, together with its state label. The board makes the label in the repository, but not for [another tracker](#another-tracker).
-
-The board's code does the merge, not the agent. It reads check runs, commit statuses and GitHub Actions runs. It merges when all these conditions are true:
-
-- The issue is in **In review**, and has the label.
-- At least one check passed, and no check failed or still runs.
-- The commit is at least five minutes old for the board.
-- The pull request has the same commit as the issue's worktree, and the worktree has no uncommitted files.
-- The pull request does not change `.github/workflows/` or `.github/actions/`.
-- No review asks for changes.
-
-The board uses a squash merge. If the repository does not allow that, it uses a merge commit or a rebase.
-
-**No CI:** if no check passes or fails within 15 minutes, the board ignores the label. It says so one time in a comment on the issue, and asks you to set up CI. A person merges the pull request.
-
-The issue also gets a comment, one for each commit, in these cases:
-
-- CI failed.
-- The pull request changes the CI, or a review asks for changes.
-- GitHub refuses the merge.
-
-In all cases, the status of your boards says why a pull request is not merged. It stays in **In review**.
 
 ## Find what needs you
 
@@ -384,6 +345,56 @@ These rules apply:
 - A start and a review bring no comment. A failed check or a request for changes on the last commit does. A talk in the chat about the same problem does not bring another one.
 - After an update from a version without this, the first sync writes one comment for each card that waits.
 - Without comments in Open-WebUI, there is no comment and no entry. Without notifications, there is only the comment. The tag and the status work all the same.
+
+### Up to date with the base
+
+Other pull requests can land while an agent works. So the board rebases the agent's commits onto the latest base branch before it opens a pull request. Git does this, without the agent. CI then tests the result.
+
+If the commits conflict with the base:
+
+1. The board undoes the rebase. It asks the agent in the chat of the issue to resolve the conflicts. The issue is in **In progress** meanwhile.
+2. The agent rebases, runs the checks again, and writes the text of the pull request again. The board then opens the pull request.
+
+The board asks two times at most. If the work still conflicts, or the agent answers with a question, the issue goes to **Ready for human**. The status of your boards then names the files.
+
+These rules apply:
+
+- `MAX_RUN_MINUTES` starts again each time that the board asks the agent. It applies here with `WORK_ISSUES` off, too.
+- When you call `submit_issue` for one issue, the board does not ask the agent. The answer names the files and the command to run.
+- A pull request that is open is not rebased, because a person can have read its commits. New commits go on top.
+- The board replaces a branch on GitHub only if it has no open pull request, and only if the worktree had all of its commits. It never replaces commits that another person pushed.
+
+## Low stakes
+
+The label `low-stakes` says that nobody needs to review the change. The board then merges the pull request of the issue after CI passes on it.
+
+**Caution:** the board cannot tell what a check does. A check that runs no tests, such as a preview build, also counts. Use the label only in a repository whose CI tests each pull request.
+
+**Caution:** everybody who can label an issue on GitHub can add `low-stakes`. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
+
+1. Set up CI that tests each pull request.
+2. Add the label `low-stakes` to the issue, together with its state label. The board makes the label in the repository, but not for [another tracker](#another-tracker).
+
+The board's code does the merge, not the agent. It reads check runs, commit statuses and GitHub Actions runs. It merges when all these conditions are true:
+
+- The issue is in **In review**, and has the label.
+- At least one check passed, and no check failed or still runs.
+- The commit is at least five minutes old for the board.
+- The pull request has the same commit as the issue's worktree, and the worktree has no uncommitted files.
+- The pull request does not change `.github/workflows/` or `.github/actions/`.
+- No review asks for changes.
+
+The board uses a squash merge. If the repository does not allow that, it uses a merge commit or a rebase.
+
+**No CI:** if no check passes or fails within 15 minutes, the board ignores the label. It says so one time in a comment on the issue, and asks you to set up CI. A person merges the pull request.
+
+The issue also gets a comment, one for each commit, in these cases:
+
+- CI failed.
+- The pull request changes the CI, or a review asks for changes.
+- GitHub refuses the merge.
+
+In all cases, the status of your boards says why a pull request is not merged. It stays in **In review**.
 
 ## Webhook
 
@@ -464,12 +475,13 @@ These rules apply:
 
 | Valve | Default | Effect |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | Starts an agent on each ready issue. Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
+| `WORK_ISSUES` | off | Starts an agent on each ready issue, and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the card has no other assignee. Off, they are assigned to nobody, unless you assigned the card to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MERGE_LOW_STAKES` | on | Merges the pull request of an issue with the label `low-stakes` after CI passes. See [Low stakes](#low-stakes). Off, the board never merges. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. The time that the agent waits for you does not count. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | Starts the next ready issue when an agent has [waited for you](#the-agent-asks-you) this long. With `0`, it starts at the next sync. |
+| `MAX_REPAIRS` | `1` | How many times in a row the board starts an agent on a [pull request that needs a change](#the-pull-request-needs-a-change), with `WORK_ISSUES` on. With `0`, you always start it. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues, if the board has no working [webhook](#webhook). The default comes from `REPO_BOARD_SYNC_MINUTES`. |
 
 ### Share the work
@@ -570,8 +582,8 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there. If the agent asked something, you can [answer with a comment](#answer-with-a-comment). |
 | An issue stays in **In review** without the tag `needs-you` | [Its checks still run](#the-pull-request-needs-a-change), or an agent works in its chat. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
-| "The work conflicts with the latest" base branch | The agent did not resolve [the conflicts](#up-to-date-with-the-base). Tell it in its chat what to keep. Or rebase in the worktree yourself, and ask for `submit_issue` with the issue's number. |
 | "A triage needs Open-WebUI's tool permissions" | Turn on tool permissions in the admin settings. |
+| "The work conflicts with the latest" base branch | The agent did not resolve [the conflicts](#up-to-date-with-the-base). Tell it in its chat what to keep. Or rebase in the worktree yourself, and ask for `submit_issue` with the issue's number. |
 | A new card has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
 | A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. A card that goes back to **Blocked** [waits for another issue](#blocked-issues). |
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
@@ -613,12 +625,12 @@ By hand, on a test repository:
 16. As a user who is not an admin, look for the tool in a chat. It is not there.
 17. Type `/banjo-help`, and ask why no agent starts on an issue that is not assigned to you. The answer gives the reason and what to do, and nothing on the board changes. Say that this is a mistake of Banjo. The model shows you the text of an issue, and waits for your yes.
 18. Give a card a tag of your own, and drag it to **Ready for agent** with `WORK_ISSUES` off. After a sync, filter the tasks by `needs-you`: the card is there. Answer **start**. The tag `needs-you` goes, and your own tag stays. When the pull request is open and its checks passed, a sync brings the tag back, and the canvas shows ✋ on the parts of the issue. Merge, and sync. The tag is gone.
-19. Let a check of a pull request fail. After a sync, the status gives the name and the link of the check, and the chat of the card is unread. No agent works. Answer **start**. The agent repairs it, the tag goes, and the pull request has a new commit. It comes back when the checks passed.
+19. With `WORK_ISSUES` off, let a check of a pull request fail. After a sync, the status gives the name and the link of the check, and the chat of the card is unread. No agent works. Answer **start**. The agent repairs it, the tag goes, and the pull request has a new commit. It comes back when the checks passed. Do it again with `WORK_ISSUES` on: the card goes to **In progress** without an answer, and comes back to **In review** with a new commit.
 20. As a collaborator, ask for changes on a pull request, with a comment on a line. After a sync, the chat of the card has both texts. Do the same from an account that cannot write to the repository. The status has only the link.
 21. Turn on tool permissions, and put an issue that leaves a decision open in **Needs triage**. Ask for its triage in a chat. The card shows the questions, and nothing changes on GitHub. Ask again: the same answer comes back, and there is no new chat. Change the text of the issue, sync, and ask again. A new chat starts. Drag the card to another column, and sync. The folder `<checkout>-triage/issue-<number>` is gone.
-15. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the card is in **Done**.
-16. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
-17. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
+22. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the card is in **Done**.
+23. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
+24. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
 
 ## Deploy
 

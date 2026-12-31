@@ -62,6 +62,8 @@ async def try_merge(user, board: Board, task: Any, pull: dict) -> bool:
     kept, number = task.data[DATA_KEY], pull["number"]
     sha = (pull.get("head") or {}).get("sha") or ""
     if not sha or pull.get("draft") or (pull.get("base") or {}).get("ref") != board.base:
+        if kept.get("ci_wait"):  # it waits for a person, and not for CI
+            await note(user, task.id, ci_wait=None)
         return False
     seen = kept.get("head")
     if not seen or seen[0] != sha:

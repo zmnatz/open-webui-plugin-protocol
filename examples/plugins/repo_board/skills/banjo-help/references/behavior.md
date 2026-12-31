@@ -1,6 +1,6 @@
 # What Banjo does by itself
 
-The issue is the source of truth, and the card shows it. Banjo acts as the owner of the board: with their Open-WebUI account, and with the sign-in that `git` and `gh` have on their machine. It never merges a pull request.
+The issue is the source of truth, and the card shows it. Banjo acts as the owner of the board: with their Open-WebUI account, and with the sign-in that `git` and `gh` have on their machine. It merges a pull request only for an issue with the label `low-stakes`.
 
 ## When it does something
 
@@ -19,7 +19,7 @@ The issue is the source of truth, and the card shows it. Banjo acts as the owner
 The steps, in this order:
 
 1. Read the open issues, put each card in the column of its label, make issues from new cards, and copy comments.
-2. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones.
+2. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones. With `WORK_ISSUES` on, start the agent on one that needs a change.
 3. Recover runs that died with Open-WebUI.
 4. Open the pull requests of work that an agent finished in its chat with the user.
 5. Start the next ready issue. With `WORK_ISSUES` off, prepare the chats instead.
@@ -32,6 +32,7 @@ New chats in the board's folder start in the checkout. A sync sets the folder's 
 | --- | --- |
 | `needs-triage` | is open, and has this label, no state label, or more than one |
 | `needs-info` | is open, and has only this state label |
+| `blocked` | is open, waits for another open issue, and is not in progress or in review. There is no label for it. |
 | `ready-for-agent` | is open, and has only this state label. An agent can start. |
 | `ready-for-human` | is open, and has only this state label. Banjo also puts an issue here when an agent stopped. |
 | `in-progress` | is open, and has only this state label. Banjo sets it when an agent starts. |
@@ -40,6 +41,7 @@ New chats in the board's folder start in the checkout. A sync sets the folder's 
 | `wontfix` | is closed as not planned or as a duplicate, or has only this state label |
 
 - A move to `done` closes the issue. A move to `wontfix` sets the label, and does not close an issue on GitHub. A move from a finished column to an open one opens the issue again.
+- A card in `blocked` goes to the column of its label when no open issue blocks it any more. A move of the card changes that label, and the card goes back to `blocked`. Nobody can move a card into `blocked`: the user adds or removes the **blocked by** link on GitHub.
 - A move keeps all labels that are not states.
 - Only the owner's moves count. The card goes back when another person moved it, when an agent works on the issue, or when GitHub refuses.
 - A change of the title or the text on the card is overwritten. A person changes them on GitHub.
@@ -91,10 +93,11 @@ It has the tool permission mode that the owner has in Open-WebUI. Banjo does not
 
 1. The agent ends its answer with the text of the pull request. In a chat where the user started the agent, or went on with it, this text is the sign that the work is finished: without it, Banjo does nothing. A run that the board started is also finished without it, unless the agent ended with a question.
 2. Banjo checks the worktree: all files are committed, the branch is the right one, and it has at least one commit.
-3. It pushes the branch, and opens a pull request into the base branch. It adds `Closes #<number>` if the text has no such words, and a line that says that an AI wrote it.
-4. It sets `in-review`. Later commits of a finished answer in the same chat go to the same pull request.
-5. It reads the checks and the reviews at each sync, and waits for the user (see below).
-6. After the merge, it closes the issue, also when the base branch is not the default one.
+3. It rebases the commits onto the latest base. If they conflict, it asks the agent in the same chat to resolve that, two times at most. After that, or when the agent asks something, a person gets the issue. An open pull request is not rebased.
+4. It pushes the branch, and opens a pull request into the base branch. It adds `Closes #<number>` if the text has no such words, and a line that says that an AI wrote it.
+5. It sets `in-review`. Later commits of a finished answer in the same chat go to the same pull request.
+6. It reads the checks and the reviews at each sync, and waits for the user (see below).
+7. After the merge, it closes the issue, also when the base branch is not the default one.
 
 When a run that the board started fails or is stopped, the issue goes to `ready-for-human`, and gets a short public comment without the reason. When the user started the agent in a prepared chat, the issue stays in its column, and they go on in the chat. A pull request that is closed without a merge also sends its issue to `ready-for-human`. In all cases, the reason is in `board_status`, under `stopped`.
 
@@ -111,14 +114,27 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 | The pull request | The card |
 | --- | --- |
 | Checks still run, or the last push was less than a minute ago and there are no checks yet | Does not need the user. `board_status` lists it under `waiting_for_checks`. |
-| A check failed, or a reviewer asked for changes to the last commit | Needs the user, with the kind `failure`. The reason has the names and the links. |
+| A check failed, or a reviewer asked for changes to the last commit | Goes to `in-progress` when Banjo starts the agent on it. Otherwise it needs the user, with the kind `failure`, and the reason has the names and the links. |
 | All checks passed, or there are none | Needs the user, with the kind `review` |
 
-- For a failed check or a requested change, Banjo adds a message for the agent to the chat of the card. No agent starts: the user answers **start** there. The new commits go to the same pull request.
+- For a failed check or a requested change, Banjo adds a message for the agent to the chat of the card. The new commits go to the same pull request.
+- With `WORK_ISSUES` on, Banjo sets `in-progress` and starts the agent on that message. It waits while another agent works on the board (`repair_waits_for_another_agent`), and comes before the next ready issue. When the agent is done, the issue goes back to `in-review`. When it stops before that, the issue goes to `ready-for-human`.
+- Banjo starts it at most `MAX_REPAIRS` times in a row (default 1). The count starts again when the pull request is ready for a review. A higher value also starts an offer that waits. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not the owner's, unless the board works all issues or `WORK_ANY_ISSUE` is on.
+- With `WORK_ISSUES` off, after `MAX_REPAIRS` tries, or on an issue that is not the owner's, the message is an offer: the user answers **start** there.
 - The message has the name and the link of a failed check, never its output. It has the text of a review and its comments on lines only from the owner, the members and the collaborators of the repository. A request for changes of another person does not hold the pull request: the reason of the `review` has its link.
 - After new commits, an older request for changes does not hold the pull request either. The reason names it.
-- While the user did not answer, the message changes with the pull request. When nothing is wrong any more, it says so. Banjo adds nothing while an agent works in the chat, or after a question that waits for an answer.
+- While the user did not answer an offer, the message changes with the pull request. When nothing is wrong any more, it says so. Banjo adds nothing while an agent works in the chat, or after a question that waits for an answer.
 - A canceled check counts as failed, unless there is a newer run of it.
+
+### Low stakes
+
+With `MERGE_LOW_STAKES` on, Banjo merges the pull request of an issue with the label `low-stakes`. Everybody who can label an issue can add the label.
+
+- At least one check must have passed, and none can have failed or still run. The commit must be five minutes old for Banjo.
+- It does not merge a draft, a change of `.github/workflows/` or `.github/actions/`, a pull request with a request for changes, or a branch that differs from the worktree.
+- Without CI, it ignores the label after 15 minutes, says so on the issue, and a person merges.
+- While it waits for CI to merge, the card does not need the user. `low_stakes_not_merged` says why it did not merge.
+- With `WORK_ISSUES` on, a failed check also starts the agent, as above.
 
 ## What needs the user
 
