@@ -11,6 +11,7 @@ An admin changes them in **Admin Panel > Functions > Banjo**. They apply to all 
 | `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the card has no other assignee. Off: to nobody, unless the owner assigned the card to themselves. |
 | `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work. Then the issue goes to `ready-for-human`. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
+| `MAX_REPAIRS` | on | With `WORK_ISSUES` on: how many times in a row Banjo starts an agent on a pull request that needs a change. With `0`, the user always starts it. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often the schedule reads the issues. `0`: only at the start, when the function is turned on, and when the valves are saved. The environment variable `REPO_BOARD_SYNC_MINUTES` changes the default. |
 
 The other valves there come from owpp, which builds the plugin. `INSTALL_TOOLS`, `INSTALL_SKILLS` and `INSTALL_PROMPTS` switch off what the function installs: without the tool, no board works. `SHARE_WITH_ADMINS` and `ACCESS_GROUPS` share the tool, the skills and the prompts with the other admins or with groups.
