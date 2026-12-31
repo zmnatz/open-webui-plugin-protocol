@@ -583,7 +583,8 @@ class Tools:
 
         async def step(user, board):
             steps = {column["id"]: tidy for column in COLUMNS}
-            steps |= {"in-review": follow_pull, "ready-for-human": follow_pull}
+            # One in progress has a pull request when its owner answered the agent during the review.
+            steps |= dict.fromkeys(("in-review", "ready-for-human", "in-progress"), follow_pull)
             return await each(user, board, steps)
 
         return await as_owner(__user__, repo, step)
