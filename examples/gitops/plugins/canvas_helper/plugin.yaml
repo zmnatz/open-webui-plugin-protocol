@@ -1,0 +1,9 @@
+# A plugin with no code of its own: a skill and prompts for Open-WebUI's canvases.
+# Written by: uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/canvas_helper
+protocol: "0.10"
+source:
+  git: https://github.com/zmnatz/open-webui-plugin-protocol.git
+  ref: 65b2ac9b52574f4d6b52a0bcb3b7e57568e066a5
+  branch: main
+  path: examples/plugins/canvas_helper
+  plugin: true

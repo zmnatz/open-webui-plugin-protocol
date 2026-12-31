@@ -7,9 +7,11 @@ You do not have to write a plugin to use owpp. This page sets up a git repositor
 ```
 my-plugins/
   plugins/
-    stale_data/plugin.yaml          a whole owpp plugin, with one setting changed
-    better_banners/plugin.yaml      one function
-    inline_visualizer/plugin.yaml   a tool and its skill
+    better_banners/plugin.yaml      one function, from a repository that does not use owpp
+    theme_designer_pro/plugin.yaml  a function, its tool and its skill, from such a repository
+    canvas_helper/plugin.yaml       an owpp plugin: a skill and prompts, with no code
+    tab_middle_close/plugin.yaml    an owpp plugin that adds a script to Open-WebUI's page
+    stale_data/plugin.yaml          an owpp plugin, with one setting changed
   .github/workflows/
     deploy-plugins.yml              puts the plugins on Open-WebUI after each change
     pull-plugins.yml                opens a pull request when a plugin has a new version
@@ -66,6 +68,8 @@ git init -b main
 6. Do steps 2 to 5 again for each plugin.
 
 [`owpp import`](commands/import.md#from-a-git-repository) tells you what it finds, and writes `plugins/<id>/plugin.yaml`. It can also write a README, a changelog and tests. You can delete the `tests/` folder.
+
+The command reads one folder. If a plugin has its function, tool and skills in different folders, write the `plugin.yaml` by hand. [`theme_designer_pro`](../examples/gitops/plugins/theme_designer_pro/plugin.yaml) is an example.
 
 To change a setting of a plugin, add its valve to `plugin.yaml`. Each deploy writes the valves that you list there, and keeps the other ones:
 

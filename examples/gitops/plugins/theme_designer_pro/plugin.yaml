@@ -1,0 +1,21 @@
+# A function, a tool and a skill from three folders of a repository that does not use owpp.
+# Their code stays as it is. owpp installs them together: disable the function, and the tool and
+# the skill are gone. `uvx owpp import` takes one folder, so this one is written by hand.
+protocol: "0.10"
+source:
+  git: https://github.com/silentoplayz/theme-designer-pro-presets.git
+  ref: 81d2817e4f671176ca8ab7d245a995f96a350dc7
+  branch: main
+  path: ""
+function:
+  file: event-function/theme_designer_pro_event.py
+tool:
+  id: theme_designer_pro_launcher
+  file: launcher/theme_designer_pro_launcher.py
+  access: public # every signed-in user can use it. Without this line: admins only
+skills:
+  theme-designer-pro:
+    dir: skills/theme-designer-pro
+    access: public
+requires:
+  iframe_sandbox_allow_same_origin: true # the deploy warns when this setting is off

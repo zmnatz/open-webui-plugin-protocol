@@ -1,0 +1,10 @@
+# A plugin that changes Open-WebUI's own page: a middle-click closes a tab. Its script is in an
+# assets/ folder, and owpp adds it to /static/loader.js beside the scripts of other plugins.
+# Written by: uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/tab_middle_close
+protocol: "0.10"
+source:
+  git: https://github.com/zmnatz/open-webui-plugin-protocol.git
+  ref: 65b2ac9b52574f4d6b52a0bcb3b7e57568e066a5
+  branch: main
+  path: examples/plugins/tab_middle_close
+  plugin: true
