@@ -30,6 +30,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `move_issue` | Changes the state label. Refused while an agent works on the issue. | the issue |
 | `assign_issue` | Assigns the issue to the owner, or takes it from them | the issue |
 | `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the card |
+| `triage_issue` | Lets an agent read one issue in `needs-triage` and the code, and say "ready" or ask its questions | the card, and a copy of the code on the machine |
 | `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. | the issue and the machine |
 | `stop_issue` | Stops an agent that the board started. The issue goes to `ready-for-human`. | the issue |
 | `submit_issue` | Pushes committed work, and opens the pull request | the repository |
@@ -48,6 +49,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `stopped` | For each issue, why its work stopped, did not start, or why a change of its card failed |
 | `wait_for_this_many_open_issues` | Issues that others block |
 | `waiting_for_your_answer` | Agents that asked something or need an approval, with the chat |
+| `triage` | For each issue in `needs-triage` or `needs-info` that had a triage: `answer` (`ready` or `questions`) with its `text`, `under_way`, or the `problem`. `outdated`: the title or the text of the issue changed after it. |
 | `waiting_for_your_start` | Prepared chats without an answer yet |
 | `cards_without_an_issue` | New cards whose issue is not made yet, and why |
 | `webhook` | `works`, or that no delivery arrived. Without the key, the board has no webhook. |
@@ -59,6 +61,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 
 - One agent at a time on each board, for runs that the board starts. The exception is an agent that waits.
 - At most five new prepared chats in one sync.
+- A triage can take 15 minutes. It does not count as the one agent of the board.
 - A command on the machine can take five minutes.
 - A person's move of a card stays for 60 seconds before a sync puts it back, so that it can reach the issue.
 - One board for each repository and user. Several users can each have one: the label `in-progress` keeps the others away from an issue.
@@ -68,10 +71,12 @@ The schedule calls the same methods as a chat, so a step does the same from both
 - An admin, because the tool, the prompts and the skills are private. The owner needs the permission to use automations.
 - Open-WebUI's Tasks on, and its tool sandbox off. Canvases must be on for the diagram, and comments for the comments.
 - A machine with a checkout of the repository, a coding agent, and `gh`, signed in.
+- Tool permissions on in Open-WebUI, only for a triage.
 - With more than one worker, Redis.
 
 ## What it does not do
 
+- Start a triage by itself. Open-WebUI cannot force an agent to only read, and anybody can write an issue.
 - Merge a pull request, or push to the base branch. The agent has the user's own access, so a protected base branch is the only real guard.
 - Assign an issue to another person: Banjo does not know who the users of Open-WebUI are on GitHub.
 - Work on a repository whose code is not on GitHub. Its issues can be in another tracker, through a command that the setup writes.

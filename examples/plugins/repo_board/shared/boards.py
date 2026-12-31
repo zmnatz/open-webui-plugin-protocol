@@ -32,6 +32,7 @@ COLUMNS = [
     {"id": "wontfix", "name": "Won't fix", "glyph": "canceled", "color": "gray"},
 ]
 STATE_LABELS = [column["id"] for column in COLUMNS if column["id"] not in ("done", "blocked")]
+TRIAGED_IN = STATE_LABELS[:2]  # where a card shows the answer of its triage: nobody decided yet
 NEW_IN = STATE_LABELS[:4]  # where a new issue can start: nobody works on it, and it is open
 DATA_KEY = "repo_board"  # what a task's `data` keeps about its issue
 ON_ITS_WAY = 60  # seconds that a card moved by hand stays before the sync puts it back
@@ -199,6 +200,10 @@ class Board(BaseModel):
     def caches(self, issue: Ticket) -> str:
         """The package caches of the issue's agent. The board deletes them."""
         return f"{self.directory}-caches/issue-{issue}"
+
+    def copy_for(self, issue: Ticket) -> str:
+        """The code that a triage reads. It is no Git repository."""
+        return f"{self.directory}-triage/issue-{issue}"
 
     def temp(self, issue: Ticket) -> str:
         """Its temporary files. The path is short: a Unix socket's path has a low limit."""

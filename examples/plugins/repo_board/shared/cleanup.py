@@ -8,8 +8,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from shared.boards import DATA_KEY, LOST_AFTER, Board, Ticket, now, ref
-from shared.cards import note
+from shared.boards import DATA_KEY, LOST_AFTER, Board, Ticket, claimed, now, ref
+from shared.cards import note, own_column, under_way
 from shared.github import Pulls
 from shared.machine import Machine
 
@@ -22,6 +22,7 @@ async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
 
     task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
     kept = task.data[DATA_KEY]
+    await drop_copy(user, board, task)
     closed = bool(kept.get("pull")) and kept.get("closed") == kept["pull"]
     over = task.status in ("done", "wontfix") or closed
     if kept.get("cleaned") and not over:  # the issue was reopened
@@ -47,6 +48,21 @@ async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
     done = {} if left else {"spent": None, **({"cleaned": True} if everything else {})}
     await note(user, task.id, left=left or None, **done)
     return ""
+
+
+async def drop_copy(user, board: Board, task: Any) -> None:
+    """The copy of the code that a triage read goes when a person moved the issue on."""
+    if not (task.data[DATA_KEY].get("triage") or {}).get("copy") or own_column(task) == "needs-triage":
+        return
+    async with claimed(f"triage:{task.id}"):  # the issue can come back, and get another triage
+        task = await note(user, task.id)
+        triage = task.data[DATA_KEY]["triage"]
+        if own_column(task) == "needs-triage" or under_way(triage):
+            return
+        if why := await problem_of(Machine(user, board).remove_copy(task.data[DATA_KEY]["issue"])):
+            log.warning("Banjo: a copy for a triage of %s stays: %s", board.repo, why)
+        else:
+            await note(user, task.id, triage={**triage, "copy": None})
 
 
 async def remove_work(
