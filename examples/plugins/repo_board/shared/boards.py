@@ -16,12 +16,14 @@ from pydantic import BaseModel, Field, field_validator
 from owpp.lib import PLUGIN_ID, plugin_app, plugin_claim, plugin_unclaim
 
 # The columns, in order. An open issue's column is the label with the column's id, so the ids are
-# the label names. "done" has no label: it is an issue closed as completed.
+# the label names. Two have no label: "done" is an issue closed as completed, and "blocked" is one that
+# waits for others. Its label says where it goes after that.
 # Open-WebUI puts a new card in the first column with the glyph "todo", when nobody chose one. That
 # must not be ready-for-agent: an agent would start on it.
 COLUMNS = [
     {"id": "needs-triage", "name": "Needs triage", "glyph": "todo", "color": "gray"},
     {"id": "needs-info", "name": "Needs info", "glyph": "waiting", "color": "amber"},
+    {"id": "blocked", "name": "Blocked", "glyph": "waiting", "color": "red"},
     {"id": "ready-for-agent", "name": "Ready for agent", "glyph": "todo", "color": "blue"},
     {"id": "ready-for-human", "name": "Ready for human", "glyph": "todo", "color": "gray"},
     {"id": "in-progress", "name": "In progress", "glyph": "in_progress", "color": "amber"},
@@ -29,7 +31,7 @@ COLUMNS = [
     {"id": "done", "name": "Done", "glyph": "done", "color": "violet"},
     {"id": "wontfix", "name": "Won't fix", "glyph": "canceled", "color": "gray"},
 ]
-STATE_LABELS = [column["id"] for column in COLUMNS if column["id"] != "done"]
+STATE_LABELS = [column["id"] for column in COLUMNS if column["id"] not in ("done", "blocked")]
 NEW_IN = STATE_LABELS[:4]  # where a new issue can start: nobody works on it, and it is open
 DATA_KEY = "repo_board"  # what a task's `data` keeps about its issue
 ON_ITS_WAY = 60  # seconds that a card moved by hand stays before the sync puts it back
@@ -245,8 +247,14 @@ class Issue(BaseModel):
 
     @property
     def column(self) -> str:
-        """The column the labels put it in. Nothing is guessed: an open issue with no state label,
-        or with two that disagree, needs triage."""
+        """The column of its card. One that waits for other issues is blocked, unless somebody works
+        on it already."""
+        return "blocked" if self.blocked and self.own_column in NEW_IN else self.own_column
+
+    @property
+    def own_column(self) -> str:
+        """The column the labels put it in, also while it is blocked. Nothing is guessed: an open
+        issue with no state label, or with two that disagree, needs triage."""
         if self.at:
             return self.at
         if self.state == "closed":

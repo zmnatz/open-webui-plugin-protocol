@@ -266,7 +266,8 @@ class Tools:
 
     async def sync_repo_board(self, repo: str = "", __user__: dict | None = None) -> str:
         """
-        Read a board's issues from GitHub now, and put each card in the column of its label. The
+        Read a board's issues from GitHub now, and put each card in the column of its label. One that
+        waits for an open issue goes to blocked, unless an agent or a review has it already. The
         schedule does this every few minutes. It also brings new comments from the issues to the
         cards, and sends the user's new comments on the cards to the issues.
 
@@ -348,7 +349,7 @@ class Tools:
         :param body: The text, in Markdown: what is wrong or missing, how to see it, and when it is done. An agent works from this text alone.
         :param column: needs-triage, needs-info, ready-for-agent or ready-for-human. An agent starts on a ready-for-agent issue soon after, so use that only when the user asked for it.
         :param labels: The other labels, such as ["bug"], from those that the repository has. Not the column's own label.
-        :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed. Make those issues first.
+        :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed: its card is in blocked, and then goes to its column. Make those issues first.
         :param this_chat: Move this chat to the board's folder, on the ticket's card, so that the ticket is worked in it. False when the chat is about more than this ticket, or when it makes several tickets.
         :param confirmed: True only after the user said yes to this column, these labels, and the move of the chat. For several tickets, one yes to a list that shows them for each ticket is enough.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
@@ -414,7 +415,8 @@ class Tools:
         """
         Move an issue to another column of its board, by changing its label on GitHub. Moving the
         card by hand does the same. An agent works an issue in ready-for-agent soon after. done
-        closes the issue as completed, and a column of open issues opens a closed one again.
+        closes the issue as completed, and a column of open issues opens a closed one again. A card
+        stays in blocked while an issue that blocks it is open, and then goes to this column.
 
         :param issue: The issue's number on GitHub, or its key in the board's own tracker.
         :param column: needs-triage, needs-info, ready-for-agent, ready-for-human, in-progress, in-review, done or wontfix.
@@ -429,9 +431,12 @@ class Tools:
             tracker = tracker_of(user, board)
             moved = await tracker.move(await tracker.issue(number), column, reopen=True)
             await note(user, task.id, error=None)
-            await show_issue(user, board, moved, task)
+            await show_issue(user, board, moved, task, settled=True)
             await redraw(user, board.folder_id)
-            return {"issue": number, "column": moved.column}
+            answer = {"issue": number, "column": moved.column}
+            if moved.column == "blocked":
+                answer["then"] = f"It goes to {column} when no open issue blocks it any more."
+            return answer
 
         return await as_owner(__user__, repo, step)
 
@@ -543,8 +548,9 @@ class Tools:
             if is_alive(task):
                 raise BoardError(f"An agent still works on {ref(number)}.")
             found = await tracker_of(user, board).issue(number)
-            if found.column not in ("in-progress", "ready-for-human", "in-review"):
-                raise BoardError(f"{ref(number)} is in {found.column}: there is no work to submit.")
+            if found.own_column not in ("in-progress", "ready-for-human", "in-review"):
+                where = f"{ref(number)} is in {found.own_column}"
+                raise BoardError(f"{where}: there is no work to submit.")
             pull = await submit(user, board, found, task)
             await note_files(user, board, number, task.id)
             return {"pull_request": f"https://github.com/{board.repo}/pull/{pull}"}

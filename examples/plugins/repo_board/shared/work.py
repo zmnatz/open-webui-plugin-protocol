@@ -35,7 +35,7 @@ from shared.boards import (
     now,
     ref,
 )
-from shared.cards import board_tasks, note, show_issue
+from shared.cards import board_tasks, note, own_column, show_issue
 from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files, redraw
 from shared.github import Pulls
@@ -215,12 +215,11 @@ async def go_on(user, board: Board, task: Any) -> str:
 async def follow_chat_of(user, board: Board, task: Any) -> str:
     kept, moved = task.data[DATA_KEY], ""
     if kept.get("offer"):
-        ready = task.status == "ready-for-agent"
         if not await answered(task):
-            if not ready:
+            if task.status != "ready-for-agent":
                 await withdraw(user, board, task)
             return ""
-        if ready:
+        if own_column(task) == "ready-for-agent":  # the user started it, also if it is blocked now
             tracker = tracker_of(user, board)
             issue = await tracker.issue(kept["issue"])
             if issue.column != task.status:  # it moved: the next sync shows where
@@ -232,7 +231,7 @@ async def follow_chat_of(user, board: Board, task: Any) -> str:
         if kept.get("alive") or not kept.get("chat"):  # the board's own run does all of this
             return moved
         await note_files(user, board, kept["issue"], task.id)
-    elif task.status not in ("ready-for-human", "in-review"):
+    elif own_column(task) not in ("ready-for-human", "in-review"):
         return moved
     return await finish(user, board, task) or moved
 
@@ -242,9 +241,9 @@ async def each(user, board: Board, steps: dict[str, Any]) -> dict:
     One that fails does not stop the others."""
     moved, failed = {}, []
     for number, task in (await board_tasks(board.folder_id)).items():
-        if task.status in steps:
+        if own_column(task) in steps:
             try:
-                to = await steps[task.status](user, board, task)
+                to = await steps[own_column(task)](user, board, task)
             except Exception as e:
                 failed.append(f"{ref(number)}: {str(e) or type(e).__name__}")
                 continue
@@ -400,10 +399,10 @@ async def can_start(
     if number is not None and number not in shown:
         return [], f"{ref(number)} is not an open issue of {board.repo}."
     issues = [shown[n][0] for n in ([number] if number is not None else sorted(shown, key=by_age))]
-    ready = [issue for issue in issues if issue.column == "ready-for-agent"]
+    ready = [issue for issue in issues if issue.own_column == "ready-for-agent"]
     if not ready:
         if number is not None:
-            return [], f"{ref(number)} is in {issues[0].column}, not in ready-for-agent."
+            return [], f"{ref(number)} is in {issues[0].own_column}, not in ready-for-agent."
         return [], "No issue has the label ready-for-agent."
     if only_mine:
         ready = [issue for issue in ready if issue.mine]

@@ -522,6 +522,7 @@ def test_the_folder_has_the_label_columns_and_the_machine(board, github):
     assert [s["id"] for s in folder.meta["statuses"]] == [
         "needs-triage",
         "needs-info",
+        "blocked",
         "ready-for-agent",
         "ready-for-human",
         "in-progress",
@@ -663,8 +664,8 @@ def test_only_the_owners_new_cards_become_issues(board, github):
 
 
 def test_an_older_board_puts_new_cards_in_triage(board, github):
-    """The first versions had columns with which a new card came to ready-for-agent. The sync repairs
-    them, and leaves the user's own changes.
+    """The first versions had columns with which a new card came to ready-for-agent, and none for
+    blocked issues. The sync repairs them, and leaves the user's own changes.
 
     By hand: update the plugin, and add a card without choosing a column."""
     from open_webui.models.folders import Folders, FolderUpdateForm
@@ -673,7 +674,8 @@ def test_an_older_board_puts_new_cards_in_triage(board, github):
     id = board.owui.run(folder_of(board))
     folder = board.owui.run(Folders.get_folder_by_id(id))
     first, *others = folder.meta["statuses"]
-    old = [{**first, "glyph": "backlog"}, *others, {"id": "mine", "name": "Mine"}]
+    known = [column for column in others if column["id"] != "blocked"]
+    old = [{**first, "glyph": "backlog"}, *known, {"id": "mine", "name": "Mine"}]
     form = FolderUpdateForm(meta={"statuses": old})
     board.owui.run(Folders.update_folder_by_id_and_user_id(id, board.ada.id, form))
     board.step("sync_repo_board")
@@ -741,7 +743,7 @@ def test_a_ticket_waits_for_the_ones_before_it(board, github):
 
     make("First", body="HANG")
     made = make("Second", blocked_by=["#8", "7", "8"])
-    assert (made["issue"], made["column"]) == (9, "ready-for-agent")
+    assert (made["issue"], made["column"]) == (9, "blocked")
     assert github.blocked_by == {9: [8]}
     # Not ready for an agent before the board knew what it waits for.
     assert github.writes[-3:] == [
@@ -752,6 +754,8 @@ def test_a_ticket_waits_for_the_ones_before_it(board, github):
     assert board.status()[0]["wait_for_this_many_open_issues"] == {"9": 1}
     github.add(3, "Oldest", "ready-for-agent")
     github.blocked_by[3] = [9]
+    assert board.cards()[9].status == "blocked"
+    assert github.issues[9]["labels"] == ["ready-for-agent"]
 
     board.sync(work=True)
     assert board.cards()[8].status == "in-progress"
@@ -762,6 +766,100 @@ def test_a_ticket_waits_for_the_ones_before_it(board, github):
     assert board.start()["issue"] == 9
     board.until(9, "in-review")
     assert "#3 waits for an open issue" in board.start()["not_started"]  # until the merge
+
+
+def test_a_blocked_issue_is_in_the_blocked_column(board, github):
+    """An open issue that waits for others is in Blocked, and keeps its label. When they are closed,
+    its card goes to the column of its label. Work that is under way or finished stays where it is.
+
+    By hand: on GitHub, mark an issue as blocked by another one, and sync. Close the other one, and
+    sync again."""
+    github.add(1, "First", "needs-info")
+    labels = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human")
+    for number, label in enumerate((*labels, "in-progress", "in-review", "wontfix"), start=2):
+        github.add(number, "Waits", label)
+        github.blocked_by[number] = [1]
+    board.make()
+    cards = board.cards()
+    assert [cards[n].status for n in range(1, 9)] == [
+        "needs-info",
+        *["blocked"] * 4,
+        "in-progress",
+        "in-review",
+        "wontfix",
+    ]
+    assert board.step("sync_repo_board")["columns"]["blocked"] == 4
+    github.issues[1]["state"] = "CLOSED"
+    board.step("sync_repo_board")
+    cards = board.cards()
+    assert [cards[n].status for n in range(2, 6)] == [*labels]
+    assert github.moves == []
+
+
+def test_a_blocked_card_moved_by_hand(board, github):
+    """Dragging a blocked card changes the label, so it says where the issue goes later. The card stays
+    in Blocked. Nobody can drag a card into Blocked: only a link between issues does that.
+
+    By hand: drag a blocked card to Ready for agent, and look at the issue's labels. Then drag another
+    card to Blocked."""
+    github.add(1, "First", "needs-info")
+    github.add(2, "Second", "needs-triage", "bug")
+    github.blocked_by[2] = [1]
+    board.make()
+    for _ in range(2):  # the second time, the label is there already
+        move(board, 2, "ready-for-agent")
+        assert github.issues[2]["labels"] == ["bug", "ready-for-agent"]
+        assert board.cards()[2].status == "blocked"
+    answer = board.step("move_issue", issue="2", column="ready-for-human")
+    assert answer["column"] == "blocked" and "goes to ready-for-human" in answer["then"]
+
+    moves = len(github.moves)
+    move(board, 1, "blocked")
+    assert board.cards()[1].status == "needs-info" and len(github.moves) == moves
+    assert "an issue that blocks it is open" in board.status()[0]["stopped"]["1"]
+    add_card(board, "New", status="blocked")
+    assert github.issues[3]["labels"] == ["needs-triage"]
+    assert board.cards()[3].status == "needs-triage"
+
+
+def test_a_merge_frees_the_issues_that_wait_for_it(board, github):
+    """After the merge, the same turn of the schedule closes the issue and moves the ones that waited
+    for it to their columns.
+
+    By hand: merge the pull request of an issue that blocks another one, and wait for the schedule."""
+    github.add(1, "First", "ready-for-agent")
+    github.add(2, "Second", "ready-for-human")
+    github.blocked_by[2] = [1]
+    board.make()
+    board.sync(work=True)
+    pull = board.until(1, "in-review").data["repo_board"]["pull"]
+    assert board.cards()[2].status == "blocked"
+    github.pulls[pull] |= {"state": "closed", "merged": True}
+    board.sync(work=True)
+    cards = board.cards()
+    assert (cards[1].status, cards[2].status) == ("done", "ready-for-human")
+
+
+def test_an_issue_that_becomes_blocked_loses_its_unused_chat(board, github):
+    """A prepared chat goes when the issue starts to wait for another one, and the card has no old
+    reason. If the user answered in it already, the agent has the work: the issue goes on.
+
+    By hand: with WORK_ISSUES off, sync, and mark a ready issue as blocked on GitHub. Sync again."""
+    github.add(1, "First", "needs-info")
+    github.add(2, "Unused", "ready-for-agent")
+    github.add(3, "Started", "ready-for-agent")
+    board.make()
+    board.sync()
+    assert board.status()[0]["waiting_for_your_start"].keys() == {"2", "3"}
+    github.blocked_by |= {2: [1], 3: [1]}
+    board.step("sync_repo_board")
+    assert board.cards()[3].status == "blocked"
+    answer_in(board, 3, "start")
+    board.sync()
+    cards = board.cards()
+    assert cards[2].status == "blocked" and not cards[2].data["repo_board"]["chat"]
+    assert not cards[2].data["repo_board"].get("error")
+    assert cards[3].status in ("in-progress", "in-review")
 
 
 def test_a_ticket_that_cannot_wait_is_not_started(board, github):
@@ -3309,6 +3407,7 @@ def test_a_ticket_waits_in_the_own_tracker(board, own_tracker):
     }
     new = board.step("create_issue", **asked)["issue"]
     assert issues()[new]["by"] == ["OWL-9"] and issues()[new]["column"] == "ready-for-agent"
+    assert board.cards()[new].status == "blocked"
     board.sync(work=True)
     board.until("OWL-9", "in-review")
     script = Path(command)
@@ -3330,6 +3429,7 @@ def test_a_move_that_the_own_tracker_ignores_is_an_error(board, own_tracker):
     ("prints", "says"),
     [
         ('{"id": "OWL-1", "column": "Doing"}', "no column of the board"),
+        ('{"id": "OWL-1", "column": "blocked"}', "no column of the board"),
         ('{"id": "../x", "column": "needs-info"}', "not an issue's number or key"),
         ('{"id": ', "strange answer"),
     ],
@@ -3626,7 +3726,7 @@ def test_a_board_without_a_webhook_takes_no_delivery(board, github, reads):
 
 def test_with_a_webhook_the_schedule_leaves_github_alone(board, github, reads, monkeypatch):
     """Once a delivery arrived, the schedule reads GitHub once an hour, because GitHub does not send a
-    lost delivery again. Before that, and after a step that failed, it reads at each turn.
+    lost delivery again. Before that, and after a step that failed or a deploy, it reads at each turn.
 
     By hand: connect the webhook, and look at the card of an issue that changes while Open-WebUI is
     off. After the start, the card is right."""
@@ -3659,6 +3759,11 @@ def test_with_a_webhook_the_schedule_leaves_github_alone(board, github, reads, m
     before = len(reads)
     tick(board)
     assert len(reads) == before
+
+    board.owui.run(board.plugin.instance.restart())  # new code can have other columns
+    tick(board)
+    assert len(reads) > before
+    before = len(reads)
 
     clock = type(board.plugin.instance).sync.__globals__
     later = time.time() + 3700

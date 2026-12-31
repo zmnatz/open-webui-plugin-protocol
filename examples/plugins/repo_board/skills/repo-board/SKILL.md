@@ -49,7 +49,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | --- | --- |
 | to see the board, or why an issue stopped | `repo_board_status` |
 | the newest issues, labels and comments | `sync_repo_board` |
-| a new issue | `create_issue`. With `blocked_by`, it waits until those issues are closed. |
+| a new issue | `create_issue`. With `blocked_by`, it is in the column `blocked` until those issues are closed. |
 | an issue in another column | `move_issue` |
 | an issue assigned to them, or not any more | `assign_issue`. Assigning the card by hand does the same. |
 | an agent on an issue now | `start_issue` |
@@ -62,6 +62,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 - The issue is the source of truth: its label on GitHub, or its state in the repository's own tracker. Move a card with `move_issue`, not with the task tools.
 - `create_issue` makes nothing at the first call. It answers with the column, the labels, and the labels that the repository has. Choose those that fit, such as `bug` or `enhancement`. Show the user the title, the text, the column and the labels, and wait for a yes. Then call it with `confirmed`. Never set `confirmed` without that yes. The issue is published under their name. Follow the repository's issue template. Write the text for an agent that knows nothing of this chat: what is wrong or missing, how to see it, and when it is done.
 - `create_issue` also moves the chat that calls it to the board's folder, onto the ticket's card, and the ticket is worked in it. Tell the user that when you ask for the yes. Give `this_chat` false when they do not want it, or when the chat is about more than this ticket. Do not change files for the ticket in the chat before it starts. When the user says start, call `start_issue`, and end your turn: the task comes as the next message, in the ticket's worktree.
+- An open issue that waits for another open issue is in the column `blocked`, and keeps its label. When nothing blocks it any more, it goes to the column of that label. `move_issue` changes the label also while it is blocked. Nothing can be moved to `blocked`: on GitHub, a **blocked by** link does that.
 - A new task in the board's folder becomes an issue, too. So do not add one with the task tools for notes of your own.
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment.
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.

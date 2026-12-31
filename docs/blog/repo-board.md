@@ -8,7 +8,7 @@ At some point you notice that the agent isn't the slow part. You are.
 
 ## How it works
 
-Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue is a card.
+Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue is a card. One that's blocked by another issue sits in its own **Blocked** column until that one is closed.
 
 The labels are the truth. Drag a card and the label changes on GitHub. Change the label on GitHub and the card moves.
 
@@ -31,7 +31,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Got an idea? Add a card.** It turns into an issue on GitHub, assigned to you. New cards land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the card and does the work, so you don't have to explain it all again.
 
-**A bigger idea? Get grilled first.** Type `/repo-board-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn, so you can queue up a whole plan and it moves along as you merge.
+**A bigger idea? Get grilled first.** Type `/repo-board-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn in **Blocked**, so you can queue up a whole plan and it moves along as you merge.
 
 **Comments go both ways.** Yours on the card end up on the issue, and the issue's comments show up on the card.
 
