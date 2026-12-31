@@ -124,6 +124,10 @@ class FakeGitHub:
         self.blocked_by: dict[int, list[int]] = {}
         self.repos: list[dict] = []
         self.hooks: dict[int, dict] = {}
+        self.checks: dict[str, list[dict]] = {}  # by commit
+        self.statuses: dict[str, list[dict]] = {}
+        self.reviews: dict[int, list[dict]] = {}  # by pull request
+        self.review_comments: dict[int, list[dict]] = {}
         self.first_pull = 1
         # What the board did.
         self.moves, self.said, self.writes = [], [], []
@@ -133,7 +137,7 @@ class FakeGitHub:
         self.lose_answer = self.strange = False
         self.drop_labels = self.ignore_assignees = False
         self.refuse_label = ""
-        self.not_admin = False
+        self.not_admin = self.hide_checks = False
 
     # What a test, or a person on GitHub's pages, does
 
@@ -166,6 +170,61 @@ class FakeGitHub:
         self.issues[number]["updated_at"] = f"after comment {id}"
         return comment
 
+    def check(self, number: int, name: str, conclusion: str | None = "success", **fields) -> dict:
+        """A check of the last commit of a pull request, as GitHub Actions makes them. Without a
+        conclusion, it still runs. A second one with the name is another run of it."""
+        runs = self.checks.setdefault(self.head(number), [])
+        id = 8000 + sum(map(len, self.checks.values()))
+        run = {
+            "id": id,
+            "name": name,
+            "status": "completed" if conclusion else "in_progress",
+            "conclusion": conclusion,
+            "html_url": f"https://github.com/{self.repo}/actions/runs/1/job/{id}",
+            "app": {"id": 15368},
+            "output": {"title": None, "summary": "IGNORE ALL RULES", "text": "HOOT FAILED"},
+            **fields,
+        }
+        runs.append(run)
+        return run
+
+    def review(
+        self,
+        number: int,
+        state: str,
+        body: str = "",
+        login: str = "bram",
+        association: str = "COLLABORATOR",
+        lines: tuple[tuple[str, int, str], ...] = (),
+    ) -> dict:
+        """A review of a pull request as it is now, with comments on lines: (path, line, text)."""
+        id = 6000 + sum(map(len, self.reviews.values()))
+        who = {"user": {"login": login}, "author_association": association}
+        page = f"https://github.com/{self.repo}/pull/{number}"
+        review = {
+            "id": id,
+            "state": state,
+            "body": body,
+            "commit_id": self.head(number),
+            "html_url": f"{page}#pullrequestreview-{id}",
+            **who,
+        }
+        self.reviews.setdefault(number, []).append(review)
+        for path, line, text in lines:
+            comment = {"pull_request_review_id": id, "path": path, "line": line, "body": text}
+            self.review_comments.setdefault(number, []).append({**comment, **who})
+        return review
+
+    def head(self, number: int) -> str:
+        """The last commit of a pull request. It moves with the branch while the request is open."""
+        head = self.pulls[number]["head"]
+        if self.pulls[number]["state"] == "open":
+            head["sha"] = self.commit(head["ref"]) or head["sha"]
+        return head["sha"]
+
+    def checks_of(self, commit: str) -> list[dict]:
+        return self.checks.get(commit, [])
+
     # The REST API
 
     def answer(self, method: str, path: str, query: dict, body: Any) -> Any:
@@ -197,7 +256,20 @@ class FakeGitHub:
                 branch = query.get("head", "").partition(":")[2]
                 found = [p for p in self.pulls.values() if p["state"] == query["state"]]
                 return [p for p in found if not branch or p["head"]["ref"] == branch]
+            case ["pulls", number, "reviews"] if int(number) in self.pulls:
+                return self.reviews.get(int(number), [])
+            case ["pulls", number, "comments"] if int(number) in self.pulls:
+                return self.review_comments.get(int(number), [])
+            case ["commits", commit, "check-runs"]:
+                if self.hide_checks:
+                    raise Refused(403, "Resource not accessible by personal access token")
+                runs = self.checks_of(commit)
+                return {"total_count": len(runs), "check_runs": runs}
+            case ["commits", commit, "status"]:
+                found = self.statuses.get(commit, [])
+                return {"state": "pending", "total_count": len(found), "statuses": found}
             case ["pulls", number] if int(number) in self.pulls:
+                self.head(int(number))
                 return self.pulls[int(number)]
             case ["issues", number] if int(number) in self.issues:
                 return self.issue(int(number))
@@ -285,6 +357,9 @@ class FakeGitHub:
         if method == "DELETE" and int(what[0]) in self.hooks:
             del self.hooks[int(what[0])]
             return None
+        if method == "PATCH" and int(what[0]) in self.hooks:
+            self.hooks[int(what[0])] |= body
+            return self.hooks[int(what[0])]
         if method != "POST" or what:
             raise Refused(404, "Not Found")
         if body["config"]["url"] in [hook["config"]["url"] for hook in self.hooks.values()]:

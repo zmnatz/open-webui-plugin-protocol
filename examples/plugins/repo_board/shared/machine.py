@@ -77,13 +77,13 @@ class Shell:
             raise BoardError(f"The answer of {what} is too long for the machine's log.")
         return output
 
-    async def read(self, path: str, **query: Any) -> list[dict]:
+    async def read(self, path: str, pick: str = ".", **query: Any) -> list[dict]:
         """What GitHub's REST API has at this path: the items of a list, from all of its pages, or the
-        one object."""
+        one object. `pick` is a jq filter for each page."""
         if query:
             path += "?" + urlencode(query)
         pages = ["--paginate"] if "per_page" in query else []
-        command = shlex.join(["gh", "api", *pages, path, "--jq", LINES])
+        command = shlex.join(["gh", "api", *pages, path, "--jq", f"{pick} | {LINES}"])
         output = await self.run(command, f"gh api {path}")
         lines = [line.strip() for line in output.splitlines()]
         if END not in lines:
