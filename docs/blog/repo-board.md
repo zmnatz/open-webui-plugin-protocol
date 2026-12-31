@@ -34,7 +34,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **One look tells you what's yours.** Every card that's waiting for you gets the tag `needs-you`: an agent to start, a question, an approval, something that failed, a pull request to review. A pull request only counts once its checks have passed, so you're never called over to watch a spinner. Filter your tasks by it and you have your to-do list. Deal with one, and the tag goes away.
 
-**Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the card tells you which one and why. With `WORK_ISSUES` on, the agent goes back and fixes it on the same pull request. After three tries in a row it calls you. With it off, the details are laid out in the agent's chat, and it waits for your "start".
+**Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the card tells you which one and why. With `WORK_ISSUES` on, the agent goes back and fixes it on the same pull request. If one try doesn't do it, it calls you. With it off, the details are laid out in the agent's chat, and it waits for your "start".
 
 **It calls you, so you don't have to check.** When an agent has a question, needs your approval or gives up, there's a new entry in your Open-WebUI inbox. The card has a comment with the question or the reason, and a link straight to the chat. That comment stays in Open-WebUI. Got a question there? Reply right on the card, and the agent carries on with your answer. Your reply does go to the issue too, so keep private answers in the chat.
 
@@ -101,6 +101,7 @@ repo_board/
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues you make on the board to you, unless you pick somebody else for the card. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. Time spent waiting for you doesn't count. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent can wait for your answer before the next issue starts. |
+| `MAX_REPAIRS` | `1` | How many times in a row an agent goes back to fix a pull request before it calls you. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues when there's no webhook. |
 
 ## Try it

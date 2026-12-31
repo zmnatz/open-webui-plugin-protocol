@@ -36,8 +36,8 @@ what the message above says. You can also tell me first what to do differently.
 
 *Banjo wrote this.*"""
 
-REPAIRS = 3  # runs in a row that the board starts by itself, until all checks pass
-GAVE_UP = f"I already tried {REPAIRS} times by myself. "
+GAVE_UP = "I already tried by myself, as often as the valve `MAX_REPAIRS` allows. "
+NOT_ALLOWED = "The valve `MAX_REPAIRS` is 0, so I do not start by myself. "
 NOT_YOURS = "The issue is not assigned to you, so I do not start by myself. "
 
 FIX_OVER = """\

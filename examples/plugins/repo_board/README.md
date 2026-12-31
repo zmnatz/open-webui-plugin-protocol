@@ -261,7 +261,7 @@ For a failed check or a requested change, the chat of the card gets a message fo
 
 - The card and the label go to **In progress**. When the agent is done, the board pushes its commits to the open pull request, and the card goes back to **In review**.
 - If another agent works on the board, the pull request waits for it. The status lists it in `repair_waits_for_another_agent`. It comes before the next ready issue.
-- The board starts the agent at most three times in a row. After that, you start it. The count starts again when the pull request has only checks that passed, and no open request for changes.
+- The board starts the agent once. If the pull request still needs a change after that, you start it. To allow more tries in a row, raise the valve `MAX_REPAIRS`. The count starts again when the pull request has only checks that passed, and no open request for changes.
 - If the agent makes no new commit, the board does not start it again for the same problem. The card needs you then.
 - If the agent stops before it is done, the issue goes to **Ready for human**. The pull request stays open.
 - The board works only [the issues that it can start](#valves): with `WORK_ANY_ISSUE` off, you start the agent on an issue that is not yours.
@@ -415,6 +415,7 @@ These rules apply:
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the card has no other assignee. Off, they are assigned to nobody, unless you assigned the card to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. The time that the agent waits for you does not count. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | Starts the next ready issue when an agent has [waited for you](#the-agent-asks-you) this long. With `0`, it starts at the next sync. |
+| `MAX_REPAIRS` | `1` | How many times in a row the board starts an agent on a [pull request that needs a change](#the-pull-request-needs-a-change), with `WORK_ISSUES` on. With `0`, you always start it. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues, if the board has no working [webhook](#webhook). The default comes from `REPO_BOARD_SYNC_MINUTES`. |
 
 ### Share the work

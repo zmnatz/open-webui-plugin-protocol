@@ -4555,14 +4555,16 @@ def test_the_board_answers_a_review_by_itself(board, github):
     assert any("Too loud." in m["content"] for m in messages(board, 1) if m["role"] == "user")
 
 
-def test_the_board_does_not_repair_for_ever(board, github):
-    """After three runs in a row that did not make the checks pass, the chat has an offer and the card
-    needs the user. The count starts again when the checks passed.
+@pytest.mark.parametrize("tries", [None, 2])
+def test_the_board_does_not_repair_for_ever(board, github, tries):
+    """The board tries once, or as often in a row as MAX_REPAIRS says. If the checks still fail, the chat
+    has an offer and the card needs the user. The count starts again when the checks passed.
 
-    By hand: let a check fail that no commit can repair. After the third commit, the board calls you."""
+    By hand: let a check fail that no commit can repair. After the first commit, the board calls you. Set
+    MAX_REPAIRS to 2. After the next sync, the agent starts again."""
     number = in_review(board, github)
-    by_itself(board)
-    for _ in range(3):
+    by_itself(board, **({"MAX_REPAIRS": tries} if tries else {}))
+    for _ in range(tries or 1):
         github.check(number, "test", "failure")
         board.step("follow_pull_requests")
         board.until(1, "in-review")
@@ -4571,12 +4573,30 @@ def test_the_board_does_not_repair_for_ever(board, github):
     board.step("follow_pull_requests")
     settle(board)
     offer = messages(board, 1)[-1]["content"]
-    assert "3 times" in offer and "**start**" in offer
+    assert "already tried" in offer and "**start**" in offer
     assert board.cards()[1].status == "in-review" and needs(board)[1][0] == "failure"
 
     last["conclusion"] = "success"
     board.step("follow_pull_requests")
     last["conclusion"] = "failure"
+    board.step("follow_pull_requests")
+    assert board.cards()[1].status == "in-progress"
+    board.until(1, "in-review")
+
+
+def test_more_repairs_can_be_allowed_or_none(board, github):
+    """With MAX_REPAIRS at 0, the user starts each repair, also with WORK_ISSUES on. When the valve goes
+    up, the offer that waits starts at the next look.
+
+    By hand: set MAX_REPAIRS to 0, let a check fail, and sync. The chat has an offer. Set it to 1."""
+    number = in_review(board, github)
+    github.check(number, "test", "failure")
+    by_itself(board, MAX_REPAIRS=0)
+    board.step("follow_pull_requests")
+    settle(board)
+    assert "`MAX_REPAIRS` is 0" in messages(board, 1)[-1]["content"]
+    assert board.cards()[1].status == "in-review" and needs(board)[1][0] == "failure"
+    by_itself(board, MAX_REPAIRS=1)
     board.step("follow_pull_requests")
     assert board.cards()[1].status == "in-progress"
     board.until(1, "in-review")

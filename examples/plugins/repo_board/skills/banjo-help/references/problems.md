@@ -52,7 +52,7 @@ An answer goes on with the same work, in the same chat, and moves the issue to `
 
 The issue is in `in-review`, and `needs_you` has the reason, with the kind `failure`.
 
-With `WORK_ISSUES` on, Banjo starts the agent by itself, and the issue does not need the user. It needs them when three tries in a row did not help, when the agent found nothing to change, or when the issue is not assigned to them. An issue in `repair_waits_for_another_agent` starts when the agent at work is done.
+With `WORK_ISSUES` on, Banjo starts the agent by itself, and the issue does not need the user. It needs them when `MAX_REPAIRS` tries in a row (default 1) did not help, when the agent found nothing to change, or when the issue is not assigned to them. An issue in `repair_waits_for_another_agent` starts when the agent at work is done.
 
 | Reason | What to do |
 | --- | --- |

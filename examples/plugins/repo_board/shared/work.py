@@ -46,8 +46,8 @@ from shared.needs import show_work
 from shared.offers import answered, make_offer, renew_offer, withdraw
 from shared.reviews import (
     GAVE_UP,
+    NOT_ALLOWED,
     NOT_YOURS,
-    REPAIRS,
     ask_fix,
     can_ask,
     follow_review,
@@ -180,10 +180,12 @@ async def repair(user, board: Board, task: Any, text: str) -> str:
     settings, kept = await plugin_stored_valves(WorkSettings, PLUGIN_ID), task.data[DATA_KEY]
     tries = kept.get("repairs") or 0
     not_yours = board.only_mine and not settings.WORK_ANY_ISSUE and not kept.get("mine")
-    if not settings.WORK_ISSUES or not_yours or tries >= REPAIRS:
+    if not settings.WORK_ISSUES or not_yours or tries >= settings.MAX_REPAIRS:
         if kept.get("repair_waits"):
             await note(user, task.id, repair_waits=None)
-        why = "" if not settings.WORK_ISSUES else NOT_YOURS if not_yours else GAVE_UP
+        why = GAVE_UP if tries else NOT_ALLOWED
+        if not settings.WORK_ISSUES or not_yours:
+            why = NOT_YOURS if settings.WORK_ISSUES else ""
         await offer_fix(user, board, task, text, why)
         return ""
     claim = f"start:{board.folder_id}"

@@ -93,6 +93,16 @@ class WorkSettings(BaseModel):
             "approval. The agent that waits goes on after your answer."
         ),
     )
+    MAX_REPAIRS: int = Field(
+        default=1,
+        ge=0,
+        description=(
+            "With WORK_ISSUES on, how many times in a row an agent starts by itself on a pull "
+            "request that needs a change, such as one with a failed check. After that, you start "
+            "it in the chat. The count starts again when the pull request is ready for your review. "
+            "With 0, you always start it."
+        ),
+    )
 
 
 class Part(BaseModel):
