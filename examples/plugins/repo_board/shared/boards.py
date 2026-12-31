@@ -87,6 +87,8 @@ class Part(BaseModel):
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     name: str = Field(min_length=1, max_length=80, pattern=r"^[^\n]*$")
+    # What it does, for somebody who does not write code. It stands under the name.
+    about: str = Field(default="", max_length=120, pattern=r"^[^\n]*$")
     paths: list[str] = Field(default_factory=list)  # as in .gitignore: src/game/, src/*.css
     shape: Literal["rectangle", "cylinder", "cloud", "person", "hexagon"] = "rectangle"
     area: str = Field(default="", max_length=80, pattern=r"^[^\n]*$")  # the frame around it
