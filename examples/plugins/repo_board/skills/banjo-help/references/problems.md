@@ -22,7 +22,7 @@ Go through these in this order:
 | It stays in `in-progress` | Its agent works, waits for the user, or is one that the user started: `MAX_RUN_MINUTES` does not end that one | Look at `waiting_for_your_answer`, and open the chat |
 | The agent is finished in a chat that the user started or went on in, but there is no pull request | Its last answer does not have the text of the pull request, so Banjo does not take the work as finished. It can end with a question. | Answer the question, or ask the agent in the chat to finish. For finished work, call `submit_issue` with the number. |
 | A card goes back | An agent works on it, another person than the owner moved it, or GitHub refused | `stopped` has the reason. Stop the agent with `stop_issue`. |
-| The tag `needs-you` is missing, or does not go | An agent works on the card, `WORK_ISSUES` is on for a ready issue, or the change was on GitHub or a deleted chat | Wait for the next sync, or call `sync_board` |
+| The tag `needs-you` is missing, or does not go | An agent works on the card, the checks of the pull request run (`waiting_for_checks`), `WORK_ISSUES` is on for a ready issue, or the change was on GitHub or a deleted chat | Wait for the next sync, or call `sync_board` |
 | A changed title or text on the card is gone | The issue wins | Change it on GitHub, or write a comment |
 | A new card has no number | GitHub did not take the issue, or another person than the owner made the card | See `cards_without_an_issue`. The next sync tries again. |
 
@@ -46,6 +46,18 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 | "The commits are pushed to …, but GitHub did not open a pull request" | GitHub refused the pull request | Read the rest of the text, then call `submit_issue` |
 
 To answer in the chat goes on with the same work. To move the issue to `ready-for-agent` starts a new chat, which goes on from the worktree and gets the comments.
+
+## The pull request needs a change
+
+The issue is in `in-review`, and `needs_you` has the reason, with the kind `failure`.
+
+| Reason | What to do |
+| --- | --- |
+| "The check … failed" | Answer **start** in the chat of the card, and the agent repairs it. For a check that failed by chance, run it again on GitHub. |
+| "… asked for changes" | Answer **start** in the chat, or say there what to do differently |
+| "Its checks cannot be read with the sign-in of `gh`" (the kind is `review`) | Look at the checks on GitHub. To let Banjo read them, sign `gh` in with `gh auth login`. |
+
+If the chat has no message with the problem, load its page again. Banjo adds none after a question of the agent that has no answer yet.
 
 ## The triage
 

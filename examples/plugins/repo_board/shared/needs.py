@@ -67,12 +67,16 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
     error = kept.get("error") or ""
     if task.status == "in-review":
         if pull := kept.get("pull"):
-            what = f"Pull request #{pull} waits for your review. {error}".strip()
-            return {
-                "kind": "review",
-                "what": what,
-                "link": f"https://github.com/{board.repo}/pull/{pull}",
-            }
+            page = f"https://github.com/{board.repo}/pull/{pull}"
+            # Without it, the card is from before the board looked at the checks.
+            look = kept.get("look") or {"state": "ready", "why": ""}
+            why = f"{look['why']} {error}".strip()
+            if look["state"] == "ready":
+                what = f"Pull request #{pull} waits for your review. {why}".strip()
+                return {"kind": "review", "what": what, "link": page}
+            if not why:  # its checks still run
+                return None
+            return {"kind": "failure", "what": why, "link": link if reply else page}
         return (
             {"kind": "review", "what": error or "It is in review.", "link": link} if reply else None
         )

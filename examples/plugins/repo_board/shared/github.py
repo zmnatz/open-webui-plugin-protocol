@@ -33,6 +33,22 @@ async def search_repos(user, machine_id: str, query: str, everywhere: bool) -> l
     ]
 
 
+PASSED = ("success", "neutral", "skipped")
+# Only these fields: what a check prints can be long, and can have text of anybody.
+CHECKS = """.check_runs | map({name, status, conclusion, id, url: .html_url, app: .app.id})"""
+STATUSES = """.statuses | map({name: .context, state, url: .target_url})"""
+
+
+def one_line(text: str | None) -> str:
+    """The name of a check, so that it is only a name wherever it shows."""
+    return " ".join(re.sub(r"[<>`\[\]]", " ", text or "").split())[:120]
+
+
+def link_of(url: str | None) -> str:
+    """A link that a service gave, if it is one and nothing else."""
+    return url if url and re.fullmatch(r"https?://[^\s<>`()\[\]]{1,500}", url) else ""
+
+
 class Pulls:
     """The repository's pull requests, as the GitHub user of the machine's `gh`."""
 
@@ -112,7 +128,7 @@ class Pulls:
     async def changes_requested(self, number: int) -> bool:
         """Whether a reviewer's last verdict asks for changes."""
         verdicts = {}
-        for review in await self.machine.read(f"{self.path}/{number}/reviews", per_page=100):
+        for review in await self.reviews(number):
             if review["state"] != "COMMENTED":
                 verdicts[(review.get("user") or {}).get("login")] = review["state"]
         return "CHANGES_REQUESTED" in verdicts.values()
@@ -124,3 +140,43 @@ class Pulls:
         method = next((kind for kind, key in kinds.items() if allowed.get(key)), "rebase")
         body = {"sha": sha, "merge_method": method}
         await self.machine.write("PUT", f"{self.path}/{number}/merge", body)
+
+    async def checks(self, commit: str) -> list[dict[str, str]]:
+        """The checks of a commit, and the older commit statuses: the name, the link, and whether it
+        is `running`, `failed` or `passed`."""
+        at = f"repos/{self.board.repo}/commits/{commit}"
+        runs = await self.machine.read(f"{at}/check-runs", CHECKS, per_page=100)
+        newest: dict[tuple, int] = {}
+        for run in runs:
+            key = run["app"], run["name"]
+            newest[key] = max(run["id"], newest.get(key, 0))
+        found = []
+        for run in runs:
+            if run["status"] != "completed":
+                state = "running"
+            elif run["conclusion"] in PASSED:
+                state = "passed"
+            elif run["conclusion"] == "cancelled" and run["id"] < newest[run["app"], run["name"]]:
+                continue  # a newer run took its place
+            else:
+                state = "failed"
+            found.append((run, state))
+        for status in await self.machine.read(f"{at}/status", STATUSES, per_page=100):
+            state = {"success": "passed", "pending": "running"}.get(status["state"], "failed")
+            found.append((status, state))
+        return [
+            {"name": one_line(check["name"]), "url": link_of(check["url"]), "state": state}
+            for check, state in found
+        ]
+
+    async def reviews(self, number: int) -> list[dict]:
+        """The oldest first."""
+        return await self.machine.read(f"{self.path}/{number}/reviews", per_page=100)
+
+    async def remarks(self, number: int, reviews: list[int]) -> dict[int, list[dict]]:
+        """The comments on lines that belong to these reviews."""
+        found: dict[int, list[dict]] = {}
+        for remark in await self.machine.read(f"{self.path}/{number}/comments", per_page=100):
+            if (review := remark["pull_request_review_id"]) in reviews:
+                found.setdefault(review, []).append(remark)
+        return found

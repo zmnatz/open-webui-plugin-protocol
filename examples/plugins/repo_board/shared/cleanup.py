@@ -52,7 +52,10 @@ async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
 
 async def drop_copy(user, board: Board, task: Any) -> None:
     """The copy of the code that a triage read goes when a person moved the issue on."""
-    if not (task.data[DATA_KEY].get("triage") or {}).get("copy") or own_column(task) == "needs-triage":
+    if (
+        not (task.data[DATA_KEY].get("triage") or {}).get("copy")
+        or own_column(task) == "needs-triage"
+    ):
         return
     async with claimed(f"triage:{task.id}"):  # the issue can come back, and get another triage
         task = await note(user, task.id)

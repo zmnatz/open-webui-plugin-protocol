@@ -78,7 +78,7 @@ def lines_of(tasks: dict[Ticket, Any]) -> tuple[list[str], str | None]:
     return lines, color
 
 
-def one_line(label: str | None) -> str:
+def on_one_line(label: str | None) -> str:
     return " ".join((label or "").split())
 
 
@@ -86,7 +86,7 @@ def layout_of(parts: list[Part], links: list[dict]) -> tuple[dict, dict, list[di
     """The place of each part, by its node, and of each area, by its name, and what each arrow
     needs: its label in lines, its sides and its path."""
     ends = [(link["fromNode"], link["toNode"]) for link in links]
-    labels = [label_text(one_line(link.get("label"))) for link in links]
+    labels = [label_text(on_one_line(link.get("label"))) for link in links]
     boxes, frames, arrows = arrange(
         {part.node: base_size(part, ends) for part in parts},
         {part.node: part.area for part in parts},
@@ -295,7 +295,7 @@ async def map_of(board: Board) -> tuple[list[dict], list[dict]]:
                 {
                     "fromNode": ends[0],
                     "toNode": ends[1],
-                    "label": one_line(edge.get("label")) or None,
+                    "label": on_one_line(edge.get("label")) or None,
                 }
                 | {"dashed": bool(edge.get("dashed"))}
             )

@@ -45,6 +45,7 @@ from shared.machine import Machine
 from shared.merge import merge_low_stakes
 from shared.needs import show_work
 from shared.offers import answered, make_offer, renew_offer, withdraw
+from shared.reviews import follow_review, unlooked, withdraw_fix
 from shared.sync import sync_board, sync_comments
 from shared.tracker import tracker_of
 
@@ -136,10 +137,14 @@ async def follow_pull(user, board: Board, task: Any) -> str:
         if kept.get("closed"):  # somebody opened it again
             task = await note(user, task.id, closed=None)
         if not await merge_low_stakes(user, board, task, pull):
-            return await tidy(user, board, task)
+            await tidy(user, board, task)
+            if task.status == "in-review":
+                await follow_review(user, board, task, pull)
+            return ""
         pull = await Pulls(user, board).read(kept["pull"])
     if not pull.get("merged") and kept.get("closed") == kept["pull"]:  # it went to a person already
         return await tidy(user, board, task, pull)
+    await withdraw_fix(user, task)
     tracker = tracker_of(user, board)
     issue = await tracker.issue(kept["issue"])
     if not pull.get("merged"):
@@ -287,11 +292,12 @@ async def submit(user, board: Board, issue: Issue, task: Any) -> int:
 async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
     machine, chat = Machine(user, board), task.data[DATA_KEY].get("chat")
     turn = await finished_turn(chat)
-    await machine.finished_work(issue.number)
+    head = await machine.finished_work(issue.number)
     pulls, branch = Pulls(user, board), board.branch(issue.number)
     pull = await pulls.find(branch)
     if not pull:
         await machine.rebase(issue.number)
+        head = await machine.finished_work(issue.number)  # the rebase made new commits
     await machine.push(issue.number, replace=not pull)
     await map_work(user, board, issue.number, task)
     try:
@@ -300,7 +306,9 @@ async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
         raise BoardError(
             f"The commits are pushed to {branch}, but GitHub did not open a pull request: {e}"
         ) from e
-    await review(user, board, issue, await note(user, task.id, pull=pull, turn=turn))
+    look = unlooked(head)  # before the card is in review: it does not need its owner yet
+    task = await note(user, task.id, pull=pull, turn=turn, look=look)
+    await review(user, board, issue, task)
     return pull
 
 
@@ -369,7 +377,8 @@ async def work(
             await wait_for_reply(user, board, issue.number, task.id, chat_id, reply_id, minutes)
             await note_files(user, board, issue.number, task.id)
             asks = await question_in(chat_id)
-            if asks and not await finished_turn(chat_id):  # its commits, if any, are half of the work
+            # Its commits, if any, are half of the work.
+            if asks and not await finished_turn(chat_id):
                 raise NotFinished(asks)
             try:
                 await submit(user, board, issue, await note(user, task.id))
@@ -488,6 +497,8 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 stop=None,
                 files=None,
                 turn=None,
+                look=None,
+                fix=None,
                 home=None,  # another try gets a chat of its own
                 worked=True,
                 **dict.fromkeys(("closed", "cleaned", "spent", "left")),
