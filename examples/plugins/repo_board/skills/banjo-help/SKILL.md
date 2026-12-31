@@ -1,6 +1,6 @@
 ---
 name: banjo-help
-description: Explain how Banjo (Repo Board) behaves and why it did something, from its own code and the state of the user's boards, and help write a bug report or a feature request about Banjo itself. Use when the user asks what Banjo does by itself, when or why an issue, card, agent, comment, webhook, diagram or cleanup did or did not do something, what a valve or a tool method does, or wants to report a problem with Banjo. To set up or run a board, use repo-board.
+description: Explain how Banjo (Repo Board) behaves and why it did something, from its own code and the state of the user's boards, and help write a bug report or a feature request about Banjo itself. Use when the user asks what Banjo does by itself, when or why an issue, card, tag, agent, comment, webhook, diagram or cleanup did or did not do something, what a valve or a tool method does, or wants to report a problem with Banjo. To set up or run a board, use repo-board.
 ---
 
 # Questions about Banjo
@@ -12,7 +12,7 @@ Banjo is the Open-WebUI plugin `repo_board`. It has a function (the schedule and
 ## Answer a question
 
 1. **Read the page** that has the subject. Do not answer from memory, or from what other boards do.
-   - [references/behavior.md](references/behavior.md): what happens by itself and when, the columns, how an agent starts, works, waits and ends, comments, the webhook, the diagram, the cleanup.
+   - [references/behavior.md](references/behavior.md): what happens by itself and when, the columns, how an agent starts, works, waits and ends, the tag `needs-you`, comments, the webhook, the diagram, the cleanup.
    - [references/settings.md](references/settings.md): the valves, the methods of the tool, the limits that are not valves, and what Banjo can and cannot do.
    - [references/problems.md](references/problems.md): what the user sees, why, and what to do. Read this for each "why" question.
 2. **Look at the board** when the question is about the user's own issue or card. Call `board_status` of the Banjo tool: it changes nothing, and it has the reason for most things. If you do not have the tool, ask the user to turn on **Banjo** in this chat's tools, and answer in general until then.
@@ -46,6 +46,7 @@ The code is public: `examples/plugins/repo_board/` in `zmnatz/open-webui-plugin-
 | Which issue starts, a run, its end, the pull request | `shared/work.py` |
 | A prepared chat, with `WORK_ISSUES` off | `shared/offers.py` |
 | The chat that a ticket was made in | `shared/homes.py` |
+| What waits for the user: the tag `needs-you` and the list `needs_you` | `shared/needs.py` |
 | What the agent is told, its questions, the text of the pull request | `shared/agent.py` |
 | Commands on the machine: `git`, `gh`, worktrees, Docker | `shared/machine.py` |
 | What Banjo removes, and when | `shared/cleanup.py` |
