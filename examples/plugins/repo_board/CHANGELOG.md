@@ -16,6 +16,7 @@
 - The status of your boards has a new list, `needs_you`, with the longest wait first and the link to where you act.
 - On the architecture diagram, ✋ now means "needs you", also for an issue in progress or in review. Before, it was only for an issue whose agent stopped. The first sync changes the diagrams and the cards that you have.
 - When an agent that you started in a prepared chat asks something or stops, the card now shows it.
+- **Ask Banjo how it works.** Type `/banjo-help` and a question, such as why no agent starts on an issue. The new skill `banjo-help` answers from what the plugin really does, and from the status of your boards. It can also help you write an issue about Banjo itself ([ask Banjo](README.md#ask-banjo), [#367](https://github.com/zmnatz/open-webui-plugin-protocol/issues/367)).
 
 ## 0.2.1 (2026-12-30)
 

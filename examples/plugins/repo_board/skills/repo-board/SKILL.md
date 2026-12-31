@@ -9,6 +9,8 @@ A board is a folder in Open-WebUI. Its task columns are the repository's issue l
 
 You need the **Banjo** tool. If you do not have it, tell the user to turn it on in this chat's tools, and stop.
 
+For a question about how Banjo behaves, or a problem with Banjo itself, use the skill `banjo-help`.
+
 ## Make a board
 
 The prompt `/banjo` has all steps. If the user did not use it, do the same:

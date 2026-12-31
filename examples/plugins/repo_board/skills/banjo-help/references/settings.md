@@ -1,0 +1,76 @@
+# What the user can set and call
+
+## The valves
+
+An admin changes them in **Admin Panel > Functions > Banjo**. They apply to all boards of all users. To save them also starts a sync.
+
+| Valve | Default | What it does |
+| --- | --- | --- |
+| `WORK_ISSUES` | off | On: starts an agent on each ready issue, one at a time. Off: prepares a chat for each, in which the user starts the agent. |
+| `WORK_ANY_ISSUE` | off | On: works each ready issue, whoever has it. Off: only those of the board's owner, unless the board was made for all issues. |
+| `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the card has no other assignee. Off: to nobody, unless the owner assigned the card to themselves. |
+| `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work. Then the issue goes to `ready-for-human`. |
+| `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
+| `SYNC_INTERVAL_MINUTES` | `5` | How often the schedule reads the issues. `0`: only at the start, when the function is turned on, and when the valves are saved. The environment variable `REPO_BOARD_SYNC_MINUTES` changes the default. |
+
+The other valves there come from owpp, which builds the plugin. `INSTALL_TOOLS`, `INSTALL_SKILLS` and `INSTALL_PROMPTS` switch off what the function installs: without the tool, no board works. `SHARE_WITH_ADMINS` and `ACCESS_GROUPS` share the tool, the skills and the prompts with the other admins or with groups.
+
+## The tool's methods
+
+The schedule calls the same methods as a chat, so a step does the same from both.
+
+| Method | What it does | It changes |
+| --- | --- | --- |
+| `board_status` | The boards as of the last sync: columns, reasons, agents that wait, what is left on the machine | nothing |
+| `find_repos` | Searches for repositories on GitHub | nothing |
+| `read_architecture` | The parts and the connections of the diagram | nothing |
+| `create_board` | Makes a board, in a new folder or in one that the user has | Open-WebUI, and it can start agents |
+| `sync_board` | Reads the issues and the comments now | cards, and issues for new cards |
+| `create_issue` | Makes an issue. The first call only shows what it would make. | the issues |
+| `move_issue` | Changes the state label. Refused while an agent works on the issue. | the issue |
+| `assign_issue` | Assigns the issue to the owner, or takes it from them | the issue |
+| `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the card |
+| `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. | the issue and the machine |
+| `stop_issue` | Stops an agent that the board started. The issue goes to `ready-for-human`. | the issue |
+| `submit_issue` | Pushes committed work, and opens the pull request | the repository |
+| `follow_pull_requests` | Finishes merged issues, and cleans up | the issues and the machine |
+| `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |
+| `connect_webhook` | Makes the webhook on GitHub, or removes it | the repository's settings |
+| `map_architecture` | Draws the diagram anew | the canvas |
+| `update_architecture` | Changes some parts of the diagram | the canvas |
+
+## What `board_status` shows
+
+| Key | Meaning |
+| --- | --- |
+| `columns` | How many cards each column has |
+| `stopped` | For each issue, why its work stopped, did not start, or why a change of its card failed |
+| `wait_for_this_many_open_issues` | Issues that others block |
+| `waiting_for_your_answer` | Agents that asked something or need an approval, with the chat |
+| `waiting_for_your_start` | Prepared chats without an answer yet |
+| `cards_without_an_issue` | New cards whose issue is not made yet, and why |
+| `webhook` | `works`, or that no delivery arrived. Without the key, the board has no webhook. |
+| `canvas`, `canvas_missing` | The diagram, or that there is none |
+| `not_on_the_canvas` | A change of the architecture that an agent gave and that Banjo could not draw |
+| `left_on_your_machine` | What the cleanup could not remove, and why |
+
+## Limits that are not valves
+
+- One agent at a time on each board, for runs that the board starts. The exception is an agent that waits.
+- At most five new prepared chats in one sync.
+- A command on the machine can take five minutes.
+- A person's move of a card stays for 60 seconds before a sync puts it back, so that it can reach the issue.
+- One board for each repository and user. Several users can each have one: the label `in-progress` keeps the others away from an issue.
+
+## What Banjo needs
+
+- An admin, because the tool, the prompts and the skills are private. The owner needs the permission to use automations.
+- Open-WebUI's Tasks on, and its tool sandbox off. Canvases must be on for the diagram, and comments for the comments.
+- A machine with a checkout of the repository, a coding agent, and `gh`, signed in.
+- With more than one worker, Redis.
+
+## What it does not do
+
+- Merge a pull request, or push to the base branch. The agent has the user's own access, so a protected base branch is the only real guard.
+- Assign an issue to another person: Banjo does not know who the users of Open-WebUI are on GitHub.
+- Work on a repository whose code is not on GitHub. Its issues can be in another tracker, through a command that the setup writes.

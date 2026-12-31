@@ -3049,7 +3049,7 @@ def test_repositories_can_be_searched(board, github):
 
 
 def test_the_setup_prompt_is_installed(board):
-    """The function installs /banjo, its two other prompts and the repo-board skill, for admins only.
+    """The function installs /banjo, its other prompts and the repo-board skill, for admins only.
 
     By hand: type /banjo in a message box, as an admin and as a user, and open Workspace > Skills."""
     from open_webui.models.prompts import Prompts
@@ -3063,6 +3063,76 @@ def test_the_setup_prompt_is_installed(board):
     assert not prompts["banjo"].access_grants + prompts["banjo-map"].access_grants
     skill = board.owui.skills["repo-board"]
     assert "map_architecture" in skill.content and not skill.access_grants
+
+
+def builtin(board, name, user=None, **arguments) -> dict:
+    """The answer of one of Open-WebUI's own tools, as a model gets it."""
+    from open_webui.tools import builtin as tools
+
+    user = user or board.ada
+    call = getattr(tools, name)(
+        **arguments,
+        __request__=board.owui.request(user),
+        __user__=user.model_dump(),
+        __metadata__={},
+    )
+    return json.loads(board.owui.run(call))
+
+
+def test_banjo_answers_questions_about_itself(board):
+    """The skill banjo-help says how Banjo does things, and /banjo-help asks it. A model reads the skill
+    and its pages with Open-WebUI's own tools, and needs no board for it. For what the pages do not say,
+    it reads the installed code of the tool. Only admins have any of this, as with the rest of Banjo.
+
+    By hand: as an admin, type /banjo-help and ask why no agent starts on your issue. The answer names the
+    label, the assignee and WORK_ISSUES. As a user who is not an admin, type /banjo-help: it is not there."""
+    from open_webui.models.prompts import Prompts
+
+    prompts = {p.command.lstrip("/"): p for p in board.owui.run(Prompts.get_prompts())}
+    assert "`banjo-help`" in prompts["banjo-help"].content
+    assert not prompts["banjo-help"].access_grants
+    skill = builtin(board, "view_skill", id="banjo-help")
+    # All of it, and not only the preview that Open-WebUI gives of a long one.
+    assert "zmnatz/open-webui-plugin-protocol" in skill["content"] and not skill.get("next_offset")
+    for page in re.findall(r"\]\((references/[\w-]+\.md)\)", skill["content"]):
+        read = builtin(board, "read_skill_file", id="banjo-help", path=page)
+        assert read.get("content"), read
+    code = builtin(board, "manage_tool", method="view", id="repo_board")["tool"]["content"]
+    assert "# ---- shared/work.py ----" in code and "# ---- events/schedule.py ----" not in code
+    bob = board.owui.add_user("Bob")
+    assert "error" in builtin(board, "view_skill", user=bob, id="banjo-help")
+    assert "error" in builtin(board, "manage_tool", user=bob, method="view", id="repo_board")
+
+
+def test_the_help_skill_knows_all_that_banjo_does(board):
+    """The help is written by hand, so a new capability must not be forgotten there. The skill names each
+    method of the tool, each valve with its default, each column, each prompt, and each file of the
+    code. It names no file or method that is gone.
+
+    By hand: type /banjo-help, and ask what each valve does and what Banjo's tool can do."""
+    pages = sorted((PLUGIN / "skills/banjo-help").rglob("*.md"))
+    text = "\n".join(page.read_text() for page in pages)
+    methods = {spec["name"] for spec in board.owui.tool("repo_board").specs}
+    table = text.split("## The tool's methods")[1].split("\n## ")[0]
+    assert set(re.findall(r"^\| `(\w+)`", table, re.MULTILINE)) == methods
+    owpps = re.compile("INSTALL_|SHARE_WITH_|ACCESS_GROUPS|TOOL_VALVES")  # in each plugin
+    valves = {
+        name: {True: "on", False: "off"}.get(value, f"`{value}`")
+        for name, value in board.plugin.instance.Valves().model_dump().items()
+        if not owpps.match(name)
+    }
+    table = text.split("## The valves")[1].split("\n## ")[0]
+    assert dict(re.findall(r"^\| `(\w+)` \| ([^|]+) \|", table, re.MULTILINE)) == valves
+    table = text.split("## The columns")[1].split("\n## ")[0]
+    columns = [column["id"] for column in board.plugin.module.COLUMNS]
+    assert re.findall(r"^\| `([\w-]+)`", table, re.MULTILINE) == columns
+    for prompt in (PLUGIN / "prompts").glob("*.md"):
+        assert f"`/{prompt.stem}`" in text
+    code = [PLUGIN / "function.py", PLUGIN / "tool.py"]
+    code += [*(PLUGIN / "events").glob("*.py"), *(PLUGIN / "shared").glob("*.py")]
+    table = text.split("## Where the code is")[1].split("\n## ")[0]
+    named = set(re.findall(r"`((?:events/|shared/)?\w+\.py)`", table))
+    assert named == {str(path.relative_to(PLUGIN)) for path in code}
 
 
 def test_without_tasks_no_board_is_made(board):
