@@ -1,0 +1,34 @@
+# For an Open-WebUI that GitHub cannot reach: this service runs beside it, reads your repository
+# every 10 minutes and deploys the plugins. Use it in place of deploy-plugins.yml, not with it.
+#
+#   OPEN_WEBUI_URL=http://192.168.1.10:3000 OPEN_WEBUI_API_KEY=sk-... \
+#   REPOSITORY=https://github.com/you/my-plugins.git docker compose up -d
+#
+# In Portainer: Stacks > Add stack > Repository, with these three as environment variables.
+services:
+  owpp-sync:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm # it has git
+    init: true
+    restart: unless-stopped
+    environment:
+      REPOSITORY: ${REPOSITORY:?the https URL of your plugins repository}
+      BRANCH: ${BRANCH:-main}
+      EVERY_SECONDS: ${EVERY_SECONDS:-600}
+      # An address that works inside the container: not localhost.
+      OPEN_WEBUI_URL: ${OPEN_WEBUI_URL:?the address of Open-WebUI}
+      OPEN_WEBUI_API_KEY: ${OPEN_WEBUI_API_KEY:?an API key of an admin}
+      OWPP_MANAGED_BY: git:my-plugins # the owner of what it deploys: set it before the first deploy
+    working_dir: /sync
+    command:
+      - bash
+      - -c
+      - |
+        git init -q
+        while true; do
+          git fetch -q --depth 1 "$$REPOSITORY" "$$BRANCH" &&
+            git reset -q --hard FETCH_HEAD &&
+            uvx owpp@0.13.4 check &&
+            uvx owpp@0.13.4 deploy ||
+            echo "This sync failed. The next one is in $$EVERY_SECONDS seconds."
+          sleep "$$EVERY_SECONDS"
+        done

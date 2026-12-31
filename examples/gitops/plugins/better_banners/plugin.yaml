@@ -1,0 +1,10 @@
+# One function from a repository that does not use owpp. Its code stays as it is.
+# Written by: uvx owpp import https://github.com/Classic298/open-webui-plugins/tree/main/better-banners --id better_banners
+protocol: "0.10"
+source:
+  git: https://github.com/Classic298/open-webui-plugins.git
+  ref: 4df045417143484baae0827d10a838e8da0b29f2
+  branch: main
+  path: better-banners
+function:
+  file: event.py

@@ -53,10 +53,11 @@ The command commits nothing and deploys nothing. It reports `FAIL` for a plugin 
 
 ## A pull request for each upgrade
 
-This workflow runs `owpp pull` on a schedule and opens a pull request:
+This workflow runs `owpp pull` on a schedule and opens a pull request. It is also a file to copy, in [`examples/gitops/`](../../examples/gitops):
 
 ```yaml
 # .github/workflows/pull-plugins.yml
+name: Pull plugins
 on:
   schedule: [{ cron: "0 6 * * 1" }]   # Mondays
   workflow_dispatch:
@@ -67,17 +68,31 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
-      - run: uvx owpp@0.13.4 pull | tee pull.txt
+      - name: Move each plugin to its latest commit
+        shell: bash   # stops on a failure of owpp, not only of tee
+        run: uvx owpp@0.13.4 pull | tee pull.txt
+      - name: Check the plugins at their new commits
+        if: ${{ !cancelled() }}   # one plugin that fails does not hold back the others
+        shell: bash
+        run: uvx owpp@0.13.4 check | tee -a pull.txt
       - name: Open a pull request
+        if: ${{ !cancelled() }}
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           git diff --quiet && exit 0
           branch="owpp-pull/$(date +%Y-%m-%d)"
           git switch -c "$branch"
-          git -c user.name=owpp-pull -c user.email=owpp-pull@users.noreply.github.com commit -qam "Pull plugins taken from git"
+          git add plugins
+          git -c user.name=owpp-pull -c user.email=owpp-pull@users.noreply.github.com commit -qm "Pull plugins taken from git"
           git push -q origin "$branch"
           gh pr create --title "Pull plugins taken from git" --body-file pull.txt
 ```
+
+1. Copy the workflow into your repository.
+2. On GitHub, open **Settings > Actions > General** of the repository.
+3. Turn on **Allow GitHub Actions to create and approve pull requests**. Without it, the last step of the workflow fails.
+
+GitHub does not start your other workflows for this pull request by itself, because a workflow made it. Thus this workflow runs `owpp check` itself, and puts the output in the pull request.
 
 Review the upstream changes in the pull request. Then merge it, so that your deploy workflow can deploy them.
 

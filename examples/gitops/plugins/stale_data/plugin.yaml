@@ -1,0 +1,12 @@
+# A whole owpp plugin from another repository: its own plugin.yaml says what it installs.
+# Written by: uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/stale_data
+protocol: "0.10"
+source:
+  git: https://github.com/zmnatz/open-webui-plugin-protocol.git
+  ref: 65b2ac9b52574f4d6b52a0bcb3b7e57568e066a5
+  branch: main
+  path: examples/plugins/stale_data
+  plugin: true
+function:
+  valves:
+    STALE_AFTER_DAYS: 90 # your own setting: each deploy writes it

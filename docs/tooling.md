@@ -63,6 +63,7 @@ jobs:
 
 More CI examples:
 
+- [A repository of other people's plugins](install-plugins.md), ready to copy.
 - [Build in one job and deploy in another](commands/build.md#examples).
 - [Run a scheduled dry run at the latest commits](commands/deploy.md#the-report-what-changes-in-versions).
 - [Open a pull request for each upgrade](commands/pull.md#a-pull-request-for-each-upgrade).

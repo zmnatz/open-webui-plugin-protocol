@@ -66,6 +66,10 @@ OPEN_WEBUI_URL=https://chat.example.com OPEN_WEBUI_API_KEY=sk-... uvx owpp deplo
 
 The deploy reads the instance and the credentials from the environment: [`OPEN_WEBUI_URL`](docs/environment-variables.md#open_webui_url), then [`OPEN_WEBUI_API_KEY`](docs/environment-variables.md#open_webui_api_key), [`OPEN_WEBUI_USERNAME`](docs/environment-variables.md#open_webui_username) and [`OPEN_WEBUI_PASSWORD`](docs/environment-variables.md#open_webui_password), [`OPEN_WEBUI_OIDC_TOKEN`](docs/environment-variables.md#open_webui_oidc_token), or nothing ([signing in](docs/commands/deploy.md#signing-in)). Every variable: [environment variables](docs/environment-variables.md).
 
+## Only install plugins
+
+You do not have to write a plugin. [`examples/gitops/`](examples/gitops) is a repository to copy: it lists other people's plugins, deploys them after each change, and opens a pull request when one has a new version. It works with GitHub Actions, or with a service beside Open-WebUI (Docker Compose, Portainer). Steps: [installing other people's plugins](docs/install-plugins.md).
+
 ## Deploy from GitHub Actions
 
 ```yaml
@@ -84,6 +88,7 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 | | |
 | --- | --- |
 | [Install](docs/install.md) | requirements, uvx, pinning, the test extra |
+| [Installing other people's plugins](docs/install-plugins.md) | a repository to copy that lists, deploys and upgrades them |
 | [Getting started](docs/getting-started.md) | from an empty repository to a plugin deployed from CI |
 | [With an AI agent](docs/ai-agents.md) | the owpp agent skill, `owpp create --spec`, llms.txt |
 | [Overview](docs/README.md) | concepts, guarantees, status |

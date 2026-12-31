@@ -1,0 +1,4 @@
+# What owpp takes from git. It fetches the files again when it needs them.
+.owpp/
+# Your keys, for compose.yaml.
+.env

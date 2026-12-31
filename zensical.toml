@@ -22,6 +22,7 @@ nav = [
   { "Home" = "README.md" },
   { "Getting started" = [
     { "Install" = "install.md" },
+    { "Install other people's plugins" = "install-plugins.md" },
     { "Your first plugin" = "getting-started.md" },
     { "With an AI agent" = "ai-agents.md" },
     { "FAQ" = "faq.md" },

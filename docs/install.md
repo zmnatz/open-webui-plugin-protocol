@@ -59,4 +59,4 @@ You do not install anything. The [action](tooling.md#github-action) sets up uv a
 - uses: zmnatz/open-webui-plugin-protocol@v0.13.4
 ```
 
-Next: [getting started](getting-started.md).
+Next: [getting started](getting-started.md), or [installing other people's plugins](install-plugins.md).

@@ -1,0 +1,25 @@
+# A tool and a skill from a repository that does not use owpp. owpp makes the function that
+# installs them: disable that function, and both are gone.
+# Written by: uvx owpp import https://github.com/Classic298/open-webui-plugins/tree/main/inline-visualizer-v2 --id inline_visualizer --public
+protocol: "0.10"
+source:
+  git: https://github.com/Classic298/open-webui-plugins.git
+  ref: 4df045417143484baae0827d10a838e8da0b29f2
+  branch: main
+  path: inline-visualizer-v2
+function:
+  title: Inline Visualizer
+  author: Classic298
+  version: 0.1.0 # of this installer: `owpp pull` raises it when the upstream files change
+  description: Installs the Inline Visualizer tool and its skill, by Classic298.
+  global: true
+tool:
+  id: inline_visualizer
+  file: tool.py
+  access: public # every signed-in user can use it. Without this line: admins only
+skills:
+  visualize:
+    file: SKILL.md
+    access: public
+requires:
+  iframe_sandbox_allow_same_origin: true # the deploy warns when this setting is off

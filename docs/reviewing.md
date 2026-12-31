@@ -21,7 +21,7 @@ The pull request's checks run `.github/workflows/ci.yml`, `docs.yml` and `live.y
 | `pytest` | owpp itself works: bundler, runtime, libraries, deploy, CLI. |
 | `owpp test --dir examples/plugins` | Each example plugin passes its own tests on the test harness ([testing](testing.md)). |
 | `owpp check --strict --dir examples/plugins` | Every example bundles and compiles with its pinned upstream sources, with no undefined names and no warnings. |
-| `uv build`, then the wheel runs `owpp check` | The package for PyPI carries the runtime and the files of `owpp live`, and works. |
+| `uv build`, then the wheel runs `owpp check` | The package for PyPI carries the runtime and the files of `owpp live`, and works. The plugins of [`examples/gitops/`](install-plugins.md) bundle with their pinned upstream sources. |
 | `tools/example_versions.py --check`, on a release or a hotfix | Each example whose build changed has [a new version](contributing.md#a-new-build-gets-a-new-version). |
 | `tools/build_docs.py` | This site builds. No link or heading that it points to is missing, and the menu lists every example. |
 | `tools/screenshots/run.py --live` | The [live suite](testing/live.md#this-repositorys-live-suite) passes on a real Open-WebUI. |
