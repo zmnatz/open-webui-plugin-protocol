@@ -1,6 +1,6 @@
 # What the user sees, and why
 
-Call `board_status` first. The text in quotes is what Banjo says, there or on the card.
+Call `board_status` first. The text in quotes is what Banjo says, there or on the card. For "what waits for me", give its `needs_you` list.
 
 ## No agent starts
 
@@ -22,6 +22,7 @@ Go through these in this order:
 | It stays in `in-progress` | Its agent works, waits for the user, or is one that the user started: `MAX_RUN_MINUTES` does not end that one | Look at `waiting_for_your_answer`, and open the chat |
 | The agent is finished in a chat that the user started or went on in, but there is no pull request | Its last answer does not have the text of the pull request, so Banjo does not take the work as finished. It can end with a question. | Answer the question, or ask the agent in the chat to finish. For finished work, call `submit_issue` with the number. |
 | A card goes back | An agent works on it, another person than the owner moved it, or GitHub refused | `stopped` has the reason. Stop the agent with `stop_issue`. |
+| The tag `needs-you` is missing, or does not go | An agent works on the card, `WORK_ISSUES` is on for a ready issue, or the change was on GitHub or a deleted chat | Wait for the next sync, or call `sync_board` |
 | A changed title or text on the card is gone | The issue wins | Change it on GitHub, or write a comment |
 | A new card has no number | GitHub did not take the issue, or another person than the owner made the card | See `cards_without_an_issue`. The next sync tries again. |
 
