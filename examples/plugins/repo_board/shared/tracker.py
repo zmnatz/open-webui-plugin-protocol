@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from shared.boards import COLUMNS, Board, BoardError, Issue, Ticket, ref, ticket
+from shared.boards import STATE_LABELS, Board, BoardError, Issue, Ticket, ref, ticket
 from shared.machine import Machine
 
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
@@ -25,6 +25,17 @@ class Remark(BaseModel):
     mine: bool = False  # the board's owner wrote it
     trusted: bool = False  # its author may give an agent work: anyone can comment on a public issue
     created: str = ""
+
+
+def check_column(column: str) -> None:
+    """Whether an issue can be moved there."""
+    if column == "blocked":
+        raise BoardError(
+            "An issue is in blocked while an issue that blocks it is open. Add or remove that link "
+            "in the issue itself."
+        )
+    if column not in (*STATE_LABELS, "done"):
+        raise BoardError(f"There is no column {column}.")
 
 
 class Tracker:
@@ -103,8 +114,7 @@ class GitHubIssues(Tracker):
     async def move(self, issue: Issue, column: str, reopen: bool = False) -> Issue:
         """Change the state label, which is what moves the card. Reads the issue first, because
         the call replaces all of its labels. `reopen` is for a person who moves a finished one."""
-        if column not in [c["id"] for c in COLUMNS]:
-            raise BoardError(f"There is no column {column}.")
+        check_column(column)
         issue = await self.issue(issue.number)
         change: dict[str, Any] = {"labels": issue.labels_for(column)}
         if column == "done":
@@ -178,7 +188,7 @@ class OwnTracker(Tracker):
         return found
 
     def _issue(self, raw: dict) -> Issue:
-        if raw.get("column") not in [c["id"] for c in COLUMNS]:
+        if raw.get("column") not in (*STATE_LABELS, "done"):
             raise BoardError(f"The tracker's command gave no column of the board: {str(raw)[:200]}")
         try:
             return Issue(
@@ -187,6 +197,7 @@ class OwnTracker(Tracker):
                 body=raw.get("body") or "",
                 url=raw.get("url") or "",
                 updated=str(raw.get("updated") or ""),
+                labels=raw.get("labels") or [],
                 mine=bool(raw.get("mine")),
                 blocked=raw.get("blocked") or 0,
                 at=raw["column"],
@@ -210,12 +221,12 @@ class OwnTracker(Tracker):
             raise BoardError(f"The tracker's command gave a strange comment: {e}") from e
 
     async def move(self, issue: Issue, column: str, reopen: bool = False) -> Issue:
-        if column not in [c["id"] for c in COLUMNS]:
-            raise BoardError(f"There is no column {column}.")
+        check_column(column)
         await self.ask("move", str(issue.number), column)
         moved = await self.issue(issue.number)
-        if moved.column != column:  # a workflow that does not allow it, for example
-            raise BoardError(f"{ref(issue.number)} is still in {moved.column}, not in {column}.")
+        if moved.own_column != column:  # a workflow that does not allow it, for example
+            still = f"{ref(issue.number)} is still in {moved.own_column}, not in {column}."
+            raise BoardError(still)
         return moved
 
     async def _assign(self, number: Ticket, mine: bool) -> None:

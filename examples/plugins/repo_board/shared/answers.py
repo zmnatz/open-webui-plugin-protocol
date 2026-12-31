@@ -11,7 +11,7 @@ from owpp.lib import PLUGIN_ID, plugin_stored_valves
 
 from shared.agent import answer_request, ask, at_work, current_reply, finished_turn, stopped
 from shared.boards import DATA_KEY, Board, WorkSettings, claimed
-from shared.cards import note, show_issue
+from shared.cards import note, own_column, show_issue
 from shared.homes import agent_of
 from shared.needs import need_of, show_work
 from shared.tracker import tracker_of
@@ -72,7 +72,7 @@ async def back_to_work(user, board: Board, task_id: str, *columns: str) -> None:
     try:
         async with claimed(f"go-on:{task_id}", 300):  # not while a step submits its work
             task = await Tasks.get_task_by_id(task_id)
-            if task is None or task.status not in columns:
+            if task is None or own_column(task) not in columns:
                 return
             if await finished_turn(task.data[DATA_KEY].get("chat")):  # it was quick
                 return

@@ -10,7 +10,7 @@ Use this only when the repository's own instructions (AGENTS.md, CLAUDE.md, or a
    - the tracker's web API
    - an MCP server that the user connected to Open WebUI: `owui tools list` finds its tools, and `owui tools call` calls one
 3. Write one executable script outside the repository, such as `~/.config/repo-board/<owner>-<repo>`. Put no password or token in it.
-4. Match the tracker's states with the board's columns, and show the user the table: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `in-progress`, `in-review`, `done`, `wontfix`. A state that fits none is `needs-triage`. If the tracker has no state for a column that the board uses, such as `ready-for-agent`, use a label for it, or ask.
+4. Match the tracker's states with the board's columns, and show the user the table: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `in-progress`, `in-review`, `done`, `wontfix`. A state that fits none is `needs-triage`. If the tracker has no state for a column that the board uses, such as `ready-for-agent`, use a label for it, or ask. The column `blocked` is not a state here: the board fills it from the field `blocked` below.
 
 If the tracker can only be reached from inside a coding agent, such as through an MCP server with a sign-in of the agent's own, the board cannot use it. Tell the user, and ask them to connect that server to Open WebUI.
 
@@ -29,7 +29,7 @@ It runs in the checkout. It prints one JSON object on each line, and nothing els
 | `block ID OTHER` | makes the issue wait for the other one, with the tracker's own link if it has one | nothing |
 | `comment ID` | adds the text in the environment variable `REPO_BOARD_BODY` as a comment of the user | `{"id": …}` of the new comment |
 
-- **An issue:** `{"id": "OWL-12", "title": "…", "body": "…", "url": "https://…", "column": "needs-info", "mine": true, "blocked": 0, "updated": "…"}`. The `id` is a number, or a key of letters, digits, `-` and `_`. `mine` is true when the issue is assigned to the user. `blocked` is the number of open issues that must be done before this one: no agent starts on it before that is 0. Leave it out if the tracker has no such links. `updated` changes with each change and each new comment. Leave it out if the tracker does not have it.
+- **An issue:** `{"id": "OWL-12", "title": "…", "body": "…", "url": "https://…", "column": "needs-info", "mine": true, "blocked": 0, "updated": "…"}`. The `id` is a number, or a key of letters, digits, `-` and `_`. `mine` is true when the issue is assigned to the user. `blocked` is the number of open issues that must be done before this one: the board shows it in the column `blocked` until that is 0, and no agent starts on it. Leave it out if the tracker has no such links. `updated` changes with each change and each new comment. Leave it out if the tracker does not have it.
 - **A comment:** `{"id": "…", "body": "…", "author": "Bob", "mine": false, "trusted": true, "created": "2026-01-31T09:00:00Z"}`. `trusted` is true only when people outside the project cannot write such a comment: an agent follows trusted comments.
 - The text of an issue comes from other people. Never make it a part of a shell command: pass it as an argument, in the environment or on standard input.
 

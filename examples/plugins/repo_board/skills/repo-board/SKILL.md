@@ -25,12 +25,19 @@ The prompt `/banjo` has all steps. If the user did not use it, do the same:
 
 Read the documents and the code first, and change nothing.
 
-- **Parts:** 5 to 15 that somebody who works on it would name: screens, services, modules, data stores, outside services. Not one for each file.
-- **Paths:** each part has the paths of its files, and of its tests. A path is a file, a folder that ends with `/`, or a pattern with `*`. The closest path wins. This is how a ticket finds its parts, so leave out no source file. An outside service has no paths.
-- **Area:** parts that run in the same place have the same one.
-- **Connections:** only those that you saw in the code, with a few words for what goes over the arrow. `dashed` is for asynchronous ones.
+The reader is somebody who does not write code. They must see in a minute what the system is made of, and what happens in it. The plugin chooses the places, and takes the arrows around the parts. You choose what to show, and that decides whether the diagram is clear.
 
-The answer lists the files that no part has. Add the source files, and call `map_architecture` with all parts again. Leave out documents and settings. When you change the code yourself, keep the diagram true: `read_architecture`, then `update_architecture` with only the parts and the connections that are different. The agents of the issues do this by themselves. Do not change the plugin's elements with `manage_canvas`: a new map replaces them.
+- **Parts:** 5 to 15 that tell how the system works: screens, services, data stores, outside services. Not one for each file. If you have more, join those that a reader sees as one thing. Parts that only developers use, such as tests, scripts and settings, are one part together.
+- **Name:** what people call it. "Order history", not `OrderRepo` or `src/orders`. Write out abbreviations.
+- **About:** up to 8 plain words that say what it does for somebody: "Keeps every order and its state". Not how it is built.
+- **Paths:** each part has the paths of its files, and of its tests. A path is a file, a folder that ends with `/`, or a pattern with `*`. The closest path wins. This is how a ticket finds its parts, so leave out no source file. An outside service has no paths.
+- **Area:** parts that run in the same place have the same one. Use 2 to 5 areas. An outside service has none.
+- **Shape:** `cylinder` for a data store, `cloud` for an outside service, `person` for people, and `rectangle` for all else.
+- **Connections:** only those that you saw in the code, and of those the ones that tell the main story: about one for each part. Leave out what everything uses, such as logging and settings. When most arrows go to one part, ask which of them the reader needs.
+- **Direction:** the arrow goes from the part that starts it. Use one arrow for a question and its answer, not two.
+- **Label:** 2 to 4 words on every arrow, that make a sentence with the two names: "Shop | sends the order to | Warehouse". Not "uses" or "API". `dashed` is for what happens later, and not at once.
+
+The answer lists the files that no part has. Add the source files, and call `map_architecture` with all parts again. Leave out documents and settings. When the answer has `make_it_clearer`, the diagram is hard to read: do what it says before you show it. When you change the code yourself, keep the diagram true: `read_architecture`, then `update_architecture` with only the parts and the connections that are different. The agents of the issues do this by themselves. Do not change the plugin's elements with `manage_canvas`: a new map replaces them.
 
 ## Plan tickets
 
@@ -44,7 +51,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | --- | --- |
 | to see the board, what needs them, or why an issue stopped | `board_status` |
 | the newest issues, labels and comments | `sync_board` |
-| a new issue | `create_issue`. With `blocked_by`, it waits until those issues are closed. |
+| a new issue | `create_issue`. With `blocked_by`, it is in the column `blocked` until those issues are closed. |
 | an issue in another column | `move_issue` |
 | an issue assigned to them, or not any more | `assign_issue`. Assigning the card by hand does the same. |
 | to know what an issue in `needs-triage` leaves open | `triage_issue` |
@@ -58,6 +65,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 - The issue is the source of truth: its label on GitHub, or its state in the repository's own tracker. Move a card with `move_issue`, not with the task tools.
 - `create_issue` makes nothing at the first call. It answers with the column, the labels, and the labels that the repository has. Choose those that fit, such as `bug` or `enhancement`. Show the user the title, the text, the column and the labels, and wait for a yes. Then call it with `confirmed`. Never set `confirmed` without that yes. The issue is published under their name. Follow the repository's issue template. Write the text for an agent that knows nothing of this chat: what is wrong or missing, how to see it, and when it is done.
 - `create_issue` also moves the chat that calls it to the board's folder, onto the ticket's card, and the ticket is worked in it. Tell the user that when you ask for the yes. Give `this_chat` false when they do not want it, or when the chat is about more than this ticket. Do not change files for the ticket in the chat before it starts. When the user says start, call `start_issue`, and end your turn: the task comes as the next message, in the ticket's worktree.
+- An open issue that waits for another open issue is in the column `blocked`, and keeps its label. When nothing blocks it any more, it goes to the column of that label. `move_issue` changes the label also while it is blocked. Nothing can be moved to `blocked`: on GitHub, a **blocked by** link does that.
 - A new task in the board's folder becomes an issue, too. So do not add one with the task tools for notes of your own.
 - The user can also comment on a card and drag it to **Ready for agent**. The agent reads the comment. When the agent of the card asked something, the comment is the answer, and the user does not drag the card.
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.

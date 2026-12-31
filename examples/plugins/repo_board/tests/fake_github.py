@@ -129,6 +129,8 @@ class FakeGitHub:
         self.reviews: dict[int, list[dict]] = {}  # by pull request
         self.review_comments: dict[int, list[dict]] = {}
         self.first_pull = 1
+        self.workflow_runs: dict[str, list[dict]] = {}  # by commit
+        self.files: dict[int, list[str]] = {}  # of a pull request
         # What the board did.
         self.moves, self.said, self.writes = [], [], []
         self.comment_reads, self.searches = [], []
@@ -138,6 +140,8 @@ class FakeGitHub:
         self.drop_labels = self.ignore_assignees = False
         self.refuse_label = ""
         self.not_admin = self.hide_checks = False
+        self.refuse_merge = self.lose_merge = False
+        self.allowed = ["squash_merge", "merge_commit"]  # the ways to merge
 
     # What a test, or a person on GitHub's pages, does
 
@@ -240,7 +244,14 @@ class FakeGitHub:
         if path == "search/repositories":
             self.searches.append((query["q"], query.get("sort", "")))
             return {"total_count": len(self.repos), "items": self.repos}
+        if path == f"repos/{self.repo}":
+            return {f"allow_{way}": True for way in self.allowed}
         match self.inside(path):
+            case ["actions", "runs"]:
+                found = self.workflow_runs.get(query["head_sha"], [])
+                return {"total_count": len(found), "workflow_runs": found}
+            case ["pulls", number, "files"]:
+                return [{"filename": name} for name in self.files.get(int(number), [])]
             case ["hooks"] if not self.not_admin:
                 return list(self.hooks.values())
             case ["issues"]:
@@ -301,7 +312,8 @@ class FakeGitHub:
         what = self.inside(path)
         if what == ["pulls"] and self.refuse_pulls:
             raise Refused(403, "Resource not accessible by personal access token")
-        self.writes.append((method, "/".join(what)))
+        if what != ["labels"]:  # a test reads those in `labels`
+            self.writes.append((method, "/".join(what)))
         if what[:1] == ["hooks"] and not self.not_admin:
             return self.change_hooks(method, what[1:], body)
         if (method, what) == ("POST", ["pulls"]):
@@ -317,6 +329,19 @@ class FakeGitHub:
                 "html_url": f"https://github.com/{self.repo}/pull/{number}",
             }
             return self.pulls[number]
+        if method == "PUT" and what[:1] == ["pulls"] and what[2:] == ["merge"]:
+            pull = self.pulls[int(what[1])]
+            if self.refuse_merge:
+                raise Refused(405, "At least 1 approving review is required")
+            if body["sha"] != pull["head"]["sha"]:
+                raise Refused(409, "Head branch was modified")
+            pull |= {"state": "closed", "merged": True, "merge_method": body["merge_method"]}
+            if self.lose_merge:
+                raise NoAnswer
+            return {"merged": True}
+        if (method, what) == ("POST", ["labels"]):
+            self.labels[body["name"]] = body["description"]
+            return body
         if (method, what) == ("POST", ["issues"]):
             number = max(self.issues, default=0) + 1
             while number in self.pulls:
@@ -430,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    do_GET = do_POST = do_PATCH = do_DELETE = respond
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = respond
 
     def address_string(self) -> str:
         return "gh"  # a socket has no address

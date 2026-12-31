@@ -21,7 +21,7 @@ from shared.boards import (
     now,
 )
 from shared.calls import ITS_TURN, NO_REASON, call_owner
-from shared.cards import board_tasks, is_alive, note, tell_browsers
+from shared.cards import board_tasks, is_alive, note, own_column, tell_browsers
 from shared.diagram import redraw
 from shared.homes import home_of
 from shared.offers import answered
@@ -43,12 +43,13 @@ async def needs_of(board: Board, tasks: dict[Ticket, Any]) -> dict[Ticket, dict]
 
 
 async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | None:
-    if task.status == "ready-for-agent":
+    column = own_column(task)  # an agent can wait for the owner in a card that is blocked now
+    if column == "ready-for-agent":
         return await start_of(board, task, settings)
-    if task.status not in ("in-progress", "ready-for-human", "in-review"):
+    if column not in ("in-progress", "ready-for-human", "in-review"):
         return None
     kept = task.data[DATA_KEY]
-    if task.status == "in-progress" and kept.get("alive"):  # the board's own run
+    if column == "in-progress" and kept.get("alive"):  # the board's own run
         waiting = kept.get("waiting") if is_alive(task) else None  # else nobody can answer it
         if not waiting:
             return None
@@ -69,7 +70,7 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
     # Which reply the reason is about. The owner can have gone on in the chat after it.
     about = kept.get("stopped_at") if reply and error else None
     went_on = about not in (None, reply.get("id"))
-    if task.status == "in-review":
+    if column == "in-review":
         if pull := kept.get("pull"):
             page = f"https://github.com/{board.repo}/pull/{pull}"
             # Without it, the card is from before the board looked at the checks.
@@ -77,6 +78,9 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
             error = "" if went_on else error
             why = f"{look['why']} {error}".strip()
             if look["state"] == "ready":
+                merges = settings.MERGE_LOW_STAKES and kept.get("low_stakes")
+                if merges and kept.get("ci_wait") and not error:
+                    return None  # the board merges it when CI passed (shared/merge.py)
                 what = f"Pull request #{pull} waits for your review. {why}".strip()
                 return {"kind": "review", "what": what, "link": page}
             if not why:  # its checks still run
@@ -88,7 +92,7 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
         return (
             {"kind": "review", "what": error or "It is in review.", "link": link} if reply else None
         )
-    if task.status == "ready-for-human" and not went_on:
+    if column == "ready-for-human" and not went_on:
         # Without a chat or a failed start, no agent was here: a person put the issue there.
         if not reply and not (kept.get("worked") and error):
             return None
@@ -159,7 +163,7 @@ async def tag_cards(user, board: Board) -> None:
     tasks = await board_tasks(board.folder_id)
     for number, task in tasks.items():
         kept = task.data[DATA_KEY]
-        halted = task.status in ("in-progress", "ready-for-human", "in-review") and kept.get(
+        halted = own_column(task) in ("in-progress", "ready-for-human", "in-review") and kept.get(
             "error"
         )
         if halted and "stopped_at" not in kept:  # it stopped before the cards kept that

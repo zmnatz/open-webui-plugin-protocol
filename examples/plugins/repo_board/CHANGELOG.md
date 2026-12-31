@@ -27,6 +27,16 @@
 - **A pull request needs you only when its checks passed.** While they run, the card does not have the tag `needs-you`, and the status lists it in `waiting_for_checks`. When a check fails or a reviewer asks for changes, the card gives that as the reason ([the pull request needs a change](README.md#the-pull-request-needs-a-change), [#364](https://github.com/zmnatz/open-webui-plugin-protocol/issues/364)).
 - **The agent can repair a failed check or answer a review.** The chat of the card gets the names and the links of the failed checks, and the text of the reviewer. With `WORK_ISSUES` on, the card goes to **In progress**, and the agent starts by itself. If that does not help, the board calls you. The new valve `MAX_REPAIRS` (default 1) allows more tries in a row. With `WORK_ISSUES` off, answer **start** there. Only the text of people who can write to the repository goes to the agent ([the pull request needs a change](README.md#the-pull-request-needs-a-change), [#388](https://github.com/zmnatz/open-webui-plugin-protocol/issues/388)).
 - The webhook also reports reviews and the end of checks. The hourly sync adds these events to a webhook that you have.
+- **Issues that wait for other issues have a column of their own, Blocked.** It is before **Ready for agent**, and it follows GitHub's **blocked by** links. When the last issue that blocks one is closed, its card moves to the column of its label. The first sync adds the column to the boards that you have ([blocked issues](README.md#blocked-issues), [#368](https://github.com/zmnatz/open-webui-plugin-protocol/issues/368)).
+- **A pull request starts up to date with its base branch.** Before it opens one, the board rebases the agent's commits onto the latest base. If they conflict, the agent resolves that in the chat of the issue, and only then the pull request opens ([up to date with the base](README.md#up-to-date-with-the-base), [#386](https://github.com/zmnatz/open-webui-plugin-protocol/issues/386)).
+- **The board merges the pull request of an issue labelled `low-stakes` after CI passes**, and without CI it ignores the label and asks you to set CI up ([low stakes](README.md#low-stakes), [#370](https://github.com/zmnatz/open-webui-plugin-protocol/issues/370)).
+- The new valve `MERGE_LOW_STAKES` is on, and turned off, the board never merges.
+- The board makes the label `low-stakes` in each repository with a board.
+- **The architecture diagram is easy to read, also for people who do not write code.** The arrows go around the parts, and do not run over each other. Each label has a place of its own ([the architecture diagram](README.md#the-architecture-diagram), [#372](https://github.com/zmnatz/open-webui-plugin-protocol/issues/372)).
+- Each part can say in plain words what it does. Type `/banjo-map` to give the parts of your diagram these texts.
+- The cards of the tickets are in a list under the diagram, and have no lines to the parts any more. A part still shows the numbers and the color of its tickets.
+- When a map is hard to read, `map_architecture` and `create_board` tell the model what to change, for example too many parts or arrows without a label.
+- The next sync arranges each diagram again, once. Parts that you moved by hand get a new place then.
 
 ## 0.2.1 (2026-12-30)
 

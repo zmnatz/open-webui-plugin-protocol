@@ -9,9 +9,10 @@ An admin changes them in **Admin Panel > Functions > Banjo**. They apply to all 
 | `WORK_ISSUES` | off | On: starts an agent on each ready issue and on each pull request that needs a change, one at a time. Off: prepares a chat for each, in which the user starts the agent. |
 | `WORK_ANY_ISSUE` | off | On: works each ready issue, whoever has it. Off: only those of the board's owner, unless the board was made for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the card has no other assignee. Off: to nobody, unless the owner assigned the card to themselves. |
+| `MERGE_LOW_STAKES` | on | On: merges the pull request of an issue with the label `low-stakes` after CI passed. Off: Banjo never merges. |
 | `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work. Then the issue goes to `ready-for-human`. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
-| `MAX_REPAIRS` | on | With `WORK_ISSUES` on: how many times in a row Banjo starts an agent on a pull request that needs a change. With `0`, the user always starts it. |
+| `MAX_REPAIRS` | `1` | With `WORK_ISSUES` on: how many times in a row Banjo starts an agent on a pull request that needs a change. With `0`, the user always starts it. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often the schedule reads the issues. `0`: only at the start, when the function is turned on, and when the valves are saved. The environment variable `REPO_BOARD_SYNC_MINUTES` changes the default. |
 
 The other valves there come from owpp, which builds the plugin. `INSTALL_TOOLS`, `INSTALL_SKILLS` and `INSTALL_PROMPTS` switch off what the function installs: without the tool, no board works. `SHARE_WITH_ADMINS` and `ACCESS_GROUPS` share the tool, the skills and the prompts with the other admins or with groups.
@@ -34,8 +35,8 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `triage_issue` | Lets an agent read one issue in `needs-triage` and the code, and say "ready" or ask its questions | the card, and a copy of the code on the machine |
 | `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. | the issue and the machine |
 | `stop_issue` | Stops an agent that the board started. The issue goes to `ready-for-human`. | the issue |
-| `submit_issue` | Pushes committed work, and opens the pull request | the repository |
-| `follow_pull_requests` | Finishes merged issues, reads the checks and the reviews of open pull requests, and cleans up | the issues, the chats of the cards and the machine |
+| `submit_issue` | Rebases committed work onto the latest base, pushes it, and opens the pull request. If it conflicts, the answer names the files. | the repository |
+| `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, and cleans up | the issues, the repository, the chats of the cards and the machine |
 | `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |
 | `connect_webhook` | Makes the webhook on GitHub, or removes it | the repository's settings |
 | `map_architecture` | Draws the diagram anew | the canvas |
@@ -54,6 +55,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `waiting_for_your_start` | Prepared chats without an answer yet |
 | `waiting_for_checks` | Issues in review whose checks still run. They do not need the user yet. |
 | `repair_waits_for_another_agent` | Issues in review whose pull request needs a change. Banjo starts their agent when the one at work is done. |
+| `low_stakes_not_merged` | For each `low-stakes` issue in review, why Banjo did not merge its pull request |
 | `cards_without_an_issue` | New cards whose issue is not made yet, and why |
 | `webhook` | `works`, or that no delivery arrived. Without the key, the board has no webhook. |
 | `canvas`, `canvas_missing` | The diagram, or that there is none |
@@ -80,6 +82,6 @@ The schedule calls the same methods as a chat, so a step does the same from both
 ## What it does not do
 
 - Start a triage by itself. Open-WebUI cannot force an agent to only read, and anybody can write an issue.
-- Merge a pull request, or push to the base branch. The agent has the user's own access, so a protected base branch is the only real guard.
+- Merge a pull request without the label `low-stakes`, or push to the base branch. The agent has the user's own access, so a protected base branch is the only real guard.
 - Assign an issue to another person: Banjo does not know who the users of Open-WebUI are on GitHub.
 - Work on a repository whose code is not on GitHub. Its issues can be in another tracker, through a command that the setup writes.

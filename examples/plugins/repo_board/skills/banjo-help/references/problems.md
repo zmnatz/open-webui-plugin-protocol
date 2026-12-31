@@ -9,7 +9,7 @@ Go through these in this order:
 1. `WORK_ISSUES` is off. Then an agent never starts by itself. `waiting_for_your_start` has the chats: the user answers **start** there.
 2. "No issue has the label ready-for-agent.": the issue is in another column. With two state labels, it is in `needs-triage`.
 3. "No ready issue is assigned to you": the user assigns the issue to themselves, or an admin turns on `WORK_ANY_ISSUE`.
-4. The issue waits for an open issue "that must be done first": see `wait_for_this_many_open_issues`. The blocking issue must be closed.
+4. The issue is in `blocked`, because it waits for an open issue: see `wait_for_this_many_open_issues`. The blocking issue must be closed.
 5. "An agent works on #… already": one at a time.
 6. "The agent of #… waits for you": answer in its chat, or wait for `WAIT_FOR_ANSWER_MINUTES`.
 7. The last sync was before the change: at most `SYNC_INTERVAL_MINUTES`, or call `sync_board` and `start_issue`. With `SYNC_INTERVAL_MINUTES` at `0`, there is no schedule.
@@ -19,6 +19,7 @@ Go through these in this order:
 
 | The user sees | Why | What to do |
 | --- | --- | --- |
+| It is in `blocked` | An open issue blocks it | Close that issue, or remove the **blocked by** link on GitHub |
 | It stays in `in-progress` | Its agent works, waits for the user, or is one that the user started: `MAX_RUN_MINUTES` does not end that one | Look at `waiting_for_your_answer`, and open the chat |
 | The agent is finished in a chat that the user started or went on in, but there is no pull request | Its last answer does not have the text of the pull request, so Banjo does not take the work as finished. It can end with a question. | Answer the question, or ask the agent in the chat to finish. For finished work, call `submit_issue` with the number. |
 | A card goes back | An agent works on it, another person than the owner moved it, or GitHub refused | `stopped` has the reason. Stop the agent with `stop_issue`. |
@@ -32,6 +33,7 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 
 | Reason | What happened | What to do |
 | --- | --- | --- |
+| "The work conflicts with the latest …" | The agent did not resolve a conflict with the base | Tell it in its chat what to keep. Or rebase in the worktree, and call `submit_issue` with the number. |
 | A question, with choices and a recommendation | The agent could not do the issue as it is written | Answer in the chat, or with a comment on the card. The same agent goes on, and the card moves by itself. The comment is public if the issue is. |
 | "Your comment did not reach the agent: …" | The machine or its agent did not answer. The comment is on the issue. | Turn on the machine, and answer in the chat |
 | "The agent made no commits." | The agent did nothing, and did not say why in the section for a question | Read the chat, and answer there |
