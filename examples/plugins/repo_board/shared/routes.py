@@ -9,8 +9,8 @@ from itertools import pairwise
 from shared.layout import GROW, STEP, Box, Places, overlap
 
 # What a path costs, in steps of the grid. A longer way is better than one that is hard to follow.
-BEND, CROSSING, STRANGER, CLOSE, LABEL = 3, 8, 1, 1, 12
-WORK = 400_000  # how many steps it looks at, before the best diagram so far is good enough
+BEND, CROSSING, STRANGER, CLOSE, LABEL_ROOM = 3, 8, 1, 1, 12
+ROUTE_WORK = 400_000  # how many steps it looks at, before the best diagram so far is good enough
 WAYS = ((1, 0), (0, 1), (-1, 0), (0, -1))  # right, down, left, up
 SIDES = ("right", "bottom", "left", "top")
 
@@ -162,7 +162,7 @@ class Routes:
                     self.used.get((x + STEP * dy * n, y + STEP * dx * n), 0) == same
                     for n in (-1, 1)
                 )
-                hidden = LABEL * self.labels.get(there, 0)
+                hidden = LABEL_ROOM * self.labels.get(there, 0)
                 more = 1 + turn + strange + close + hidden
                 add((there, to, ""), cost + more, state, left(there))
         return None
@@ -289,7 +289,7 @@ def draw(
             bad = 10 * (len(links) - len(found)) + hidden
             if best is None or bad < best[0]:
                 best = bad, dict(found), at
-            if not bad or routes.work > WORK:
+            if not bad or routes.work > ROUTE_WORK:
                 break
     bad, found, at = best
     drawn = []
@@ -350,7 +350,7 @@ def arrange(
         if best is None or result[0] < best[0]:
             best = result
         work += result[4]
-        if not best[0] or work > WORK:
+        if not best[0] or work > ROUTE_WORK:
             break
     _, boxes, frames, drawn, _ = best
     arrows: list[dict] = [{} for _ in links]
