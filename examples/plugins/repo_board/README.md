@@ -1,6 +1,6 @@
 # Repo Board
 
-Shows a GitHub repository's issues as a board in Open-WebUI. The columns are the issue labels. A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
+Shows a GitHub repository's issues as a board in Open-WebUI. The columns are the issue labels, and one is for [blocked issues](#blocked-issues). A coding agent works the issues that you label `ready-for-agent`, one at a time, and opens a pull request for each one.
 
 The labels are the source of truth. To move an issue, drag its card, or change the label on GitHub. A repository can also have [a tracker of its own](#another-tracker). Your move changes the label at once. The card goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it. A card that you drag to **Done** closes the issue.
 
@@ -10,8 +10,20 @@ To add to a ticket, write a comment on its card, then drag the card to **Ready f
 | --- | --- |
 | Needs triage | is open, and has the label `needs-triage`, no state label, or more than one |
 | Needs info, Ready for agent, Ready for human, In progress, In review | is open, and has the label `needs-info`, `ready-for-agent`, `ready-for-human`, `in-progress` or `in-review` |
+| Blocked | is open, waits for another open issue, and is not in progress or in review |
 | Done | is closed as completed |
 | Won't fix | is closed as not planned, or has the label `wontfix` |
+
+### Blocked issues
+
+The board uses GitHub's **blocked by** links. An open issue that waits for another open issue is in **Blocked**, and no agent starts on it.
+
+- The issue keeps its label. When all issues that block it are closed, the next sync moves its card to the column of that label. A merge that the board finds also does this at once.
+- To choose where it goes later, drag its card to that column. The label changes, and the card goes back to **Blocked**.
+- You cannot drag a card into **Blocked**. Add the link on GitHub instead.
+- An issue in **In progress** or **In review** stays there.
+- The board has no label for this column. It leaves a label `blocked` of your own alone.
+- The first sync adds the column to a board from an older version. If you delete the column, the next sync adds it again.
 
 ## Use cases
 
@@ -106,7 +118,7 @@ To go from an idea to tickets, start a chat with your coding agent in the board'
 
 You can also start with the skill `grill-with-docs`, and then ask for tickets.
 
-A ticket can wait for others. The board uses GitHub's **blocked by** links for that, also those that you add on GitHub. No agent starts on an issue before all issues that block it are closed. So you can put a whole plan in **Ready for agent**, and the board works it in order as you merge.
+A ticket can wait for others: it is then in [**Blocked**](#blocked-issues). So you can give a whole plan the label `ready-for-agent`, and the board works it in order as you merge.
 
 ## How an issue is worked
 
@@ -118,7 +130,7 @@ With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `r
 - The issue goes to **In progress** at once. When the agent has finished, the board pushes the commits and opens the pull request, as in steps 5 to 7 below.
 - You can start more than one. `MAX_RUN_MINUTES` does not apply, and if the agent stops, the issue stays in **In progress**: go on in the chat.
 - If the issue changes before you answer, the next sync brings the change into the chat.
-- If you move the issue to another column, the unused chat and its worktree go. If you delete the chat, it does not come back until you ask for `start_issue` with the issue's number.
+- If you move the issue to another column, or it becomes blocked, the unused chat and its worktree go. If you delete the chat, it does not come back until you ask for `start_issue` with the issue's number.
 - A sync prepares at most five new chats. The next sync prepares more.
 
 ### The board starts the agent
@@ -264,7 +276,7 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 
 | Method | What it does | The schedule calls it |
 | --- | --- | --- |
-| `sync_repo_board` | Reads the issues, and puts each card in the column of its label. Copies new [comments](#comments). | yes |
+| `sync_repo_board` | Reads the issues, and puts each card in its column. Copies new [comments](#comments). | yes |
 | `create_issue` | Makes [an issue](#make-an-issue) and its card. The issue can [wait for others](#plan-tickets). | no. For a card that you add, `sync_repo_board` makes the issue. |
 | `move_issue` | Moves an issue to another column: it changes the label. | when you drag a card |
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a card to yourself, or unassign it |
@@ -295,7 +307,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
 | A new card has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
-| A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. |
+| A card goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. A card that goes back to **Blocked** [waits for another issue](#blocked-issues). |
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
 | Comments do not arrive | Turn on comments in the admin settings. |
 
@@ -317,7 +329,7 @@ By hand, on a test repository:
 8. Wait for the agent. The card is in **In review**, and the pull request has the agent's text. In the chat of the card, that text is a folded section, and no tags show.
 9. Merge the pull request. After a sync, the issue is closed, the card is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
 10. Give an agent an issue that lacks something. The card comes to **Ready for human**. Answer in a comment, and drag the card to **Ready for agent**. The agent goes on with your answer.
-11. Type `/repo-board-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With both in **Ready for agent**, the second one starts only after the merge of the first one.
+11. Type `/repo-board-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With the label `ready-for-agent` on both, the second one is in **Blocked**. It starts only after the merge of the first one.
 12. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The card moves in a few seconds.
 13. Remove the webhook. It is gone from the settings of the repository.
 14. As a user who is not an admin, look for the tool in a chat. It is not there.

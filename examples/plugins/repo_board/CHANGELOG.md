@@ -1,5 +1,9 @@
 # Repo Board changelog
 
+## Unreleased
+
+- **Issues that wait for other issues have a column of their own, Blocked.** It is before **Ready for agent**, and it follows GitHub's **blocked by** links. When the last issue that blocks one is closed, its card moves to the column of its label. The first sync adds the column to the boards that you have ([blocked issues](README.md#blocked-issues), [#368](https://github.com/zmnatz/open-webui-plugin-protocol/issues/368)).
+
 ## 0.2.1 (2026-12-30)
 
 - **The board can follow GitHub at once.** Ask for the webhook in a chat with the tool. GitHub then reports each change of an issue, a comment or a pull request, and the schedule reads GitHub only once an hour. It is off until you ask for it, and Open-WebUI must be reachable from the internet ([webhook](README.md#webhook), [#349](https://github.com/zmnatz/open-webui-plugin-protocol/issues/349)).

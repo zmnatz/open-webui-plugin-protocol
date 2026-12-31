@@ -19,7 +19,9 @@ class Schedule(PluginScheduledSync):
     @on("function.updated", own=True)
     async def restart(self):
         """A deploy of new code. Without this, the schedule goes on with the old code until
-        Open-WebUI restarts. The first run waits, so that the new tool is installed by then."""
+        Open-WebUI restarts. The first run waits, so that the new tool is installed by then. It reads
+        all boards, because the new code can have other columns."""
+        read_anew()
         self._schedule()
 
     async def sync(self):

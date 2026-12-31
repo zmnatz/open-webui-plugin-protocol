@@ -115,7 +115,9 @@ async def make_ticket(
         try:
             for other in others:
                 await tracker.block(made.number, other.number)
-            if made.column != column:
+            if others:
+                made = await tracker.issue(made.number)  # now it says what it waits for
+            if made.own_column != column:
                 made = await tracker.move(made, column)
             if lost := [label for label in labels if label not in made.labels]:
                 raise BoardError(f"It did not get the labels {', '.join(lost)}.")
@@ -129,14 +131,19 @@ async def make_ticket(
 
 
 async def update_columns(user, board: Board) -> None:
-    """A board from an older version puts a new card in ready-for-agent, where an agent starts."""
+    """A board from an older version puts a new card in ready-for-agent, where an agent starts, and
+    has no column for blocked issues."""
     from open_webui.models.folders import Folders, FolderUpdateForm
 
     folder = await Folders.get_folder_by_id(board.folder_id)
     statuses = ((folder.meta or {}) if folder else {}).get("statuses") or []
     old = {**COLUMNS[0], "glyph": "backlog"}
-    if old in statuses:
-        new = [COLUMNS[0] if status == old else status for status in statuses]
+    new = [COLUMNS[0] if status == old else status for status in statuses]
+    ids = [status.get("id") for status in new]
+    if new and "blocked" not in ids:
+        place = ids.index("ready-for-agent") if "ready-for-agent" in ids else len(ids)
+        new.insert(place, next(column for column in COLUMNS if column["id"] == "blocked"))
+    if new != statuses:
         form = FolderUpdateForm(meta={"statuses": new})
         await Folders.update_folder_by_id_and_user_id(folder.id, user.id, form)
 

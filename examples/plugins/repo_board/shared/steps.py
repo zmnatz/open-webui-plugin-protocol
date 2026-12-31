@@ -12,7 +12,7 @@ from typing import Any
 from owpp.lib import PLUGIN_ID, plugin_app
 
 from shared.boards import DATA_KEY, Board, in_background, load_boards, now
-from shared.cards import board_tasks, new_cards, note
+from shared.cards import board_tasks, new_cards, note, own_column
 from shared.owner import call_tool, owner_of
 
 log = logging.getLogger(__name__)
@@ -91,18 +91,24 @@ async def walk(user, board: Board) -> None:
         memory().waiting.discard(board.folder_id)  # what comes from here on needs another look
         memory().read[board.folder_id] = now()  # a step that fails takes this back
         answer = await run_step(user, board, "sync_repo_board")
-        ready = (answer.get("columns") or {}).get("ready-for-agent")
+        columns = answer.get("columns") or {}
         if not answer.get("error"):
-            await run_step(user, board, "follow_pull_requests")
+            followed = await run_step(user, board, "follow_pull_requests")
+            if columns.get("blocked") and "done" in (followed.get("moved") or {}).values():
+                # A merge can free the issues that waited for it.
+                answer = await run_step(user, board, "sync_repo_board")
+                columns = answer.get("columns") or columns
             await run_step(user, board, "recover_lost_runs")
             await run_step(user, board, "submit_issue")
-            if ready:  # with WORK_ISSUES off, this only prepares the chats
+            if columns.get("ready-for-agent") and not answer.get("error"):
+                # With WORK_ISSUES off, this only prepares the chats.
                 answer = await run_step(user, board, "start_issue")
         problem = answer.get("error") or answer.get("not_started")
         for number, task in (await board_tasks(board.folder_id)).items():
-            waits = task.status == "ready-for-agent" and number != answer.get("issue")
-            if waits and task.data[DATA_KEY].get("error") != problem:
-                await note(user, task.id, error=problem)
+            waits = own_column(task) == "ready-for-agent" and number != answer.get("issue")
+            why = None if task.status == "blocked" else problem  # its column says it
+            if waits and task.data[DATA_KEY].get("error") != why:
+                await note(user, task.id, error=why)
 
 
 async def look_here(user, board: Board) -> None:
