@@ -32,6 +32,18 @@ def stage(browser, admin_account):
         yield stage
 
 
+def shows_the_ticket(chat, title: str) -> None:
+    """The first message of an issue's chat: the instructions are folded, and the ticket shows."""
+    chat.get_by_role("heading", name=title).wait_for()
+    rule = chat.get_by_text("Leave nothing behind on this machine.")
+    assert not rule.is_visible()
+    fold = chat.get_by_role("button", name="Instructions for the agent").first
+    fold.click()
+    rule.wait_for()
+    fold.click()
+    rule.wait_for(state="hidden")
+
+
 def test_the_chat_makes_the_board_with_its_diagram(stage):
     """The model calls the tool in the chat page. The folder has the issue labels as columns, a card
     for each open issue, the machine and its checkout, and the canvas.
@@ -130,9 +142,10 @@ def test_comments_go_both_ways_in_the_browser(stage, admin):
 def test_an_answer_in_a_prepared_chat_starts_the_agent(stage, admin):
     """With WORK_ISSUES off, the card gets a chat that says that nothing started. The user answers in
     the chat page, and the agent works in the issue's worktree. The board opens the pull request.
+    The chat shows the ticket, and the instructions for the agent are folded.
 
     By hand: with WORK_ISSUES off, drag a card to Ready for agent. After a sync, open the chat of the
-    card, and answer start."""
+    card: it starts with a closed section for the instructions, and then the ticket. Answer start."""
     stage.open_board(admin)
     stage.drag(admin, "#6 Show when an owl was seen", "Ready for agent")
     stage.wait_for(6, "ready-for-agent")
@@ -142,11 +155,12 @@ def test_an_answer_in_a_prepared_chat_starts_the_agent(stage, admin):
     stage.sync()
     stage.open_prepared_chat(admin, 6)
     assert not stage.github["pulls"]
+    # The page keeps other chats of the folder open, too, in tabs.
+    chat = admin.get_by_role("region", name="Chat Conversation")
+    shows_the_ticket(chat, "Issue #6: Show when an owl was seen")
     admin.get_by_role("textbox", name="Send a Message").click()  # the folder's own one is hidden
     admin.keyboard.type("start")
     admin.keyboard.press("Enter")
-    # The page keeps other chats of the folder open, too, in tabs.
-    chat = admin.get_by_role("region", name="Chat Conversation")
     chat.get_by_text("The tests pass, and my review found nothing to fix.").wait_for()
     stage.sync()
     stage.wait_for(6, "in-review")
@@ -156,13 +170,14 @@ def test_an_answer_in_a_prepared_chat_starts_the_agent(stage, admin):
 
 def test_the_schedule_works_an_issue_until_its_merge(stage, admin):
     """The schedule starts the agent in a chat of the card, in a worktree. The board pushes the
-    commit and opens the pull request with the agent's text. The chat page folds that text and the issue,
-    and shows no raw tags. After the merge, the issue is closed,
-    and the worktree and the branch are gone.
+    commit and opens the pull request with the agent's text. The chat page folds that text and the
+    instructions, shows the ticket, and shows no raw tags. After the merge, the issue is closed, and
+    the worktree and the branch are gone.
 
     By hand: turn on WORK_ISSUES, with an issue that has the label ready-for-agent. When its card is
-    in In review, open the chat of the card: its last reply ends with a fold for the pull request, and
-    shows no tags. Merge the pull request, and wait for the next sync."""
+    in In review, open the chat of the card: it starts with a fold for the instructions, and then the
+    ticket. Its last reply ends with a fold for the pull request, and shows no tags.
+    Merge the pull request, and wait for the next sync."""
     stage.valves(WORK_ISSUES=True)
     card = stage.wait_for(3, "in-review")
     pulls = stage.github["pulls"].items()
@@ -176,7 +191,7 @@ def test_the_schedule_works_an_issue_until_its_merge(stage, admin):
     chat.get_by_text("The tests pass, and my review found nothing to fix.").wait_for()
     # Open-WebUI prints a tag that it does not know. It folds these.
     chat.get_by_role("button", name=f"Pull request: {pull['title']}").first.wait_for()
-    chat.get_by_role("button", name="Issue #3: ").first.wait_for()
+    shows_the_ticket(chat, "Issue #3: ")
     assert "<details" not in chat.inner_text() and "<summary" not in chat.inner_text()
 
     stage.on_github("merge", number)

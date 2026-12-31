@@ -26,7 +26,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 ## What you get
 
-**Every agent has a chat you can open.** Watch it work, or read back later why it did what it did. Did it stop with a question? Answer in the chat, or write a comment on the card and drag it back to **Ready for agent**. The next try reads your comment.
+**Every agent has a chat you can open.** The ticket is right at the top, so you can see what it's about. Watch it work, or read back later why it did what it did. Did it stop with a question? Answer in the chat, or write a comment on the card and drag it back to **Ready for agent**. The next try reads your comment.
 
 **Got an idea? Add a card.** It turns into an issue on GitHub, assigned to you. New cards land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the card and does the work, so you don't have to explain it all again.
 
