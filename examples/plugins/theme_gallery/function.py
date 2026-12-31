@@ -40,7 +40,16 @@ PREFIX = "/api/v1/theme-gallery"
 TOKEN_PREFIX = "tdp-apply.v2."  # Theme Designer Pro's THEME_TOKEN_PREFIX
 TOKEN_SECONDS = 3600  # Undo uses the token again
 THEME_ID = re.compile(r"[a-z0-9_-]+")
+CARD = re.compile(r"[A-Za-z0-9_-]+\.webp")
 GRAY = re.compile(r"(--color-gray-\d+):\s*(#[0-9a-fA-F]{6})\s*;")
+# A step of Open-WebUI's base scale in a theme's manual overrides, by its old or its new name.
+STEP = re.compile(
+    r"--(?:color-(white|black)|(?:color-gray|app-base)-(\d+)):\s*([^;{}!\n]+?)\s*(?:!\s*important\s*)?(?:;|$)",
+    re.MULTILINE,
+)
+ENDS = {"white": "0", "black": "1000"}
+# Wins over the designer's palette rule, and like that rule not over a person's own Theme Colors.
+SCALE = ':root:root:root:not([style*="--app-bg"])'
 
 
 async def fetch(url: str) -> bytes:
@@ -56,8 +65,15 @@ async def fetch(url: str) -> bytes:
         return await response.read()
 
 
-def listed(catalog: dict) -> list[dict]:
-    """What the gallery shows of the repository's docs/catalog.json: no theme, only its colors."""
+def listed(catalog: dict, cards: str | None) -> list[dict]:
+    """What the gallery shows of the repository's docs/catalog.json: no theme, only its colors, and
+    the address of its picture under `cards`."""
+
+    def look(mode: dict) -> dict:
+        card = mode.get("card") or ""
+        picture = {"card": cards + card} if cards and CARD.fullmatch(card) else {}
+        return {**{k: mode[k] for k in ("h", "c", "l")}, **picture}
+
     themes = []
     for theme in catalog["themes"]:
         theme_id = theme["file"].removesuffix(".json")
@@ -69,26 +85,45 @@ def listed(catalog: dict) -> list[dict]:
                 "id": theme_id,
                 "name": theme["name"],
                 "description": theme.get("description", ""),
+                "category": theme.get("category", ""),
                 "animated": bool(modes["dark"].get("hasFX")),
-                **{m: {k: modes[m][k] for k in ("h", "c", "l")} for m in ("dark", "light")},
+                **{m: look(modes[m]) for m in ("dark", "light")},
             }
         )
     return sorted(themes, key=lambda t: t["name"].casefold())
 
 
+def scale(mode: str, manual: str, palette: bool) -> str:
+    """The rule for the steps of the base scale that manual overrides set, as the designer makes it:
+    with the palette on, only the two ends, and the page's own colors that follow them."""
+    steps = {ENDS.get(end, step): value for end, step, value in STEP.findall(manual)}
+    if palette:
+        steps = {step: value for step, value in steps.items() if step in ENDS.values()}
+    colors = {f"--app-base-{step}": value for step, value in steps.items()}
+    if palette:
+        dark = mode in ("dark", "oled")
+        follow = {"--app-fg": "0"} if dark else {"--app-bg": "0", "--app-fg": "1000"}
+        colors |= {name: steps[step] for name, step in follow.items() if step in steps}
+    lines = "".join(f"{name}: {value} !important;\n" for name, value in colors.items())
+    return f"{SCALE} {{\n{lines}}}\n" if lines else ""
+
+
 def prepared(theme: dict) -> str:
     """The theme as the designer's apply takes it. Apply drops manual overrides (a theme from a
-    chat has none), so the grays become palette overrides, which it keeps, and the rest CSS."""
+    chat has none), so the grays become palette overrides, which it keeps, and the rest CSS.
+    Without its palette a mode has no palette overrides, so its grays are CSS too."""
     for mode in ("dark", "oled", "light", "her"):
         data = theme.get(mode) or {}
         manual = data.get("manualOverrides")
         if not manual or not data.get("manualOverridesEnabled"):
             continue
+        palette = data.get("paletteEnabled") is not False
         data["overrides"] = {**(data.get("overrides") or {}), **dict(GRAY.findall(manual))}
         rest = GRAY.sub("", manual).strip()
-        if rest:
+        own = (f":root {{\n{rest}\n}}\n" if rest else "") + scale(mode, manual, palette)
+        if own:
             css = data.get("customCSS", "") if data.get("customCssEnabled") else ""
-            data["customCSS"] = f":root {{\n{rest}\n}}\n{css}"
+            data["customCSS"] = own + css
             data["customCssEnabled"] = True
     return json.dumps(theme, separators=(",", ":"), ensure_ascii=False)
 
@@ -117,7 +152,7 @@ class Event(PluginAssets, PluginScheduledSync):
             description="Where the themes' repository serves its raw files, without the ref.",
         )
         SOURCE_REF: str = Field(
-            default="22f33974fb7da613f5607f6f122d134c831e3909",
+            default="490f9e9f23008464b8a1842bf75e9d24826d527c",
             description="Commit, tag or branch to read the themes from. A theme can hold a script that runs in the page, so a commit you reviewed is the safe choice; main follows the repository.",
         )
         SOURCE_DIR: str = Field(
@@ -129,12 +164,16 @@ class Event(PluginAssets, PluginScheduledSync):
             description="Theme Designer Pro's Designer Url valve, the same value.",
         )
 
+    def address(self, path: str) -> str:
+        """Where the themes' repository serves a file."""
+        ref = quote(self.valves.SOURCE_REF.strip(), safe="/")
+        return f"{self.valves.SOURCE_URL.rstrip('/')}/{ref}/{path}"
+
     async def source(self, path: str) -> dict:
         """A JSON file of the themes' repository, or of the folder that stands in for it."""
         if folder := self.valves.SOURCE_DIR.strip():
             return await plugin_load_file(Path(folder) / path)
-        ref = quote(self.valves.SOURCE_REF.strip(), safe="/")
-        return json.loads(await fetch(f"{self.valves.SOURCE_URL.rstrip('/')}/{ref}/{path}"))
+        return json.loads(await fetch(self.address(path)))
 
     def asset_vars(self) -> dict:  # __CONFIG__ in assets/loader.js
         return {"CONFIG": json.dumps({"api": PREFIX, "artifact": plugin_artifact_id("gallery")})}
@@ -142,7 +181,9 @@ class Event(PluginAssets, PluginScheduledSync):
     async def sync(self):
         """Read the catalog into the artifact's state. After an error the last list stays."""
         try:
-            themes = listed(await self.source("docs/catalog.json"))
+            # Browsers load the pictures themselves. They can't read a folder on the server.
+            cards = None if self.valves.SOURCE_DIR.strip() else self.address("docs/cards/")
+            themes = listed(await self.source("docs/catalog.json"), cards)
         except Exception:
             await plugin_artifact_state("gallery", {"error": "The themes could not be loaded."})
             raise

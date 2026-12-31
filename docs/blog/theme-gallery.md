@@ -8,6 +8,8 @@ But trying them on takes a few steps. You open the designer, find a theme, impor
 
 **You need Theme Designer Pro installed first.** Theme Gallery is an add-on for it, not a replacement. Without it you can still browse the themes, but clicking one just gives you an error.
 
+**Do you still need this one?** Maybe not! Since version 1.33.0, Theme Designer Pro comes with a Themes widget of its own, made after this one. If you just want its themes on your Home, use that. Theme Gallery is for when you want to choose where the themes come from: a commit you've looked at, your own repository, or a folder on your server. If you run both, turn off **Show Themes Widget** in Theme Designer Pro, or you'll see two artifacts called Themes.
+
 ## How it works
 
 It's a small **event** function that works alongside Theme Designer Pro. It reads the list of themes from Theme Designer Pro's GitHub repository and shows them in a Home widget, and on a page of their own with a search box.
@@ -20,8 +22,8 @@ There are no themes inside the plugin. Point it at a newer version of the reposi
 
 - **One click, no reload.** The page changes while you look at it.
 - **Undo.** Don't like it? Your previous theme is one click away.
-- **Previews in the theme's own colors**, light or dark to match the mode you're in.
-- **Search**, on the full page.
+- **A picture of each theme**, light or dark to match the mode you're in.
+- **Search**, on the full page. It knows categories too: try "scenic" or "retro".
 - **Your own themes, too.** Point it at a folder on your server and it reads that instead of GitHub.
 
 ## What it doesn't change
@@ -30,7 +32,7 @@ A click only changes *your* theme. Nobody else sees a difference, even if you're
 
 A few other things to know:
 
-- **The previews are little drawings.** They show a theme's colors, not its animation or its finer styling. Click to see the real thing.
+- **The pictures come from GitHub**, loaded by each person's browser. If one can't load, or your themes come from a folder, you get a little drawing in the theme's colors instead.
 - **Undo lasts until you reload the page.** After that, pick another theme, or change it in the designer.
 - **Your picks pile up a bit.** Theme Designer Pro also saves each theme you try in your own gallery there.
 
