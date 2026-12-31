@@ -505,7 +505,7 @@ def directory_of(board: Board, issue: Ticket, reading: bool) -> str:
 async def set_directory(
     user, board: Board, issue: Ticket, chat_id: str, reading: bool = False
 ) -> None:
-    """Tell the machine that the chat is in the issue's worktree. The agent starts where the machine
+    """Tell the machine that the chat is in the issue's worktree, or in the copy for `reading`. The agent starts where the machine
     says, not where the saved chat says, and the machine forgets it when it restarts."""
     from open_webui.utils.machines import initialize_machine_directory
 
@@ -516,14 +516,12 @@ async def set_directory(
     )
 
 
-async def start_chat(
-    user, board: Board, issue: Issue, task: Any, prompt: str, reading: bool = False
-) -> tuple[str, str]:
+async def start_chat(user, board: Board, issue: Issue, task: Any, prompt: str) -> tuple[str, str]:
     """A chat of the card with the agent at work. Returns the ids of the chat and of the reply. The
     chat is saved first: the folder's own directory would win over the worktree in a chat that the
-    request makes. An agent that is only `reading` gets a copy of the code, and must ask for the rest."""
-    chat_id, question, reply = await make_chat(user, board, issue, task, prompt, reading=reading)
-    await ask(user, board, issue, chat_id, question, reply, reading)
+    request makes."""
+    chat_id, question, reply = await make_chat(user, board, issue, task, prompt)
+    await ask(user, board, issue, chat_id, question, reply)
     return chat_id, reply
 
 
@@ -536,7 +534,8 @@ async def ask(
     reply: str,
     reading: bool = False,
 ) -> None:
-    """Send a message in a chat, as the user, and start the agent on it."""
+    """Send a message in a chat, as the user, and start the agent on it. One that is only `reading` must
+    ask for all else."""
     prompt = question["content"]
     request = await owner_request(user)
     await set_directory(user, board, issue.number, chat_id, reading)
@@ -552,7 +551,7 @@ async def ask(
         "machine_id": board.machine_id,
         "background_tasks": {},
     }
-    # The owner's own choice, as in an automation. Nothing here widens it.
+    # The owner's own choice, as in an automation, or the strictest one. Nothing here widens it.
     mode = ((user.settings.ui or {}) if user.settings else {}).get("params") or {}
     if reading:
         form["params"] = dict(READING)

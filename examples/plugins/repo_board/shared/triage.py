@@ -15,11 +15,12 @@ from contextlib import suppress
 from typing import Any
 
 from shared.agent import (
+    ask,
     at_work,
     in_its_place,
     last_block,
+    make_chat,
     open_request,
-    start_chat,
     stop_agent,
     triage_prompt,
 )
@@ -35,14 +36,14 @@ from shared.boards import (
     now,
     ref,
 )
-from shared.cards import note, show_issue, text_of
+from shared.cards import digest_of, note, show_issue, state_of, under_way
 from shared.machine import Machine
+from shared.sync import sync_comments
 from shared.tracker import Remark, tracker_of
 
 log = logging.getLogger(__name__)
 
 TRIAGE_MINUTES = 15  # how long the agent can read
-TRIAGE_LOST = 25 * 60  # seconds after which a triage without an end died with its process
 
 
 async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
@@ -52,6 +53,8 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
     issue = await tracker.issue(number)
     if issue.column != "needs-triage":
         raise BoardError(f"{ref(number)} is in {issue.column}, not in needs-triage.")
+    # What the user wrote on the card belongs to the issue, too.
+    await sync_comments(user, board, number, task)
     comments = await tracker.comments(number)
     async with claimed(f"triage:{task.id}"):
         kept = (await note(user, task.id)).data[DATA_KEY].get("triage") or {}
@@ -61,7 +64,7 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
         if kept.get("answer") and kept.get("seen") == seen:
             return {"issue": number, "unchanged": True, **state_of(kept)}
         await needs_permissions()
-        kept = {"seen": seen, "text_of": text_of(issue), "started": now(), "copy": True}
+        kept = {"seen": seen, "digest": digest_of(issue), "started": now(), "copy": True}
         await note(user, task.id, triage=kept)
     started = asyncio.get_running_loop().create_future()
     in_background(
@@ -82,7 +85,7 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
 def fingerprint(issue: Issue, comments: list[Remark]) -> str:
     """What the agent reads of the issue. Its labels, and comments that no agent gets, are not in it."""
     heard = [remark.body for remark in comments if remark.trusted]
-    return hashlib.sha256(json.dumps([text_of(issue), heard]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([digest_of(issue), heard]).encode()).hexdigest()
 
 
 async def needs_permissions() -> None:
@@ -94,20 +97,6 @@ async def needs_permissions() -> None:
             "agent asks for, and the text of an issue can come from anybody. An admin turns them on in the "
             "admin settings, or with ENABLE_TOOL_PERMISSIONS=true."
         )
-
-
-def under_way(kept: dict) -> bool:
-    return now() - (kept.get("started") or 0) < TRIAGE_LOST
-
-
-def state_of(kept: dict) -> dict:
-    """What a chat is told of a triage."""
-    chat = {"chat": f"/c/{kept['chat']}"} if kept.get("chat") else {}
-    if under_way(kept):
-        return {"under_way": True, **chat}
-    if kept.get("answer"):
-        return {"answer": kept["answer"], "text": kept["text"], **chat}
-    return {"problem": kept.get("problem") or "Open-WebUI stopped during the triage.", **chat}
 
 
 def triages(tasks: dict[Ticket, Any]) -> dict[Ticket, dict]:
@@ -129,9 +118,12 @@ async def read_issue(
     chat_id = ""
     try:
         await Machine(user, board).copy_base(issue.number)
-        chat_id, reply_id = await start_chat(user, board, issue, task, prompt, reading=True)
+        chat_id, question, reply_id = await make_chat(
+            user, board, issue, task, prompt, reading=True
+        )
         kept = {**kept, "chat": chat_id}
         await note(user, task.id, triage=kept)
+        await ask(user, board, issue, chat_id, question, reply_id, reading=True)
         started.set_result({"chat": f"/c/{chat_id}", "next": "The answer comes to the card."})
         result = await wait_for_answer(user, chat_id, reply_id)
     except Exception as e:

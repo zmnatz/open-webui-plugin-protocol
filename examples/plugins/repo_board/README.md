@@ -123,6 +123,8 @@ A ticket can wait for others. The board uses GitHub's **blocked by** links for t
 
 An agent can read an issue in **Needs triage** before the work starts. It says "ready", or it asks the questions that another agent would have to guess at.
 
+**Caution:** read the text of the issue first. The agent runs on your machine, with your access, and [the limits](#the-limits-of-the-agent-that-reads) are not a full guard.
+
 1. In a chat with the **Banjo** tool, ask for the triage of the issue, with its number. The answer has the link to a new chat on the card.
 2. Wait for the end of the run. It takes at most 15 minutes. You can stop it in its chat.
 3. Read the answer on the card, above the text of the issue. The status of your boards has it too.
@@ -147,7 +149,7 @@ Anybody can write an issue in a public repository, and its text can try to give 
 - Without Open-WebUI's tool permissions, no triage starts, because Open-WebUI would then approve each request.
 - The run does not get the **Banjo** tool.
 
-**Caution:** Open-WebUI cannot force an agent to only read. The agent runs as you, on your machine. Some agents ask for no approval, and the settings of your agent on the machine can allow commands. The agent can also see Open-WebUI's built-in tools. So read the text of an issue before you ask for its triage.
+These limits are not a full guard. Open-WebUI cannot force an agent to only read. The agent runs as you, on your machine. Some agents ask for no approval, and the settings of your agent on the machine can allow commands. The agent can also see Open-WebUI's built-in tools.
 
 For this reason, only a person can start a triage. The schedule never does, and no valve changes that.
 

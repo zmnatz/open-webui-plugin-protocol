@@ -4249,3 +4249,77 @@ def test_a_triage_without_an_answer_can_run_again(board, github, triage):
     board.owui.run(stop_item_runs(None, chat.removeprefix("/c/")))  # the stop button
     settle(board)
     assert "problem" in triaged(board, 2)
+
+
+@pytest.mark.parametrize("what", ["slow", "deleted", "failed", "offline", "machine", "restart"])
+def test_a_triage_that_fails_says_why(board, github, triage, monkeypatch, what):
+    """The agent takes too long, its chat is deleted, or it fails. The machine does not take the copy or the
+    agent, or Open-WebUI stops during the run. The card and the status give the reason, the issue stays, and
+    the owner can ask again.
+
+    By hand: delete the chat of a triage while it runs. After the next sync, the card says so. Restart
+    Open-WebUI during another one. After 25 minutes and a sync, the card says that it stopped."""
+    from open_webui.models.chats import Chats
+    from open_webui.models.tasks import Tasks
+
+    module = board.owui.tool("repo_board").module
+    github.add(
+        1, "NOTHING HANG" if what in ("slow", "deleted", "failed") else "NOTHING", "needs-triage"
+    )
+    board.make()
+
+    async def broken(*_, **__):
+        raise module.BoardError("The board's machine did not answer.")
+
+    if what == "slow":
+        monkeypatch.setattr(module, "TRIAGE_MINUTES", 0)
+    if what == "offline":
+        monkeypatch.setattr(module, "ask", broken)
+    if what == "machine":
+        (board.checkout.parent / "owls-triage").write_text("in the way")
+    if what in ("deleted", "failed"):
+        chat = board.step("triage_issue", issue="1")["chat"].removeprefix("/c/")
+        if what == "deleted":
+            board.owui.run(Chats.delete_chat_by_id(chat))
+        else:
+            last = board.owui.run(Chats.get_chat_by_id(chat)).chat["history"]["currentId"]
+            wrong = {"error": {"content": "usage limit"}}
+            change = Chats.upsert_message_to_chat_by_id_and_message_id(chat, last, wrong)
+            board.owui.run(change)
+        settle(board)
+    else:
+        triage()
+    if what == "restart":  # as the card was then, half an hour ago
+        card = board.cards()[1]
+        kept = {**card.data["repo_board"]["triage"], "problem": None}
+        kept["started"] = int(time.time()) - 1800
+        data = {"repo_board": {**card.data["repo_board"], "triage": kept}}
+        board.owui.run(Tasks.update_task(card.id, board.ada.id, {"data": data}, []))
+        board.step("sync_board")
+    reason = {
+        "slow": "not done after 0 minutes",
+        "deleted": "chat was deleted",
+        "failed": "stopped with an error",
+        "offline": "machine did not answer",
+        "machine": "mkdir failed",
+        "restart": "Open-WebUI stopped",
+    }[what]
+    card, status = board.cards()[1], triaged(board)
+    assert reason in status["problem"] and reason in card.description
+    assert ("chat" in status) == (what != "machine")
+    assert card.status == "needs-triage" and github.writes == []
+
+
+def test_a_triage_reads_a_comment_from_the_card(board, github, triage):
+    """What the owner wrote on the card counts at once, also when it did not reach the issue yet.
+
+    By hand: answer the questions of a triage in a comment on the card, and ask for the triage again."""
+    github.add(1, "NOTHING", "needs-triage")
+    board.make()
+    github.read_only = True
+    comment(board, 1, "CLEAR now")
+    settle(board)
+    github.read_only = False
+    triage()
+    assert triaged(board)["answer"] == "ready"
+    assert [c["body"] for c in github.comments[1]] == ["CLEAR now"]
