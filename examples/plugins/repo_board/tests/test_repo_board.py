@@ -5139,8 +5139,9 @@ def test_a_comment_answers_a_question_during_the_review(board, github):
     sync."""
     number = in_review(board, github)
     later_turn(board, 1, ASKED)
-    comment(board, 1, "NOTHING: barn owls", wait=False)
+    comment(board, 1, "SLOW NOTHING: barn owls", wait=False)
     until_moved(board, github, 1, "in-progress")
+    board.go_on()
     settle(board)
     assert len(github.pulls) == 1
     close_pull(board, github, {"kept": {"pull": number}}, 1, merged=True)
