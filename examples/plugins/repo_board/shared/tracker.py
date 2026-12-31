@@ -197,6 +197,7 @@ class OwnTracker(Tracker):
                 body=raw.get("body") or "",
                 url=raw.get("url") or "",
                 updated=str(raw.get("updated") or ""),
+                labels=raw.get("labels") or [],
                 mine=bool(raw.get("mine")),
                 blocked=raw.get("blocked") or 0,
                 at=raw["column"],

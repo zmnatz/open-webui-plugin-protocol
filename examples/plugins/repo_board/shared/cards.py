@@ -62,6 +62,7 @@ async def show_issue(
         "own_column": issue.own_column,
         "blocked": issue.blocked,
         "mine": issue.mine,
+        "low_stakes": issue.low_stakes,
     }
     if task is None:
         form = TaskForm(

@@ -27,6 +27,7 @@ from shared.cards import board_tasks, new_cards, note, show_issue
 from shared.cleanup import tidy
 from shared.diagram import (
     MARKS,
+    advice,
     architecture,
     change_map,
     note_files,
@@ -146,8 +147,8 @@ class Tools:
         :param repo: The repository, as owner/name.
         :param directory: The absolute path of the repository's checkout on the user's machine.
         :param base: The branch that work starts from and pull requests go into. The repository's own instructions can name another one than its default branch.
-        :param parts: The diagram's 4 to 20 parts, each {"id": "engine", "name": "Game engine", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}, as in map_architecture.
-        :param connections: The arrows between parts, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}. Use dashed for asynchronous ones.
+        :param parts: The diagram's 4 to 15 parts, each {"id": "engine", "name": "Game engine", "about": "Runs a round and keeps the score", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}, as in map_architecture.
+        :param connections: The arrows between parts, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}, as in map_architecture.
         :param agent_model: The coding agent's model id, such as agent:<machine>:claude-code:<model>. Leave out in a chat with a coding agent, to use that one.
         :param only_assigned_to_me: Only work issues that are assigned to the user.
         :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its cards move to the closest one.
@@ -189,7 +190,7 @@ class Tools:
             "next": "Open the folder's Tasks, and choose Board under Display options.",
         }
         try:
-            made |= await show_map(user, board, *read)
+            made |= await show_map(user, board, *read) | advice(*read[:2])
         except Exception as e:  # the board is there and works: say what is missing
             log.warning("Repo Board: no diagram for %s", board.repo, exc_info=True)
             made["diagram_failed"] = f"{e}. Draw it with map_architecture."
@@ -206,15 +207,18 @@ class Tools:
         Draw a board's repository as an architecture diagram, on a canvas in the board's folder.
         From then on the diagram shows each ticket in work on the parts whose files it changes, and
         drops it when it is done. Read the code first. Calling it again draws the diagram anew. The
-        answer lists files that no part has: add them, unless they are not part of the system.
+        answer lists files that no part has: add them, unless they are not part of the system. When
+        it has `make_it_clearer`, do what that says and draw again. The plugin chooses the places and
+        the paths of the arrows. You choose what to show: write for a reader who does not code.
 
-        :param parts: 4 to 20 parts, each {"id": "engine", "name": "Game engine", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}. The id has a-z, 0-9 and -. A path is a file, a folder that ends with /, or a pattern with *. The closest path wins. The area is the frame around parts that belong together. The shape is rectangle, cylinder (a data store), cloud (an outside service), person or hexagon. An outside service needs no paths.
-        :param connections: Arrows between parts, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}. Use dashed for asynchronous ones.
+        :param parts: 4 to 15 parts, each {"id": "engine", "name": "Game engine", "about": "Runs a round and keeps the score", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}. The id has a-z, 0-9 and -. The name is what people call the part, not its file. The about says in up to 8 plain words what it does. A path is a file, a folder that ends with /, or a pattern with *. The closest path wins. The area is the frame around parts that belong together. The shape is rectangle, cylinder (a data store), cloud (an outside service), person or hexagon. An outside service needs no paths.
+        :param connections: Only the arrows that tell the main story, about one for each part, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}. Each needs a label of 2 to 4 words that reads as a sentence from one part to the other, such as "Shop | sends the order to | Warehouse". Use dashed for asynchronous ones.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
         async def step(user, board):
-            return await show_map(user, board, *await read_map(user, board, parts, connections))
+            read = await read_map(user, board, parts, connections)
+            return await show_map(user, board, *read) | advice(*read[:2])
 
         return await as_owner(__user__, repo, step)
 
@@ -525,9 +529,11 @@ class Tools:
         self, issue: str = "", repo: str = "", __user__: dict | None = None
     ) -> str:
         """
-        Push the commits in an issue's worktree, open the pull request, and move the issue to
-        in-review. An agent's run does this by itself, and the schedule does it after an agent
-        finished in its chat with the user. Use it when the user finished the work by hand.
+        Rebase the commits in an issue's worktree onto the latest base, push them, open the pull
+        request, and move the issue to in-review. If they conflict with the base, the answer names the
+        files: resolve that in the worktree, and call this again. An agent's run does this by itself,
+        and the schedule does it after an agent finished in its chat with the user. Use it when the
+        user finished the work by hand.
         Everything must be committed.
 
         :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for all issues that an agent finished in its chat.
@@ -556,7 +562,8 @@ class Tools:
         Look at the pull requests of a board's issues. A merged one finishes its issue. One that was
         closed without a merge sends its issue to ready-for-human. It also removes what the work
         that is over left on the machine: the worktree, the issue's caches and its Docker objects.
-        The schedule does this. It never merges.
+        The schedule does this. It merges only the pull request of an issue labelled low-stakes,
+        after CI passed on it.
 
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
@@ -631,6 +638,12 @@ class Tools:
             }
             if behind:
                 shown["not_on_the_canvas"] = behind
+            if held := {
+                number: task.data[DATA_KEY]["not_merged"]
+                for number, task in tasks.items()
+                if task.status == "in-review" and task.data[DATA_KEY].get("not_merged")
+            }:
+                shown["low_stakes_not_merged"] = held
             if left := {
                 number: task.data[DATA_KEY]["left"]
                 for number, task in tasks.items()

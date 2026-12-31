@@ -23,12 +23,19 @@ The prompt `/repo-board` has all steps. If the user did not use it, do the same:
 
 Read the documents and the code first, and change nothing.
 
-- **Parts:** 5 to 15 that somebody who works on it would name: screens, services, modules, data stores, outside services. Not one for each file.
-- **Paths:** each part has the paths of its files, and of its tests. A path is a file, a folder that ends with `/`, or a pattern with `*`. The closest path wins. This is how a ticket finds its parts, so leave out no source file. An outside service has no paths.
-- **Area:** parts that run in the same place have the same one.
-- **Connections:** only those that you saw in the code, with a few words for what goes over the arrow. `dashed` is for asynchronous ones.
+The reader is somebody who does not write code. They must see in a minute what the system is made of, and what happens in it. The plugin chooses the places, and takes the arrows around the parts. You choose what to show, and that decides whether the diagram is clear.
 
-The answer lists the files that no part has. Add the source files, and call `map_architecture` with all parts again. Leave out documents and settings. When you change the code yourself, keep the diagram true: `read_architecture`, then `update_architecture` with only the parts and the connections that are different. The agents of the issues do this by themselves. Do not change the plugin's elements with `manage_canvas`: a new map replaces them.
+- **Parts:** 5 to 15 that tell how the system works: screens, services, data stores, outside services. Not one for each file. If you have more, join those that a reader sees as one thing. Parts that only developers use, such as tests, scripts and settings, are one part together.
+- **Name:** what people call it. "Order history", not `OrderRepo` or `src/orders`. Write out abbreviations.
+- **About:** up to 8 plain words that say what it does for somebody: "Keeps every order and its state". Not how it is built.
+- **Paths:** each part has the paths of its files, and of its tests. A path is a file, a folder that ends with `/`, or a pattern with `*`. The closest path wins. This is how a ticket finds its parts, so leave out no source file. An outside service has no paths.
+- **Area:** parts that run in the same place have the same one. Use 2 to 5 areas. An outside service has none.
+- **Shape:** `cylinder` for a data store, `cloud` for an outside service, `person` for people, and `rectangle` for all else.
+- **Connections:** only those that you saw in the code, and of those the ones that tell the main story: about one for each part. Leave out what everything uses, such as logging and settings. When most arrows go to one part, ask which of them the reader needs.
+- **Direction:** the arrow goes from the part that starts it. Use one arrow for a question and its answer, not two.
+- **Label:** 2 to 4 words on every arrow, that make a sentence with the two names: "Shop | sends the order to | Warehouse". Not "uses" or "API". `dashed` is for what happens later, and not at once.
+
+The answer lists the files that no part has. Add the source files, and call `map_architecture` with all parts again. Leave out documents and settings. When the answer has `make_it_clearer`, the diagram is hard to read: do what it says before you show it. When you change the code yourself, keep the diagram true: `read_architecture`, then `update_architecture` with only the parts and the connections that are different. The agents of the issues do this by themselves. Do not change the plugin's elements with `manage_canvas`: a new map replaces them.
 
 ## Plan tickets
 

@@ -40,13 +40,17 @@ class Pulls:
         self.board, self.machine = board, Machine(user, board)
         self.path = f"repos/{board.repo}/pulls"
 
-    async def open(self, issue: Issue, branch: str, title: str = "", text: str = "") -> int:
-        """Opens the pull request, or finds the one that is open for the branch, and leaves that one
-        as it is. The text always names the issue, and the merge must close one of GitHub's."""
+    async def find(self, branch: str) -> int | None:
+        """The pull request that is open for the branch."""
         head = f"{self.board.repo.split('/')[0]}:{branch}"
         for pull in await self.machine.read(self.path, state="open", head=head):
             if pull["head"]["ref"] == branch:
                 return pull["number"]
+        return None
+
+    async def open(self, issue: Issue, branch: str, title: str = "", text: str = "") -> int:
+        """Opens the pull request. The text always names the issue, and the merge must close one of
+        GitHub's."""
         text = text[:60_000] or "The agent did not describe this change. See its commits."
         name = ref(issue.number)
         if self.board.tracker:  # `#12` alone would be another issue, one of GitHub's
@@ -70,3 +74,53 @@ class Pulls:
 
     async def read(self, number: int) -> dict:
         return (await self.machine.read(f"{self.path}/{number}"))[0]
+
+    async def ci(self, sha: str) -> tuple[str, list[str]]:
+        """What CI says of a commit: "passed", "failed" with the names of what failed, "running", or
+        "none" when nothing passed or failed. A workflow run covers the jobs that did not start yet."""
+        repo = f"repos/{self.board.repo}"
+
+        async def listed(path: str, key: str, **query: str) -> list[dict]:
+            pages = await self.machine.read(f"{repo}/{path}", per_page=100, **query)
+            return [item for page in pages for item in page[key]]
+
+        checks = await listed(f"commits/{sha}/check-runs", "check_runs")
+        # A newer run of a workflow replaces the older one, which can be cancelled.
+        runs = await listed("actions/runs", "workflow_runs", head_sha=sha)
+        runs.sort(key=lambda run: run["id"])
+        checks += {(run["workflow_id"], run["event"]): run for run in runs}.values()
+        results = [
+            (c["name"], c["conclusion"] if c["status"] == "completed" else None) for c in checks
+        ]
+        for status in await listed(f"commits/{sha}/status", "statuses"):
+            state = status["state"]
+            results.append((status["context"], None if state == "pending" else state))
+        passed_over = ("success", "neutral", "skipped")
+        if failed := sorted(
+            {name for name, result in results if result not in (None, *passed_over)}
+        ):
+            return "failed", failed
+        if any(result is None for _, result in results):
+            return "running", []
+        return ("passed" if any(result == "success" for _, result in results) else "none"), []
+
+    async def files(self, number: int) -> list[str]:
+        """The files that a pull request changes, with the old name of a renamed one."""
+        found = await self.machine.read(f"{self.path}/{number}/files", per_page=100)
+        return [f[key] for f in found for key in ("filename", "previous_filename") if f.get(key)]
+
+    async def changes_requested(self, number: int) -> bool:
+        """Whether a reviewer's last verdict asks for changes."""
+        verdicts = {}
+        for review in await self.machine.read(f"{self.path}/{number}/reviews", per_page=100):
+            if review["state"] != "COMMENTED":
+                verdicts[(review.get("user") or {}).get("login")] = review["state"]
+        return "CHANGES_REQUESTED" in verdicts.values()
+
+    async def merge(self, number: int, sha: str) -> None:
+        """Merge the pull request, only if its head is still this commit."""
+        allowed = (await self.machine.read(f"repos/{self.board.repo}"))[0]
+        kinds = {"squash": "allow_squash_merge", "merge": "allow_merge_commit"}
+        method = next((kind for kind, key in kinds.items() if allowed.get(key)), "rebase")
+        body = {"sha": sha, "merge_method": method}
+        await self.machine.write("PUT", f"{self.path}/{number}/merge", body)

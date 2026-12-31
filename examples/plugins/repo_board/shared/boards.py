@@ -36,6 +36,8 @@ NEW_IN = STATE_LABELS[:4]  # where a new issue can start: nobody works on it, an
 DATA_KEY = "repo_board"  # what a task's `data` keeps about its issue
 ON_ITS_WAY = 60  # seconds that a card moved by hand stays before the sync puts it back
 LOST_AFTER = 300  # a run with no sign of life for this many seconds died with its process
+# An issue with this label says that its pull request can be merged without a review, once CI passed.
+LOW_STAKES = "low-stakes"
 
 
 # An issue's number, or its key in a tracker that has keys, such as OWL-12.
@@ -49,6 +51,10 @@ class BoardError(Exception):
 
 class NotFinished(BoardError):
     """The work itself is not ready, so another try with the same work fails too."""
+
+
+class Conflicts(NotFinished):
+    """The work changes the same lines as the latest base, so git cannot join them by itself."""
 
 
 class WorkSettings(BaseModel):
@@ -77,6 +83,13 @@ class WorkSettings(BaseModel):
             "With WORK_ANY_ISSUE off, most boards leave these alone until you assign them."
         ),
     )
+    MERGE_LOW_STAKES: bool = Field(
+        default=True,
+        description=(
+            "Merge the pull request of an issue labelled low-stakes once CI passed. Off, the board "
+            "never merges."
+        ),
+    )
     MAX_RUN_MINUTES: int = Field(
         default=120,
         ge=1,
@@ -89,6 +102,8 @@ class Part(BaseModel):
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     name: str = Field(min_length=1, max_length=80, pattern=r"^[^\n]*$")
+    # What it does, for somebody who does not write code. It stands under the name.
+    about: str = Field(default="", max_length=120, pattern=r"^[^\n]*$")
     paths: list[str] = Field(default_factory=list)  # as in .gitignore: src/game/, src/*.css
     shape: Literal["rectangle", "cylinder", "cloud", "person", "hexagon"] = "rectangle"
     area: str = Field(default="", max_length=80, pattern=r"^[^\n]*$")  # the frame around it
@@ -129,6 +144,7 @@ class Board(BaseModel):
     # The webhook of shared/hooks.py: what GitHub signs its deliveries with, and whether they arrive.
     hook_secret: str = ""
     hook_works: bool = False
+    labelled: bool = False  # the repository has the label `low-stakes`, or the board made it
 
     @field_validator("repo")
     @classmethod
@@ -223,6 +239,11 @@ class Issue(BaseModel):
     @property
     def state_labels(self) -> list[str]:
         return [label for label in STATE_LABELS if label in self.labels]
+
+    @property
+    def low_stakes(self) -> bool:
+        """Whether it has the label. A label's name has no case on GitHub."""
+        return LOW_STAKES in [label.lower() for label in self.labels]
 
     @property
     def column(self) -> str:

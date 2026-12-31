@@ -17,8 +17,9 @@ Every few minutes, the plugin looks for an issue that's ready. If GitHub can rea
 1. makes a git worktree, so your own checkout is never touched;
 2. starts your coding agent there, in a chat that belongs to the card;
 3. checks that the work is really committed;
-4. pushes the branch and opens a pull request, with a description that the agent wrote by your repository's own guidelines;
-5. waits for you.
+4. rebases the work onto the latest version of your main branch, and gets the agent to sort out any conflicts;
+5. pushes the branch and opens a pull request, with a description that the agent wrote by your repository's own guidelines;
+6. waits for you.
 
 Once you've merged, it closes the issue and cleans up after itself: the worktree, the caches and the Docker objects that belong to that issue, and nothing else on your machine.
 
@@ -60,7 +61,7 @@ It's a poor fit for issues where nobody has decided what should happen. An agent
 
 ## What it doesn't change
 
-- **Merging is yours.** The plugin never merges anything.
+- **Merging is yours**, unless you label an issue `low-stakes`. Then the board merges its pull request after CI passes. With no CI, it asks you to set it up.
 - **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing.
 - **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. By default, only issues assigned to you count. Assign a card to yourself and the issue on GitHub follows.
 
@@ -89,6 +90,7 @@ repo_board/
 | `WORK_ISSUES` | off | Starts agents by itself. While it's off, every ready issue gets a chat with the work laid out, and the agent waits for your "start". |
 | `WORK_ANY_ISSUE` | off | Works any issue that's ready, whoever it's assigned to. Handy for a team. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues you make on the board to you, unless you pick somebody else for the card. |
+| `MERGE_LOW_STAKES` | on | Merges the pull request of an issue labelled `low-stakes` once CI passes. Turn it off, and the board never merges. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues when there's no webhook. |
 

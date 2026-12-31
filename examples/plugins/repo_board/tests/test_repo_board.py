@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 from fake_github import (  # noqa: E402
     FakeGitHub,
+    Refused,
     Server,
     configure_gh,
     gh_script,
@@ -51,15 +52,20 @@ for line in sys.stdin:
         cwd = params["cwd"]; result = {"sessionId": "s1", "models": MODELS}
     elif method == "session/prompt":
         text = "".join(p.get("text", "") for p in params["prompt"])
-        if "HANG" in text: time.sleep(600)
+        resolve = "Your commits conflict with" in text
+        if "HANG" in text and not resolve: time.sleep(600)
         for _ in range(3000 if "SLOW" in text else 0):  # until Setup.go_on(), a minute at most
             if os.path.exists(cwd + "/../../go-on"): break
             time.sleep(0.02)
-        if "NOTHING" not in text:
+        if resolve:
+            if not any(word in open(cwd + "/work.txt").read() for word in ("STUBBORN", "UNSURE")):
+                git("fetch", "origin"); git("rebase", "-X", "theirs", "origin/develop")
+        elif "NOTHING" not in text:
             open(cwd + "/work.txt", "w").write(text)
             if "DIRTY" not in text: git("add", "."); git("commit", "-m", "feat: the work")
         said = "Worked in " + cwd
-        if "DESCRIBED" in text: said += '\n\n<details type="pull_request">\n<summary>Pull request: feat: say "hoot"</summary>\n\n## Summary\n\nOwls <b>hoot</b>.\n\n<details>\n<summary>Log</summary>\n\nhoot\n\n</details>\n\n```sh\nmake test\n```\n' + ("\nFixes #12\n" if "FIXES" in text else "") + "\n</details>\n"
+        if resolve and "UNSURE" in open(cwd + "/work.txt").read(): said += "\n\nWhich side do you want?"
+        elif "DESCRIBED" in text or resolve: said += '\n\n<details type="pull_request">\n<summary>Pull request: feat: say "hoot"</summary>\n\n## Summary\n\nOwls <b>hoot</b>.\n\n<details>\n<summary>Log</summary>\n\nhoot\n\n</details>\n\n```sh\nmake test\n```\n' + ("\nFixes #12\n" if "FIXES" in text else "") + "\n</details>\n"
         if "ARCHITECT" in text:
             new = {"parts": [{"id": "work", "name": "Work log", "paths": ["work.txt"]}], "connections": [{"from": "nest", "to": "work", "label": "writes"}]}
             if "WRONG" in text: new["parts"][0]["paths"] = ["nowhere/"]
@@ -703,7 +709,9 @@ def test_an_issue_is_made_after_its_labels_are_confirmed(board, github):
     first = board.step("create_issue", **asked)
     assert first["not_made_yet"]["column"] == "ready-for-human"
     assert first["not_made_yet"]["labels"] == ["bug", "Owls"]
-    assert first["labels_to_choose_from"] == {"bug": "Something is broken", "Owls": ""}
+    made = "Repo Board merges its pull request when CI passes"
+    choice = {"bug": "Something is broken", "Owls": "", "low-stakes": made}
+    assert first["labels_to_choose_from"] == choice
     assert "no label ready-for-human yet" in first["new_label"]
     assert not github.issues and not board.cards()
 
@@ -1761,6 +1769,212 @@ def test_a_merge_that_closed_the_issue_is_tidied_up(board, github, dirty):
     assert ("not committed" in (data.get("left") or "")) == dirty
 
 
+def low_stakes(board, github, title="Work") -> tuple[int, str]:
+    """An issue with `low-stakes`, worked until its pull request is open. Returns the pull request's
+    number and its commit."""
+    github.add(12, title, "ready-for-agent", "low-stakes")
+    board.make()
+    board.sync(work=True)
+    number = board.until(12, "in-review").data["repo_board"]["pull"]
+    sha = git(board.checkout.parent / "ada/owls.git", "rev-parse", "agent/issue-12")
+    github.pulls[number]["head"]["sha"] = sha
+    return number, sha
+
+
+def later(board, seconds=3600):
+    """As if the board saw the pull request's commit that long ago."""
+    from open_webui.models.tasks import Tasks
+
+    card = board.cards()[12]
+    data = dict(card.data["repo_board"])
+    sha, seen = data["head"]
+    data["head"] = [sha, seen - seconds]
+    form = {"data": {**card.data, "repo_board": data}}
+    board.owui.run(Tasks.update_task(card.id, board.ada.id, form, []))
+
+
+def follow(board, seconds=3600) -> dict:
+    """Look at the pull request twice: the second time, its commit is that old."""
+    board.step("follow_pull_requests")
+    if "head" in board.cards()[12].data["repo_board"]:
+        later(board, seconds)
+    return board.step("follow_pull_requests")
+
+
+def check(name="test", conclusion="success", id=1):
+    """A check run, or a run of a workflow."""
+    status = "completed" if conclusion else "in_progress"
+    run = {"id": id, "workflow_id": name, "event": "pull_request"}
+    return {"name": name, "status": status, "conclusion": conclusion, **run}
+
+
+def said(github) -> list[str]:
+    return [body.split("\n\n", 1)[1] for _, body in github.said]
+
+
+@pytest.mark.parametrize("kind", ["check_runs", "statuses", "workflow_runs"])
+def test_a_low_stakes_issue_is_merged_when_ci_passes(board, github, kind):
+    """With `low-stakes`, the board merges the pull request once CI passed, finishes the issue and
+    says why. Until then it waits.
+
+    By hand: label an issue `ready-for-agent` and `low-stakes`, in a repository with CI."""
+    number, sha = low_stakes(board, github)
+    running = (
+        {"context": "ci", "state": "pending"} if kind == "statuses" else check(conclusion=None)
+    )
+    getattr(github, kind)[sha] = [running]
+    follow(board)
+    assert not github.pulls[number]["merged"] and not github.said
+
+    passed = {"context": "ci", "state": "success"} if kind == "statuses" else check()
+    getattr(github, kind)[sha] = [passed]
+    assert board.step("follow_pull_requests") == {"moved": {"12": "done"}}
+    assert github.pulls[number]["merged"] and github.pulls[number]["merge_method"] == "squash"
+    assert github.issues[12]["state"] == "closed"
+    [comment] = said(github)
+    assert "CI passed" in comment and "`low-stakes`" in comment
+
+
+def test_a_low_stakes_issue_without_ci_is_left_to_a_person(board, github):
+    """With no CI, the board ignores the label, says so once, and asks for CI. It waits first: the
+    checks of a new pull request can take a moment to show.
+
+    By hand: label an issue `low-stakes` in a repository without CI."""
+    number, _ = low_stakes(board, github)
+    follow(board, seconds=300)
+    assert not github.said
+    later(board)
+    board.step("follow_pull_requests")
+    board.step("follow_pull_requests")
+    [comment] = said(github)
+    assert "ignores `low-stakes`" in comment and "set up CI" in comment
+    assert not github.pulls[number]["merged"] and board.cards()[12].status == "in-review"
+    assert "set up CI" in board.status()[0]["low_stakes_not_merged"]["12"]
+    # A new commit does not say it again.
+    tree = board.checkout.parent / "owls-worktrees/issue-12"
+    git(tree, "commit", "--allow-empty", "-m", "more")
+    git(tree, "push", "origin", "HEAD")
+    github.pulls[number]["head"]["sha"] = git(tree, "rev-parse", "HEAD")
+    follow(board)
+    assert len(said(github)) == 1
+
+
+def test_checks_that_only_were_skipped_are_no_ci(board, github):
+    """A check that did not run tested nothing.
+
+    By hand: skip all jobs of a low-stakes pull request."""
+    number, sha = low_stakes(board, github)
+    github.check_runs[sha] = [check(conclusion="skipped")]
+    follow(board)
+    assert not github.pulls[number]["merged"] and "set up CI" in said(github)[0]
+
+
+@pytest.mark.parametrize(
+    ("why", "expected"),
+    [
+        ("fails", "CI failed: lint"),
+        ("workflow", "changes the CI"),
+        ("review", "asked for changes"),
+        ("refused", "approving review"),
+    ],
+)
+def test_a_low_stakes_pull_request_that_needs_a_person(board, github, why, expected):
+    """A failed check, a change of CI itself, a review that asks for changes, or a refusal of GitHub:
+    the pull request stays, and the issue says why.
+
+    By hand: break a test in a low-stakes pull request."""
+    number, sha = low_stakes(board, github)
+    github.check_runs[sha] = [check()]
+    if why == "fails":
+        github.check_runs[sha].append(check("lint", "failure"))
+    elif why == "workflow":
+        github.files[number] = ["src/a.py", ".github/workflows/ci.yml"]
+    elif why == "review":
+        github.reviews[number] = [
+            {"user": {"login": "bob"}, "state": "CHANGES_REQUESTED"},
+            {"user": {"login": "bob"}, "state": "COMMENTED"},
+        ]
+    else:
+        github.refuse_merge = True
+    follow(board)
+    board.step("follow_pull_requests")
+    assert not github.pulls[number]["merged"] and board.cards()[12].status == "in-review"
+    [comment] = said(github)
+    assert expected in comment
+
+
+@pytest.mark.parametrize(
+    "why", ["no label", "valve off", "new commits", "not committed", "draft", "other base"]
+)
+def test_what_the_board_does_not_merge(board, github, why):
+    """Without the label or with the valve off, and when the branch is not what the worktree has, a
+    passed CI merges nothing.
+
+    By hand: remove the label before CI is done."""
+    number, sha = low_stakes(board, github)
+    tree = board.checkout.parent / "owls-worktrees/issue-12"
+    if why == "no label":
+        github.issues[12]["labels"].remove("low-stakes")
+    elif why == "valve off":
+        board.owui.set_valves("repo_board", WORK_ISSUES=True, MERGE_LOW_STAKES=False)
+    elif why == "new commits":
+        sha = github.pulls[number]["head"]["sha"] = "f" * 40
+    elif why == "draft":
+        github.pulls[number]["draft"] = True
+    elif why == "other base":
+        github.pulls[number]["base"]["ref"] = "main"
+    else:
+        (tree / "mine.txt").write_text("not committed")
+    github.check_runs[sha] = [check()]
+    follow(board)
+    assert not github.pulls[number]["merged"]
+
+
+@pytest.mark.parametrize(
+    ("allowed", "method"),
+    [(["merge_commit", "rebase_merge"], "merge"), (["rebase_merge"], "rebase")],
+)
+def test_a_low_stakes_merge_as_the_repository_allows(board, github, allowed, method):
+    """A repository without squash merges gets a merge commit or a rebase. A label with capitals
+    counts, a newer run of a workflow replaces a cancelled one, and a lost answer is still a merge.
+
+    By hand: turn off squash merging in the repository's settings."""
+    number, sha = low_stakes(board, github)
+    github.issues[12]["labels"] = ["in-review", "Low-Stakes"]
+    board.step("sync_repo_board")
+    github.allowed, github.lose_merge = allowed, True
+    github.workflow_runs[sha] = [check(id=2), check(conclusion="cancelled", id=1)]
+    assert follow(board) == {"moved": {"12": "done"}}
+    assert github.pulls[number]["merge_method"] == method
+    assert len(said(github)) == 1 and "CI passed" in said(github)[0]
+
+
+def test_a_low_stakes_pull_request_whose_checks_cannot_be_read(board, github, monkeypatch):
+    """The status says why, and nothing is merged.
+
+    By hand: use a token for `gh` that cannot read checks."""
+    number, sha = low_stakes(board, github)
+    read = github.read
+
+    def refused(path, query):
+        if path.endswith("/check-runs"):
+            raise Refused(403, "Resource not accessible by personal access token")
+        return read(path, query)
+
+    monkeypatch.setattr(github, "read", refused)
+    assert "error" not in follow(board)
+    assert "not accessible" in board.status()[0]["low_stakes_not_merged"]["12"]
+    assert not github.pulls[number]["merged"]
+
+
+def test_the_repository_gets_the_low_stakes_label(board, github):
+    """The board makes the label, so that a person can choose it on GitHub.
+
+    By hand: make a board, and look at the repository's labels."""
+    board.make()
+    assert "CI passes" in github.labels["low-stakes"]
+
+
 NOTE = "> *This was generated by AI (Repo Board).*"
 LOG = "<details>\n<summary>Log</summary>\n\nhoot\n\n</details>"  # a fold of its own, as templates have
 SUMMARY = f"## Summary\n\nOwls <b>hoot</b>.\n\n{LOG}\n\n```sh\nmake test\n```"
@@ -1816,6 +2030,247 @@ def test_work_that_is_not_there_goes_to_a_person(board, github, title, why):
     assert [n for n, _ in github.said] == [3]
     assert "generated by AI" in github.said[0][1] and why not in github.said[0][1]
     assert why in board.status()[0]["stopped"]["3"]
+
+
+def land(board, file, text="theirs"):
+    """Another pull request lands on the base, after the worktree of the issue was made."""
+    other = board.checkout.parent / "other"
+    git(other, "pull")
+    (other / file).write_text(text)
+    git(other, "add", ".")
+    git(other, "commit", "-m", f"landed: {file}")
+    git(other, "push")
+
+
+def subjects(board, number) -> list[str]:
+    """The commits of the issue's branch on GitHub, the newest first."""
+    origin = board.checkout.parent / "ada/owls.git"
+    return git(origin, "log", "--format=%s", f"agent/issue-{number}").splitlines()
+
+
+def asked(board, number) -> list[str]:
+    """What the agent was asked in the chat of the issue, the oldest first. It follows the links of the
+    messages: Open-WebUI sorts those of the same second by their random ids."""
+    from open_webui.models.chats import Chats
+
+    kept = board.cards()[number].data["repo_board"]
+    history = board.owui.run(Chats.get_chat_by_id(kept["chat"])).chat["history"]
+    found, at = [], history["currentId"]
+    while at:
+        message = history["messages"][at]
+        if message["role"] == "user":
+            found.insert(0, message["content"])
+        at = message["parentId"]
+    return found
+
+
+def test_a_pull_request_starts_on_the_latest_base(board, github):
+    """The base went on while the agent worked. The board puts the agent's commits on top of it before
+    it opens the pull request, and does not ask the agent.
+
+    By hand: start an issue, merge another pull request while the agent works, and look at the commits
+    of the new pull request."""
+    github.add(1, "SLOW work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    land(board, "other.txt")
+    board.go_on()
+    card = board.until(1, "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data
+    assert subjects(board, 1) == ["feat: the work", "landed: other.txt", "latest", "first"]
+    assert len(asked(board, 1)) == 1 and len(github.pulls) == 1
+
+
+def test_the_agent_resolves_a_conflict_before_the_pull_request(board, github):
+    """Git cannot join the work with the latest base. The agent gets the files in the same chat, and
+    resolves the conflict. Only then there is a pull request.
+
+    By hand: while an agent works, merge a change of the same lines."""
+    github.add(1, "SLOW work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    land(board, "work.txt")
+    board.go_on()
+    card = board.until(1, "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data
+    assert subjects(board, 1) == ["feat: the work", "landed: work.txt", "latest", "first"]
+    _, again = asked(board, 1)
+    assert "conflicts with the latest develop in work.txt" in again
+    assert len(github.pulls) == 1 and github.said == []
+
+
+@pytest.mark.parametrize(("how", "requests"), [("STUBBORN", 2), ("UNSURE", 1)])
+def test_a_conflict_that_the_agent_does_not_resolve_goes_to_a_person(board, github, how, requests):
+    """After two tries of the agent, or at once when it has a question, a person takes over. The
+    worktree has the work as it was, and the schedule does not ask the agent again. When the person
+    resolved the conflict, the work can be submitted.
+
+    By hand: write in an issue that the agent must ask you about each conflict. While it works, merge
+    a change of the same lines. The card goes to Ready for human, and the status names the files."""
+    github.add(1, f"SLOW {how} work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    land(board, "work.txt")
+    board.go_on()
+    card = board.until(1, "ready-for-human", "in-review")
+    settle(board)
+    assert card.status == "ready-for-human" and github.pulls == {}
+    assert "conflicts with the latest develop in work.txt" in card.data["repo_board"]["error"]
+    assert len(asked(board, 1)) == 1 + requests
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    assert git(tree, "status", "--porcelain") == ""
+    assert git(tree, "branch", "--show-current") == "agent/issue-1"
+    assert board.step("submit_issue") == {"moved": {}}
+    assert len(asked(board, 1)) == 1 + requests
+    assert "git rebase origin/develop" in board.step("submit_issue", issue=1)["error"]
+    git(tree, "rebase", "-X", "theirs", "origin/develop")
+    assert "pull_request" in board.step("submit_issue", issue=1)
+
+
+def test_a_conflict_after_a_turn_with_the_user(board, github):
+    """The agent finished in its chat with the user, and its work conflicts. It goes on in that chat,
+    the card is in progress, and the end of that turn opens the pull request.
+
+    By hand: with WORK_ISSUES off, start an agent, and merge a change of the same lines meanwhile."""
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    (tree / "work.txt").write_text("mine")
+    git(tree, "add", ".")
+    commit(board, 1, "the work")
+    land(board, "work.txt")
+    later_turn(board, 1, FINISHED)
+    assert board.step("submit_issue") == {"moved": {"1": "in-progress"}}
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+    assert len(github.pulls) == 1
+    assert (1, ["in-progress"]) in github.moves[-2:]
+    assert subjects(board, 1)[:2] == ["the work", "landed: work.txt"]
+
+
+def test_a_conflict_of_a_lost_run(board, github):
+    """The agent finished while Open-WebUI restarted, and its work conflicts. The board follows the
+    agent again until the pull request is open.
+
+    By hand: restart Open-WebUI in the last seconds of a run, after a merge of the same lines."""
+    from open_webui.runs import has_active_runs
+
+    github.add(1, "SLOW DESCRIBED", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    lose(board, 1)
+    land(board, "work.txt")
+    board.go_on()
+    deadline = time.monotonic() + 20
+    chat = board.cards()[1].data["repo_board"]["chat"]
+    while board.owui.run(has_active_runs(None, chat)) and time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.05))
+    assert board.step("recover_lost_runs") == {"moved": {"1": "in-progress"}}
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+    assert subjects(board, 1)[:2] == ["feat: the work", "landed: work.txt"]
+
+
+def test_a_rebase_that_was_left_open_does_not_stop_another_try(board, github):
+    """An agent was stopped in the middle of a rebase. The next one goes on in the same worktree.
+
+    By hand: stop the agent while it resolves a conflict, and drag the card to Ready for agent. The
+    issue gets a new chat."""
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    (tree / "work.txt").write_text("mine")
+    git(tree, "add", ".")
+    commit(board, 1, "the work")
+    land(board, "work.txt")
+    git(tree, "fetch")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(tree, "rebase", "origin/develop")
+    github.issues[1]["labels"] = ["ready-for-agent"]
+    assert "chat" in board.start(issue=1)
+
+
+def test_a_rebase_that_git_refuses(board, github):
+    """A rebase can fail without a conflict. The status says why, and nothing is pushed.
+
+    By hand: add a hook `pre-rebase` that fails to the checkout, and merge something while an agent
+    works. The card goes to Ready for human, with the text of the hook."""
+    hook = board.checkout / ".git/hooks/pre-rebase"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho no rebase here\nexit 1\n")
+    hook.chmod(0o755)
+    github.add(1, "SLOW work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    land(board, "other.txt")
+    board.go_on()
+    card = board.until(1, "in-review", "ready-for-human")
+    assert card.status == "ready-for-human" and github.pulls == {}
+    assert "no rebase here" in card.data["repo_board"]["error"]
+    assert len(asked(board, 1)) == 1
+
+
+def test_an_open_pull_request_keeps_its_commits(board, github):
+    """A person can have read them. New commits of the agent go on top, also when the base went on.
+
+    By hand: merge another pull request, and ask the agent for a change during the review."""
+    github.add(1, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "in-review")
+    land(board, "other.txt")
+    commit(board, 1, "what the review asked for")
+    later_turn(board, 1, FINISHED)
+    board.step("submit_issue")
+    after = ["what the review asked for", "feat: the work", "latest", "first"]
+    assert subjects(board, 1) == after
+
+
+@pytest.mark.parametrize("theirs", [False, True])
+def test_a_branch_that_was_pushed_before_the_rebase(board, github, theirs):
+    """GitHub took the commits, but not the pull request, and then the base went on. The next try
+    replaces its own old commits on GitHub. It never replaces those of another person.
+
+    By hand: use a connection that can only write issues, then one that can open pull requests."""
+    github.refuse_pulls = True
+    github.add(1, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    github.refuse_pulls = False
+    land(board, "other.txt")
+    if theirs:
+        other = board.checkout.parent / "other"
+        git(other, "fetch")
+        git(other, "checkout", "agent/issue-1")
+        git(other, "commit", "--allow-empty", "-m", "by a person")
+        git(other, "push")
+    answer = board.step("submit_issue", issue=1)
+    if theirs:
+        assert "git push failed" in answer["error"] and github.pulls == {}
+        assert subjects(board, 1)[0] == "by a person"
+    else:
+        assert "pull_request" in answer, answer
+        assert subjects(board, 1)[:2] == ["feat: the work", "landed: other.txt"]
+
+
+def test_work_that_is_on_the_base_already(board, github):
+    """Somebody else merged the same change meanwhile. There is nothing left for a pull request.
+
+    By hand: cherry-pick the agent's commit to the base before the agent has finished."""
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    (tree / "same.txt").write_text("theirs")
+    git(tree, "add", ".")
+    commit(board, 1, "the same")
+    land(board, "same.txt")
+    assert "on develop already" in board.step("submit_issue", issue=1)["error"]
+    assert github.pulls == {}
 
 
 def test_a_refused_pull_request_keeps_the_pushed_commits(board, github):
@@ -1989,7 +2444,8 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
     assert nodes["ticket-1"]["ref"] == {"type": "task", "id": board.cards()[1].id}
     assert nodes["part-nest"]["text"] == "Nest\n▶ #1 in progress"
     assert nodes["part-nest"]["color"] == nodes["ticket-1"]["color"] == "3"
-    assert edges["ticket-1-nest"]["toNode"] == "part-nest"
+    # The card is in the list next to the legend, and no line runs from it over the diagram.
+    assert nodes["ticket-1"]["x"] > nodes["legend"]["x"] and len(edges) == 2
     assert "ticket-2" not in nodes and "color" not in nodes["part-store"]
 
     # The files that its worktree really changed win over the ones that the issue names.
@@ -2005,8 +2461,8 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
         await run["note_files"](user, found, 1, card)
 
     board.owui.run(look())
-    nodes, edges = drawing(board)
-    assert {e for e in edges if e.startswith("ticket-")} == {"ticket-1-app", "ticket-1-store"}
+    nodes, _ = drawing(board)
+    assert all("#1 in progress" in nodes[id]["text"] for id in ("part-app", "part-store"))
     assert nodes["part-nest"]["text"] == "Nest" and "color" not in nodes["part-nest"]
 
     board.step("stop_issue", issue=1)
@@ -2120,9 +2576,61 @@ def test_a_chat_can_update_the_diagram(board, github):
     assert "what changed" in board.step("update_architecture")["error"]
 
 
+def lines_of(route) -> list[dict]:
+    """The stretches of an arrow's path, as thin boxes. The first and the last are at its parts."""
+    points = route["points"]
+    return [
+        {"x": min(a[0], b[0]), "y": min(a[1], b[1])}
+        | {"width": abs(a[0] - b[0]) or 1, "height": abs(a[1] - b[1]) or 1}
+        for a, b in zip(points, points[1:], strict=False)
+    ]
+
+
+def check_tidy(nodes, edges, overlap, size_of) -> None:
+    """Nothing on the diagram hides something else."""
+    frames = [node for id, node in nodes.items() if id.startswith("area-")]
+    boxes = {id: node for id, node in nodes.items() if not id.startswith("area-")}
+    for some in (frames, list(boxes.values())):
+        assert not [1 for i, a in enumerate(some) for b in some[:i] if overlap(a, b)]
+
+    labels, stretches = [], []
+    for edge in edges.values():
+        route = edge["route"]
+        for end, key in (("fromNode", "from"), ("toNode", "to")):
+            box = nodes[edge[end]]
+            # The browser only uses the path when the boxes are as it knows them.
+            assert route[key] == [box[k] for k in ("x", "y", "width", "height")]
+            x, y = route["points"][0 if end == "fromNode" else -1]
+            across = x in (box["x"], box["x"] + box["width"]) and 0 < y - box["y"] < box["height"]
+            down = y in (box["y"], box["y"] + box["height"]) and 0 < x - box["x"] < box["width"]
+            assert across or down
+        lines = lines_of(route)
+        ends = (edge["fromNode"], edge["toNode"])
+        for id, box in boxes.items():
+            inner = lines[1:-1] if id in ends else lines
+            assert not any(overlap(line, box) for line in inner), (ends, id)
+        # Two arrows can cross, but not run over each other.
+        for old in stretches:
+            for a in lines:
+                for b in old:
+                    same = (a["width"] == 1) == (b["width"] == 1)
+                    assert not (same and overlap(a, b)), ends
+        stretches.append(lines)
+        if edge.get("label"):
+            (x, y), (wide, tall) = route["label"], size_of(edge["label"])
+            labels.append({"x": x - wide / 2, "y": y - tall / 2, "width": wide, "height": tall})
+            assert not any(overlap(labels[-1], box) for box in boxes.values()), edge["label"]
+    assert not [1 for i, a in enumerate(labels) for b in labels[:i] if overlap(a, b)]
+    for i, label in enumerate(labels):
+        mine = [n for n, edge in enumerate(edges.values()) if edge.get("label")][i]
+        others = [line for n, lines in enumerate(stretches) if n != mine for line in lines]
+        assert not any(overlap(label, line) for line in others)
+
+
 def test_the_diagram_is_tidy(board, github):
-    """No frame lies over another one, no box over a box, and a ticket's card is next to its part.
-    A diagram from an older version is arranged again, once.
+    """No frame lies over another one, and no box over a box. The arrows go around the parts and not
+    over each other, and each label has a place of its own. The cards of the tickets are in a list
+    under it, also with long titles. A diagram from an older version is arranged again, once.
 
     By hand: map a repository with several areas, and open the canvas."""
     from open_webui.models.canvases import Canvases
@@ -2133,38 +2641,34 @@ def test_the_diagram_is_tidy(board, github):
     board.make()
     parts = [
         {"id": f"{area}{n}", "name": f"Part {area}{n}", "paths": [f"src/{area}/{n}.ts"]}
-        | {"area": area}
+        | {"area": area, "about": "Does one thing for the people who use it"}
         for area in ("a", "b", "c")
         for n in range(6)
     ]
     links = [{"from": f"{x}0", "to": f"{x}{n}"} for x in ("a", "b", "c") for n in range(1, 6)]
     links += [{"from": "a1", "to": "b3"}, {"from": "b3", "to": "c0"}, {"from": "c1", "to": "a2"}]
+    links = [{**link, "label": "sends the new orders to"} for link in links]
     board.step("map_architecture", parts=parts, connections=links)
     for n in range(1, 5):
         body = "src/a/3.ts" if n < 4 else "src/c/2.ts and src/b/5.ts"
-        github.add(n, "Work", "ready-for-human", body=body)
+        github.add(n, "A long title " * 8, "ready-for-human", body=body)
     board.step("sync_repo_board")
     names = type(board.owui.tool("repo_board").instance).start_issue.__globals__
     for card in board.cards().values():
         note = names["note"](board.owui.run(owner(board)), card.id, chat="c")
         board.owui.run(note)
-    overlap = names["overlap"]
 
     def check():
         board.step("sync_repo_board")
-        nodes, _ = drawing(board)
+        nodes, edges = drawing(board)
         assert not any("layout" in node for node in nodes.values())
-        frames = [node for id, node in nodes.items() if id.startswith("area-")]
-        boxes = [node for id, node in nodes.items() if not id.startswith("area-")]
-        assert len(frames) == 3 and sum(id.startswith("ticket-") for id in nodes) == 4
-        for some in (frames, boxes):
-            assert not [1 for i, a in enumerate(some) for b in some[:i] if overlap(a, b)]
-        card, box = nodes["ticket-4"], nodes["part-b5"]
-        assert abs(card["x"] + 120 - box["x"] - box["width"] / 2) < 2
-        assert 0 < card["y"] - box["y"] - box["height"] < 20
-        # Three tickets on one part do not fit under it: they are around it.
-        near = nodes["part-a3"]
-        assert all(overlap(nodes[f"ticket-{n}"], near, 60) for n in (1, 2, 3))
+        assert sum(id.startswith("area-") for id in nodes) == 3
+        assert sum(id.startswith("ticket-") for id in nodes) == 4
+        assert len(edges) == len(links)
+        check_tidy(nodes, edges, names["overlap"], names["size_of"])
+        lowest = max(n["y"] + n["height"] for id, n in nodes.items() if id.startswith("area-"))
+        assert all(n["y"] > lowest for id, n in nodes.items() if id.startswith("ticket-"))
+        assert nodes["part-a3"]["text"].endswith("✋ #1, #2 +1 needs a person")
         return nodes
 
     nodes = check()
@@ -2174,6 +2678,9 @@ def test_the_diagram_is_tidy(board, github):
         for id in nodes
         if id.startswith(("part-", "area-"))
     ]
+    # An older version had a line from a card to each of its parts.
+    line = {"id": "ticket-1-a3", "fromNode": "ticket-1", "toNode": "part-a3", "dashed": True}
+    mess.append({"action": "add_edge", "edge": line})
     board.owui.run(write_canvas(canvas.id, mess, board.ada.id))
     folder = canvas.folder_id
     board.owui.run(names["change_board"](board.ada.id, folder, layout=0))
@@ -2187,6 +2694,72 @@ def test_the_diagram_is_tidy(board, github):
     board.owui.run(write_canvas(canvas.id, [mine], board.ada.id))
     board.step("sync_repo_board")
     assert drawing(board)[0]["part-a0"]["x"] == -900
+
+
+def test_the_arrows_stay_on_a_part_that_grows(board, github):
+    """A part has room for one line about its tickets. With tickets in two states it becomes taller,
+    and its arrows still go around everything. Without tickets, all is as before.
+
+    By hand: have a ticket in review and one that needs a person, both for the same part."""
+    add_files(board, "src/a.ts", "src/b.ts", "src/c.ts")
+    parts = [
+        {"id": id, "name": f"Part {id}", "about": "Does one thing", "paths": [f"src/{id}.ts"]}
+        for id in "abc"
+    ]
+    links = [{"from": "a", "to": "b", "label": "asks"}, {"from": "b", "to": "c", "label": "tells"}]
+    links += [{"from": "c", "to": "a", "label": "answers"}]
+    board.create(parts=parts, connections=links)
+    names = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    before = drawing(board)
+    github.add(1, "One", "ready-for-human", body="src/b.ts")
+    github.add(2, "Two", "in-review", body="src/b.ts")
+    github.add(3, "Three", "in-progress", body="src/b.ts")
+    board.step("sync_repo_board")
+    for card in board.cards().values():
+        note = names["note"](board.owui.run(owner(board)), card.id, chat="c")
+        board.owui.run(note)
+
+    async def redraw():
+        user = await owner(board)
+        [found] = await names["load_boards"](user.id)
+        await names["redraw"](user, found.folder_id)
+
+    board.owui.run(redraw())
+    nodes, edges = drawing(board)
+    assert nodes["part-b"]["height"] > before[0]["part-b"]["height"], nodes["part-b"]
+    check_tidy(nodes, edges, names["overlap"], names["size_of"])
+    for number in (1, 2, 3):
+        github.issues[number] |= {"state": "CLOSED", "state_reason": "COMPLETED"}
+    board.step("sync_repo_board")
+    nodes, edges = drawing(board)
+    assert nodes["part-b"]["height"] == before[0]["part-b"]["height"]
+    assert [e["route"] for e in edges.values()] == [e["route"] for e in before[1].values()]
+
+
+def test_a_map_that_is_hard_to_read_gets_advice(board):
+    """The answer to a map says what makes it hard to read for somebody who does not write code, and
+    says nothing about one that is clear.
+
+    By hand: ask to map a repository with 20 parts, and look at the answer of the tool."""
+    add_files(board, *(f"src/{n}.ts" for n in range(16)))
+    poor = [{"id": f"p{n}", "name": f"src/{n}.ts", "paths": [f"src/{n}.ts"]} for n in range(16)]
+    links = [{"from": "p0", "to": f"p{n}"} for n in range(1, 15)]
+    links += [{"from": f"p{n}", "to": f"p{n + 1}", "label": "x " * 20} for n in range(1, 12)]
+    said = "\n".join(board.create(parts=poor, connections=links)["make_it_clearer"])
+    for problem in (
+        *("16 parts", "25 arrows", "`about`", "look like code", "have no label", "too long"),
+        "No arrow touches these. Connect them, or join them with a part: src/15.ts.",
+    ):
+        assert problem in said, said
+    clear = [
+        {"id": "shop", "name": "Shop", "about": "Sells the seeds", "paths": ["src/"]},
+        {"id": "bank", "name": "Bank", "about": "Takes the money", "shape": "cloud"},
+    ]
+    arrow = {"from": "shop", "to": "bank", "label": "asks for the money"}
+    answer = board.step("map_architecture", parts=clear, connections=[arrow])
+    assert "make_it_clearer" not in answer and "error" not in answer, answer
+    assert drawing(board)[0]["part-shop"]["text"] == "Shop\nSells the seeds"
+    assert board.step("read_architecture")["parts"][0]["about"] == "Sells the seeds"
 
 
 async def owner(board):
@@ -3197,6 +3770,27 @@ def test_with_a_webhook_the_schedule_leaves_github_alone(board, github, reads, m
     monkeypatch.setitem(clock, "now", lambda: int(later))
     tick(board)
     assert len(reads) > before
+
+
+def test_with_a_webhook_a_low_stakes_pull_request_is_still_watched(board, github, reads):
+    """No delivery says that CI is done, so the schedule reads GitHub at each turn until it is.
+
+    By hand: connect the webhook, and label an issue `low-stakes`."""
+    number, sha = low_stakes(board, github)
+    github.check_runs[sha] = [check(conclusion=None)]
+    deliver(board, connect(board, github, arrives=False), "ping")
+    settle(board)
+    later(board)
+    before = len(reads)
+    tick(board)
+    assert len(reads) > before
+    github.check_runs[sha] = [check()]
+    tick(board)
+    assert github.pulls[number]["merged"]
+    before = len(reads)
+    tick(board)
+    tick(board)
+    assert len(reads) <= before + 1
 
 
 @pytest.mark.parametrize("problem", ["it fails", "it is gone"])
