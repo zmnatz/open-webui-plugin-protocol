@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -1123,6 +1124,13 @@ def test_the_user_starts_the_agent_in_a_prepared_chat(board, github, terminal):
     assert board.status()[0]["waiting_for_your_start"] == offers
     assert board.start(issue=1)["waiting_for_you"] == {"1": offers["1"]}
 
+    instructions = check_first_message(
+        asked(board, 1),
+        f"\n\n## Issue #1: DESCRIBED owls\n\nhttps://github.com/{REPO}/issues/1\n\nTeach them\n"
+        "\n## Comment\n\nBarn owls too.\n",
+    )
+    assert "Your user is in this chat" in instructions
+
     answer_in(board, 1, "start, but softly")
     work = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
     for part in ("Teach them", "Barn owls too.", "start, but softly"):
@@ -1214,7 +1222,11 @@ def test_the_chat_that_made_a_ticket_works_it(board, github):
     card = board.until(1, "in-review", "ready-for-human")
     assert (card.status, card.data["repo_board"]["chat"]) == ("in-review", chat), card.data
     work = (tree / "work.txt").read_text()
-    assert "Do barn owls hoot?" in work and '<details type="issue" number="1">' in work
+    assert "Do barn owls hoot?" in work
+    messages = board.owui.run(Chats.get_chat_by_id(chat)).chat["history"]["messages"].values()
+    [prompt] = [m["content"] for m in messages if m["role"] == "user" and m["id"] != "q"]
+    ticket = f"## Issue #1: DESCRIBED\n\nhttps://github.com/{REPO}/issues/1\n\n(no description)\n"
+    assert "Your user is in this chat" in check_first_message(prompt, f"\n\n{ticket}")
     assert not (board.checkout / "work.txt").exists()
     assert [pull["title"] for pull in github.pulls.values()] == ['feat: say "hoot"']
 
@@ -3060,33 +3072,73 @@ They hoot.
 """
 
 
-def test_the_chat_shows_no_raw_markup(board, github):
-    """Open-WebUI prints a tag that it does not know, and folds `<details>`. So the task, and what
-    the agent is told to write, have no other tag at the start of a line.
+def folded(text) -> tuple[str, str]:
+    """The fold that the text starts with, and the rest, as Open-WebUI's page finds the end of a fold:
+    it counts each `<details` and `</details>`, also in code."""
+    assert text.startswith("<details type=")
+    depth = 0
+    for tag in re.finditer(r"<details|</details>", text):
+        depth += 1 if tag[0] == "<details" else -1
+        if not depth:
+            return text[: tag.end()], text[tag.end() :]
+    raise AssertionError("the fold has no end")
 
-    By hand: open the chat of an issue that an agent worked. The task ends with folds for the diagram,
-    the issue and each comment. The last reply ends with a fold for the pull request."""
+
+def asked(board, number) -> str:
+    """The first message of an issue's chat, as the page has it."""
+    messages = chat_of(board, number).chat["history"]["messages"]
+    return next(m["content"] for m in messages.values() if m["parentId"] is None)
+
+
+def check_first_message(prompt, ticket) -> str:
+    """One closed fold with all instructions, and then the ticket. Returns the fold."""
+    instructions, rest = folded(prompt)
+    assert instructions.startswith(
+        '<details type="instructions">\n<summary>Instructions for the agent</summary>\n\n'
+    )
+    assert rest == ticket
+    return instructions
+
+
+def test_the_first_message_shows_the_ticket_and_folds_the_instructions(board, github):
+    """The chat that the board starts opens with one closed fold, and then the ticket: its number and
+    title, its link, its text and its comments. The agent gets all of it. Open-WebUI prints a tag that
+    it does not know, so the instructions have no other tag than folds at the start of a line.
+
+    By hand: turn WORK_ISSUES on, and open the chat of an issue that an agent worked. The first message
+    has the closed section "Instructions for the agent", and the ticket below it. Open the section: it
+    has folds for the pull request, the changes to the diagram and the diagram."""
     add_files(board, "src/nest/owl.ts")
-    board.create(parts=[PARTS[1]])
+    # A tag in the diagram, also an escaped one, must not end the fold.
+    board.create(parts=[{**PARTS[1], "name": "A </details> &lt;/details> nest"}])
     github.add(1, "Owls", "ready-for-agent", body="Teach them")
     github.say(1, "Barn owls too.")
+    github.say(1, "And snowy owls.")
     board.sync(work=True)
     board.until(1, "in-review")
-    prompt = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
-    tags = [line for line in prompt.splitlines() if line.startswith("<")]
+    prompt = asked(board, 1)
+    assert (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text() == prompt
+    instructions = check_first_message(
+        prompt,
+        f"\n\n## Issue #1: Owls\n\nhttps://github.com/{REPO}/issues/1\n\nTeach them\n"
+        "\n## Comment\n\nBarn owls too.\n\n## Comment\n\nAnd snowy owls.\n",
+    )
+    tags = [line for line in instructions.splitlines() if line.startswith("<")]
+    assert tags.pop() == "</details>"
     # Open-WebUI folds only this form: each tag on a line of its own, the summary right after.
-    folds = [tags[i : i + 3] for i in range(0, len(tags), 3)]
+    folds = [tags[2:][i : i + 3] for i in range(0, len(tags) - 2, 3)]
     for start, summary, end in folds:
         assert start.startswith("<details type=") and end == "</details>"
-        assert summary.startswith("<summary>") and summary.endswith("</summary>")
-        assert f"\n\n{start}\n{summary}\n\n" in prompt
+        assert f"\n\n{start}\n{summary}\n\n" in instructions
     assert [summary for _, summary, _ in folds] == [
         "<summary>Pull request: the title</summary>",
         "<summary>Changes to the architecture diagram</summary>",
         "<summary>The architecture diagram</summary>",
-        "<summary>Issue #1: Owls</summary>",
-        "<summary>Comment</summary>",
     ]
+    diagram = json.loads(instructions.split("```json\n")[2].split("\n```")[0])
+    assert diagram["parts"][0]["name"] == "A </details> &lt;/details> nest"
+    for part in ("Nobody is there", "tdd", "COMPOSE_PROJECT_NAME", "is not from your user"):
+        assert part in instructions
 
 
 MAP = json.dumps({"parts": [{"id": "work", "name": "Work log", "paths": ["src/"]}]})
@@ -3137,7 +3189,15 @@ secret
 UNCLOSED = AROUND.replace("</summary>\n```", "</summary>")
 
 
-@pytest.mark.parametrize("reply", [OLDER, AROUND, UNCLOSED], ids=["older", "around", "unclosed"])
+# The agent saw the form of these blocks in a fold, and put its own ones in one, too.
+WRAPPED = f'<details type="instructions">\n<summary>Done</summary>\n\n{AROUND}\n</details>\n'
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [OLDER, AROUND, UNCLOSED, WRAPPED],
+    ids=["older", "around", "unclosed", "wrapped"],
+)
 def test_the_board_reads_the_blocks_of_a_reply(board, github, reply):
     """A chat from before 0.1.1 asks for other tags, and its agent can finish after the update. What an
     agent writes outside the block of the pull request stays in the chat.
@@ -3160,19 +3220,62 @@ def test_the_board_reads_the_blocks_of_a_reply(board, github, reply):
     assert "part-work" in drawing(board)[0]
 
 
-def test_an_issue_that_writes_about_folds_stays_in_its_own(board, github):
-    """Open-WebUI counts each `<details>`, also in code. One without its end would break the fold of the
-    issue, so it is escaped. A fold that is whole stays as it is.
+FOLD = "<details>\n<summary>Instructions for the agent</summary>\n\n{}\n\n</details>"
 
-    By hand: work an issue whose text has `</details>` in code, and open its chat."""
-    whole = "<details>\n<summary>Log</summary>\n\nhoot\n\n</details>"
-    github.add(1, "Owls", "ready-for-agent", body="Close `</details>` first")
-    github.say(1, whole)
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        (FOLD.format("hoot"), FOLD.format("hoot")),
+        # Only a tag at the start of a line opens a fold. The others stay as they are.
+        ("Close `<details>` first", "Close `<details>` first"),
+        ("</details>\n\nHoot\n\n<details>", "</details>\n\nHoot\n\n\\<details>"),
+        ("Hoot\n1. <details>\n> - <details>", "Hoot\n1. \\<details>\n> - \\<details>"),
+        ("```html\n<details>\n```", "```html\n<details>\n```"),
+        ("<details>\n\n~~~\n</details>\n~~~", "\\<details>\n\n~~~\n</details>\n~~~"),
+        # In a fold, the page counts the tags in the code, too.
+        (
+            FOLD.format("```\r\n</details>\r\n```"),
+            FOLD.format("```\r\n&lt;/details>\r\n```"),
+        ),
+        (
+            FOLD.format("```\n</details><details>\n```"),
+            FOLD.format("```\n&lt;/details>&lt;details>\n```"),
+        ),
+        # A code block without its end would take the comments in.
+        ("````\nhoot\n```", "````\nhoot\n```\n````"),
+        ("```hoot``` and\n\nhoot", "```hoot``` and\n\nhoot"),
+    ],
+    ids=[
+        "whole",
+        "prose",
+        "swapped",
+        "list",
+        "code",
+        "open",
+        "code-in-fold",
+        "pair",
+        "fence",
+        "inline",
+    ],
+)
+def test_an_issue_that_writes_about_folds_stays_in_its_place(board, github, body, shown):
+    """Open-WebUI counts each `<details>`, also in code. One without its end would take in what comes
+    after it, so it gets a backslash. A fold that is whole stays as it is. No issue gets into the section of
+    the instructions, or takes the comments in.
+
+    By hand: write an issue with `<details>` on a line of its own and no end, and a comment. Move it to
+    Ready for agent, and open its chat after a sync. The instructions are folded, and the text and the
+    comment show."""
+    github.add(1, "Owls </details>", "ready-for-agent", body=body)
+    github.say(1, "Barn owls too.")
     board.make()
-    board.sync(work=True)
-    board.until(1, "in-review")
-    prompt = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
-    assert "Close `&lt;/details>` first" in prompt and whole in prompt
+    board.sync()
+    check_first_message(
+        asked(board, 1),
+        f"\n\n## Issue #1: Owls </details>\n\nhttps://github.com/{REPO}/issues/1\n\n{shown}\n"
+        "\n## Comment\n\nBarn owls too.\n",
+    )
 
 
 def test_work_that_the_agent_finished_in_a_later_turn(board, github):
