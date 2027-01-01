@@ -57,6 +57,10 @@ EVERYTHING = {".github/workflows/ci.yml", "tools/affected_tests.py"}
 LIVE = re.compile(r"tools/(live|screenshots)/(?!shots_)|\.github/workflows/live\.yml$")
 # The live suite has this file of an example too (tools/screenshots/compose.yaml).
 LIVE_IN_EXAMPLES = {f"{EXAMPLES}/banjo/tests/fake_github.py"}
+# CI shares the examples' tests between runners (tools/shard.py): one for each SHARD_SIZE test
+# functions, and at most MOST_SHARDS.
+SHARD_SIZE = 80
+MOST_SHARDS = 4
 # No test reads these files of an example. tests/integration/ does.
 PAGES = {"README.md", "CHANGELOG.md"}
 
@@ -107,6 +111,17 @@ class Plan:
 def example_ids(root: Path) -> list[str]:
     found = (path.parent.name for path in (root / EXAMPLES).glob("*/plugin.yaml"))
     return sorted(name for name in found if re.fullmatch(r"[a-z0-9_]+", name))
+
+
+def shards(root: Path, ids: list[str]) -> list[str]:
+    """The parts that CI runs the tests of these examples in, such as 1/2 and 2/2."""
+    files = (path for id in ids for path in (root / EXAMPLES / id / "tests").rglob("*.py"))
+    tests = sum(
+        len(re.findall(r"^\s*(?:async )?def test_", path.read_text(encoding="utf-8"), re.M))
+        for path in files
+    )
+    count = min(MOST_SHARDS, max(1, -(-tests // SHARD_SIZE)))
+    return [f"{n}/{count}" for n in range(1, count + 1)]
 
 
 def with_live_tests(root: Path) -> set[str]:
@@ -202,7 +217,10 @@ def main(argv: list[str]) -> int:
         print(f"git has no commit {argv[-1]!r} to compare with: everything runs", file=sys.stderr)
         files = ["pyproject.toml"]
     chosen = plan(files, examples, with_live_tests(ROOT))
-    print("\n".join(chosen.outputs() if github else chosen.commands()))
+    lines = chosen.commands()
+    if github:
+        lines = [*chosen.outputs(), f"shards={json.dumps(shards(ROOT, chosen.tests))}"]
+    print("\n".join(lines))
     return 0
 
 

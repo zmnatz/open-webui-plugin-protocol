@@ -17,6 +17,7 @@ jobs:
       tests: ${{ steps.plan.outputs.tests }}
       check: ${{ steps.plan.outputs.check }}
       examples: ${{ steps.plan.outputs.examples }}
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -55,17 +56,22 @@ jobs:
           path: ~/.cache/owpp
           key: owpp-open-webui-${{ hashFiles('src/owpp/testing/pin.py') }}
       - run: uv sync
-      - run: uv run pytest -n auto
+      # `logical`: `auto` starts a worker for each physical core, half of the runner's CPUs.
+      - run: uv run pytest -n logical
   examples:
+    # Each Python runs the tests in parts, one on each runner (tools/shard.py). The first part
+    # also does the checks.
     needs: affected
     if: needs.affected.outputs.examples == 'true'
     strategy:
       fail-fast: false
       matrix:
         python: ["3.12", "3.13"] # PYTHONS in tools/sync_open_webui.py
+        shard: ${{ fromJSON(needs.affected.outputs.shards) }}
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: ${{ matrix.python }}
+      SHARD: ${{ matrix.shard }}
       TESTS: ${{ needs.affected.outputs.tests }}
       CHECK: ${{ needs.affected.outputs.check }}
     steps:
@@ -84,17 +90,19 @@ jobs:
       - run: uv sync
       # $DOCS is a list of files, so it has no quotes.
       - name: The checks over the examples and the docs (the test job includes them all)
-        if: needs.affected.outputs.integration == 'true'
+        if: needs.affected.outputs.integration == 'true' && startsWith(matrix.shard, '1/')
         env:
           DOCS: ${{ needs.affected.outputs.docs }}
           TOUCHED: ${{ needs.affected.outputs.touched }}
-        run: uv run pytest -n auto $DOCS tests/integration --examples "$TOUCHED"
+        run: uv run pytest -n logical $DOCS tests/integration --examples "$TOUCHED"
       # $TESTS and $CHECK are lists of ids, so they have no quotes.
       - name: Run the example plugins' tests the way a plugin repository would
         if: env.TESTS != ''
-        run: uv run owpp test --dir examples/plugins $TESTS -- -n auto
+        env:
+          PYTHONPATH: tools
+        run: uv run owpp test --dir examples/plugins $TESTS -- -p shard -n logical
       - name: Check the examples against their real upstream sources
-        if: env.CHECK != ''
+        if: env.CHECK != '' && startsWith(matrix.shard, '1/')
         run: uv run owpp check --strict --dir examples/plugins $CHECK
   package:
     # A change to an example or to the docs changes no code in the wheel.

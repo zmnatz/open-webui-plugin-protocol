@@ -218,3 +218,15 @@ def test_a_test_file_that_the_live_suite_has_too_runs_its_live_tests():
     [file] = affected_tests.LIVE_IN_EXAMPLES
     assert (ROOT / file).is_file()
     assert affected_tests.plan([file], ["banjo"], {"banjo"}).live == ["banjo"]
+
+
+@pytest.mark.parametrize(
+    ("functions", "expected"),
+    [(0, ["1/1"]), (80, ["1/1"]), (81, ["1/2", "2/2"]), (999, ["1/4", "2/4", "3/4", "4/4"])],
+)
+def test_ci_shares_many_tests_between_runners(tmp_path, functions, expected):
+    tests = tmp_path / affected_tests.EXAMPLES / "owls/tests"
+    tests.mkdir(parents=True)
+    (tests / "test_owls.py").write_text("def test_owl(): pass\n" * functions)
+    assert affected_tests.shards(tmp_path, ["owls"]) == expected
+    assert affected_tests.shards(tmp_path, []) == ["1/1"]  # the job can have only checks to do
