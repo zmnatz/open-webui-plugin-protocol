@@ -19,7 +19,7 @@ The issue is the source of truth, and the task shows it. Banjo acts as the owner
 The steps, in this order:
 
 1. Read the open issues, put each task in the column of its label, make issues from new tasks, and copy comments.
-2. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones. With `WORK_ISSUES` on, start the agent on one that needs a change.
+2. Make the chats for the reviews that the owner was asked for. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones. With `WORK_ISSUES` on, start the agent on one that needs a change.
 3. Recover runs that died with Open-WebUI, and go on with a run that a usage limit stopped, after the limit.
 4. Open the pull requests of work that an agent finished in its chat with the user.
 5. Start the next ready issue. With `WORK_ISSUES` off, prepare the chats instead.
@@ -150,6 +150,24 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 - While the user did not answer an offer, the message changes with the pull request. When nothing is wrong any more, it says so. Banjo adds nothing while an agent works in the chat, or after a question that waits for an answer.
 - A canceled check counts as failed, unless there is a newer run of it.
 
+### A review that the owner was asked for
+
+This is for a pull request of another person: GitHub asks nobody to review their own. With `REVIEW_PULL_REQUESTS` on, Banjo makes a review chat on the task of the issue when all of these are true:
+
+- The owner of the board is a requested reviewer. A request to a team does not count.
+- The pull request is open and not a draft.
+- No check failed or still runs, and Banjo has known the commit for a minute. Without any check, it waits 15 minutes, and then takes it that the repository has no CI.
+- The pull request is for an issue with a task on the board: its branch is `agent/issue-<number>`, or its text has words such as `Closes #12`. With another tracker, its branch, title or text has the key.
+
+What happens then:
+
+- The chat starts with the links to the issue and the pull request, and the text of the pull request. Then come the issue and the instructions, which ask for a review at a high level: the issue, the design, the standards, the risks, the tests. They leave out format, lint and other small remarks.
+- With `WORK_ISSUES` off, the user answers **start**. With it on, the agent starts by itself, but only when the author of the pull request is an owner, a member or a collaborator of the repository. For others the user starts it, because the agent reads their text and code on the user's machine.
+- A review that Banjo starts waits for the end of a usage limit, and for another review. It does not wait for an agent that works on an issue.
+- The agent reads in a worktree at `<checkout>-reviews/pull-<number>`, with the permission mode Ask. In a run that Banjo started, each request for approval is refused. This is not a full guard.
+- Nothing goes to GitHub, and the issue does not move. The user writes the review on GitHub. After that, or when nobody asks for it any more, the task does not need them for it.
+- There is one chat for each request. New commits start no other one, but a chat without an answer is replaced. A new request after a review makes a new chat.
+
 ### Low stakes
 
 With `MERGE_LOW_STAKES` on, Banjo merges the pull request of an issue with the label `low-stakes`. Everybody who can label an issue can add the label.
@@ -171,6 +189,7 @@ Each task that waits for the board's owner has the tag `needs-you`. `board_statu
 | `approval` | has an agent that needs approval for a tool | approves or refuses it |
 | `failure` | has an agent that stopped before the work was done, or a pull request with a failed check or a request for changes | writes in its chat, or moves the task |
 | `review` | is in `in-review`, and its checks passed or it has none | merges the pull request, or asks the agent for a change. A close without a merge makes it a `failure`. |
+| `review` | has a pull request of another person that the owner was asked to review, and its review chat is there | gives the review on GitHub. The tag goes at the next sync. |
 
 - A task does not have the tag while its agent works, or while the checks of its pull request run.
 - An issue that a person put in `ready-for-human`, and that no agent worked, does not have it.
@@ -213,7 +232,7 @@ Banjo installs three artifacts, each with a Home widget: **Banjo: needs you** (t
 
 It is off until the user asks for `connect_webhook`. GitHub must reach Open-WebUI from the internet with `https`, and the user of `gh` must be an admin of the repository. Banjo accepts only requests with the signature of that board's secret. It takes no data from the request, and reads GitHub itself.
 
-The webhook reports issues, comments, **blocked by** links, sub-issues, pull requests, reviews and the end of checks. While a pull request waits for its checks or for a change, the schedule also reads GitHub at each turn. The hourly look adds events that an older webhook does not have.
+The webhook reports issues, comments, **blocked by** links, sub-issues, pull requests, reviews and the end of checks. While a pull request waits for its checks or for a change, or a review that the owner was asked for waits, the schedule also reads GitHub at each turn. The hourly look adds events that an older webhook does not have.
 
 If the hourly look finds that the last delivery failed, the schedule reads GitHub every `SYNC_INTERVAL_MINUTES` again, until a delivery arrives.
 
@@ -231,6 +250,7 @@ If the hourly look finds that the last delivery failed, the schedule reads GitHu
 - After each run: the caches at `<checkout>-caches/issue-<number>`, and the temporary files at `/tmp/banjo-<hash>-<number>`.
 - After a merge, a close of the pull request or a close of the issue: also the worktree, and the Docker objects that have the issue's name or label. The local branch goes only after a merge.
 - It keeps a worktree with files that are not committed or commits that are not pushed. `board_status` says so under `left_on_your_machine`, and the next sync tries again.
+- After a pull request that the owner was asked to review is closed: the worktree of the review at `<checkout>-reviews/pull-<number>`, unless it has changes. `reviews_asked_of_you` then says so.
 - After an issue leaves `needs-triage`: the copy of the code that its triage read.
 - It never removes shared caches, and never runs a `prune`.
 - When the user deletes the folder, the board stops. The webhook on GitHub stays: remove it first with `connect_webhook`.

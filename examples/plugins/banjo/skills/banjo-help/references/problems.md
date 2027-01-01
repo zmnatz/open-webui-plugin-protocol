@@ -67,6 +67,20 @@ With `WORK_ISSUES` on, Banjo starts the agent by itself, and the issue does not 
 
 If the chat has no message with the problem, load its page again. Banjo adds none after a question of the agent that has no answer yet.
 
+## A review chat does not come
+
+Somebody asked the user to review a pull request. `reviews_asked_of_you` in `board_status` says what it waits for.
+
+| The user sees | Why | What to do |
+| --- | --- | --- |
+| The pull request is not in the list | It names no issue of the board, the request went to a team, `REVIEW_PULL_REQUESTS` is off, or the last sync was before the request | Ask the author to add `Closes #<number>`, ask for a review by name, or call `sync_board` and `follow_pull_requests` |
+| "Its checks still run." or "No check ran yet." | Banjo waits for all checks, at least a minute for each commit, and 15 minutes when there are none | Wait |
+| "Not all checks passed: …" | The author must repair them first. A canceled check counts as failed. | Wait for a new commit, or run the check again on GitHub |
+| "It is a draft." | The author is not done | Wait until it is ready for review |
+| "An agent reads another pull request first." or "Agents are paused until …" | One review at a time, or a usage limit | Wait |
+| "The worktree … stays: …" | Somebody changed or committed something where the agent read | Keep or remove the change by hand. The next sync goes on. |
+| The chat waits for **start**, with `WORK_ISSUES` on | The author cannot write to the repository | Look at the change, then answer **start** |
+
 ## The triage
 
 | The user sees | Why | What to do |

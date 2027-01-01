@@ -13,6 +13,7 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 | `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work. Then the issue goes to `ready-for-human`. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
 | `MAX_REPAIRS` | `1` | With `WORK_ISSUES` on: how many times in a row Banjo starts an agent on a pull request that needs a change. With `0`, the user always starts it. |
+| `REVIEW_PULL_REQUESTS` | on | On: makes a chat for each pull request of another person that the owner was asked to review, after all its checks passed. Off: makes none, and removes those without an answer. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often the schedule reads the issues. `0`: only at the start, when the function is turned on, and when the valves are saved. The environment variable `BANJO_SYNC_MINUTES` changes the default. |
 
 The other valves there come from owpp, which builds the plugin. `INSTALL_TOOLS`, `INSTALL_SKILLS`, `INSTALL_ARTIFACTS` and `INSTALL_PROMPTS` switch off what the function installs: without the tool, no board works. `SHARE_WITH_ADMINS` and `ACCESS_GROUPS` share the tool, the skills and the prompts with the other admins or with groups.
@@ -38,7 +39,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `stop_issue` | Stops an agent that the board started, also one that waits for its usage limit. The issue goes to `ready-for-human`. | the issue |
 | `resume_agents` | Ends the pause of a usage limit now, for all boards of the user | nothing |
 | `submit_issue` | Rebases committed work onto the latest base, pushes it, and opens the pull request. If it conflicts, the answer names the files. | the repository |
-| `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, and cleans up | the issues, the repository, the chats of the tasks and the machine |
+| `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, makes the chats for the reviews that the owner was asked for, and cleans up | the issues, the repository, the chats of the tasks and the machine |
 | `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |
 | `connect_webhook` | Makes the webhook on GitHub, or removes it | the repository's settings |
 | `map_architecture` | Draws the diagram anew | the canvas |
@@ -57,6 +58,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `triage` | For each issue in `needs-triage` or `needs-info` that had a triage: `answer` (`ready` or `questions`) with its `text`, `under_way`, or the `problem`. `outdated`: the title or the text of the issue changed after it. |
 | `waiting_for_your_start` | Prepared chats without an answer yet |
 | `waiting_for_checks` | Issues in review whose checks still run. They do not need the user yet. |
+| `reviews_asked_of_you` | For each issue, the pull requests of other people that the user was asked to review: the link, the `chat`, and what the review `waits` for. Also a worktree of a review that could not be removed. |
 | `repair_waits_for_another_agent` | Issues in review whose pull request needs a change. Banjo starts their agent when the one at work is done. |
 | `low_stakes_not_merged` | For each `low-stakes` issue in review, why Banjo did not merge its pull request |
 | `tasks_without_an_issue` | New tasks whose issue is not made yet, and why |
@@ -70,6 +72,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 - One agent at a time on each board, for runs that the board starts. The exception is an agent that waits.
 - At most five new prepared chats in one sync.
 - A triage can take 15 minutes. It does not count as the one agent of the board.
+- One review that Banjo starts at a time on each board. It does not count as the one agent of the board. It can take `MAX_RUN_MINUTES`.
 - A command on the machine can take five minutes.
 - A person's move of a task stays for 60 seconds before a sync puts it back, so that it can reach the issue.
 - One board for each repository and user. Several users can each have one: the label `in-progress` keeps the others away from an issue.
@@ -86,5 +89,6 @@ The schedule calls the same methods as a chat, so a step does the same from both
 
 - Start a triage by itself. Open-WebUI cannot force an agent to only read, and anybody can write an issue.
 - Merge a pull request without the label `low-stakes`, or push to the base branch or to the branch of a feature. The agent has the user's own access, so a protected base branch is the only real guard.
+- Write, approve or send a review on GitHub. It only helps the user with theirs.
 - Assign an issue to another person: Banjo does not know who the users of Open-WebUI are on GitHub.
 - Work on a repository whose code is not on GitHub. Its issues can be in another tracker, through a command that the setup writes.

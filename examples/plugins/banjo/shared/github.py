@@ -36,6 +36,10 @@ async def search_repos(user, machine_id: str, query: str, everywhere: bool) -> l
 PASSED = ("success", "neutral", "skipped")
 # Only these fields: what a check prints can be long, and can have text of anybody.
 CHECKS = """.check_runs | map({name, status, conclusion, id, url: .html_url, app: .app.id})"""
+OPEN = (
+    "map({number, draft, author_association, head: .head.sha, "
+    "reviewers: [.requested_reviewers[]?.login]})"
+)
 STATUSES = """.statuses | map({name: .context, state, url: .target_url})"""
 
 
@@ -90,6 +94,11 @@ class Pulls:
 
     async def read(self, number: int) -> dict:
         return (await self.machine.read(f"{self.path}/{number}"))[0]
+
+    async def all_open(self) -> dict[int, dict]:
+        """The open pull requests by number, without their texts, and who was asked to review each."""
+        found = await self.machine.read(self.path, OPEN, state="open", per_page=100)
+        return {pull["number"]: pull for pull in found}
 
     async def checks(self, commit: str) -> list[dict[str, str]]:
         """The checks of a commit, and the older commit statuses: the name, the link, and whether it
