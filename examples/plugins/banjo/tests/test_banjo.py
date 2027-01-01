@@ -5240,12 +5240,13 @@ def test_an_agent_that_waits_calls_the_user(board, github, kind):
     for _ in range(3):
         tick(board)
     [made] = comments(board, 1)
-    assert made["user_id"] is None
+    assert made["user"]["name"] == "Banjo"
     assert ("Which owls?" if kind == "question" else "Run make") in made["content"]
     assert f"(/c/{chat_of(board, 1).id})" in made["content"]
     assert "also published on the issue" in made["content"]
     [entry] = inbox(board)
     assert (entry["object_id"], entry["resource_id"]) == (made["id"], board.cards()[1].id)
+    assert entry["actor"]["name"] == "Banjo"
     assert entry["read_at"] is None and entry["preview"].startswith(made["content"][:40])
     assert github.said == []
 
@@ -5259,6 +5260,52 @@ def test_an_agent_that_waits_calls_the_user(board, github, kind):
     tick(board)
     assert len(calls(board, 1)) == len(inbox(board)) == 1
     assert github.said == [(1, "Barn owls.")]
+
+
+def test_the_calls_come_from_an_account_that_nobody_can_use(board, github):
+    """The comments and the entries are from one archived account with the name Banjo. Nobody can sign in
+    with it, mention it or find it among the active users. If an admin deletes it, the next call makes it
+    again.
+
+    By hand: let an agent ask something. Your inbox says "Banjo commented", and the comment on the task is
+    from Banjo. In the admin panel, Banjo is an archived user. Delete it there, and let
+    another agent ask something: that entry is from Banjo, too."""
+    from open_webui.models.auths import Auths
+    from open_webui.models.users import Users
+
+    def accounts() -> list:
+        found = board.owui.run(Users.get_users(filter={"query": "banjo"}))["users"]
+        return [u for u in found if u.name == "Banjo"]
+
+    def stop(number) -> None:
+        github.add(number, "NOTHING", "ready-for-agent")
+        tick(board)
+        board.until(number, "ready-for-human")
+        settle(board)
+
+    active = board.owui.run(Users.get_num_users())
+    board.make()
+    board.sync(work=True)
+    assert accounts() == []  # nothing called yet
+    stop(1)
+    stop(2)
+    [account] = accounts()
+    assert account.archived_at and account.role == "pending"
+    assert board.owui.run(Users.get_num_users()) == active
+    query = {"resource_type": "task", "resource_id": board.cards()[1].id, "query": "banjo"}
+    found = board.owui.client(board.ada).get("/api/v1/comments/mentions", params=query)
+    assert found.raise_for_status().json() == []
+
+    async def any_password(_):
+        return True
+
+    assert board.owui.run(Auths.authenticate_user(account.email, any_password)) is None
+    assert [e["actor"]["id"] for e in inbox(board)] == [account.id] * 2
+
+    board.owui.run(Users.delete_user_by_id(account.id))
+    stop(3)
+    assert len(accounts()) == 1
+    assert [e["actor"] and e["actor"]["name"] for e in inbox(board)] == ["Banjo", None, None]
 
 
 def test_an_agent_that_stopped_calls_the_user(board, github):

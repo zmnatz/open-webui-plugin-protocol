@@ -531,7 +531,8 @@ When a task gets a `question`, an `approval` or a `failure`, the board does two 
 These rules apply:
 
 - There is one comment and one entry for each question, approval or failure, however often the board syncs.
-- The comment has no author, so Open-WebUI shows "Unknown User". It never goes to the issue. People who can open the folder can read it.
+- The comment and the entry are from **Banjo**. The comment never goes to the issue. People who can open the folder can read it.
+- For that name, the board makes an account at its first call. The account is archived and has no password, so nobody can sign in with it. In the list of users, an admin sees it with the other archived users. If you delete it, its old comments show "Unknown User", and the next call makes it again.
 - A reply on the task [answers a question](#answer-with-a-comment). It does not approve a tool.
 - In a chat where you talk with the agent, only its first reply without a section for its question brings a comment.
 - A start and a review bring no comment. A failed check or a request for changes on the last commit does. A talk in the chat about the same problem does not bring another one.
