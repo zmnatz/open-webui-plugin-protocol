@@ -138,6 +138,13 @@ async def in_review(board: Board) -> list[Any]:
     return [t for t in cards if t.status == "in-review" and t.data[DATA_KEY].get("pull")]
 
 
+async def review_waits(board: Board) -> bool:
+    """Whether a pull request that the owner has to review waits, such as for its checks."""
+    cards = (await board_tasks(board.folder_id)).values()
+    reviews = [r for t in cards for r in (t.data[DATA_KEY].get("reviews") or {}).values()]
+    return any(review.get("waits") for review in reviews)
+
+
 async def told_by_github(board: Board) -> bool:
     """Whether the schedule can leave GitHub alone: deliveries arrive, and the last look at all of
     the board was not long ago and left nothing to do."""
@@ -149,6 +156,8 @@ async def told_by_github(board: Board) -> bool:
     # GitHub does not report each kind of check, and not that there are none.
     looks = [task.data[DATA_KEY].get("look") for task in await in_review(board)]
     if any(look and look["state"] != "ready" for look in looks):
+        return False
+    if await review_waits(board):
         return False
     for task in (await board_tasks(board.folder_id)).values():
         data = task.data[DATA_KEY]  # no delivery says that CI is done

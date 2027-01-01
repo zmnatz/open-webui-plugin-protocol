@@ -243,6 +243,27 @@ class Machine(Shell):
         path = self.board.copy_for(issue)
         await self.run(shlex.join(["rm", "-rf", "--", path, f"{path}.index"]), "rm")
 
+    async def add_review(self, pull: int, head: str, base: str) -> None:
+        """A worktree at this commit of a pull request, on no branch. The hooks of Git stay off: the
+        repository can keep them in its own files, and a pull request can come from anybody."""
+        path, no_hooks = self.board.review_copy(pull), ("-c", "core.hooksPath=/dev/null")
+        await self.git("fetch", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
+        await self.git("fetch", "origin", f"refs/pull/{pull}/head")
+        await self.git(*no_hooks, "worktree", "add", "--detach", path, head)
+
+    async def remove_review(self, pull: int, head: str) -> str:
+        """Returns why the worktree of a review stays, or "". Somebody can have worked in it."""
+        path = self.board.review_copy(pull)
+        await self.git("worktree", "prune")
+        if not await self.run(f"test -e {shlex.quote(path)} && echo yes || true", "test"):
+            return ""
+        if await self.git("status", "--porcelain", cwd=path):
+            return f"The worktree {path} stays: it has files that are not committed."
+        if await self.git("rev-parse", "HEAD", cwd=path) != head:
+            return f"The worktree {path} stays: it has another commit than the pull request had."
+        await self.git("worktree", "remove", path)
+        return ""
+
     async def files(self) -> list[str]:
         """The files of the repository, as the checkout has them on the base branch, and on the branch of the
         feature."""

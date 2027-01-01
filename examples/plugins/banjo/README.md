@@ -24,6 +24,7 @@ To start, go to [Set it up](#set-it-up). To see what it can do for you, read the
 | Do it | [run your coding agent](#how-an-issue-is-worked) on an issue, [rebase the work](#up-to-date-with-the-base), open the pull request, and go on after [a usage limit](#usage-limits) |
 | Ask you | [mark what needs you](#find-what-needs-you), [call you](#the-board-calls-you), take [a comment as the answer](#answer-with-a-comment), and [list your tasks on Home](#your-tasks-on-home) |
 | Finish it | let the agent [repair a failed check or answer a review](#the-pull-request-needs-a-change), merge [low-stakes](#low-stakes) changes, and [clean up](#what-the-board-removes) |
+| Review for others | prepare [a review that somebody asks you for](#review-a-pull-request-of-another-person) |
 | Keep the overview | show the work on [an architecture diagram](#the-architecture-diagram), and [explain what it did](#ask-banjo) |
 | Connect | follow GitHub at once with [a webhook](#webhook), and read issues from [another tracker](#another-tracker) |
 
@@ -148,6 +149,7 @@ New chats in the folder of a board start in the checkout of the repository. A sy
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
 | See your work when you open Open-WebUI | Add a list of tasks to Home. See [Your tasks on Home](#your-tasks-on-home). |
 | Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the task, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
+| Get help with a review that a colleague asks you for | Open the new chat on the task of the issue. See [Review a pull request of another person](#review-a-pull-request-of-another-person). |
 | Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
 | Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
@@ -472,6 +474,38 @@ These rules apply:
 - GitHub can show the checks some time after a push. So the board believes that there are no checks only one minute after it.
 - If `gh` is signed in with a token that cannot read the checks, the pull request waits for your review, and the status says why.
 
+### Review a pull request of another person
+
+When somebody asks you on GitHub to review a pull request, the board makes a review chat on the task of its issue. An agent reads the change there and tells you what matters. You write the review on GitHub.
+
+The chat comes when all of these are true:
+
+- You are a reviewer of the pull request yourself. A request to a team does not count.
+- The pull request is open, and is not a draft.
+- All its checks passed. A commit without any check counts as passed after 15 minutes, because the repository then has no CI.
+- The pull request names an issue that has a task on the board, such as `Closes #12`.
+
+The first message starts with the links to the issue and the pull request, and the text of the pull request. The agent is told to look at the whole: what the issue asks, the design, your standards, the risks and the tests. It leaves out format, lint and other small remarks, because CI and the author take care of those.
+
+**With `WORK_ISSUES` off**, answer **start** in the chat.
+
+**With `WORK_ISSUES` on**, the agent starts by itself if the author is an owner, a member or a collaborator of the repository. One review runs at a time, also while another agent works on an issue. For any other author, you answer **start**.
+
+**Caution:** look at the pull request of a stranger before you answer **start**. The agent reads it on your machine, with your access.
+
+These rules apply:
+
+- The agent works at `<checkout>-reviews/pull-<number>`, a worktree at the last commit of the pull request.
+- Its tool permission mode is **Ask**. In a review that the board starts, the board refuses each request for approval. As for [a triage](#the-limits-of-the-agent-that-reads), this is not a full guard.
+- When a usage limit, an error or a restart stops a review, you write **go on** in its chat. The review does not go on by itself.
+- The board writes nothing on GitHub for a review.
+- The task has the tag [`needs-you`](#find-what-needs-you) until you give your review, or until nobody asks for it any more.
+- You get one chat for each request. If the author asks you again after your review, you get a new one. For new commits before that, ask in the chat.
+- A chat that you did not answer goes when the request goes. After new commits, a new one takes its place.
+- The status of your boards lists each request in `reviews_asked_of_you`, with what it waits for.
+
+To get no review chats, turn off the valve `REVIEW_PULL_REQUESTS`.
+
 ### Usage limits
 
 A coding agent can reach the usage limit of its account, such as the 5-hour window of Claude. Then the board pauses. It starts no agent until the window opens again.
@@ -509,6 +543,7 @@ You can also ask for the status of your boards. Its list `needs_you` has the lon
 | `approval` | has an agent that needs your approval for a tool | approve or refuse it |
 | `failure` | has an agent that stopped before the work was done, or a pull request that [needs a change](#the-pull-request-needs-a-change) | write in its chat, or move the task |
 | `review` | is in **In review**, and [its checks passed](#the-pull-request-needs-a-change) | merge the pull request, or ask the agent for a change in the chat. If you close it without a merge, the task becomes a `failure`. |
+| `review` | has the pull request of another person that [you were asked to review](#review-a-pull-request-of-another-person) | give your review on GitHub |
 
 These rules apply:
 
@@ -675,6 +710,8 @@ The work on an issue is over when its pull request is merged or closed, or the i
 
 When a run of the agent ends, the next sync removes only the caches and the temporary files.
 
+The next sync after a pull request that [you were asked to review](#review-a-pull-request-of-another-person) is closed removes its worktree. A worktree with changes stays.
+
 The next sync after an issue leaves **Needs triage** removes the copy of the code that [its triage](#triage-an-issue) read.
 
 The board removes nothing that it cannot tie to the issue. It never runs a `prune` or a `cache clean`. It leaves these:
@@ -699,6 +736,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. The time that the agent waits for you does not count. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | Starts the next ready issue when an agent has [waited for you](#the-agent-asks-you) this long. With `0`, it starts at the next sync. |
 | `MAX_REPAIRS` | `1` | How many times in a row the board starts an agent on a [pull request that needs a change](#the-pull-request-needs-a-change), with `WORK_ISSUES` on. With `0`, you always start it. |
+| `REVIEW_PULL_REQUESTS` | on | Makes a chat for each [review that somebody asks you for](#review-a-pull-request-of-another-person), after all checks passed. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues, if the board has no working [webhook](#webhook). The default comes from `BANJO_SYNC_MINUTES`. |
 
 ### Share the work
@@ -722,7 +760,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `set_feature` | Makes an issue part of [a feature](#features-on-a-branch-of-their-own), or takes it out of one. | no |
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a task to yourself, or unassign it |
 | `sync_issue_comments` | Copies the new comments of one issue. It does not [answer an agent](#answer-with-a-comment). | when you comment on a task |
-| `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. For an open one, it finds out [whose turn it is](#the-pull-request-needs-a-change). [Removes](#what-the-board-removes) what finished work left. | yes |
+| `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. For an open one, it finds out [whose turn it is](#the-pull-request-needs-a-change). [Removes](#what-the-board-removes) what finished work left. Makes the chat for [a review that somebody asks you for](#review-a-pull-request-of-another-person). | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. Goes on with a run that a [usage limit](#usage-limits) stopped, after the window opens. | yes |
 | `triage_issue` | Lets an agent read an issue, and say what it leaves open. See [Triage an issue](#triage-an-issue). | no |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
@@ -816,6 +854,7 @@ By hand, on a test repository:
 25. Push a branch `feat/night` with a commit of its own. Ask in a chat to make an issue part of it, and label the issue `ready-for-agent`. GitHub shows the label `part-of:feat/night`, and the task has the tag. The pull request goes into `feat/night`, and has only the commits of the agent. Then start an issue without the label that clearly belongs to the feature. The agent asks, and builds nothing.
 26. Label two issues, and let the agent reach its usage limit. The first task stays in **In progress** without the tag `needs-you`, and the second one waits. After the reset, the first one goes on in the same chat.
 27. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
+28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on GitHub, and sync. The tag `needs-you` is gone.
 
 ## Deploy
 

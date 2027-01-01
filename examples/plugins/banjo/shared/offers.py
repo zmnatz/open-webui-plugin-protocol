@@ -24,11 +24,26 @@ When I am done, the board opens the pull request.
 
 async def answered(task: Any) -> bool | None:
     """Whether the user wrote something in the prepared chat. None when they deleted it."""
+    kept = task.data[DATA_KEY]
+    return await answered_in(kept.get("chat"), kept["offer"])
+
+
+async def answered_in(chat_id: str | None, offer: str) -> bool | None:
+    """The same, for the chat that ends with the reply `offer`."""
     from open_webui.models.chats import Chats
 
-    kept = task.data[DATA_KEY]
-    chat = await Chats.get_chat_by_id(kept["chat"]) if kept.get("chat") else None
-    return (chat.chat.get("history") or {}).get("currentId") != kept["offer"] if chat else None
+    chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
+    return (chat.chat.get("history") or {}).get("currentId") != offer if chat else None
+
+
+async def drop_chat(user, chat_id: str) -> None:
+    """Delete a prepared chat that nobody answered in."""
+    from open_webui.models.chats import Chats
+    from open_webui.socket.main import sio
+
+    await Chats.delete_chat_by_id(chat_id)
+    event = {"chat_id": chat_id, "data": {"type": "chat:list"}}
+    await sio.emit("events", event, room=f"user:{user.id}")
 
 
 async def make_offer(user, board: Board, issue: Issue, task: Any, prompt: str) -> str:
@@ -67,14 +82,9 @@ async def renew_offer(user, issue: Issue, task: Any, prompt: str) -> None:
 async def withdraw(user, board: Board, task: Any, worktree: bool = True) -> None:
     """The issue does not wait for the user any more. The prepared chat goes, unless they answered in
     it, and so does its unused `worktree`."""
-    from open_webui.models.chats import Chats
-    from open_webui.socket.main import sio
-
     kept = task.data[DATA_KEY]
     if await answered(task) is False:
-        await Chats.delete_chat_by_id(kept["chat"])
-        event = {"chat_id": kept["chat"], "data": {"type": "chat:list"}}
-        await sio.emit("events", event, room=f"user:{user.id}")
+        await drop_chat(user, kept["chat"])
     await note(user, task.id, chat=None, offer=None)
     if worktree:
         machine = Machine(user, board)

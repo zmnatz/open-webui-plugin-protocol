@@ -37,7 +37,14 @@ class ChatTurns(PluginEvents):
         async with get_async_db_context() as db:  # only this: a chat can be large
             task_id = await db.scalar(select(Chat.task_id).where(Chat.id == chat_id))
         found = await board_of(task_id) if task_id else None
-        if found and found[0].data[DATA_KEY].get("chat") == chat_id:
+        reviews = (found[0].data[DATA_KEY].get("reviews") or {}).values() if found else ()
+        if chat_id in [review.get("chat") for review in reviews]:  # it is no work on the issue
+            _, board, user = found
+            if answered:
+                await heed_limit(user, board, chat_id)
+            if turn:
+                await watch(user, board.folder_id, chat_id)
+        elif found and found[0].data[DATA_KEY].get("chat") == chat_id:
             task, board, user = found
             if turn and actor == user.id:
                 await back_to_work(user, board, task.id, "ready-for-human")

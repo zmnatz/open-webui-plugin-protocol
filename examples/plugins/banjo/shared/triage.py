@@ -123,13 +123,14 @@ async def read_issue(
     why there is none."""
     chat_id = ""
     try:
+        copy, title = board.copy_for(issue.number), f"Triage: {ref(issue.number)} {issue.title}"
         await Machine(user, board).copy_base(issue.number)
         chat_id, question, reply_id = await make_chat(
-            user, board, issue, task, prompt, reading=True
+            user, board, issue, task, prompt, reading=copy, title=title
         )
         kept = {**kept, "chat": chat_id}
         await note(user, task.id, triage=kept)
-        await ask(user, board, issue.number, chat_id, question, reply_id, reading=True)
+        await ask(user, board, issue.number, chat_id, question, reply_id, copy)
         started.set_result({"chat": f"/c/{chat_id}", "next": "The answer comes to the task."})
         result = await wait_for_answer(user, chat_id, reply_id)
     except Exception as e:
@@ -150,10 +151,12 @@ async def read_issue(
             started.set_result(result)
 
 
-async def wait_for_answer(user, chat_id: str, reply_id: str) -> dict:
+async def read_alone(user, chat_id: str, reply_id: str, minutes: int) -> dict:
+    """Wait for an agent that only reads, while nobody watches it: each request for an approval is
+    refused. Returns its reply."""
     from open_webui.models.chats import Chats
 
-    deadline = now() + TRIAGE_MINUTES * 60
+    deadline = now() + minutes * 60
     while True:
         reply = await Chats.get_message_by_id_and_message_id(chat_id, reply_id)
         if reply is None:
@@ -165,11 +168,16 @@ async def wait_for_answer(user, chat_id: str, reply_id: str) -> dict:
         if asks := open_request(reply):
             await refuse(user, chat_id, reply_id, asks["id"])
         if now() > deadline:
-            raise BoardError(f"The agent was not done after {TRIAGE_MINUTES} minutes.")
+            raise BoardError(f"The agent was not done after {minutes} minutes.")
         await asyncio.sleep(1)
     reply = await Chats.get_message_by_id_and_message_id(chat_id, reply_id) or {}
     if reply.get("error"):  # it came after the last look
         raise BoardError("The agent stopped with an error: see its chat.")
+    return reply
+
+
+async def wait_for_answer(user, chat_id: str, reply_id: str) -> dict:
+    reply = await read_alone(user, chat_id, reply_id, TRIAGE_MINUTES)
     for kind, answer in (("question", "questions"), ("ready", "ready")):  # in doubt, it asks
         _, text = last_block(reply.get("content") or "", kind) or ("", "")
         if text:

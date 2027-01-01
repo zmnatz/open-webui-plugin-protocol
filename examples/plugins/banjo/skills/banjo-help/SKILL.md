@@ -53,6 +53,7 @@ The code is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-proto
 | The chat that a ticket was made in | `shared/homes.py` |
 | Merging the pull request of a `low-stakes` issue | `shared/merge.py` |
 | Whose turn it is with an open pull request: checks, reviews, and the offer in the chat | `shared/reviews.py` |
+| A pull request of another person that the user was asked to review | `shared/reviewer.py` |
 | What waits for the user: the tag `needs-you` and the list `needs_you` | `shared/needs.py` |
 | The lists with a widget for Home | `artifacts/` |
 | What the agent is told, its questions, the text of the pull request | `shared/agent.py` |
