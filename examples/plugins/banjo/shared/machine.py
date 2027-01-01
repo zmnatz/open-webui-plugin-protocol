@@ -287,7 +287,9 @@ class Machine(Shell):
         # only the numbers say whether the content of a file changed, and not just its time.
         unlocked = (*quiet, "-c", "diff.autoRefreshIndex=false")
         counted = await self.git(*unlocked, "diff", "--numstat", "--no-renames", base, cwd=path)
-        changed = [line.split("\t", 2)[2] for line in counted.splitlines()]
+        # When the agent writes a file at this moment, git prints an error between the lines, and can
+        # still end well: a terminal has one output for both. The next look finds that file.
+        changed = re.findall(r"^(?:\d+|-)\t(?:\d+|-)\t(.+?)\r?$", counted, re.MULTILINE)
         new = await self.git(*quiet, "ls-files", "--others", "--exclude-standard", cwd=path)
         return sorted({*changed, *new.splitlines()})
 

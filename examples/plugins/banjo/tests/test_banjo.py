@@ -2313,6 +2313,34 @@ def test_a_look_at_the_files_does_not_lock_the_worktree(board, github):
     assert index.read_bytes() == before
 
 
+def test_a_file_that_changes_during_a_look_does_not_stop_the_run(board, github, monkeypatch):
+    """The agent writes a file while the board looks at the changed files. `git diff` then prints an
+    error between its lines, and still ends well. The board leaves that line out.
+
+    By hand: none, the moment is too short."""
+    github.add(1, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "in-review")
+    settle(board)
+    names = type(board.owui.tool("banjo").instance).start_issue.__globals__
+    real = names["Machine"].git
+
+    async def interrupted(machine, *arguments, **options):
+        said = await real(machine, *arguments, **options)
+        return (
+            f"error: short read while indexing a.txt\n{said}" if "--numstat" in arguments else said
+        )
+
+    monkeypatch.setattr(names["Machine"], "git", interrupted)
+
+    async def look():
+        [found] = await names["load_boards"](board.ada.id)
+        return await names["Machine"](await names["owner_of"](board.ada.id), found).changed_files(1)
+
+    assert board.owui.run(look()) == ["work.txt"]
+
+
 def test_the_agent_resolves_a_conflict_before_the_pull_request(board, github):
     """Git cannot join the work with the latest base. The agent gets the files in the same chat, and
     resolves the conflict. Only then there is a pull request.
