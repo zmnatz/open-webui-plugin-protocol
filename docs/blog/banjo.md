@@ -47,6 +47,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the task tells you which one and why. With `WORK_ISSUES` on, the agent goes back and fixes it on the same pull request. If one try doesn't do it, it calls you. With it off, the details are laid out in the agent's chat, and it waits for your "start".
 
+**Big issue? It takes more than one chat.** An agent forgets things when a chat gets too long. So it sizes up the issue first, and when it's a lot, does one step, writes down what's done and what's left, and hands over to a fresh chat. They take turns, and you still get one task and one pull request. Too big even for that? It builds nothing. The task goes to **Needs info**, and you get a list of smaller issues that it suggests.
+
 **Hit your usage limit? It waits.** When your agent says "You've hit your 5-hour limit", the board pauses instead of throwing the next issue at the same wall. Once the limit resets, the agent picks up where it stopped, in the same chat. Bought more usage? Write "go on" in that chat, and you don't have to wait.
 
 ### Knowing what's yours

@@ -21,7 +21,7 @@ To start, go to [Set it up](#set-it-up). To see what it can do for you, read the
 | --- | --- |
 | Collect the work | show the issues as [a board](#the-board), and [make an issue](#make-an-issue) from a task or a chat |
 | Prepare it | [plan tickets](#plan-tickets) with you, [triage an issue](#triage-an-issue), hold back [blocked issues](#blocked-issues), and collect [a feature on a branch of its own](#features-on-a-branch-of-their-own) |
-| Do it | [run your coding agent](#how-an-issue-is-worked) on an issue, [rebase the work](#up-to-date-with-the-base), open the pull request, and go on after [a usage limit](#usage-limits) |
+| Do it | [run your coding agent](#how-an-issue-is-worked) on an issue, [rebase the work](#up-to-date-with-the-base), open the pull request, go from chat to chat on [a large issue](#large-issues), and go on after [a usage limit](#usage-limits) |
 | Ask you | [mark what needs you](#find-what-needs-you), [call you](#the-board-calls-you), take [a comment as the answer](#answer-with-a-comment), and [list your tasks on Home](#your-tasks-on-home) |
 | Finish it | let the agent [repair a failed check or answer a review](#the-pull-request-needs-a-change), merge [low-stakes](#low-stakes) changes, and [clean up](#what-the-board-removes) |
 | Review for others | prepare [a review that somebody asks you for](#review-a-pull-request-of-another-person) |
@@ -144,6 +144,7 @@ New chats in the folder of a board start in the checkout of the repository. A sy
 | Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
 | Ship a small change without a review | Add the label `low-stakes` to the issue. The board merges the pull request after CI passes. See [Low stakes](#low-stakes). |
 | Build a feature that is too large for one pull request | Type `/banjo-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
+| Have a large issue done as one pull request | Label it `ready-for-agent`, as any other. The agent can break the work into several chats. See [Large issues](#large-issues). |
 | Collect that feature on a branch until it is complete | Give its issues the label `part-of:<branch>`. See [Features on a branch of their own](#features-on-a-branch-of-their-own). |
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a task. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
@@ -368,6 +369,35 @@ Everything runs as you, on your machine, with [your sign-in](#sign-in-to-github)
 
 **Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run waits for [your approval](#the-agent-asks-you).
 
+### Large issues
+
+A chat that gets too long loses what the agent knew at its start. So the agent first judges the size of the issue:
+
+| The work | What happens |
+| --- | --- |
+| fits in one chat | The agent does all of it there. |
+| is too much for one chat, but fits in one pull request | The agent does the first step, and hands over. The next chat goes on, until the work is done. |
+| is too much for one pull request, or needs a decision first | The agent builds nothing. The issue goes to **Needs info**, and [the board calls you](#the-board-calls-you). |
+
+**When the agent hands over**, it ends its reply with a folded section, **Handoff**. The section says what is done, what is left, and what the next agent must know. The board then starts a new chat on the same task.
+
+- The new chat starts with the handoff, and with links to the chats before it. It also has the issue and its comments.
+- All chats work in the same worktree and on the same branch, one after the other. The last one writes the text of the one pull request.
+- The issue stays one task, and GitHub shows nothing of the steps.
+- No other issue of the board starts between two chats that the board started.
+- The board starts the next chat by itself, also with `WORK_ISSUES` off. `MAX_RUN_MINUTES` applies to each chat that the board starts.
+- At most six chats work on an issue. If the work is not done then, the issue goes to **Ready for human**.
+- To say something to the agent, write in the newest chat. The board does not follow the older ones.
+- To add something for the chats that come, write a [comment](#comments) on the task.
+
+**When the issue is too large**, the task shows what the agent recommends: the smaller issues, and what you must decide. The comment on the issue says only that it is too large. Then do one of these:
+
+- Make the smaller issues, for example with [`/banjo-plan`](#plan-tickets), and close this one.
+- Make the issue smaller on GitHub, and drag its task to **Ready for agent**. A new agent starts.
+- Tell the same agent what to build, in its chat or [with a comment](#answer-with-a-comment). The task goes to **In progress**.
+
+An issue that has a pull request already goes to **Ready for human** instead.
+
 ### The agent asks you
 
 The agent asks only when your answer changes what it builds. In a run that the board started, it waits for your answer in its chat. It also waits there when a tool needs your approval.
@@ -541,7 +571,7 @@ You can also ask for the status of your boards. Its list `needs_you` has the lon
 | Kind | The task | The tag goes when you |
 | --- | --- | --- |
 | `start` | is in **Ready for agent**, and [you start its agent](#you-start-the-agent) | start the agent, move the task, or delete the prepared chat |
-| `question` | has an agent that asks something, or that ended its reply before the work was done | answer in the chat or [with a comment](#answer-with-a-comment), or move the task |
+| `question` | has an agent that asks something, that ended its reply before the work was done, or that found the issue [too large](#large-issues) | answer in the chat or [with a comment](#answer-with-a-comment), or move the task |
 | `approval` | has an agent that needs your approval for a tool | approve or refuse it |
 | `failure` | has an agent that stopped before the work was done, or a pull request that [needs a change](#the-pull-request-needs-a-change) | write in its chat, or move the task |
 | `review` | is in **In review**, and [its checks passed](#the-pull-request-needs-a-change) | merge the pull request, or ask the agent for a change in the chat. If you close it without a merge, the task becomes a `failure`. |
@@ -781,7 +811,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the task has no other assignee. Off, they are assigned to nobody, unless you assigned the task to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MERGE_LOW_STAKES` | on | Merges the pull request of an issue with the label `low-stakes` after CI passes. See [Low stakes](#low-stakes). Off, the board never merges. |
-| `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. The time that the agent waits for you does not count. |
+| `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. Each chat of [a large issue](#large-issues) has this time. The time that the agent waits for you does not count. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | Starts the next ready issue when an agent has [waited for you](#the-agent-asks-you) this long. With `0`, it starts at the next sync. |
 | `MAX_REPAIRS` | `1` | How many times in a row the board starts an agent on a [pull request that needs a change](#the-pull-request-needs-a-change), with `WORK_ISSUES` on. With `0`, you always start it. |
 | `REVIEW_PULL_REQUESTS` | on | Makes a chat for each [review that somebody asks you for](#review-a-pull-request-of-another-person), after all checks passed. |
@@ -838,6 +868,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and [sign in to GitHub](#sign-in-to-github). |
 | `paused`, or "Agents are paused until" | The agent reached its [usage limit](#usage-limits). Wait, or start the agents again yourself. |
+| An issue went from **In progress** to **Needs info** | Its agent found it [too large](#large-issues). The comment on the task has the smaller issues that it recommends. |
 | An issue is in **Ready for human** | Open the chat of its task, and read the last reply. Answer there. If the agent asked something, you can [answer with a comment](#answer-with-a-comment). |
 | An issue stays in **In review** without the tag `needs-you` | [Its checks still run](#the-pull-request-needs-a-change), or an agent works in its chat. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
@@ -907,6 +938,7 @@ By hand, on a test repository:
 27. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
 28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on GitHub, and sync. The tag `needs-you` is gone.
 29. With a Portal as an MCP server, ask for the dashboard. The answer lists the screens, and no screen changes. Choose one. It shows the lists. Change a label on GitHub, and sync. The screen changes without a reload. Show something else on the screen, and ask Banjo to remove the dashboard. The other page stays. Show the dashboard again, stop the Portal, and sync. The board goes on, and the status has the reason. Start the Portal, and sync. The dashboard is up to date. With two boards, the screen opens with **All projects**. Select one project in the list, and then **All projects** again. Delete the folder of one board. After the next turn of the schedule, the project is gone from the screen.
+30. Give an agent an issue with three large steps, and ask in the issue for a chat for each step. The task gets one chat after the other, and each new one starts with the handoff and the links. After the last one, there is one pull request with the commits of all. Then label an issue that asks for a whole new product. The task goes to **Needs info** with the tag `needs-you`, and its comment has the smaller issues. The comment on GitHub does not.
 
 ## Deploy
 

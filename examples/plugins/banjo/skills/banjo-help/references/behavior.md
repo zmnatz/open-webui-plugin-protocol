@@ -31,7 +31,7 @@ New chats in the board's folder start in the checkout. A sync sets the folder's 
 | Column | An issue is in it when it |
 | --- | --- |
 | `needs-triage` | is open, and has this label, no state label, or more than one |
-| `needs-info` | is open, and has only this state label |
+| `needs-info` | is open, and has only this state label. Banjo also puts an issue here when its agent found it too large. |
 | `blocked` | is open, waits for another open issue, and is not in progress or in review. There is no label for it. |
 | `ready-for-agent` | is open, and has only this state label. An agent can start. |
 | `ready-for-human` | is open, and has only this state label. Banjo also puts an issue here when an agent stopped. |
@@ -92,6 +92,7 @@ In both cases, the agent works in a worktree at `<checkout>-worktrees/issue-<num
 - The comments of the owner, the members and the collaborators of the repository. On a public repository, other people's comments are not given to it.
 - Instructions: follow the repository's `AGENTS.md` or `CLAUDE.md`, test, review, commit, do not push, and end with the text of the pull request. The user sees them in the closed section at the top of the chat.
 - The architecture diagram as data.
+- In a later chat of a large issue: the last handoff, and links to the chats before it.
 
 It has the tool permission mode that the owner has in Open-WebUI. Banjo does not widen it.
 
@@ -100,6 +101,18 @@ It has the tool permission mode that the owner has in Open-WebUI. Banjo does not
 - The agent can ask a question, or wait for the approval of a tool. The issue stays in `in-progress`, and `board_status` shows it under `waiting_for_your_answer`, with the link to the chat. The user answers there, or answers a question with a comment on the task, and the same agent goes on. No time limit ends the wait.
 - After `WAIT_FOR_ANSWER_MINUTES`, the next ready issue can start. After the answer, both agents work.
 - A run ends after `MAX_RUN_MINUTES`. The time that it waited for the user does not count. This applies only to runs that the board started.
+
+## Large issues
+
+The agent judges the size of each issue before it builds. Most fit in one chat.
+
+- **Too much for one chat, but not for one pull request:** the agent does one step, commits it, and ends its answer with the section **Handoff**, which says what is done and what is left. Banjo then starts the next chat on the same task, with a new agent, in the same worktree and on the same branch. The chats run one after the other. The last one ends with the text of the one pull request.
+- The next chat starts by itself, also with `WORK_ISSUES` off. Between two chats of a run that the board started, no other issue starts. The task does not need the user, and GitHub shows nothing of the steps.
+- At most six chats work on an issue. After that, it goes to `ready-for-human`. `MAX_RUN_MINUTES` applies to each chat that Banjo starts.
+- Banjo follows only the newest chat of the task. The user writes there.
+- **Too much for one pull request, or a person must break it down or decide first:** the agent builds nothing, and ends with the section **Too large for one issue**. Banjo moves the issue to `needs-info`, and calls the user with the recommendation, as a `question`. The issue gets a short public comment without the recommendation. If it has a pull request already, it goes to `ready-for-human` instead.
+- After that, the user makes smaller issues (`/banjo-plan` helps), or makes the issue smaller and moves it to `ready-for-agent`. An answer in the chat or with a comment on the task lets the same agent go on, and the task goes to `in-progress`.
+- The agent decides on the size. Banjo does not measure how full a chat is.
 
 ## At a usage limit
 
@@ -115,7 +128,7 @@ A coding agent can reach the usage limit of its account, such as the 5-hour wind
 
 ## How it ends
 
-1. The agent ends its answer with the text of the pull request. In a chat where the user started the agent, or went on with it, this text is the sign that the work is finished: without it, Banjo does nothing. A run that the board started is also finished without it, unless the agent ended with a question.
+1. The agent ends its answer with the text of the pull request. In a chat where the user started the agent, or went on with it, this text is the sign that the work is finished: without it, Banjo does nothing. A run that the board started is also finished without it, unless the agent ended with a question, a handoff or **Too large for one issue**.
 2. Banjo checks the worktree: all files are committed, the branch is the right one, and it has at least one commit.
 3. It rebases the commits onto the latest base. If they conflict, it asks the agent in the same chat to resolve that, two times at most. After that, or when the agent asks something, a person gets the issue. An open pull request is not rebased.
 4. It pushes the branch, and opens a pull request into the base branch, or into the branch of the issue's feature. It adds `Closes #<number>` if the text has no such words, and a line that says that an AI wrote it.
@@ -186,7 +199,7 @@ Each task that waits for the board's owner has the tag `needs-you`. `board_statu
 | Kind | The task | The tag goes when the user |
 | --- | --- | --- |
 | `start` | is in `ready-for-agent`, and the user starts its agent | starts the agent, moves the task, or deletes the prepared chat |
-| `question` | has an agent that asks something, or that ended its reply before the work was done | answers in the chat or with a comment on the task, or moves the task |
+| `question` | has an agent that asks something, that ended its reply before the work was done, or that found the issue too large | answers in the chat or with a comment on the task, or moves the task |
 | `approval` | has an agent that needs approval for a tool | approves or refuses it |
 | `failure` | has an agent that stopped before the work was done, or a pull request with a failed check or a request for changes | writes in its chat, or moves the task |
 | `review` | is in `in-review`, and its checks passed or it has none | merges the pull request, or asks the agent for a change. A close without a merge makes it a `failure`. |

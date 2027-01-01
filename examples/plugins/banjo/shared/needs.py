@@ -23,7 +23,7 @@ from shared.boards import (
     now,
 )
 from shared.calls import ITS_TURN, NO_REASON, call_owner
-from shared.cards import board_tasks, is_alive, note, own_column, tell_browsers
+from shared.cards import board_tasks, is_alive, note, own_column, tell_browsers, waits_for_split
 from shared.diagram import redraw
 from shared.homes import home_of
 from shared.limits import limit_in
@@ -50,7 +50,7 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
     column = own_column(task)  # an agent can wait for the owner in a task that is blocked now
     if column == "ready-for-agent":
         return await start_of(board, task, settings)
-    if column not in ("in-progress", "ready-for-human", "in-review"):
+    if column not in ("in-progress", "ready-for-human", "in-review") and not waits_for_split(task):
         return None
     kept = task.data[DATA_KEY]
     if column == "in-progress" and kept.get("alive"):  # the board's own run
@@ -69,13 +69,16 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
         return None
     text = reply.get("content") or ""
     finished = last_block(text, "pull_request")
-    if (asks := last_block(text, "question")) and not finished:
+    asks = last_block(text, "question") or last_block(text, "too_large")
+    if asks and not finished:
         return {"kind": "question", "what": asks[1][:4000], "link": link}
 
     error = kept.get("error") or ""
     # Which reply the reason is about. The owner can have gone on in the chat after it.
     about = kept.get("stopped_at") if reply and error else None
     went_on = about not in (None, reply.get("id"))
+    if last_block(text, "handoff") and not finished and (not error or went_on):
+        return None  # the board starts the next chat
     if column == "in-review":
         if pull := kept.get("pull"):
             page = f"https://github.com/{board.repo}/pull/{pull}"

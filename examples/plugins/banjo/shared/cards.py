@@ -184,6 +184,12 @@ def own_column(task: Any) -> str:
     return kept if task.status == "blocked" and kept else task.status
 
 
+def waits_for_split(task: Any) -> bool:
+    """Whether the issue is in needs-info because its agent found it too large. An answer in its chat, or
+    with a comment, still continues the work."""
+    return own_column(task) == "needs-info" and bool(task.data[DATA_KEY].get("too_large"))
+
+
 def assignee(user, task: Any, mine: bool) -> str | None:
     """Who the task is assigned to when the issue is the owner's, or is not. The board does not know
     who the other users are in the tracker, so one of them stays on a task that is not the owner's."""

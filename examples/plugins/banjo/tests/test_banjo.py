@@ -84,7 +84,10 @@ for line in sys.stdin:
         said = "Worked in " + cwd
         if "QUESTION" in text: said += '\n\n<details type="question">\n<summary>A question for you</summary>\n\nWhich owls?\n\n- barn owls (I recommend these)\n- snowy owls\n\n</details>\n'
         if "CLEAR" in text: said += '\n\n<details type="ready">\n<summary>Ready for an agent</summary>\n\nIt teaches the owls.\n\n</details>\n'
+        hands = "HANDS" in text and ("FOREVER" in text or "**Chat 3 for" not in text)
+        if "HUGE" in text: said += '\n\n<details type="too_large">\n<summary>Too large for one issue</summary>\n\nSplit it: barn owls first, then snowy owls.\n\n</details>\n'
         if resolve and "UNSURE" in open(cwd + "/work.txt").read(): said += "\n\nWhich side do you want?"
+        elif hands: said += '\n\n<details type="handoff">\n<summary>Handoff: teach the snowy owls</summary>\n\nThe barn owls hoot.\n\n</details>\n'
         elif "DESCRIBED" in text or resolve: said += '\n\n<details type="pull_request">\n<summary>Pull request: feat: say "hoot"</summary>\n\n## Summary\n\nOwls <b>hoot</b>.\n\n<details>\n<summary>Log</summary>\n\nhoot\n\n</details>\n\n```sh\nmake test\n```\n' + ("\nFixes #12\n" if "FIXES" in text else "") + "\n</details>\n"
         if "ARCHITECT" in text:
             new = {"parts": [{"id": "work", "name": "Work log", "paths": ["work.txt"]}], "connections": [{"from": "nest", "to": "work", "label": "writes"}]}
@@ -2220,6 +2223,161 @@ def test_a_question_beside_the_text_of_the_pull_request(board, github):
     assert board.status()[0]["stopped"] == {}
 
 
+def until_chat(board, number, count) -> None:
+    """Let the board run until so many chats handed over the work."""
+    deadline = time.monotonic() + 30
+    while len(board.cards()[number].data["banjo"].get("handoffs") or []) < count:
+        assert time.monotonic() < deadline, board.cards()[number].data
+        board.owui.run(asyncio.sleep(0.05))
+
+
+@pytest.mark.parametrize("work", [True, False], ids=["on", "off"])
+def test_a_large_issue_goes_from_chat_to_chat(board, github, work):
+    """The agent breaks a large issue into steps, and hands each one over. The next chat starts by itself,
+    in the same worktree, with the issue, the handoff and the links to the chats before it. The issue
+    stays one task, with one pull request. Nobody is called, and no other issue starts in between.
+
+    By hand: give an agent an issue with three large steps, and ask in it for a chat for each. The task
+    gets one chat after the other, and then there is one pull request with the commits of all."""
+    github.add(1, "HANDS DESCRIBED", "ready-for-agent", body="Teach them")
+    if work:
+        github.add(2, "Next", "ready-for-agent")
+    board.make()
+    board.sync(work=work)
+    if not work:
+        send_in(board, 1, "HANDS: start")
+    card = board.until(1, "in-review", "ready-for-human")
+    settle(board)
+    kept = card.data["banjo"]
+    assert card.status == "in-review", kept["error"]
+    chats = [handoff["chat"] for handoff in kept["handoffs"]]
+    assert len({*chats, kept["chat"]}) == 3
+    assert len(github.pulls) == 1 and github.said == [] and comments(board, 1) == []
+    assert subjects(board, 1)[:3] == ["feat: the work"] * 3
+    start = asked(board, 1)
+    for part in (
+        f"1. [Chat 1](/c/{chats[0]}): teach the snowy owls\n2. [Chat 2](/c/{chats[1]})",
+        "## Handoff: teach the snowy owls\n\nThe barn owls hoot.\n",
+        "This is chat 3 for this issue",
+        "Teach them",
+    ):
+        assert part in start
+    chat = chat_of(board, 1)
+    assert chat.title == "#1 HANDS DESCRIBED (3)" and chat.task_id == card.id
+    if work:
+        assert board.cards()[2].status == "ready-for-agent"
+
+
+def test_the_handoffs_end(board, github):
+    """An agent that hands over again and again does not go on for ever. After six chats, a person gets
+    the issue, and the schedule starts no other chat.
+
+    By hand: tell an agent in an issue to hand over in each chat."""
+    github.add(1, "HANDS FOREVER", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    card = board.until(1, "ready-for-human", "in-review")
+    settle(board)
+    assert card.status == "ready-for-human" and github.pulls == {}
+    assert len(card.data["banjo"]["handoffs"]) == 5
+    assert "after 6 chats" in board.status()[0]["stopped"]["1"]
+    assert needs(board)[1][0] == "failure"
+    assert board.step("submit_issue") == {"moved": {}}
+    move(board, 1, "ready-for-agent")  # another try counts anew
+    board.step("start_issue")
+    until_chat(board, 1, 1)
+    board.until(1, "ready-for-human")
+
+
+HANDOFF = '<details type="handoff">\n<summary>Handoff: the rest</summary>\n\nHalf.\n\n</details>'
+
+
+def test_a_handoff_of_a_lost_run(board, github):
+    """The agent handed over while Open-WebUI restarted. The next chat starts all the same.
+
+    By hand: restart Open-WebUI in the last seconds of a run that ends with a handoff."""
+    github.add(1, "HANG", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    lose(board, 1)
+    github.issues[1]["title"] = "DESCRIBED"
+    later_turn(board, 1, HANDOFF)
+    assert 1 not in needs(board)
+    assert board.step("recover_lost_runs") == {"moved": {"1": "in-progress"}}
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+    assert asked(board, 1).startswith("**Chat 2 for #1.**")
+
+
+def test_a_handoff_waits_for_the_usage_limit(limited, github):
+    """The agents are paused when a chat ends with a handoff. The next one starts after the pause, and
+    nobody is called meanwhile.
+
+    By hand: none, it needs a handoff while the agents are paused."""
+    board = limited
+    github.add(1, "NOTHING", "ready-for-agent")
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    limits = type(board.owui.tool("banjo").instance).start_issue.__globals__
+    board.owui.run(limits["pause"](board.ada.id, "agent:box:acp-scripted:scripted", LIMIT))
+    later_turn(board, 1, HANDOFF)
+    for _ in range(2):
+        assert "paused until" in board.step("submit_issue")["error"]
+    assert 1 not in needs(board) and not board.cards()[1].data["banjo"].get("handoffs")
+    window(board, seconds=8 * 86400)
+    assert board.step("submit_issue") == {"moved": {"1": "in-progress"}}
+    until_chat(board, 1, 1)
+
+
+@pytest.mark.parametrize("work", [True, False], ids=["on", "off"])
+@pytest.mark.parametrize("where", ["chat", "comment"])
+def test_an_issue_that_is_too_large_goes_to_needs_info(board, github, where, work):
+    """The agent recommends to break the issue down. The issue goes to Needs info, and its owner is called
+    with the recommendation, which is not on GitHub. When they answer that the agent must go on, it does.
+
+    By hand: label an issue that asks for a whole new product. The task goes to Needs info, has the tag
+    needs-you, and a comment with the smaller issues. Answer there what to build first."""
+    github.add(1, "NOTHING HUGE", "ready-for-agent")
+    board.make()
+    board.sync(work=work)
+    if not work:
+        answer_in(board, 1, "NOTHING HUGE: start")
+        board.step("submit_issue")
+    board.until(1, "needs-info")
+    settle(board)
+    advice = "Split it: barn owls first, then snowy owls."
+    assert github.pulls == {} and github.issues[1]["labels"] == ["needs-info"]
+    assert board.status()[0]["stopped"] == {"1": advice}
+    assert needs(board)[1][0] == "question" and "needs-you" in tags(board, 1)
+    [called] = comments(board, 1)
+    assert advice in called["content"]
+    [(_, said)] = github.said
+    assert "too large" in said and "owls" not in said
+    assert board.step("submit_issue") == {"moved": {}}
+
+    commit(board, 1, "feat: barn owls")  # the scripted agent still reads NOTHING in the title
+    (send_in if where == "chat" else comment)(board, 1, "DESCRIBED: only the barn owls")
+    board.until(1, "in-review")
+    settle(board)
+    assert len(github.pulls) == 1 and board.status()[0]["stopped"] == {}
+
+
+def test_a_person_can_move_an_issue_to_needs_info(board, github):
+    """Only the agent's word makes an issue too large. One that a person puts in Needs info after a run
+    calls nobody, and a talk in its chat leaves it there.
+
+    By hand: drag an issue from Ready for human to Needs info, and write in its chat."""
+    github.add(1, "NOTHING", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    move(board, 1, "needs-info")
+    settle(board)
+    assert 1 not in needs(board)
+    answer_in(board, 1, "NOTHING to do?")
+    settle(board)
+    assert board.cards()[1].status == "needs-info"
+
+
 def until_it_works(board, number) -> None:
     """Let the board run until the agent is asked: its worktree is there, from the base as it is now."""
     deadline = time.monotonic() + 30
@@ -3649,6 +3807,8 @@ def test_the_first_message_shows_the_ticket_and_folds_the_instructions(board, gi
         assert start.startswith("<details type=") and end == "</details>"
         assert f"\n\n{start}\n{summary}\n\n" in instructions
     assert [summary for _, summary, _ in folds] == [
+        "<summary>Handoff: the next step</summary>",
+        "<summary>Too large for one issue</summary>",
         "<summary>Pull request: the title</summary>",
         "<summary>Changes to the architecture diagram</summary>",
         "<summary>The architecture diagram</summary>",
@@ -5859,7 +6019,7 @@ def test_a_repair_waits_for_the_agent_at_work(board, github):
     board.step("sync_board")
     by_itself(board)
     board.step("start_issue", issue="2")
-    github.check(number, "test", "failure")
+    github.check(number, "SLOW", "failure")
     board.step("follow_pull_requests")
     assert board.cards()[1].status == "in-review" and needs(board) == {}
     assert board.status()[0]["repair_waits_for_another_agent"] == [1]
@@ -5867,9 +6027,11 @@ def test_a_repair_waits_for_the_agent_at_work(board, github):
     board.go_on()
     board.until(2, "in-review")
     settle(board)
+    (board.checkout.parent / "go-on").unlink()  # the repair must not end before the next look
     board.step("follow_pull_requests")
     assert "repair_waits_for_another_agent" not in board.status()[0]
     assert "not_started" in board.step("start_issue")
+    board.go_on()
     board.until(1, "in-review")
 
 
