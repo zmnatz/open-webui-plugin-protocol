@@ -321,6 +321,34 @@ def github(github_server):
     return github_server
 
 
+# Runs a command until its own input closes. The system closes it when the test process ends, also
+# when something kills that process and no fixture can clean up.
+WHILE_WE_RUN = ["/bin/sh", "-c", '"$@" & read -r _; kill $!; wait $!', "sh"]
+
+
+def test_what_the_tests_start_ends_with_them(tmp_path):
+    """A test run that is killed leaves no server behind.
+
+    By hand: kill a run of these tests with `kill -9`, and look for `open-terminal` in `ps`."""
+    script = f"""
+import os, signal, subprocess, time
+subprocess.Popen({[*WHILE_WE_RUN, "sh", "-c", "echo $$ > pid; exec sleep 60"]!r}, stdin=subprocess.PIPE)
+while not (os.path.exists("pid") and open("pid").read().strip()): time.sleep(0.01)
+os.kill(os.getpid(), signal.SIGKILL)
+"""
+    subprocess.run([sys.executable, "-c", script], cwd=tmp_path, timeout=30)
+    pid = int((tmp_path / "pid").read_text())
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.02)
+    os.kill(pid, 9)
+    pytest.fail("the command still runs")
+
+
 @pytest.fixture(scope="session")
 def terminal(tmp_path_factory, github_server, docker_server):
     uvx = shutil.which("uvx")
@@ -350,16 +378,17 @@ def terminal(tmp_path_factory, github_server, docker_server):
     }
     log = (home / "log").open("w")
     process = subprocess.Popen(
-        [uvx, "--from", OPEN_TERMINAL, "open-terminal", "run", "--isolated"]
+        [*WHILE_WE_RUN, uvx, "--from", OPEN_TERMINAL, "open-terminal", "run", "--isolated"]
         + ["--host", "127.0.0.1", "--port", str(port), "--api-key", KEY, "--cwd", str(home)],
         env=env,
+        stdin=subprocess.PIPE,
         stdout=log,
         stderr=log,
     )
     url = f"http://127.0.0.1:{port}"
     wait_for(f"{url}/openapi.json")
     yield url
-    process.terminate()
+    process.stdin.close()
     process.wait(timeout=10)
 
 
