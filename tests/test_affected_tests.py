@@ -31,7 +31,7 @@ EVERY = ["all"]
         (["examples/plugins/owls_two/tool.py"], False, True, ["owls_two"], ["owls_two"], []),
         (["examples/plugins/owls/tests/test_owls.py"], False, True, ["owls"], ["owls"], []),
         (
-            ["examples/plugins/repo_board/tests/fake_github.py"],
+            ["examples/plugins/banjo/tests/fake_github.py"],
             False,
             True,
             [],
@@ -83,7 +83,7 @@ def live_tests(*args) -> str:
 def test_the_live_suite_runs_only_the_tests_of_the_examples_it_is_given():
     some = live_tests("--examples", "vision_router stale_data")
     assert "test_an_inlet_can_send" in some and "installed_and_active[stale_data]" in some
-    assert "test_repo_board" not in some and "[page_banners]" not in some
+    assert "test_banjo" not in some and "[page_banners]" not in some
     assert "test_the_scripted_model" not in some  # about owpp, not an example
     assert "test_the_scripted_model" in live_tests()
 
@@ -165,4 +165,4 @@ def test_the_commands_name_the_examples():
 def test_a_test_file_that_the_live_suite_has_too_runs_its_live_tests():
     [file] = affected_tests.LIVE_IN_EXAMPLES
     assert (ROOT / file).is_file()
-    assert affected_tests.plan([file], ["repo_board"], {"repo_board"}).live == ["repo_board"]
+    assert affected_tests.plan([file], ["banjo"], {"banjo"}).live == ["banjo"]

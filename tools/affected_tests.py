@@ -43,7 +43,7 @@ EVERYTHING = {".github/workflows/ci.yml", "tools/affected_tests.py"}
 # What the live suite runs on, besides owpp and the examples. The screenshots' own scripts are not.
 LIVE = re.compile(r"tools/(live|screenshots)/(?!shots_)|\.github/workflows/live\.yml$")
 # The live suite has this file of an example too (tools/screenshots/compose.yaml).
-LIVE_IN_EXAMPLES = {f"{EXAMPLES}/repo_board/tests/fake_github.py"}
+LIVE_IN_EXAMPLES = {f"{EXAMPLES}/banjo/tests/fake_github.py"}
 # No test reads these files of an example. tests/integration/ does.
 PAGES = {"README.md", "CHANGELOG.md"}
 

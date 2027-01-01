@@ -42,7 +42,7 @@
 ### New Features
 
 - **Organize a plugin's event handlers in files of their own.** An `events/` folder holds them, for example one file for each subject: `events/cards.py`, `events/comments.py`. `function.py` combines their classes, so each handler is short and easy to find. In the same way, `shared/` can replace `shared.py` when it gets long. The bundle is still one file, and plugins without these folders work as before ([code in folders](docs/bundling.md#code-in-folders), [#318](https://github.com/zmnatz/open-webui-plugin-protocol/issues/318)).
-- **New example: Repo Board 0.1.0.** It shows a GitHub repository's issues as a board in Open-WebUI, and lets your coding agent work them ([Repo Board](examples/plugins/repo_board/README.md), [the blog post](docs/blog/repo-board.md), [#316](https://github.com/zmnatz/open-webui-plugin-protocol/issues/316)):
+- **New example: Repo Board 0.1.0.** It shows a GitHub repository's issues as a board in Open-WebUI, and lets your coding agent work them ([Repo Board](examples/plugins/banjo/README.md), [the blog post](docs/blog/banjo.md), [#316](https://github.com/zmnatz/open-webui-plugin-protocol/issues/316)):
     - The columns are the issue labels. Drag a card, and the label changes on GitHub. Comments go both ways.
     - An agent works each ready issue in its own worktree and chat, and the board opens the pull request. You merge.
     - Agents start by themselves, or each issue waits in a prepared chat for your "start". Waiting is the default.

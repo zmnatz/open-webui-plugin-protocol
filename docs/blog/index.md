@@ -2,7 +2,7 @@
 
 Posts about owpp releases, and about Open-WebUI changes that affect plugins.
 
-- [Label an issue, review a pull request](repo-board.md)
+- [Label an issue, review a pull request](banjo.md)
 - [Think out loud on a canvas](canvas-helper.md)
 - [Change your Open-WebUI theme with one click](theme-gallery.md)
 - [Give your model a whiteboard](excalidraw.md)

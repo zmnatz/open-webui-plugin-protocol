@@ -1,0 +1,80 @@
+---
+name: banjo
+description: Set up and run a board of Banjo, an Open-WebUI folder that shows a GitHub repository's issues as columns, works the ready ones with a coding agent, and marks them on an architecture diagram. Use when the user asks to make a board for a repository, map its architecture, plan work and break it into tickets, make, start, stop, submit or move an issue, or find out why an issue does not start.
+---
+
+# Banjo
+
+A board is a folder in Open-WebUI. Its task columns are the repository's issue labels, and each issue is a task. An agent works each issue with the label `ready-for-agent`, in a worktree and a chat of its own, and opens a pull request. The user merges. A canvas in the folder shows the architecture, with the tickets in work on it.
+
+You need the **Banjo** tool. If you do not have it, tell the user to turn it on in this chat's tools, and stop.
+
+For a question about how Banjo behaves, or a problem with Banjo itself, use the skill `banjo-help`.
+
+## Make a board
+
+The prompt `/banjo` has all steps. If the user did not use it, do the same:
+
+1. Find the repository with `find_repos`, its checkout on this chat's machine, and the branch that pull requests go into.
+2. Read in the repository's instructions where its issues are. If they are not on GitHub, write the command that reaches them: [references/own-tracker.md](references/own-tracker.md).
+3. Map the repository (below). A board always has its diagram.
+4. Show the user what you found, the issues that would start at once, and the parts. Wait for a yes.
+5. Call `create_board`. It makes the folder, the tasks and the canvas. Give `folder` to turn a folder that the user has into the board.
+
+## Map a repository
+
+Read the documents and the code first, and change nothing.
+
+The reader is somebody who does not write code. They must see in a minute what the system is made of, and what happens in it. The plugin chooses the places, and takes the arrows around the parts. You choose what to show, and that decides whether the diagram is clear.
+
+- **Parts:** 5 to 15 that tell how the system works: screens, services, data stores, outside services. Not one for each file. If you have more, join those that a reader sees as one thing. Parts that only developers use, such as tests, scripts and settings, are one part together.
+- **Name:** what people call it. "Order history", not `OrderRepo` or `src/orders`. Write out abbreviations.
+- **About:** up to 8 plain words that say what it does for somebody: "Keeps every order and its state". Not how it is built.
+- **Paths:** each part has the paths of its files, and of its tests. A path is a file, a folder that ends with `/`, or a pattern with `*`. The closest path wins. This is how a ticket finds its parts, so leave out no source file. An outside service has no paths.
+- **Area:** parts that run in the same place have the same one. Use 2 to 5 areas. An outside service has none.
+- **Shape:** `cylinder` for a data store, `cloud` for an outside service, `person` for people, and `rectangle` for all else.
+- **Connections:** only those that you saw in the code, and of those the ones that tell the main story: about one for each part. Leave out what everything uses, such as logging and settings. When most arrows go to one part, ask which of them the reader needs.
+- **Direction:** the arrow goes from the part that starts it. Use one arrow for a question and its answer, not two.
+- **Label:** 2 to 4 words on every arrow, that make a sentence with the two names: "Shop | sends the order to | Warehouse". Not "uses" or "API". `dashed` is for what happens later, and not at once.
+
+The answer lists the files that no part has. Add the source files, and call `map_architecture` with all parts again. Leave out documents and settings. When the answer has `make_it_clearer`, the diagram is hard to read: do what it says before you show it. When you change the code yourself, keep the diagram true: `read_architecture`, then `update_architecture` with only the parts and the connections that are different. The agents of the issues do this by themselves. Do not change the plugin's elements with `manage_canvas`: a new map replaces them.
+
+## Plan tickets
+
+The prompt `/banjo-plan` interviews the user about an idea, and then makes the tickets. Do the second half of it when the user planned something in another way, for example with the skill `grill-with-docs`, and wants tickets for it. Read [references/plan.md](references/plan.md) first.
+
+## Run it
+
+The schedule does these steps by itself. Call them when the user does not want to wait.
+
+| The user wants | Call |
+| --- | --- |
+| to see the board, what needs them, or why an issue stopped | `board_status` |
+| the newest issues, labels and comments | `sync_board` |
+| a new issue | `create_issue`. With `blocked_by`, it is in the column `blocked` until those issues are closed. |
+| an issue in another column | `move_issue` |
+| an issue assigned to them, or not any more | `assign_issue`. Assigning the task by hand does the same. |
+| to know what an issue in `needs-triage` leaves open | `triage_issue` |
+| an agent on an issue now | `start_issue` |
+| to stop an agent | `stop_issue` |
+| a pull request from work that they finished by hand | `submit_issue` |
+| a merged pull request to finish its issue | `follow_pull_requests` |
+| changes on GitHub to show at once | `connect_webhook`. Ask first: it makes a webhook in the repository's settings, where its admins see the address of this Open-WebUI, and GitHub must reach that address from the internet. Then look at `webhook` in `board_status`. |
+| the diagram to show a change of the code | `update_architecture` |
+
+- The issue is the source of truth: its label on GitHub, or its state in the repository's own tracker. Move a task with `move_issue`, not with the task tools.
+- `create_issue` makes nothing at the first call. It answers with the column, the labels, and the labels that the repository has. Choose those that fit, such as `bug` or `enhancement`. Show the user the title, the text, the column and the labels, and wait for a yes. Then call it with `confirmed`. Never set `confirmed` without that yes. The issue is published under their name. Follow the repository's issue template. Write the text for an agent that knows nothing of this chat: what is wrong or missing, how to see it, and when it is done.
+- `create_issue` also moves the chat that calls it to the board's folder, onto the ticket's task, and the ticket is worked in it. Tell the user that when you ask for the yes. Give `this_chat` false when they do not want it, or when the chat is about more than this ticket. Do not change files for the ticket in the chat before it starts. When the user says start, call `start_issue`, and end your turn: the task comes as the next message, in the ticket's worktree.
+- An open issue that waits for another open issue is in the column `blocked`, and keeps its label. When nothing blocks it any more, it goes to the column of that label. `move_issue` changes the label also while it is blocked. Nothing can be moved to `blocked`: on GitHub, a **blocked by** link does that.
+- A new task in the board's folder becomes an issue, too. So do not add one with the task tools for notes of your own.
+- The user can also comment on a task and drag it to **Ready for agent**. The agent reads the comment. When the agent of the task asked something, the comment is the answer, and the user does not drag the task.
+- The user's own comments on a task are published on the issue. Tell them so before you help them write one.
+- A comment without an author that has a question or a reason is the board's own call to the user. It is not on the issue, and can have private details: do not copy it there. A reply on the task is published, so a private answer goes in the chat.
+- `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that. When the valve `WORK_ISSUES` is off, the issue gets a prepared chat instead, and the agent starts when the user answers there. Give the user the link, and do not answer for them.
+- `triage_issue` lets an agent read one issue and the code. Call it only when the user asks for the triage of that issue: anybody can write an issue, and nothing can force the agent to only read. The answer comes later, on the task and under `triage` in `board_status`. Give the user the whole text. Do not publish the questions on the issue, and do not move the issue because the answer is "ready": the user decides that.
+- `needs_you` lists everything that waits for the user, the longest wait first: a start, a question, an approval, a failure or a review. Give them the reason and the link of each one, in that order. They act there: do not act for them. The tasks have the tag `needs-you`. The board sets and removes it, so do not change it with the task tools.
+- An agent in `waiting_for_your_answer` asked the user something, or needs their approval. Give them the question and the link to the chat. They answer there, or answer a question with a comment on the task, and the same agent goes on. Do not answer for them.
+- A reason in `stopped` can be the question that an agent ended its work with. Give the user the whole question, with its choices and what the agent recommends. They answer in the chat of the task, or with a comment on the task, and the same agent goes on. Nobody drags the task. Tell them that a comment is published on the issue. Do not answer for them.
+- When the valve `ASSIGN_NEW_ISSUES` is off, a new issue is assigned to nobody. Unless `WORK_ANY_ISSUE` is on, most boards leave it alone until they assign it: on its task, with `assign_issue`, or on GitHub.
+- If you work in the chat of an issue, commit your work, and end your last message with the pull request's text as the issue's message says. Without that text, the board does not push it. If you cannot do the issue without an answer, end with the section for a question in its place.
+- Never merge a pull request of the board: the merge is the user's approval.

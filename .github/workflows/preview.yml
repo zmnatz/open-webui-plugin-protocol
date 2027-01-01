@@ -58,6 +58,6 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: https://zmnatz.github.io/open-webui-plugin-protocol/kennel/examples/repo_board/
+      url: https://zmnatz.github.io/open-webui-plugin-protocol/kennel/examples/banjo/
     steps:
       - uses: actions/deploy-pages@v5

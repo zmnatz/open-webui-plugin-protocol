@@ -71,7 +71,7 @@ nav = [
       { "Function Updates" = "examples/function_updates.md" },
       { "LiteLLM Model Sync" = "examples/litellm_model_sync.md" },
       { "mcpo Sync" = "examples/mcpo_sync.md" },
-      { "Banjo" = "examples/repo_board.md" },
+      { "Banjo" = "examples/banjo.md" },
       { "Stale Data Dashboard" = "examples/stale_data.md" },
       { "Stale Data Artifact" = "examples/stale_data_artifact.md" },
       { "Tab Middle Close" = "examples/tab_middle_close.md" },
@@ -95,7 +95,7 @@ nav = [
   ] },
   { "Blog" = [
     { "Overview" = "blog/index.md" },
-    { "Banjo" = "blog/repo-board.md" },
+    { "Banjo" = "blog/banjo.md" },
     { "Canvas Helper" = "blog/canvas-helper.md" },
     { "Theme Gallery" = "blog/theme-gallery.md" },
     { "LiteLLM Model Sync" = "blog/litellm-model-sync.md" },

@@ -86,7 +86,7 @@ def test_it_lints_clean(name):
 # The files that mount routes without a sign-in, and why that is safe.
 PUBLIC = {
     # GitHub's webhook: it answers only requests that GitHub signed with the secret of the board.
-    "repo_board": ["repo_board/events/webhooks.py"],
+    "banjo": ["banjo/events/webhooks.py"],
 }
 
 
