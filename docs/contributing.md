@@ -113,22 +113,23 @@ CI uses the same script on each pull request and each push, with these rules:
 | An example | Only `tests/integration/`, for that example | Only those of that example | Only the tests of that example, if it has some |
 | Only the tests of an example | Only `tests/integration/`, for that example | Only those of that example | None |
 | Only the `README.md` or `CHANGELOG.md` of an example | Only `tests/integration/`, for that example | None | None |
-| What comes with an example: `docs/blog/`, `docs/assets/`, `docs/screenshots/`, `tools/screenshots/shots_*.py` | Only the parts of `tests/integration/` that are not about one example | None | None |
+| The docs: `docs/`, `skills/`, `zensical.toml`, and the `.md` files at the root | Only those that read the docs, and the parts of `tests/integration/` that are not about one example | None | None |
+| The screenshots script of an example, `tools/screenshots/shots_*.py` | Only the parts of `tests/integration/` that are not about one example | None | None |
 | The live tests of one example: `tools/live/test_<id>.py`, `tools/screenshots/<id>.py` | Only the parts of `tests/integration/` that are not about one example | None | Only the tests of that example |
-| All other tests, docs, skills or tools of owpp | All | None | None |
+| All other tests or tools of owpp | All | None | None |
 | All other parts of the live suite, or of what it runs on: `tools/live/`, `tools/screenshots/`, `src/owpp/live/` | All | None, or all for a file that the test harness also uses | All |
 | The repository to copy, `examples/gitops/` | Only `tests/integration/` | None | None |
 | A command that no example uses, such as `src/owpp/wizard.py` | All | None | None |
 | What only `owpp check` uses, such as `src/owpp/lint.py` | All | None, but `owpp check` reads all examples | None |
 | All other files, such as the harness, the runtime, the bundler or `uv.lock` | All | All | All |
 
-When a change has files of more than one row, CI runs the tests of each row. For example, an example and its blog post run only the tests of that example.
+When a change has files of more than one row, CI runs the tests of each row. For example, a change to an example and its blog post runs the tests of that example, and those that read the docs.
 
 CI builds and checks the wheel (the `package` job) only when it runs all of owpp's tests, or for a change to `examples/gitops/`.
 
 The script does not print the command for the live suite, because the suite needs Docker. CI runs it.
 
-If you add a file that only owpp's tests use, add it to the lists in the script. Until then, a change to it runs everything.
+If you add a file that only owpp's tests use, add it to the lists in the script. Until then, a change to it runs everything. If you add a test that reads the docs, add its file to `DOCS_TESTS` in the script.
 
 1. While you work, run only the tests of the part that you change: `uv run pytest tests/test_<part>.py`.
 2. Before you push, run the commands that the script prints. If it prints the tests of all examples, you can leave those to CI.

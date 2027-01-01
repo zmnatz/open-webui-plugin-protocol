@@ -1,5 +1,5 @@
-"""The commands in the docs. This is here because it reads the blog posts, and a change to an example
-updates its post without a run of owpp's own tests (tools/affected_tests.py)."""
+"""The commands in the docs. A change to the docs runs this without the rest of owpp's own tests
+(tools/affected_tests.py)."""
 
 from __future__ import annotations
 

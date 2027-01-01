@@ -9,7 +9,6 @@ import re
 
 import pytest
 from conftest import (
-    DOCS,
     FILTER,
     above_runtime,
     embedded,
@@ -1374,20 +1373,6 @@ class TestIncludeLibraries:
 
 
 class TestACompleteFunction:
-    def test_every_built_in_library_is_documented(self):
-        doc = (DOCS / "libraries.md").read_text()
-        for lib in (
-            "core",
-            "routes",
-            "jobs",
-            "chat_data",
-            "static",
-            "templates",
-            "shared_assets",
-            "live_reload",
-        ):
-            assert f"`{lib}`" in doc or f"## {lib}" in doc, lib
-
     def test_a_function_with_a_tool_shared_py_and_templates_bundles_completely(self, tmp_path):
         (fn,) = load_function_files(sketch(tmp_path))
         assert fn.want_global is True

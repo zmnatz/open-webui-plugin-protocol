@@ -19,7 +19,6 @@ from owpp.sources import SHA40, Sources
 from owpp.unbundle import unbundle
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ROOT / "docs"
 
 FILTER = '''"""
 title: Demo Filter

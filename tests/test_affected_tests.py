@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,16 +24,16 @@ LIVE = {"owls"}  # owls_two has no live tests
 EVERY = ["all"]
 
 
-def example(touched=(), tests=(), live=()):
+def example(touched=(), tests=(), live=(), docs=False):
     """The plan of a change that owpp's own tests and the wheel do not read."""
     return affected_tests.Plan(
-        False, True, False, list(touched), list(tests), list(tests), list(live)
+        False, True, docs, False, list(touched), list(tests), list(tests), list(live)
     )
 
 
 def of_owpp(tests=(), check=(), live=()):
     """The plan of a change to owpp: all its own tests, which include tests/integration/."""
-    return affected_tests.Plan(True, False, True, [], list(tests), list(check), list(live))
+    return affected_tests.Plan(True, False, False, True, [], list(tests), list(check), list(live))
 
 
 @pytest.mark.parametrize(
@@ -46,8 +47,8 @@ def of_owpp(tests=(), check=(), live=()):
         (["examples/plugins/owls/skills/x/SKILL.md"], example(["owls"], ["owls"], ["owls"])),
         (["examples/plugins/owls/README.md"], example(["owls"])),
         (["examples/plugins/removed/function.py"], example()),
-        (["examples/legacy/old/function.py"], affected_tests.Plan(*[False] * 3, [], [], [], [])),
-        # What comes with an example outside its folder adds nothing to its tests.
+        (["examples/legacy/old/function.py"], affected_tests.Plan(*[False] * 4, [], [], [], [])),
+        # What comes with an example outside its folder adds only the tests that read the docs.
         (
             [
                 "docs/assets/owls/logo.svg",
@@ -56,9 +57,12 @@ def of_owpp(tests=(), check=(), live=()):
                 "examples/plugins/owls/function.py",
                 "tools/screenshots/shots_owls.py",
             ],
-            example(["owls"], ["owls"], ["owls"]),
+            example(["owls"], ["owls"], ["owls"], docs=True),
         ),
-        (["docs/blog/owls.md"], example()),
+        (["tools/screenshots/shots_owls.py"], example()),
+        # Only docs: the tests that read them.
+        (["docs/faq.md", "README.md"], example(docs=True)),
+        (["AGENTS.md", "skills/owpp/SKILL.md", "zensical.toml"], example(docs=True)),
         # The live tests of one example, in files with its name.
         (["tools/live/test_owls.py"], example(live=["owls"])),
         (["tools/screenshots/owls.py"], example(live=["owls"])),
@@ -66,11 +70,10 @@ def of_owpp(tests=(), check=(), live=()):
         # The repository to copy (examples/gitops) has no plugin code: only the checks over it.
         (
             ["examples/gitops/plugins/x/plugin.yaml"],
-            affected_tests.Plan(False, True, True, [], [], [], []),
+            affected_tests.Plan(False, True, False, True, [], [], [], []),
         ),
         # Only owpp: no example's tests.
         (["tests/test_bundle.py"], of_owpp()),
-        (["docs/faq.md", "README.md"], of_owpp()),
         (["src/owpp/wizard.py"], of_owpp()),
         (["src/owpp/lint.py"], of_owpp(check=ALL)),
         # The live suite itself, and what it runs on.
@@ -79,14 +82,14 @@ def of_owpp(tests=(), check=(), live=()):
         (["tools/screenshots/aimock/models.json"], of_owpp(live=EVERY)),
         ([".github/workflows/live.yml"], of_owpp(live=EVERY)),
         # Both. owpp's own tests include tests/integration/, for every example.
-        (["docs/x.md", "examples/plugins/owls/a.py"], of_owpp(["owls"], ["owls"], ["owls"])),
+        (["action.yml", "examples/plugins/owls/a.py"], of_owpp(["owls"], ["owls"], ["owls"])),
         (["src/owpp/testing/harness.py"], of_owpp(ALL, ALL, EVERY)),
         (["src/owpp/runtime/lib/plugin_jobs.py"], of_owpp(ALL, ALL, EVERY)),
         (["uv.lock"], of_owpp(ALL, ALL, EVERY)),
         ([".github/workflows/ci.yml"], of_owpp(ALL, ALL)),
         (["something_new.cfg"], of_owpp(ALL, ALL, EVERY)),
         (["examples/something_new.yaml"], of_owpp(ALL, ALL, EVERY)),
-        ([], affected_tests.Plan(*[False] * 3, [], [], [], [])),
+        ([], affected_tests.Plan(*[False] * 4, [], [], [], [])),
     ],
 )
 def test_a_change_runs_only_the_tests_it_can_break(files, expected):
@@ -192,10 +195,20 @@ def test_the_changed_files_are_those_since_the_branch_left(tmp_path):
     assert affected_tests.changed_files(tmp_path, "0" * 40) is None
 
 
+def test_only_the_tests_for_a_change_to_the_docs_read_them():
+    """Else a change to the docs could break a test that CI does not run for it."""
+    path = re.compile(r'(?:ROOT|\.parent|parents\[\d\]) / "(?:docs|skills|[A-Z]+\.md|zensical)')
+    readers = {p.name for p in (ROOT / "tests").glob("*.py") if path.search(p.read_text())}
+    listed = {Path(file).name for file in affected_tests.DOCS_TESTS}
+    assert "test_skill.py" in readers and readers <= listed
+    assert all((ROOT / file).is_file() for file in affected_tests.DOCS_TESTS)
+
+
 def test_the_commands_name_the_examples():
-    commands = affected_tests.Plan(False, True, False, ["owls"], ["owls"], ALL, []).commands()
+    docs = " ".join(affected_tests.DOCS_TESTS)
+    commands = affected_tests.Plan(False, True, True, False, ["owls"], ["owls"], ALL, []).commands()
     assert commands == [
-        'uv run pytest -n auto tests/integration --examples "owls"',
+        f'uv run pytest -n auto {docs} tests/integration --examples "owls"',
         "uv run owpp test --dir examples/plugins owls -- -n auto",
         "uv run owpp check --strict --dir examples/plugins owls owls_two",
     ]

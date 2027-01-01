@@ -35,13 +35,20 @@ CHECKERS = {
     )
 }  # fmt: skip
 # What owpp's own tests read, and the tests of an example do not.
-OWPP_ONLY = re.compile(
-    r"(tests|docs|skills|tools|\.github)/|(README|CHANGELOG|GLOSSARY|AGENTS|SECURITY|NOTICE)\.md$"
-    r"|LICENSE$|action\.yml$|zensical\.toml$|\.gitignore$"
-)
-# What a change to an example brings with it outside its folder: its blog post, pictures and
-# screenshots script. Of the tests, only tests/integration/ reads any of it.
-EXAMPLE_PAGES = re.compile(r"docs/(blog|assets|screenshots)/|tools/screenshots/shots_\w+\.py$")
+OWPP_ONLY = re.compile(r"(tests|tools|\.github)/|LICENSE$|action\.yml$|\.gitignore$")
+# The docs, also those that come with an example, such as its blog post. docs.yml builds the site.
+DOCS = re.compile(r"(docs|skills)/|[A-Z]+\.md$|zensical\.toml$")
+# The only tests of owpp that read them, besides tests/integration/. tests/test_affected_tests.py
+# checks that no other does.
+DOCS_TESTS = tuple(
+    f"tests/test_{name}.py"
+    for name in (
+        "command_docs", "env_docs", "library_docs", "release", "release_notes", "skill",
+        "troubleshooting_docs",
+    )
+)  # fmt: skip
+# The screenshots script of an example. No test reads it.
+SHOTS = re.compile(r"tools/screenshots/shots_\w+\.py$")
 # The live tests of one example, when <id> is an example. Each test in the first is marked with it
 # (tests/integration/test_examples.py checks that). The second is what they and its pictures share.
 EXAMPLE_LIVE = re.compile(r"tools/(?:live/test_|screenshots/)(?P<id>\w+)\.py$")
@@ -58,6 +65,7 @@ PAGES = {"README.md", "CHANGELOG.md"}
 class Plan:
     owpp: bool  # owpp's own tests, with tests/integration/
     integration: bool  # tests/integration/ alone
+    docs: bool  # with that, the tests that read the docs (DOCS_TESTS)
     package: bool  # the built wheel, and examples/gitops with it
     touched: list[str]  # the examples that tests/integration/ alone checks
     tests: list[str]  # the examples whose tests run
@@ -69,19 +77,24 @@ class Plan:
         if self.owpp:
             out.append("uv run pytest -n auto")
         if self.integration:
+            files = " ".join([*self.docs_tests(), "tests/integration"])
             ids = " ".join(self.touched)
-            out.append(f'uv run pytest -n auto tests/integration --examples "{ids}"')
+            out.append(f'uv run pytest -n auto {files} --examples "{ids}"')
         if self.tests:
             out.append(f"uv run owpp test --dir {EXAMPLES} {' '.join(self.tests)} -- -n auto")
         if self.check:
             out.append(f"uv run owpp check --strict --dir {EXAMPLES} {' '.join(self.check)}")
         return out
 
+    def docs_tests(self) -> tuple[str, ...]:
+        return DOCS_TESTS if self.docs else ()
+
     def outputs(self) -> list[str]:
         """For $GITHUB_OUTPUT. The ids are folder names in this repository: see `example_ids`."""
         return [
             f"owpp={json.dumps(self.owpp)}",
             f"integration={json.dumps(self.integration)}",
+            f"docs={' '.join(self.docs_tests())}",
             f"package={json.dumps(self.package)}",
             f"touched={' '.join(self.touched)}",
             f"tests={' '.join(self.tests)}",
@@ -107,7 +120,7 @@ def with_live_tests(root: Path) -> set[str]:
 def plan(files: list[str], examples: list[str], live_tested: set[str]) -> Plan:
     """The tests for a change of `files`, in a repository with these `examples`, of which those in
     `live_tested` have live tests."""
-    owpp = integration = gitops = all_live = False
+    owpp = integration = docs = gitops = all_live = False
     touched: set[str] = set()
     live: set[str] = set()
     tests: set[str] = set()
@@ -119,7 +132,10 @@ def plan(files: list[str], examples: list[str], live_tested: set[str]) -> Plan:
         if file.startswith("examples/gitops/"):  # CI's `package` job checks its plugins
             integration = gitops = True
             continue
-        if EXAMPLE_PAGES.match(file):
+        if DOCS.match(file):
+            integration = docs = True
+            continue
+        if SHOTS.match(file):
             integration = True
             continue
         if (own := EXAMPLE_LIVE.match(file)) and own["id"] in examples:
@@ -146,6 +162,7 @@ def plan(files: list[str], examples: list[str], live_tested: set[str]) -> Plan:
     return Plan(
         owpp,
         integration and not owpp,
+        docs and not owpp,
         owpp or gitops,
         [] if owpp else sorted(touched),
         sorted(tests),
