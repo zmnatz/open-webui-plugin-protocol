@@ -13,7 +13,7 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 | `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work. Then the issue goes to `ready-for-human`. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
 | `MAX_REPAIRS` | `1` | With `WORK_ISSUES` on: how many times in a row Banjo starts an agent on a pull request that needs a change. With `0`, the user always starts it. |
-| `REVIEW_PULL_REQUESTS` | on | Only for a repository on GitHub. On: makes a chat for each pull request of another person that the owner was asked to review, after all its checks passed. Off: makes none, and removes those without an answer. |
+| `REVIEW_PULL_REQUESTS` | on | On: makes a chat for each pull request of another person that the owner was asked to review, after all its checks passed. Off: makes none, and removes those without an answer. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often the schedule reads the issues. `0`: only at the start, when the function is turned on, and when the valves are saved. The environment variable `BANJO_SYNC_MINUTES` changes the default. |
 
 The other valves there come from owpp, which builds the plugin. `INSTALL_TOOLS`, `INSTALL_SKILLS`, `INSTALL_ARTIFACTS` and `INSTALL_PROMPTS` switch off what the function installs: without the tool, no board works. `SHARE_WITH_ADMINS` and `ACCESS_GROUPS` share the tool, the skills and the prompts with the other admins or with groups.
@@ -25,7 +25,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | Method | What it does | It changes |
 | --- | --- | --- |
 | `board_status` | The boards as of the last sync: columns, reasons, agents that wait, what is left on the machine | nothing |
-| `find_repos` | Searches for repositories on GitHub | nothing |
+| `find_repos` | Searches for repositories on each site that a tool on the machine is signed in to, or only on the given `forge` and `host` | nothing |
 | `read_architecture` | The parts and the connections of the diagram | nothing |
 | `create_board` | Makes a board, in a new folder or in one that the user has | Open-WebUI, and it can start agents |
 | `sync_board` | Reads the issues and the comments now | tasks, and issues for new tasks |
@@ -41,7 +41,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `submit_issue` | Rebases committed work onto the latest base, pushes it, and opens the pull request. If it conflicts, the answer names the files. | the repository |
 | `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, makes the chats for the reviews that the owner was asked for, and cleans up | the issues, the repository, the chats of the tasks and the machine |
 | `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |
-| `connect_webhook` | Makes the webhook on GitHub, or removes it | the repository's settings |
+| `connect_webhook` | Makes the webhook on the repository's site, or removes it | the repository's settings |
 | `map_architecture` | Draws the diagram anew | the canvas |
 | `update_architecture` | Changes some parts of the diagram | the canvas |
 
@@ -67,6 +67,37 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `not_on_the_canvas` | A change of the architecture that an agent gave and that Banjo could not draw |
 | `left_on_your_machine` | What the cleanup could not remove, and why |
 
+## The sites
+
+A board works with a repository on GitHub, GitLab, Forgejo or Gitea. Banjo has no sign-in of its own: it uses the command-line tool of the site, on the board's machine, as the user that the tool is signed in as. That user must be able to change issues and open pull requests.
+
+| Value of `forge` | Site | Tool | Server | How to sign in |
+| --- | --- | --- | --- | --- |
+| `github` | GitHub | `gh` | Only `github.com` | **Git accounts**, in Open-WebUI's settings of the machine. `gh auth login` in a terminal there does the same. |
+| `gitlab` | GitLab | `glab` | `gitlab.com`, or a server of its own | `glab auth login` in a terminal on the machine. Select the server there. |
+| `forgejo` | Forgejo and Gitea | `tea` | `codeberg.org`, or a server of its own | `tea login add` in a terminal on the machine, with the address of the server |
+
+`create_board` takes the site from `forge` and `host`. Without them, it looks at the address of the checkout's `origin`, then at the servers that the tools are signed in to, and then at the words `github`, `gitlab`, `forgejo` or `gitea` in the name of the server. If no name says it, and only one of `glab` and `tea` is installed, it takes that one. Otherwise it asks. The board keeps the site.
+
+What does not work, or works in another way:
+
+- **GitHub:** GitHub Enterprise does not work.
+- **GitLab:**
+    - Blocking issues need a paid plan. Without one, no issue is in `blocked`, and `create_issue` cannot make one wait.
+    - Without a paid plan, an issue has one assignee. If somebody else has it, they keep it.
+    - Internal notes do not come to the task.
+    - A review does not say which commit it is about. A request for changes counts for the last commit when it was made after the last push.
+    - A check is the pipeline of the merge request, and its failed jobs.
+    - `glab` must be new enough for `glab auth status --all --output json`.
+- **Forgejo and Gitea:**
+    - There are no sub-issues, so no issue gets the label of a feature from a parent.
+    - A repository can have issue dependencies off. Then no issue is in `blocked`.
+    - The server does not let an issue close while others block it.
+    - Only an admin of the repository can see who can write to it. If the user of `tea` is not one, Banjo trusts only the owner's own comments and reviews: an agent does not get those of other people. An agent also does not start by itself on a review that somebody else asks for.
+    - The site does not say whether the last delivery of a webhook arrived.
+    - After an update of Banjo, an old webhook does not get new events. `connect_webhook` makes it again.
+    - `fj`, Forgejo's own tool, does not work, because it prints only text for people.
+
 ## Limits that are not valves
 
 - One agent at a time on each board, for runs that the board starts. The exception is an agent that waits.
@@ -81,7 +112,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 
 - An admin, because the tool, the prompts and the skills are private. The owner needs the permission to use automations.
 - Open-WebUI's Tasks on, and its tool sandbox off. Canvases must be on for the diagram, comments for the comments, and both comments and notifications for the entries in the inbox.
-- A machine with a checkout of the repository, a coding agent, and `gh`, signed in to GitHub. The sign-in is the one under **Git accounts**, in Open-WebUI's settings of the machine.
+- A machine with a checkout of the repository, a coding agent, and the command-line tool of the repository's site, signed in (see [The sites](#the-sites)).
 - Tool permissions on in Open-WebUI, only for a triage.
 - With more than one worker, Redis.
 
@@ -89,6 +120,6 @@ The schedule calls the same methods as a chat, so a step does the same from both
 
 - Start a triage by itself. Open-WebUI cannot force an agent to only read, and anybody can write an issue.
 - Merge a pull request without the label `low-stakes`, or push to the base branch or to the branch of a feature. The agent has the user's own access, so a protected base branch is the only real guard.
-- Write, approve or send a review on GitHub. It only helps the user with theirs.
-- Assign an issue to another person: Banjo does not know who the users of Open-WebUI are on GitHub.
-- Work on a repository whose code is not on GitHub. Its issues can be in another tracker, through a command that the setup writes.
+- Write, approve or send a review on the site. It only helps the user with theirs.
+- Assign an issue to another person: Banjo does not know who the users of Open-WebUI are on the site.
+- Work on a repository whose code is on another kind of site, such as Bitbucket, or on GitHub Enterprise. Only the issues can be in another tracker, through a command that the setup writes.

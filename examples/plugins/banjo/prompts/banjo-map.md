@@ -1,6 +1,6 @@
 ---
 name: "Banjo: map the architecture"
-tags: [github, agents]
+tags: [issues, agents]
 ---
 
 Draw again the architecture diagram of my board for "{{repo | text:placeholder="owner/name, or empty with one board"}}" with `map_architecture` of the Banjo tool. If you do not have that tool, tell me to turn on **Banjo** in this chat's tools, and stop.

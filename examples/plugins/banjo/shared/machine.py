@@ -222,7 +222,7 @@ class Machine(Shell):
         repository can keep them in its own files, and a pull request can come from anybody."""
         path, no_hooks = self.board.review_copy(pull), ("-c", "core.hooksPath=/dev/null")
         await self.git("fetch", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
-        await self.git("fetch", "origin", f"refs/pull/{pull}/head")
+        await self.git("fetch", "origin", self.board.site.head.format(pull))
         await self.git(*no_hooks, "worktree", "add", "--detach", path, head)
 
     async def remove_review(self, pull: int, head: str) -> str:

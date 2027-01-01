@@ -4207,10 +4207,11 @@ def test_banjo_answers_questions_about_itself(board):
 
 def test_the_help_skill_knows_all_that_banjo_does(board):
     """The help is written by hand, so a new capability must not be forgotten there. The skill names each
-    method of the tool, each valve with its default, each column, each prompt, and each file of the
-    code. It names no file or method that is gone.
+    method of the tool, each valve with its default, each column, each prompt, each site with its
+    sign-in, and each file of the code. It names no file or method that is gone.
 
-    By hand: type /banjo-help, and ask what each valve does and what Banjo's tool can do."""
+    By hand: type /banjo-help, and ask what each valve does, what Banjo's tool can do, and how to sign in
+    to GitLab."""
     pages = sorted((PLUGIN / "skills/banjo-help").rglob("*.md"))
     text = "\n".join(page.read_text() for page in pages)
     methods = {spec["name"] for spec in board.owui.tool("banjo").specs}
@@ -4229,6 +4230,15 @@ def test_the_help_skill_knows_all_that_banjo_does(board):
     assert re.findall(r"^\| `([\w-]+)`", table, re.MULTILINE) == columns
     for prompt in (PLUGIN / "prompts").glob("*.md"):
         assert f"`/{prompt.stem}`" in text
+    table = text.split("## The sites")[1].split("\n## ")[0]
+    rows = dict(re.findall(r"^\| `(\w+)` \| (.+)$", table, re.MULTILINE))
+    kinds = board.owui.tool("banjo").module.KINDS
+    assert set(rows) == set(kinds)
+    for key, kind in kinds.items():
+        site = board.plugin.module.FORGES[key]
+        commands = re.findall(r"`[^`]+`", kind.sign_in) or ["**Git accounts**"]
+        for said in (site.title, f"`{site.cli}`", f"`{site.home}`", *commands):
+            assert said in rows[key], f"{key}: {said}"
     code = [PLUGIN / "function.py", PLUGIN / "tool.py"]
     code += [*(PLUGIN / "events").glob("*.py"), *(PLUGIN / "shared").glob("*.py")]
     table = text.split("## Where the code is")[1].split("\n## ")[0]
@@ -7118,6 +7128,11 @@ def test_the_lists_find_the_tasks_of_the_one_who_looks(board, github):
     assert "NEEDS_YOU = 'needs-you'" in script
 
 
+PULL_REF = (
+    "refs/pull/{}/head"  # where the site of the repository keeps the commits of a pull request
+)
+
+
 def ask_review(board, github, number=50, body="Closes #1", association="COLLABORATOR") -> str:
     """Bram opens a pull request, and asks Ada to review it. Returns its commit."""
     other, branch = board.checkout.parent / "other", f"bram-{number}"
@@ -7145,7 +7160,7 @@ def ask_review(board, github, number=50, body="Closes #1", association="COLLABOR
 def push_review(board, github, number=50) -> str:
     """The commit of Bram's branch goes to GitHub, which also keeps it for the pull request."""
     other, branch = board.checkout.parent / "other", f"bram-{number}"
-    git(other, "push", "-f", "origin", branch, f"{branch}:refs/pull/{number}/head")
+    git(other, "push", "-f", "origin", branch, f"{branch}:{PULL_REF.format(number)}")
     return github.head(number)
 
 

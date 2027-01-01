@@ -19,6 +19,8 @@ log = logging.getLogger(__name__)
 DEVELOPER = 30  # the access level from which a member can push
 # What a pipeline says. One that is `manual` waits for a person, who can run its next job on GitLab.
 PIPELINES = {"success": "passed", "failed": "failed", "canceled": "failed", "skipped": "skipped"}
+# What a reviewer's state is until they gave their review. A new request sets it back.
+NO_REVIEW_YET = ("unreviewed", "review_started", "unapproved")
 GITLAB_EVENTS = ("issues", "confidential_issues", "note", "merge_requests", "pipeline")
 # The REST API has neither the issues that block one nor its parent.
 LINKS = """query($path: ID!, $iids: [String!], $after: String) {
@@ -269,7 +271,29 @@ class GitLab(Forge):
             is_open=raw["state"] in ("opened", "locked"),  # locked: a merge is under way
             merged=raw["state"] == "merged",
             draft=bool(raw.get("draft")),
+            title=raw["title"],
+            body=raw["description"] or "",
         )
+
+    async def open_pulls(self) -> list[Pull]:
+        """A reviewer stays in the list after their review. Only their state says that they gave it. The
+        author can be a reviewer, too: that is not a request of another person."""
+        me, found, writers = await self.me(), [], None
+        for raw in await self.listed("merge_requests", state="opened"):
+            author = raw["author"]["username"].lower()
+            pull = Pull(number=raw["iid"], sha=raw["sha"] or "", draft=bool(raw.get("draft")))
+            names = [person["username"].lower() for person in raw.get("reviewers") or []]
+            if me in names and author != me:
+                pull.asked = any(
+                    reviewer["user"]["username"].lower() == me
+                    and reviewer["state"] in NO_REVIEW_YET
+                    for reviewer in await self.listed(f"merge_requests/{pull.number}/reviewers")
+                )
+            if pull.asked:
+                writers = await self._writers() if writers is None else writers
+                pull.trusted = author in writers
+            found.append(pull)
+        return found
 
     async def pipeline(self, pull: Pull) -> dict | None:
         """The pipeline of the last commit. After a push, GitLab can still show the one before."""
@@ -395,7 +419,8 @@ class GitLab(Forge):
         for raw in await self.listed("hooks"):
             status = raw.get("alert_status")  # not executable after some deliveries that failed
             works = None if status in (None, "executable") else False
-            found.append(Hook(id=raw["id"], url=raw["url"], works=works))
+            events = [event for event in GITLAB_EVENTS if raw.get(f"{event}_events")]
+            found.append(Hook(id=raw["id"], url=raw["url"], works=works, events=events))
         return found
 
     async def add_hook(self, url: str, secret: str) -> None:
@@ -404,6 +429,12 @@ class GitLab(Forge):
         made = await self.glab("POST", self.at("hooks"), form)
         with suppress(BoardError):  # GitLab sends nothing by itself before the first change
             await self.glab("POST", self.at(f"hooks/{made['id']}/test/push_events"))
+
+    async def renew_hook(self, hook: Hook) -> None:
+        """With the same address, the webhook keeps its token."""
+        if missing := [event for event in GITLAB_EVENTS if event not in hook.events]:
+            form = {"url": hook.url} | {f"{event}_events": True for event in missing}
+            await self.glab("PUT", self.at(f"hooks/{hook.id}"), form)
 
     async def remove_hook(self, id: int) -> None:
         await self.glab("DELETE", self.at(f"hooks/{id}"))

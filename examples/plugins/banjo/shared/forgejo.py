@@ -49,6 +49,11 @@ def commit_state(raw: dict) -> str:
     return COMMIT_STATES.get(raw["status"], "failed")
 
 
+def login_of(user: dict | None) -> str:
+    """Without its case. A user who was deleted is a ghost, and a team is no user."""
+    return ((user or {}).get("login") or "ghost").lower()
+
+
 class Forgejo(Forge):
     key = "forgejo"
     sign_in = "to the server with `tea login add` there."
@@ -313,7 +318,26 @@ class Forgejo(Forge):
             is_open=raw["state"] == "open",
             merged=bool(raw["merged"]),
             draft=bool(raw.get("draft")),
+            title=raw["title"],
+            body=raw["body"] or "",
         )
+
+    async def open_pulls(self) -> list[Pull]:
+        """The list of reviewers also has those who approved or asked for changes. A request without an
+        answer is in the list of reviews, and a review of any kind removes it from there."""
+        me, found = await self.me(), []
+        for raw in await self.listed("pulls", state="open"):
+            pull = Pull(number=raw["number"], sha=raw["head"]["sha"], draft=bool(raw.get("draft")))
+            if me in [login_of(person) for person in raw.get("requested_reviewers") or []]:
+                pull.asked = any(
+                    review["state"] == "REQUEST_REVIEW" and login_of(review.get("user")) == me
+                    for review in await self.listed(f"pulls/{pull.number}/reviews")
+                )
+            if pull.asked:
+                author = login_of(raw.get("user"))
+                pull.trusted = author in await self._can_write({author})
+            found.append(pull)
+        return found
 
     async def _states(self, pull: Pull) -> list[tuple[dict, str]]:
         """The newest status of each check. Forgejo Actions makes one for each job."""

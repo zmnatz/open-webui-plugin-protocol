@@ -22,7 +22,7 @@ from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
 
-LONGEST = 50  # characters of a label's name on GitHub
+LONGEST = 50  # characters of a label's name: GitHub takes no more, and the other sites do
 
 
 async def open_features(user, board: Board) -> dict[str, str]:

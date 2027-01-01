@@ -20,13 +20,14 @@ Go through these in this order:
 
 | The user sees | Why | What to do |
 | --- | --- | --- |
-| It is in `blocked` | An open issue blocks it | Close that issue, or remove the **blocked by** link on GitHub |
+| It is in `blocked` | An open issue blocks it | Close that issue, or remove the link between them on the site: **blocked by** on GitHub and GitLab, a dependency on Forgejo and Gitea |
+| It waits for another issue, but it is not in `blocked` | The site has no such link: GitLab needs a paid plan for it, and a repository on Forgejo or Gitea can have issue dependencies off. | Keep it out of `ready-for-agent` until the other one is done |
 | It stays in `in-progress` | Its agent works, waits for the user, or is one that the user started: `MAX_RUN_MINUTES` does not end that one | Look at `waiting_for_your_answer`, and open the chat |
 | The agent is finished in a chat that the user started or went on in, but there is no pull request | Its last answer does not have the text of the pull request, so Banjo does not take the work as finished. It can end with a question. | Answer the question, or ask the agent in the chat to finish. For finished work, call `submit_issue` with the number. |
-| A task goes back | An agent works on it, another person than the owner moved it, or GitHub refused | `stopped` has the reason. Stop the agent with `stop_issue`. |
-| The tag `needs-you` is missing, or does not go | An agent works on the task, the checks of the pull request run (`waiting_for_checks`), `WORK_ISSUES` is on for a ready issue, or the change was on GitHub or a deleted chat | Wait for the next sync, or call `sync_board` |
-| A changed title or text on the task is gone | The issue wins | Change it on GitHub, or write a comment |
-| A new task has no number | GitHub did not take the issue, or another person than the owner made the task | See `cards_without_an_issue`. The next sync tries again. |
+| A task goes back | An agent works on it, another person than the owner moved it, or the site refused. Forgejo and Gitea do not close an issue that others block. | `stopped` has the reason. Stop the agent with `stop_issue`. |
+| The tag `needs-you` is missing, or does not go | An agent works on the task, the checks of the pull request run (`waiting_for_checks`), `WORK_ISSUES` is on for a ready issue, or the change was on the site or a deleted chat | Wait for the next sync, or call `sync_board` |
+| A changed title or text on the task is gone | The issue wins | Change it on the site, or write a comment |
+| A new task has no number | The site did not take the issue, or another person than the owner made the task | See `tasks_without_an_issue`. The next sync tries again. |
 
 ## The work stopped
 
@@ -35,7 +36,7 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 | Reason | What happened | What to do |
 | --- | --- | --- |
 | "The work conflicts with the latest …" | The agent did not resolve a conflict with the base | Tell it in its chat what to keep. Or rebase in the worktree, and call `submit_issue` with the number. |
-| "There is no branch … on GitHub." | The label `part-of:<branch>` of the issue names a branch that is not there | Push the branch, or correct the label. Then move the issue back. |
+| "There is no branch … on GitHub.", "… on GitLab." or "… on Forgejo." | The label `part-of:<branch>` of the issue names a branch that is not there | Push the branch, or correct the label. Then move the issue back. |
 | "The issue is part of more than one feature" | It has two labels that start with `part-of:` | Remove one, and move the issue back |
 | A question, with choices and a recommendation | The agent could not do the issue as it is written | Answer in the chat, or with a comment on the task. The same agent goes on, and the task moves by itself. The comment is public if the issue is. |
 | "Your comment did not reach the agent: …" | The machine or its agent did not answer. The comment is on the issue. | Turn on the machine, and answer in the chat |
@@ -49,7 +50,7 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 | "Open-WebUI stopped while the agent worked." | A restart or an update of Open-WebUI | Move the issue back: the worktree is still there |
 | "Open-WebUI stopped while the agent waited for …" | The same, during a question. The text has the question. | Write the answer as a comment, and move the issue back |
 | "The pull request was closed without a merge." | A person closed it | Write a comment that says what is wrong, and move the issue back |
-| "The commits are pushed to …, but GitHub did not open a pull request" | GitHub refused the pull request | Read the rest of the text, then call `submit_issue` |
+| "The commits are pushed to …, but … did not open a pull request" | The site refused the pull request | Read the rest of the text, then call `submit_issue` |
 
 An answer goes on with the same work, in the same chat, and moves the issue to `in-progress`. To move the issue to `ready-for-agent` starts a new chat, which goes on from the worktree and gets the comments.
 
@@ -61,9 +62,9 @@ With `WORK_ISSUES` on, Banjo starts the agent by itself, and the issue does not 
 
 | Reason | What to do |
 | --- | --- |
-| "The check … failed" | Answer **start** in the chat of the task, and the agent repairs it. For a check that failed by chance, run it again on GitHub. |
+| "The check … failed" | Answer **start** in the chat of the task, and the agent repairs it. For a check that failed by chance, run it again on the site. |
 | "… asked for changes" | Answer **start** in the chat, or say there what to do differently |
-| "Its checks cannot be read with the sign-in of `gh`" (the kind is `review`) | Look at the checks on GitHub. To let Banjo read them, sign out of GitHub under **Git accounts**, in Open-WebUI's settings of the machine. Then sign in again with the one-time code. |
+| "Its checks cannot be read with the sign-in of …" (the kind is `review`) | Look at the checks on the site. For `gh`, to let Banjo read them, sign out of GitHub under **Git accounts**, in Open-WebUI's settings of the machine. Then sign in again with the one-time code. |
 
 If the chat has no message with the problem, load its page again. Banjo adds none after a question of the agent that has no answer yet.
 
@@ -75,11 +76,11 @@ Somebody asked the user to review a pull request. `reviews_asked_of_you` in `boa
 | --- | --- | --- |
 | The pull request is not in the list | It names no issue of the board, the request went to a team, `REVIEW_PULL_REQUESTS` is off, or the last sync was before the request | Ask the author to add `Closes #<number>`, ask for a review by name, or call `sync_board` and `follow_pull_requests` |
 | "Its checks still run." or "No check ran yet." | Banjo waits for all checks, at least a minute for each commit, and 15 minutes when there are none | Wait |
-| "Not all checks passed: …" | The author must repair them first. A canceled check counts as failed. | Wait for a new commit, or run the check again on GitHub |
+| "Not all checks passed: …" | The author must repair them first. A canceled check counts as failed. | Wait for a new commit, or run the check again on the site |
 | "It is a draft." | The author is not done | Wait until it is ready for review |
 | "An agent reads another pull request first." or "Agents are paused until …" | One review at a time, or a usage limit | Wait |
 | "The worktree … stays: …" | Somebody changed or committed something where the agent read | Keep or remove the change by hand. The next sync goes on. |
-| The chat waits for **start**, with `WORK_ISSUES` on | The author cannot write to the repository | Look at the change, then answer **start** |
+| The chat waits for **start**, with `WORK_ISSUES` on | The author cannot write to the repository, or the site does not tell that: on Forgejo and Gitea, the user of `tea` must be an admin of the repository | Look at the change, then answer **start** |
 
 ## The triage
 
@@ -91,15 +92,39 @@ Somebody asked the user to review a pull request. `reviews_asked_of_you` in `boa
 | "The agent gave no answer: see its chat." | It ended without "ready" and without questions, or somebody stopped it | Read the chat, and ask again |
 | "Open-WebUI stopped during the triage." | A restart. The status says this about 25 minutes after the start. | Ask again |
 
-## The machine and GitHub
+## The site of the repository
+
+In these messages, … is often the name of the site or its tool. A message about "Forgejo" can be about Gitea too.
+
+| The user sees | Why, and what to do |
+| --- | --- |
+| "The GitHub CLI is not signed in", "The GitLab CLI …" or "The Forgejo CLI …" | The sign-in is not there, or it does not count any more. Sign in again, as [settings.md](settings.md#the-sites) says for each site. |
+| "The Forgejo CLI is not signed in to …" | `tea` has no login for that server. Run `tea login add` with its address. |
+| "The … CLI is not installed" | Install `gh`, `glab` or `tea` on the board's machine, and sign in. For Forgejo, `fj` does not help. |
+| "The GitLab CLI on the board's machine is too old", or "it is too old, update `tea`" | Update the tool on the machine |
+| "Nothing says which kind of site this repository is on" | The name of the server does not say it, and the tools do not settle it. Give `forge` (`github`, `gitlab` or `forgejo`), and `host` for a server of its own. |
+| "The checkout's origin is on …, and that is not …" | The given `forge` does not fit the checkout. Leave it out, or use the right checkout. |
+| "a board works with github.com only, not with another GitHub server" | GitHub Enterprise does not work |
+| "use owner/name" | The name of the repository is not complete. Only GitLab can have more than one `/` in it, as in `group/subgroup/name`. |
+| "No repository could be searched: …" | The rest of the text says why. Sign in to a tool, or choose a machine or a coding agent for the chat. |
+| "No tool is signed in to …" | Sign in to that server, or correct `host` |
+| An `error` at the end of the answer of `find_repos` | That one server did not answer. The repositories of the others are there. |
+| "Say which board with repo." | The user has more than one board, or none with that name. When two sites have a repository with the same name, give the address of its page. |
+| "GitLab did not make it wait for #…" | Blocking issues need a paid plan. The new issue is made, and stays in `needs-triage`. Do not make it again: move it when the other one is done. |
+| "… did not let the board change its webhook", or "… did not make the webhook" | The user of `gh`, `glab` or `tea` must be an admin of the repository. The rest of the text has the answer of the site. |
+| "Say with url where … reaches this Open-WebUI." | Give the address of Open-WebUI. It must start with `https://`. |
+| "… refused" in `low_stakes_not_merged` | The site did not merge: a rule of the branch, for example. A person merges. |
+| "… gave no full answer", "… did not answer with an issue" or "… did not say which … it made" | The tool or the site answered something else. Look on the site before you make an issue again, then call `sync_board`. |
+| A comment or a review of another person does not reach the agent | Banjo does not trust its author. On Forgejo and Gitea, the user of `tea` must be an admin of the repository. |
+
+## The machine
 
 | The user sees | What to do |
 | --- | --- |
-| "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine. Then sign in to GitHub under **Git accounts**, in Open-WebUI's settings of that machine. `gh auth login` in a terminal there does the same. |
 | "The board's machine did not answer." | Turn on the machine, and look at its connection in Open-WebUI |
-| "… was not done after 5 minutes." | A `git` or `gh` command hung: run it by hand on the machine |
+| "… was not done after 5 minutes." | A command of `git` or of the site's tool hung: run it by hand on the machine |
 | "… is not a checkout of …" | The `origin` of the folder is another repository |
-| `webhook` says that no delivery arrived | Look at **Settings > Webhooks > Recent Deliveries** in the repository. A redirect or a 401 comes from a proxy that asks for a sign-in. After a 404 with more than one worker, restart Open-WebUI. |
+| `webhook` says that no delivery arrived | Look at the webhook and its recent deliveries in the settings of the repository. On GitHub, this is **Settings > Webhooks > Recent Deliveries**. A redirect or a 401 comes from a proxy that asks for a sign-in. After a 404 with more than one worker, restart Open-WebUI. |
 | `left_on_your_machine` | It names what stays. Commit and push it, or remove it by hand. |
 
 ## Open-WebUI

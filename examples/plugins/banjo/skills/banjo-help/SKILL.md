@@ -13,7 +13,7 @@ Banjo is the Open-WebUI plugin `banjo`. It has a function (the schedule and the 
 
 1. **Read the page** that has the subject. Do not answer from memory, or from what other boards do.
    - [references/behavior.md](references/behavior.md): what happens by itself and when, the columns, how an agent starts, works, waits and ends, the tag `needs-you`, comments, the webhook, the diagram, the cleanup.
-   - [references/settings.md](references/settings.md): the valves, the methods of the tool, the limits that are not valves, and what Banjo can and cannot do.
+   - [references/settings.md](references/settings.md): the valves, the methods of the tool, the sites (GitHub, GitLab, Forgejo and Gitea) with their sign-in and what does not work there, the limits that are not valves, and what Banjo can and cannot do.
    - [references/problems.md](references/problems.md): what the user sees, why, and what to do. Read this for each "why" question.
 2. **Look at the board** when the question is about the user's own issue or task. Call `board_status` of the Banjo tool: it changes nothing, and it has the reason for most things. If you do not have the tool, ask the user to turn on **Banjo** in this chat's tools, and answer in general until then.
 3. **Read the code** when the pages do not say it, or when the user sees something else than they say. [Where the code is](#where-the-code-is) has the file for each subject.
@@ -25,9 +25,9 @@ Banjo is the Open-WebUI plugin `banjo`. It has a function (the schedule and the 
 
 ## Where the code is
 
-The code is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-protocol` on GitHub. Each version has the tag `examples/banjo/v<version>`. The user finds the version at the function Banjo in **Admin Panel > Functions**. Without it, use the branch `main`, which is the latest release, and say so. Read only the files that you need, with one of these:
+Banjo's own code is on GitHub, whatever site the user's repository is on. It is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-protocol`. Each version has the tag `examples/banjo/v<version>`. The user finds the version at the function Banjo in **Admin Panel > Functions**. Without it, use the branch `main`, which is the latest release, and say so. Read only the files that you need, with one of these:
 
-- a shell with `gh`: `gh api -H "Accept: application/vnd.github.raw" "repos/zmnatz/open-webui-plugin-protocol/contents/examples/plugins/banjo/<file>?ref=<tag or main>"`
+- a shell with `gh` that is signed in: `gh api -H "Accept: application/vnd.github.raw" "repos/zmnatz/open-webui-plugin-protocol/contents/examples/plugins/banjo/<file>?ref=<tag or main>"`
 - `fetch_url`: `https://raw.githubusercontent.com/zmnatz/open-webui-plugin-protocol/<refs/tags/... or main>/examples/plugins/banjo/<file>`
 - `manage_tool` of Open-WebUI, with the method `view` and the id `banjo`: the code that is installed here, also when somebody changed it. Use it when GitHub cannot be reached, or when the installed code can be different. It gives all of `tool.py` and `shared/` at one time, which is more than 200,000 characters: search for `# ---- shared/<file> ----`. It does not have `function.py` and `events/`, because those are in the function, and Open-WebUI has no tool that reads a function. Never use its methods `create` and `update` here.
 

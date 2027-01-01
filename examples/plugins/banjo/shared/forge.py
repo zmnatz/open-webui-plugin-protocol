@@ -56,11 +56,11 @@ class Pull(BaseModel):
     is_open: bool = True
     merged: bool = False
     draft: bool = False
-    # Only from GitHub, for the reviews of shared/reviewer.py.
     title: str = ""
     body: str = ""
+    # Only from `open_pulls`, for the reviews of shared/reviewer.py.
+    asked: bool = False  # the board's owner has to review it, and did not yet
     trusted: bool = False  # its author can write to the repository
-    reviewers: list[str] = Field(default_factory=list)  # who was asked to review it: `open_pulls`
 
 
 class LineRemark(BaseModel):
@@ -235,9 +235,9 @@ class Forge(Shell):
         raise NotImplementedError
 
     async def open_pulls(self) -> list[Pull]:
-        """The open pull requests, without their texts, and who was asked to review each. Only GitHub
-        has this. On the other sites, the board does not help with the reviews of other people."""
-        return []
+        """The open pull requests, without their texts. Those of other people say whether the owner is
+        asked to review them: each site has its own way to say that a request has its review."""
+        raise NotImplementedError
 
     async def checks(self, pull: Pull) -> list[dict[str, str]]:
         """The checks of the last commit: the name, the link, and whether it is `running`, `failed` or
@@ -248,6 +248,10 @@ class Forge(Shell):
         """What CI says of the last commit, before a merge: "passed", "failed" with the names of what
         failed, "running", or "none" when nothing passed or failed."""
         raise NotImplementedError
+
+    async def more_checks_come(self, pull: Pull) -> bool:
+        """Whether CI runs that has checks which `checks` cannot list yet."""
+        return False
 
     async def reviews(self, pull: Pull) -> list[Review]:
         """The reviews that ask for changes now."""

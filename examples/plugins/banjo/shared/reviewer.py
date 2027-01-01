@@ -1,7 +1,7 @@
 # The owner as a reviewer. Somebody asks them to review a pull request, and its issue has a task on the
 # board. Once all checks passed, the task gets a chat in which an agent reads the change for them. It
-# writes nothing on GitHub. The pull requests of the board's own agents are in shared/reviews.py: GitHub
-# asks nobody to review their own. Boards on GitLab and Forgejo do not have this yet: see open_pulls.
+# writes nothing on the site. The pull requests of the board's own agents are in shared/reviews.py: nobody
+# is asked to review their own.
 #
 # Anybody can open a pull request, and a CODEOWNERS file then asks for the review by itself. So the agent
 # starts by itself only for an author who can write to the repository. The owner starts all others.
@@ -52,10 +52,13 @@ REVIEW_OFFER = """\
 **You were asked to review this pull request, and I have not started.** {why}Answer **start**, and I read \
 the change and tell you what matters. You can also tell me first what to look at.
 
-I write nothing on GitHub: the review is yours.
+I write nothing on {site}: the review is yours.
 
 *Banjo wrote this.*"""
-BY_A_STRANGER = "Its author cannot write to the repository, so look at the change first: I read it on your machine. "
+BY_A_STRANGER = (
+    "As far as I can see, its author cannot write to the repository, so look at the change first: I read "
+    "it on your machine. "
+)
 RUNS = "Its checks still run."
 NOT_SEEN = "No check ran yet."
 
@@ -107,16 +110,10 @@ async def follow_requests(user, board: Board) -> str:
         places = {int(number): task for task in tasks.values() for number in reviews_of(task)}
         if not settings.REVIEW_PULL_REQUESTS and not places:
             return ""
-        forge, asked = forge_of(user, board), set()
+        forge, failed = forge_of(user, board), []
         there = {pull.number: pull for pull in await forge.open_pulls()}
-        if settings.REVIEW_PULL_REQUESTS and any(pull.reviewers for pull in there.values()):
-            me = await forge.me()
-            asked = {
-                number
-                for number, pull in there.items()
-                if me in [login.lower() for login in pull.reviewers]
-            }
-        failed = []
+        on = settings.REVIEW_PULL_REQUESTS
+        asked = {number for number, pull in there.items() if on and pull.asked}
         for number in sorted(asked | places.keys()):
             task = places.get(number)
             try:
@@ -145,7 +142,7 @@ async def follow_requests(user, board: Board) -> str:
 
 def ticket_of(board: Board, pull: Pull, tasks: dict[Ticket, Any]) -> Ticket | None:
     """The issue that the pull request is for, if it has a task. The branch of a board says it, or the
-    words that close an issue on GitHub. For another tracker, its key or the line that a board writes."""
+    words that close an issue on its site. For another tracker, its key or the line that a board writes."""
     branch, body = pull.branch, pull.body
     for number in tasks:
         if branch == board.branch(number):
@@ -163,10 +160,11 @@ def ticket_of(board: Board, pull: Pull, tasks: dict[Ticket, Any]) -> Ticket | No
             if re.search(named, text, re.IGNORECASE | re.MULTILINE):
                 return number
         return None
-    closes = (
-        r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
-        rf"(?:(?:{repo})?#|https://github\.com/{repo}/issues/)(\d+)\b"
-    )
+    words, page = r"close[sd]?|fix(?:e[sd])?|resolve[sd]?", "issues"
+    if board.forge == "gitlab":
+        words += r"|(?:clos|fix|resolv|implement)ing|implement(?:s|ed)?"
+        page = "-/(?:issues|work_items)"
+    closes = rf"\b(?:{words}):?\s+(?:(?:{repo})?#|{re.escape(board.page)}/{page}/)(\d+)\b"
     named = (int(number) for number in re.findall(closes, body, re.IGNORECASE))
     return next((number for number in named if number in tasks), None)
 
@@ -232,9 +230,8 @@ async def why_not_yet(forge: Forge, pull: Pull, age: int) -> tuple[str, bool]:
     checks = await forge.checks(pull)
     if failed := [check["name"] for check in checks if check["state"] == "failed"]:
         return f"Not all checks passed: {', '.join(failed)[:500]}.", False
-    # A workflow that still runs can have jobs that do not show as checks yet.
     running = any(check["state"] == "running" for check in checks)
-    if running or (await forge.ci(pull))[0] == "running":
+    if running or await forge.more_checks_come(pull):
         return RUNS, False
     if age < (SETTLES if checks else NO_CI_AFTER):  # not all checks show at once
         return (RUNS if checks else NOT_SEEN), False
@@ -277,13 +274,15 @@ async def begin_review(
     path = board.review_copy(number)
     offer = ""
     if not alone:
-        offer = REVIEW_OFFER.format(why="" if pull.trusted else BY_A_STRANGER)
+        offer = REVIEW_OFFER.format(
+            why="" if listed.trusted else BY_A_STRANGER, site=board.site.title
+        )
     chat_id, question, reply = await make_chat(
         user,
         board,
         issue,
         task,
-        review_prompt(issue, comments, pull, board.pull_page(number), checked),
+        review_prompt(issue, comments, pull, board, checked),
         offer,
         reading=path,
         title=f"Review: {ref(number)} {one_line(pull.title)}",

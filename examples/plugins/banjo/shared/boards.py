@@ -148,7 +148,7 @@ class WorkSettings(BaseModel):
     REVIEW_PULL_REQUESTS: bool = Field(
         default=True,
         description=(
-            "When you are asked on GitHub to review a pull request of an issue, and all its checks "
+            "When somebody asks you to review a pull request of an issue, and all its checks "
             "passed, make a chat on the task in which an agent helps you with the review. With WORK_ISSUES on, the "
             "agent starts by itself. Off, it starts when you answer there."
         ),
@@ -334,7 +334,7 @@ def is_branch(name: str) -> bool:
 
 
 def features_in(labels: list[str]) -> list[str]:
-    """The branches that labels or tags with FEATURE_LABEL name. Its case does not count: on GitHub, a label has none."""
+    """The branches that labels or tags with FEATURE_LABEL name. Its case does not count, on any site."""
     return [x[len(FEATURE_LABEL) :].strip() for x in labels if x.lower().startswith(FEATURE_LABEL)]
 
 
@@ -377,7 +377,7 @@ class Issue(BaseModel):
 
     @property
     def low_stakes(self) -> bool:
-        """Whether it has the label. Its case does not count: on GitHub, a label has none."""
+        """Whether it has the label. Its case does not count, on any site."""
         return LOW_STAKES in [label.lower() for label in self.labels]
 
     @property

@@ -1,6 +1,6 @@
 ---
 name: "Banjo: plan tickets"
-tags: [github, agents]
+tags: [issues, agents]
 ---
 
 Plan "{{idea | textarea:placeholder="what you want, or the number of an issue"}}" with me, and make tickets for it on my board for "{{repo | text:placeholder="owner/name, or empty with one board"}}" with the Banjo tool. If you do not have that tool, tell me to turn on **Banjo** in this chat's tools, and stop.
