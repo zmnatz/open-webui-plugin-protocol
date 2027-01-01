@@ -327,7 +327,9 @@ WHILE_WE_RUN = ["/bin/sh", "-c", '"$@" & read -r _; kill $!; wait $!', "sh"]
 
 
 def test_what_the_tests_start_ends_with_them(tmp_path):
-    """A test run that is killed leaves no server behind."""
+    """A test run that is killed leaves no server behind.
+
+    By hand: kill a run of these tests with `kill -9`, and look for `open-terminal` in `ps`."""
     script = f"""
 import os, signal, subprocess, time
 subprocess.Popen({[*WHILE_WE_RUN, "sh", "-c", "echo $$ > pid; exec sleep 60"]!r}, stdin=subprocess.PIPE)
