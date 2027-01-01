@@ -629,7 +629,8 @@ class Tools:
         Start a coding agent on an issue of a board now, instead of at the next scheduled sync. The
         issue must be ready-for-agent. The agent works in a chat of its own and goes on after this
         returns. The answer has the link to that chat, or says why nothing started. When the valve
-        WORK_ISSUES is off, no agent starts: the answer has the links to prepared chats, in which the
+        WORK_ISSUES is off, or without a number when the author of an issue cannot merge into the
+        repository, no agent starts: the answer has the links to prepared chats, in which the
         user starts the agent with an answer. Give the user those links. A ticket that was made in this
         chat starts here all the same: call this only when the user said so, and then end the turn.
 

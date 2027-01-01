@@ -200,6 +200,8 @@ The commands use these names:
 
 To decide whose comments and reviews to trust, Banjo reads `glab api "projects/GROUP%2FPROJECT/members/all?per_page=100"` on GitLab, and `tea api repos/OWNER/REPO/collaborators/LOGIN/permission` on Forgejo and Gitea. The tool for Forgejo is `tea`. Forgejo's own tool `fj` does not work, because it prints only text for people. On GitHub, Banjo uses the `author_association` field of comments and reviews.
 
+To decide [who can start an agent](#who-can-start-an-agent), it reads `gh api repos/OWNER/REPO/collaborators/LOGIN/permission` on GitHub. On GitLab, it reads the members as above, and `glab api projects/GROUP%2FPROJECT/repository/branches/BRANCH` (`protected`, `developers_can_merge`). On Forgejo and Gitea, it reads the permission as above.
+
 ## Use cases
 
 | You want to | Do this |
@@ -218,7 +220,7 @@ To decide whose comments and reviews to trust, Banjo reads `glab api "projects/G
 | Get help with a review that a colleague asks you for | Open the new chat on the task of the issue. See [Review a pull request of another person](#review-a-pull-request-of-another-person). |
 | Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
-| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on the site can give it to the agent. See [Share the work](#share-the-work). |
+| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can merge into the repository can give the agent an issue. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
 | Know what an issue leaves open before an agent works it | Ask for its triage in a chat. See [Triage an issue](#triage-an-issue). |
 | Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
@@ -419,7 +421,7 @@ With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `r
 
 ### The board starts the agent
 
-With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` issue, one at a time:
+With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` issue whose [author can merge](#who-can-start-an-agent), one at a time:
 
 1. It sets the label `in-progress`.
 2. It fetches the base branch, or the branch of [the issue's feature](#features-on-a-branch-of-their-own), and makes a worktree at `<checkout>-worktrees/issue-<number>`.
@@ -429,6 +431,23 @@ With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` is
 6. It pushes the branch `agent/issue-<number>`.
 7. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
 8. After the merge, it closes the issue and [cleans up](#what-the-board-removes). You merge, unless the issue is [low stakes](#low-stakes).
+
+#### Who can start an agent
+
+An agent starts by itself only on an issue of a person who can merge into the repository. The label and the assignee are not enough, because some sites let other people set them on a new issue. Banjo asks the site before each start:
+
+| Site | The author can merge when |
+| --- | --- |
+| GitHub | their permission for the repository is `write` or `admin`. This includes the role Maintain, and not Triage. |
+| GitLab | they are a Maintainer or Owner. A Developer counts when the branch that the work goes into is not protected, or lets developers merge. |
+| Forgejo and Gitea | they can write to the repository. Banjo sees this only when its user is an admin of the repository. |
+
+- Your own issues always count.
+- For any other author, and when the site does not say it, the issue gets [a chat in which you start the agent](#you-start-the-agent). Its task needs you. Read the issue before you answer **start**.
+- An imported issue on GitLab, Forgejo or Gitea also gets such a chat, because it can show the wrong author.
+- The same rule applies when a [pull request needs a change](#the-pull-request-needs-a-change).
+- If you ask for `start_issue` with the number of an issue, the agent starts, whoever the author is.
+- Banjo cannot see this in [another tracker](#another-tracker). There, each ready issue that the board can work starts an agent.
 
 When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the task's data, and the tool tells it to you.
 
@@ -624,7 +643,7 @@ These rules apply:
 
 - While an agent works, its task does not have the tag. If the agent stops or asks something, the tag comes back.
 - An issue that a person put in **Ready for human**, and that no agent worked, does not have the tag.
-- With `WORK_ISSUES` on, a ready issue waits for the board and not for you. So it does not have the tag.
+- With `WORK_ISSUES` on, a ready issue waits for the board and not for you. So it does not have the tag, unless [its author cannot merge](#who-can-start-an-agent).
 - The tag changes at once when you act in Open-WebUI. After a change on the site, such as a merge, or after you delete a chat, it changes at the next sync.
 - The board sets and removes only this tag and the tag of [a feature](#features-on-a-branch-of-their-own). Your other tags stay. If you set or remove `needs-you` on the task of an issue yourself, the next sync undoes that.
 - The tag is only in Open-WebUI. The issue on the site does not get a label.
@@ -723,7 +742,7 @@ The label `low-stakes` says that nobody needs to review the change. The board th
 
 **Caution:** the board cannot tell what a check does. A check that runs no tests, such as a preview build, also counts. Use the label only in a repository whose CI tests each pull request.
 
-**Caution:** everybody who can label an issue on the site can add `low-stakes`. On GitLab, [a Guest can do this on a new issue](#share-the-work). A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
+**Caution:** everybody who can label an issue on the site can add `low-stakes`. On GitLab, a Guest can do this on a new issue. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
 
 1. Set up CI that tests each pull request.
 2. Add the label `low-stakes` to the issue, together with its state label. The board makes the label in the repository, but not for [another tracker](#another-tracker).
@@ -852,7 +871,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 
 | Valve | Default | Effect |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | Starts an agent on each ready issue, and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
+| `WORK_ISSUES` | off | Starts an agent on each ready issue whose [author can merge](#who-can-start-an-agent), and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the task has no other assignee. Off, they are assigned to nobody, unless you assigned the task to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MERGE_LOW_STAKES` | on | Merges the pull request of an issue with the label `low-stakes` after CI passes. See [Low stakes](#low-stakes). Off, the board never merges. |
@@ -864,9 +883,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 
 ### Share the work
 
-With `WORK_ANY_ISSUE` on, everybody who can label an issue on the site can give it to your agent. The valve applies to all boards.
-
-**Caution:** on GitLab, a member with the role Guest can set the labels and the assignee of a new issue. So a Guest can give your agent work, also with `WORK_ANY_ISSUE` off.
+With `WORK_ANY_ISSUE` on, the board also works issues that are not assigned to you. The agent starts by itself only if [the author can merge](#who-can-start-an-agent). The valve applies to all boards.
 
 - The agent runs on the machine of the board's owner, with their sign-in. The pull request is theirs, too.
 - Several people can each have a board for one repository. The label `in-progress` keeps the other boards away from an issue that one has started.
@@ -888,7 +905,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. For an open one, it finds out [whose turn it is](#the-pull-request-needs-a-change). [Removes](#what-the-board-removes) what finished work left. Makes the chat for [a review that somebody asks you for](#review-a-pull-request-of-another-person). | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. Goes on with a run that a [usage limit](#usage-limits) stopped, after the window opens. | yes |
 | `triage_issue` | Lets an agent read an issue, and say what it leaves open. See [Triage an issue](#triage-an-issue). | no |
-| `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
+| `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. Without a number, it does this too for an issue whose [author cannot merge](#who-can-start-an-agent). | yes |
 | `submit_issue` | [Rebases](#up-to-date-with-the-base) and pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a task |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
 | `resume_agents` | Ends the pause of a [usage limit](#usage-limits) now. | no |
@@ -910,7 +927,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 
 | You see | Do this |
 | --- | --- |
-| No agent starts | With `WORK_ISSUES` off, open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
+| No agent starts | With `WORK_ISSUES` off, or when [the author of the issue cannot merge](#who-can-start-an-agent), open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
 | An issue stays in **In progress**, and nothing happens | Its agent can wait for you. Look for the tag [`needs-you`](#find-what-needs-you). |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The … CLI is not signed in" or "is not installed" | Install the site's tool (`gh`, `glab` or `tea`) on the board's machine, and [sign in to the site](#sign-in-to-the-site). |

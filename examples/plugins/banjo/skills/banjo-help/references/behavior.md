@@ -78,11 +78,19 @@ An issue can start when all of these are true:
 - No open issue blocks it (the links on the site, see "The columns").
 - With `WORK_ISSUES` on: no other agent works on this board. One that has waited for the user longer than `WAIT_FOR_ANSWER_MINUTES` does not count.
 
+- With `WORK_ISSUES` on: the author of the issue can merge into the repository. Banjo asks the site each time:
+    - on GitHub, the permission of the author is `write` or `admin`. Maintain counts, and Triage does not.
+    - on GitLab, they are a Maintainer or Owner. A Developer counts when the target branch is not protected, or lets developers merge.
+    - on Forgejo and Gitea, they can write to the repository. Banjo knows it only when the user of `tea` is an admin of the repository.
+    - The owner of the board always counts. An imported issue on GitLab, Forgejo or Gitea never does. Another tracker does not tell it, so all its issues count.
+
+An issue whose author does not count gets a prepared chat, as with `WORK_ISSUES` off, and has the tag `needs-you`. The user reads the issue, and answers **start** there. `start_issue` with the number of the issue starts it too. The same rule applies to a pull request that needs a change.
+
 The oldest issue starts first. Each board has its own turn: two boards can each have an agent at work.
 
 **With `WORK_ISSUES` off** (the default), no agent starts by itself. Each issue that can start gets a chat on its task, which shows as unread. The agent starts when the user answers **start** there. A sync prepares at most five new chats. A chat that the user deleted comes back only after `start_issue` with the issue's number. The user can start several at the same time.
 
-**With `WORK_ISSUES` on**, Banjo sets the label `in-progress`, and starts the agent.
+**With `WORK_ISSUES` on**, Banjo sets the label `in-progress`, and starts the agent, if the author can merge.
 
 In both cases, the agent works in a worktree at `<checkout>-worktrees/issue-<number>`, on the branch `agent/issue-<number>`, from the latest commit of the board's base branch, or of the branch of the issue's feature. The user's own checkout does not change. A ticket that was made in a chat with a coding agent on the board's machine is worked in that chat.
 
@@ -147,7 +155,7 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 - For a failed check or a requested change, Banjo adds a message for the agent to the chat of the task. The new commits go to the same pull request.
 - With `WORK_ISSUES` on, Banjo sets `in-progress` and starts the agent on that message. It waits while another agent works on the board (`repair_waits_for_another_agent`), and comes before the next ready issue. When the agent is done, the issue goes back to `in-review`. When it stops before that, the issue goes to `ready-for-human`.
 - Banjo starts it at most `MAX_REPAIRS` times in a row (default 1). The count starts again when the pull request is ready for a review. A higher value also starts an offer that waits. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not the owner's, unless the board works all issues or `WORK_ANY_ISSUE` is on.
-- With `WORK_ISSUES` off, after `MAX_REPAIRS` tries, or on an issue that is not the owner's, the message is an offer: the user answers **start** there.
+- With `WORK_ISSUES` off, after `MAX_REPAIRS` tries, on an issue that is not the owner's, or when its author cannot merge, the message is an offer: the user answers **start** there.
 - The message has the name and the link of a failed check, never its output. It has the text of a review and its comments on lines only from the people whose comments the agent gets (see "What the agent gets"). A request for changes of another person does not hold the pull request: the reason of the `review` has its link.
 - After new commits, an older request for changes does not hold the pull request either. The reason names it.
 - While the user did not answer an offer, the message changes with the pull request. When nothing is wrong any more, it says so. Banjo adds nothing while an agent works in the chat, or after a question that waits for an answer.
@@ -202,7 +210,7 @@ Each task that waits for the board's owner has the tag `needs-you`. `board_statu
 
 - A task does not have the tag while its agent works, or while the checks of its pull request run.
 - An issue that a person put in `ready-for-human`, and that no agent worked, does not have it.
-- With `WORK_ISSUES` on, a ready issue waits for the board, so it does not have it.
+- With `WORK_ISSUES` on, a ready issue waits for the board, so it does not have it. It has it when its author cannot merge.
 - The tag changes at once when the user acts in Open-WebUI. After a change on the site, or a deleted chat, it changes at the next sync.
 - Banjo sets and removes only this tag and the one that starts with `part-of:`. A change of it by hand on an issue's task does not stay. Other tags stay. The issue gets no label for `needs-you`.
 

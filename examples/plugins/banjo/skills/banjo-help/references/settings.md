@@ -6,7 +6,7 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 
 | Valve | Default | What it does |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | On: starts an agent on each ready issue and on each pull request that needs a change, one at a time. Off: prepares a chat for each, in which the user starts the agent. |
+| `WORK_ISSUES` | off | On: starts an agent on each ready issue and on each pull request that needs a change, one at a time, if the author of the issue can merge into the repository. For other authors, and when it is off: prepares a chat for each, in which the user starts the agent. |
 | `WORK_ANY_ISSUE` | off | On: works each ready issue, whoever has it. Off: only those of the board's owner, unless the board was made for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the task has no other assignee. Off: to nobody, unless the owner assigned the task to themselves. |
 | `MERGE_LOW_STAKES` | on | On: merges the pull request of an issue with the label `low-stakes` after CI passed. Off: Banjo never merges. |
@@ -35,7 +35,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `set_feature` | Makes an issue part of a larger feature, with the label `part-of:<branch>`, or takes it out of one | the issue, and the labels of the repository |
 | `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the task |
 | `triage_issue` | Lets an agent read one issue in `needs-triage` and the code, and say "ready" or ask its questions | the task, and a copy of the code on the machine |
-| `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. | the issue and the machine |
+| `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. Without a number, it also only prepares a chat when the author of the issue cannot merge. | the issue and the machine |
 | `stop_issue` | Stops an agent that the board started, also one that waits for its usage limit. The issue goes to `ready-for-human`. | the issue |
 | `resume_agents` | Ends the pause of a usage limit now, for all boards of the user | nothing |
 | `submit_issue` | Rebases committed work onto the latest base, pushes it, and opens the pull request. If it conflicts, the answer names the files. | the repository |
@@ -89,7 +89,7 @@ What does not work, or works in another way:
     - Without a paid plan, an issue has one assignee. If somebody else has it, they keep it.
     - Internal notes do not come to the task.
     - GitLab runs a line such as `/close` in a text as a quick action. Banjo puts a backslash before it in all that it writes there, so nothing runs. To use a quick action, the user writes it on GitLab.
-    - A member with the role Guest cannot change the labels of an issue, but can set them on a new one. So a Guest can make an issue with `ready-for-agent` or `low-stakes`.
+    - A member with the role Guest cannot change the labels of an issue, but can set them on a new one. No agent starts by itself on such an issue, because a Guest cannot merge.
     - A review does not say which commit it is about. A request for changes counts for the last commit when it was made after the last push.
     - A check is the pipeline of the merge request, and its failed jobs.
     - `glab` must be new enough for `glab auth status --all --output json`.

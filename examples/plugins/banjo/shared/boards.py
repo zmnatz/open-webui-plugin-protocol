@@ -91,9 +91,10 @@ class WorkSettings(BaseModel):
     WORK_ISSUES: bool = Field(
         default=False,
         description=(
-            "Start an agent on the issues labelled ready-for-agent. Off, each of them gets a chat "
-            "with the work prepared, and the agent starts when you answer there. The same is true for "
-            "a pull request that needs a change, such as one with a failed check."
+            "Start an agent on the issues labelled ready-for-agent, if their author can merge into the "
+            "repository. Off, or for another author, each of them gets a chat with the work prepared, "
+            "and the agent starts when you answer there. The same is true for a pull request that needs "
+            "a change, such as one with a failed check."
         ),
     )
     WORK_ANY_ISSUE: bool = Field(
@@ -375,6 +376,7 @@ class Issue(BaseModel):
     updated: str = ""  # also changes with a new comment
     blocked: int = 0  # how many open issues must be done first
     parent: int | None = None  # the issue of the repository that it is a sub-issue of
+    author: str = ""  # who made it, by their name on the site. "" when nobody can say it
     at: str = ""  # its column, from a tracker of the repository's own, which has no state labels
 
     @property

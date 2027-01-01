@@ -7,14 +7,15 @@ Call `board_status` first. The text in quotes is what Banjo says, there or on th
 Go through these in this order:
 
 1. `WORK_ISSUES` is off. Then an agent never starts by itself. `waiting_for_your_start` has the chats: the user answers **start** there.
-2. "No issue has the label ready-for-agent.": the issue is in another column. With two state labels, it is in `needs-triage`.
-3. "No ready issue is assigned to you": the user assigns the issue to themselves, or an admin turns on `WORK_ANY_ISSUE`.
-4. The issue is in `blocked`, because it waits for an open issue: see `wait_for_this_many_open_issues`. The blocking issue must be closed.
-5. "An agent works on #… already": one at a time.
-6. "The agent of #… waits for you": answer in its chat, or wait for `WAIT_FOR_ANSWER_MINUTES`.
-7. "Agents are paused until …", or "#… goes on first: a usage limit stopped its agent.": the agent reached its usage limit. It goes on by itself after that time. To start it now, for example after they bought more usage, the user asks for `resume_agents`.
-8. The last sync was before the change: at most `SYNC_INTERVAL_MINUTES`, or call `sync_board` and `start_issue`. With `SYNC_INTERVAL_MINUTES` at `0`, there is no schedule.
-9. The schedule does not run: the function is off, the owner lost the permission to use automations, or the tool sandbox is on. The log of Open-WebUI has the error.
+2. "The authors of these issues cannot merge into the repository, as far as Banjo sees": an agent starts by itself only for an author who can merge. The user reads the issue, and answers **start** in its chat. On Forgejo and Gitea, the user of `tea` must be an admin of the repository, or Banjo sees this only for the owner's own issues.
+3. "No issue has the label ready-for-agent.": the issue is in another column. With two state labels, it is in `needs-triage`.
+4. "No ready issue is assigned to you": the user assigns the issue to themselves, or an admin turns on `WORK_ANY_ISSUE`.
+5. The issue is in `blocked`, because it waits for an open issue: see `wait_for_this_many_open_issues`. The blocking issue must be closed.
+6. "An agent works on #… already": one at a time.
+7. "The agent of #… waits for you": answer in its chat, or wait for `WAIT_FOR_ANSWER_MINUTES`.
+8. "Agents are paused until …", or "#… goes on first: a usage limit stopped its agent.": the agent reached its usage limit. It goes on by itself after that time. To start it now, for example after they bought more usage, the user asks for `resume_agents`.
+9. The last sync was before the change: at most `SYNC_INTERVAL_MINUTES`, or call `sync_board` and `start_issue`. With `SYNC_INTERVAL_MINUTES` at `0`, there is no schedule.
+10. The schedule does not run: the function is off, the owner lost the permission to use automations, or the tool sandbox is on. The log of Open-WebUI has the error.
 
 ## An issue does not move
 

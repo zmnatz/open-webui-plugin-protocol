@@ -16,7 +16,7 @@ from shared.forge import Forge, Hook, LineRemark, Pull, Remark, Review, check_en
 
 log = logging.getLogger(__name__)
 
-DEVELOPER = 30  # the access level from which a member can push
+DEVELOPER, MAINTAINER = 30, 40  # access levels: from the first one, a member can push
 # What a pipeline says. One that is `manual` waits for a person, who can run its next job on GitLab.
 PIPELINES = {"success": "passed", "failed": "failed", "canceled": "failed", "skipped": "skipped"}
 # What a reviewer's state is until they gave their review. A new request sets it back.
@@ -53,6 +53,7 @@ def moment(when: str) -> datetime:
 
 class GitLab(Forge):
     key = "gitlab"
+    _access: dict[str, int] | None = None
     sign_in = "to GitLab with `glab auth login` there."
 
     async def glab(self, method: str, path: str, body: Any = None, pages: bool = False) -> Any:
@@ -137,6 +138,8 @@ class GitLab(Forge):
             updated=raw["updated_at"],
             blocked=blocked,
             parent=parent,
+            # An import can show the person who did it as the author.
+            author="" if raw.get("imported") else (raw.get("author") or {}).get("username") or "",
         )
 
     async def _links(self, number: Ticket | None = None) -> dict[int, tuple[int, int | None]]:
@@ -185,14 +188,38 @@ class GitLab(Forge):
         raw = await self.glab("GET", self.at(f"issues/{number}"))
         return await self._issue(raw, await self._links(number))
 
+    async def _members(self) -> dict[str, int]:
+        """The access level of each member. When GitLab does not say it, nobody but the owner is
+        trusted."""
+        if self._access is None:
+            try:
+                members = await self.listed("members/all")
+            except BoardError as e:
+                log.warning("Banjo: the members of %s are not known: %s", self.repo, e)
+                members = []
+            found: dict[str, int] = {}
+            for member in members:
+                name = member["username"].lower()
+                found[name] = max(member["access_level"], found.get(name, 0))
+            self._access = found
+        return self._access
+
     async def _writers(self) -> set[str]:
-        """Who can push. When GitLab does not say it, nobody but the owner is trusted."""
+        """Who can push."""
+        return {name for name, level in (await self._members()).items() if level >= DEVELOPER}
+
+    async def can_merge(self, login: str, branch: str) -> bool:
+        """A protected branch can take merges only from maintainers, which is the default."""
+        level = (await self._members()).get(login.lower(), 0)
+        if not DEVELOPER <= level < MAINTAINER:
+            return level >= MAINTAINER
         try:
-            members = await self.listed("members/all")
+            path = self.at(f"repository/branches/{quote(branch, safe='')}")
+            found = await self.glab("GET", path)
         except BoardError as e:
-            log.warning("Banjo: the members of %s are not known: %s", self.repo, e)
-            members = []
-        return {m["username"].lower() for m in members if m["access_level"] >= DEVELOPER}
+            log.info("Banjo: nobody knows who can merge into %s: %s", branch, e)
+            return False
+        return found.get("protected") is False or found.get("developers_can_merge") is True
 
     async def comments(self, number: Ticket) -> list[Remark]:
         """Without the internal notes: not everybody who sees the issue can read those."""

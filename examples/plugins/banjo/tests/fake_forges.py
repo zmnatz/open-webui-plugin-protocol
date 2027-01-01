@@ -94,6 +94,7 @@ class Site:
         self.tests_of_hooks: list[int] = []
         self.pushed: dict[int, list[str]] = {}  # the commits that a pull request had
         self.no_blockers = self.hide_people = False
+        self.branch = {"protected": True, "developers_can_merge": False}  # as GitLab makes it
         self.total: int | None = None  # of the last answer, when it is not a list of all
 
     def links_pages(self, path: str) -> bool:
@@ -110,7 +111,8 @@ class Site:
         trusted = [x for x in said if x["author_association"] != "NONE"]
         authors = [p for p in self.hub.pulls.values() if "author_association" in p]
         trusted += [pull for pull in authors if pull["author_association"] == "COLLABORATOR"]
-        return {self.hub.login} | {x["user"]["login"] for x in trusted}
+        given = {who for who, what in self.hub.permissions.items() if what != "read"}
+        return {self.hub.login} | given | {x["user"]["login"] for x in trusted}
 
     def waiting(self, pull: dict) -> list[str]:
         """Who was asked to review it and did not yet, as the test said it for GitHub."""
@@ -239,6 +241,7 @@ class FakeGitLab(Site):
             "web_url": f"{self.url}/{self.hub.repo}/-/issues/{number}",
             "labels": issue["labels"],
             "assignees": [person(login) for login in issue["assignees"]],
+            "author": person(issue["user"]["login"]),
             "updated_at": issue["updated_at"],
         }
 
@@ -322,7 +325,10 @@ class FakeGitLab(Site):
                 if self.hide_people:
                     raise Refused(403, "Forbidden")
                 who = self.writers()
-                return [{**person(x), "access_level": 30 if x in who else 10} for x in PEOPLE]
+                levels = {x: 40 if hub.permissions.get(x) == "admin" else 30 for x in who}
+                return [{**person(x), "access_level": levels.get(x, 10)} for x in PEOPLE]
+            case ["repository", "branches", name]:
+                return {"name": name, **self.branch}
             case ["hooks"]:
                 return list(self.hooks.values())
             case ["merge_requests"]:
@@ -503,6 +509,8 @@ class FakeForgejo(Site):
             "html_url": f"{self.url}/{self.hub.repo}/issues/{number}",
             "labels": [self.label(name) for name in issue["labels"]],
             "assignees": [person(login) for login in issue["assignees"]] or None,
+            "user": person(issue["user"]["login"]),
+            "original_author": issue.get("original_author", ""),
             "updated_at": issue["updated_at"],
         }
 

@@ -222,6 +222,39 @@ def test_nobody_is_trusted_when_the_site_does_not_say_who_can_write(board, githu
     assert "Snowy owls." in asked and "Barn owls." not in asked
 
 
+def test_whose_issue_starts_an_agent_on_another_site(board, github, site):
+    """An agent starts by itself only for an author who can merge. On GitLab, a Guest can label a new
+    issue, and a Developer cannot merge into a protected branch, unless it says so. An imported issue on
+    Forgejo shows the person who imported it, so it does not count as theirs.
+
+    By hand: turn WORK_ISSUES on, and make ready issues as a Guest, a Developer and a Maintainer."""
+    board.make()
+    [stored] = board.owui.run(module(board).load_boards(board.ada.id))
+
+    def may(login, branch="develop") -> bool:
+        forge = module(board).forge_of(owner(board), stored)
+        return board.owui.run(forge.may_give_work(login, branch))
+
+    github.permissions |= {"bram": "write", "cleo": "admin"}
+    assert may("Ada") and may("cleo") and not may("mallory") and not may("")
+    assert may("bram") is (site.key == "forgejo")
+    for branch in ({"protected": True, "developers_can_merge": True}, {"protected": False}):
+        site.branch = branch
+        assert may("bram") and not may("mallory")
+    site.hide_people = True
+    assert may("ada") and not may("cleo") and not may("bram")
+    site.hide_people = False
+
+    github.add(1, "Owls", "ready-for-agent", user={"login": "mallory"})
+    github.add(2, "Owls", "ready-for-agent", user={"login": "ada"}, original_author="mallory")
+    board.sync(work=True)
+    if site.key == "gitlab":
+        board.until(2, "in-review")
+    board.owui.run(board.plugin.instance.sync())
+    waits = {1} if site.key == "gitlab" else {1, 2}
+    assert {n for n, need in banjo.needs(board).items() if need[0] == "start"} == waits
+
+
 def test_new_issues_on_another_site(board, github, site):
     """A new task becomes an issue that is assigned to the owner. `create_issue` links the issues that it
     waits for. Unassigning a task unassigns its issue.

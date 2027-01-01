@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shlex
 from base64 import b64decode
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from shared.boards import BoardError, Issue, Ticket
 from shared.forge import Forge, Hook, LineRemark, Pull, Remark, Review, check_entry
 from shared.machine import Failed
+
+log = logging.getLogger(__name__)
 
 # What `gh api` prints: a marked line for each item of the answer. `gh` can print hints too, and a
 # terminal has one output for all. In base64, a terminal changes nothing in the text of an issue.
@@ -124,6 +127,7 @@ class GitHub(Forge):
             updated=raw["updated_at"],
             blocked=(raw.get("issue_dependencies_summary") or {}).get("blocked_by") or 0,
             parent=self._parent(raw.get("parent_issue_url") or ""),
+            author=(raw.get("user") or {}).get("login") or "",
         )
 
     def _parent(self, url: str) -> int | None:
@@ -138,6 +142,15 @@ class GitHub(Forge):
 
     async def issue(self, number: Ticket) -> Issue:
         return await self._issue((await self.read(self.at(f"issues/{number}")))[0])
+
+    async def can_merge(self, login: str, branch: str) -> bool:
+        """`author_association` does not say it: a member or a collaborator can have only read access."""
+        try:
+            path = self.at(f"collaborators/{quote(login, safe='')}/permission")
+            return (await self.read(path))[0]["permission"] in ("admin", "write")
+        except BoardError as e:  # no person, or the owner may not ask it
+            log.info("Banjo: nobody knows if %s can merge into %s: %s", login, self.repo, e)
+            return False
 
     async def comments(self, number: Ticket) -> list[Remark]:
         me = await self.me()

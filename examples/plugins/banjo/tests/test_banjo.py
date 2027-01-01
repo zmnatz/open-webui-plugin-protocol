@@ -1380,6 +1380,37 @@ def test_a_prepared_chat_goes_when_nobody_needs_it(board, github):
     assert not there(3) and chat_of(board, 3) is not None
 
 
+def test_only_an_author_who_can_merge_starts_an_agent(board, github):
+    """With WORK_ISSUES on, an agent starts by itself only on the issue of a person who can merge into the
+    repository. A label and an assignee are not enough. Any other issue gets a prepared chat, needs the
+    owner, and does not hold up the next one. An answer there starts the agent.
+
+    By hand: turn WORK_ISSUES on. Let a person with the role Triage make an issue with the label
+    ready-for-agent, and assign it to you. After a sync, its task has a chat, and no agent works."""
+    github.permissions["bram"] = "write"
+    for number, login in enumerate(("mallory", "ghost", "bram"), start=1):
+        github.add(number, "DESCRIBED owls", "ready-for-agent", user={"login": login})
+    board.make()
+    board.sync(work=True)
+    board.until(3, "in-review")
+    board.owui.run(board.plugin.instance.sync())
+    cards = board.cards()
+    assert [cards[n].status for n in (1, 2)] == ["ready-for-agent"] * 2
+    assert [needs(board)[n][0] for n in (1, 2)] == ["start"] * 2
+    assert board.status()[0]["waiting_for_your_start"].keys() == {"1", "2"}
+    assert "cannot merge into the repository" in last_of(chat_of(board, 1))
+    assert "cannot merge" in board.start()["next"]
+
+    send_to(board, chat_of(board, 1), "start")
+    board.owui.run(board.plugin.instance.sync())
+    assert board.cards()[1].status == "in-review"
+
+    github.permissions["ghost"] = "write"  # the site still does not say it
+    assert board.start()["waiting_for_you"].keys() == {"2"}
+    board.start(issue="2")  # the owner named it
+    board.until(2, "in-review")
+
+
 async def folder_of(board) -> str:
     from open_webui.models.folders import Folders
 
@@ -5732,6 +5763,23 @@ def test_the_board_repairs_a_failed_check(board, github, offered):
     board.step("follow_pull_requests")
     assert needs(board)[1][0] == "review"
     assert "Worked in" in messages(board, 1)[-1]["content"]  # the agent's own reply stays
+
+
+def test_the_board_repairs_nothing_for_an_author_who_cannot_merge(board, github):
+    """The owner started the agent on the issue of somebody else. With WORK_ISSUES on, a failed check
+    still starts no agent by itself: the owner answers start again.
+
+    By hand: as in test_only_an_author_who_can_merge_starts_an_agent, and let a check fail."""
+    number = in_review(board, github)
+    github.issues[1]["user"] = {"login": "mallory"}
+    github.issues[1]["updated_at"] = "later"
+    github.check(number, "test", "failure")
+    by_itself(board)
+    board.step("sync_board")
+    board.step("follow_pull_requests")
+    assert board.cards()[1].status == "in-review"
+    assert "author of the issue cannot merge" in messages(board, 1)[-1]["content"]
+    assert needs(board)[1][0] == "failure"
 
 
 def test_the_board_answers_a_review_by_itself(board, github):
