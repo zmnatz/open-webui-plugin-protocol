@@ -47,6 +47,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **No waiting around.** Ask for the webhook in a chat, and a label you change on GitHub moves the task seconds later. The board still checks once an hour, in case a message got lost. Running Open-WebUI only at home? Skip it, and the board keeps looking every few minutes.
 
+**Hit your usage limit? It waits.** When your agent says "You've hit your 5-hour limit", the board pauses instead of throwing the next issue at the same wall. Once the limit resets, the agent picks up where it stopped, in the same chat. Bought more usage? Write "go on" in that chat, and you don't have to wait.
+
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow while an agent works, red when it needs you, whether that's a question or a review. When the ticket is done, it disappears.
 
 **Wondering what it's up to? Ask.** A lot happens while you're not looking. Type `/banjo-help` and ask "why hasn't anything started on issue 12?" It checks your board and tells you, and it won't touch anything. Found a bug in Banjo itself? It'll help you write that up too.

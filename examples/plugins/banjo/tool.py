@@ -41,15 +41,17 @@ from shared.features import label_for
 from shared.github import Pulls, search_repos
 from shared.homes import can_move, move_in
 from shared.hooks import connect, disconnect
+from shared.limits import paused
 from shared.machine import Machine
 from shared.needs import needs_of, show_work
 from shared.offers import answered
 from shared.owner import owner_of
 from shared.setup import create_board
+from shared.steps import resume
 from shared.sync import make_ticket, sync_board, sync_comments
 from shared.tracker import tracker_of
 from shared.triage import triage, triages
-from shared.work import each, follow_pull, go_on, recover, start, submit
+from shared.work import STOPPED, each, follow_pull, go_on, hand_over, recover, start, submit
 
 log = logging.getLogger(__name__)
 
@@ -582,7 +584,7 @@ class Tools:
     async def stop_issue(self, issue: str, repo: str = "", __user__: dict | None = None) -> str:
         """
         Stop the agent that works an issue of a board. The issue goes to ready-for-human, and its
-        worktree and chat stay.
+        worktree and chat stay. It also works for an agent that waits for its usage limit.
 
         :param issue: The issue's number on GitHub, or its key in the board's own tracker.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
@@ -591,12 +593,32 @@ class Tools:
         async def step(user, board):
             number = ticket(issue)
             task = await card_of(board, number)
+            if task.status == "in-progress" and task.data[DATA_KEY].get("limited"):
+                found = await tracker_of(user, board).issue(number)
+                await hand_over(user, board, found, task, STOPPED)
+                await show_work(user, board.folder_id)
+                return {"stopped": number}
             if task.status != "in-progress" or not is_alive(task):
                 raise BoardError(f"No agent works on {ref(number)}.")
             await note(user, task.id, stop=True)  # its run sees this, on whichever worker it is
             return {"stopping": number}
 
         return await as_owner(__user__, repo, step)
+
+    async def resume_agents(self, __user__: dict | None = None) -> str:
+        """
+        Start the agents of the user's boards again before their usage limit resets. When an agent
+        reaches the usage limit of its account, all boards that use it pause until the window opens
+        again, and then go on by themselves. Call this only when the user asks for it, for example
+        because they bought more usage. If the limit is still there, the boards pause again.
+        """
+        user = await owner_of(__user__["id"]) if __user__ else None
+        if user is None:
+            return json.dumps({"error": "You need the permission to use automations."})
+        boards = await resume(user)
+        if boards is None:
+            return json.dumps({"nothing": "No agent is paused."})
+        return json.dumps({"going_on": boards})
 
     async def submit_issue(
         self, issue: str = "", repo: str = "", __user__: dict | None = None
@@ -655,7 +677,8 @@ class Tools:
     async def recover_lost_runs(self, repo: str = "", __user__: dict | None = None) -> str:
         """
         Find issues whose agent died with Open-WebUI, such as in a restart. Finished work becomes a
-        pull request, and the others go to ready-for-human. The schedule does this. It leaves an agent that still works alone.
+        pull request, and the others go to ready-for-human. An agent that a usage limit stopped goes on
+        in its chat, once the limit is over. The schedule does this. It leaves an agent that still works alone.
 
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
@@ -706,6 +729,8 @@ class Tools:
                         features.setdefault(feature, []).append(number)
             if features:
                 shown["features"] = features
+            if why := await paused(user.id, board.model):
+                shown["paused"] = why
             if board.canvas_id and await Canvases.get_canvas_by_id(board.canvas_id):
                 shown["canvas"] = f"/canvases/{board.canvas_id}"
             else:

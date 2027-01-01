@@ -114,7 +114,10 @@ class Machine(Shell):
         self.board = board
 
     async def git(self, *arguments: str, cwd: str | None = None) -> str:
-        command = shlex.join(["git", "-C", cwd or self.board.directory, *arguments])
+        # An agent can commit in the same worktree now, and a lock that git only wants would stop it.
+        command = shlex.join(
+            ["git", "--no-optional-locks", "-C", cwd or self.board.directory, *arguments]
+        )
         what = next(a for a in arguments if a != "-c" and "=" not in a)
         return await self.run(command, f"git {what}")
 
@@ -252,9 +255,13 @@ class Machine(Shell):
         path = self.board.worktree(issue)
         base = await self.git("merge-base", await self.start_of(issue), "HEAD", cwd=path)
         quiet = ("-c", "core.quotePath=false")
-        changed = await self.git(*quiet, "diff", "--name-only", base, cwd=path)
+        # `git diff` has its own setting for the lock that it only wants: see `git` above. Without it,
+        # only the numbers say whether the content of a file changed, and not just its time.
+        unlocked = (*quiet, "-c", "diff.autoRefreshIndex=false")
+        counted = await self.git(*unlocked, "diff", "--numstat", "--no-renames", base, cwd=path)
+        changed = [line.split("\t", 2)[2] for line in counted.splitlines()]
         new = await self.git(*quiet, "ls-files", "--others", "--exclude-standard", cwd=path)
-        return sorted({*changed.splitlines(), *new.splitlines()})
+        return sorted({*changed, *new.splitlines()})
 
     async def finished_work(self, issue: Ticket) -> str:
         """The commit to push. Refuses work that is not committed, or no work at all."""

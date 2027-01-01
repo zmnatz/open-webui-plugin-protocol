@@ -35,7 +35,8 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the task |
 | `triage_issue` | Lets an agent read one issue in `needs-triage` and the code, and say "ready" or ask its questions | the task, and a copy of the code on the machine |
 | `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. | the issue and the machine |
-| `stop_issue` | Stops an agent that the board started. The issue goes to `ready-for-human`. | the issue |
+| `stop_issue` | Stops an agent that the board started, also one that waits for its usage limit. The issue goes to `ready-for-human`. | the issue |
+| `resume_agents` | Ends the pause of a usage limit now, for all boards of the user | nothing |
 | `submit_issue` | Rebases committed work onto the latest base, pushes it, and opens the pull request. If it conflicts, the answer names the files. | the repository |
 | `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, and cleans up | the issues, the repository, the chats of the tasks and the machine |
 | `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |

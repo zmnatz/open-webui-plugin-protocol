@@ -12,8 +12,9 @@ Go through these in this order:
 4. The issue is in `blocked`, because it waits for an open issue: see `wait_for_this_many_open_issues`. The blocking issue must be closed.
 5. "An agent works on #… already": one at a time.
 6. "The agent of #… waits for you": answer in its chat, or wait for `WAIT_FOR_ANSWER_MINUTES`.
-7. The last sync was before the change: at most `SYNC_INTERVAL_MINUTES`, or call `sync_board` and `start_issue`. With `SYNC_INTERVAL_MINUTES` at `0`, there is no schedule.
-8. The schedule does not run: the function is off, the owner lost the permission to use automations, or the tool sandbox is on. The log of Open-WebUI has the error.
+7. "Agents are paused until …", or "#… goes on first: a usage limit stopped its agent.": the agent reached its usage limit. It goes on by itself after that time. To start it now, for example after they bought more usage, the user asks for `resume_agents`.
+8. The last sync was before the change: at most `SYNC_INTERVAL_MINUTES`, or call `sync_board` and `start_issue`. With `SYNC_INTERVAL_MINUTES` at `0`, there is no schedule.
+9. The schedule does not run: the function is off, the owner lost the permission to use automations, or the tool sandbox is on. The log of Open-WebUI has the error.
 
 ## An issue does not move
 
@@ -43,7 +44,7 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 | "The agent left the issue's branch." | The worktree is on another branch | Ask the agent to go back to `agent/issue-<number>` |
 | "The agent was not done after … minutes." | `MAX_RUN_MINUTES` | Go on in the chat, or raise the valve |
 | "The agent was stopped with stop_issue." | Somebody stopped it | Go on in the chat, or move the issue back |
-| "The agent stopped with an error: see its chat." | The coding agent failed, for example at a usage limit | Read the chat, then move the issue back |
+| "The agent stopped with an error: see its chat." | The coding agent failed | Read the chat, then move the issue back |
 | "The chat was deleted." | Somebody deleted the chat during the run | Move the issue back |
 | "Open-WebUI stopped while the agent worked." | A restart or an update of Open-WebUI | Move the issue back: the worktree is still there |
 | "Open-WebUI stopped while the agent waited for …" | The same, during a question. The text has the question. | Write the answer as a comment, and move the issue back |

@@ -403,6 +403,25 @@ These rules apply:
 - A pull request that is open is not rebased, because a person can have read its commits. New commits go on top.
 - The board replaces a branch on GitHub only if it has no open pull request, and only if the worktree had all of its commits. It never replaces commits that another person pushed.
 
+### Usage limits
+
+A coding agent can reach the usage limit of its account, such as the 5-hour window of Claude. Then the board pauses. It starts no agent until the window opens again.
+
+- The issue that the limit stopped stays in **In progress**. It gets no comment and no tag `needs-you`, and no other issue starts.
+- The pause is for the agent on its machine, and applies to all your boards that use it. Everything else goes on: tasks, comments and pull requests.
+- The board reads the time in the message of the agent, such as `resets 11am (America/New_York)`. If the message has no time with a time zone, the board tries again after an hour.
+- After that time, the next turn of the schedule asks the agent to go on, in the same chat and worktree. Then the next issue can start.
+- A [repair of a pull request](#the-pull-request-needs-a-change) waits for the end of the pause too.
+- If the limit is still there, the board pauses again.
+- With `WORK_ISSUES` off, you start the agents. If a limit stops one of those, go on in its chat yourself.
+
+To start the agents earlier, for example after you bought more usage, do one of these:
+
+- Write **go on** in the chat of the stopped task. This needs no other model. When the agent has finished an answer there, the pause ends.
+- In a chat with the **Banjo** tool, ask to resume the agents. Use a model that still has usage for this chat.
+
+To give up on the stopped issue, ask for `stop_issue`. The status of your boards says until when the agents are paused, and why.
+
 ## Your tasks on Home
 
 Banjo installs three lists as artifacts. Each one is a page, and a widget for Home.
@@ -619,11 +638,12 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a task to yourself, or unassign it |
 | `sync_issue_comments` | Copies the new comments of one issue. It does not [answer an agent](#answer-with-a-comment). | when you comment on a task |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. For an open one, it finds out [whose turn it is](#the-pull-request-needs-a-change). [Removes](#what-the-board-removes) what finished work left. | yes |
-| `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. | yes |
+| `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. Goes on with a run that a [usage limit](#usage-limits) stopped, after the window opens. | yes |
 | `triage_issue` | Lets an agent read an issue, and say what it leaves open. See [Triage an issue](#triage-an-issue). | no |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
 | `submit_issue` | [Rebases](#up-to-date-with-the-base) and pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a task |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
+| `resume_agents` | Ends the pause of a [usage limit](#usage-limits) now. | no |
 | `connect_webhook` | Makes the [webhook](#webhook) of a board, or removes it. | no |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
@@ -645,6 +665,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | An issue stays in **In progress**, and nothing happens | Its agent can wait for you. Look for the tag [`needs-you`](#find-what-needs-you). |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
+| `paused`, or "Agents are paused until" | The agent reached its [usage limit](#usage-limits). Wait, or start the agents again yourself. |
 | An issue is in **Ready for human** | Open the chat of its task, and read the last reply. Answer there. If the agent asked something, you can [answer with a comment](#answer-with-a-comment). |
 | An issue stays in **In review** without the tag `needs-you` | [Its checks still run](#the-pull-request-needs-a-change), or an agent works in its chat. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
@@ -690,7 +711,8 @@ By hand, on a test repository:
 23. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
 24. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
 25. Push a branch `feat/night` with a commit of its own. Ask in a chat to make an issue part of it, and label the issue `ready-for-agent`. GitHub shows the label `part-of:feat/night`, and the task has the tag. The pull request goes into `feat/night`, and has only the commits of the agent. Then start an issue without the label that clearly belongs to the feature. The agent asks, and builds nothing.
-26. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
+26. Label two issues, and let the agent reach its usage limit. The first task stays in **In progress** without the tag `needs-you`, and the second one waits. After the reset, the first one goes on in the same chat.
+27. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
 
 ## Deploy
 

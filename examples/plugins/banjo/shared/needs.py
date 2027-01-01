@@ -26,6 +26,7 @@ from shared.calls import ITS_TURN, NO_REASON, call_owner
 from shared.cards import board_tasks, is_alive, note, own_column, tell_browsers
 from shared.diagram import redraw
 from shared.homes import home_of
+from shared.limits import limit_in
 from shared.offers import answered
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,8 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
     if reply and await at_work(kept["chat"], reply):  # the owner wrote there, and it goes on
         asked = open_request(reply)
         return {"kind": asked["for"], "what": asked["what"], "link": link} if asked else None
+    if kept.get("limited") and limit_in(reply):  # the board goes on by itself after the limit
+        return None
     text = reply.get("content") or ""
     finished = last_block(text, "pull_request")
     if (asks := last_block(text, "question")) and not finished:

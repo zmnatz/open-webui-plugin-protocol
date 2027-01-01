@@ -20,7 +20,7 @@ The steps, in this order:
 
 1. Read the open issues, put each task in the column of its label, make issues from new tasks, and copy comments.
 2. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones. With `WORK_ISSUES` on, start the agent on one that needs a change.
-3. Recover runs that died with Open-WebUI.
+3. Recover runs that died with Open-WebUI, and go on with a run that a usage limit stopped, after the limit.
 4. Open the pull requests of work that an agent finished in its chat with the user.
 5. Start the next ready issue. With `WORK_ISSUES` off, prepare the chats instead.
 
@@ -100,6 +100,18 @@ It has the tool permission mode that the owner has in Open-WebUI. Banjo does not
 - The agent can ask a question, or wait for the approval of a tool. The issue stays in `in-progress`, and `board_status` shows it under `waiting_for_your_answer`, with the link to the chat. The user answers there, or answers a question with a comment on the task, and the same agent goes on. No time limit ends the wait.
 - After `WAIT_FOR_ANSWER_MINUTES`, the next ready issue can start. After the answer, both agents work.
 - A run ends after `MAX_RUN_MINUTES`. The time that it waited for the user does not count. This applies only to runs that the board started.
+
+## At a usage limit
+
+A coding agent can reach the usage limit of its account, such as the 5-hour window of Claude. Banjo then pauses that agent on its machine, for all boards of the owner that use it.
+
+- The issue that it stopped stays in `in-progress`. It gets no comment, and it does not need the user. `board_status` has the message of the agent in `stopped`, and the end of the pause in `paused`.
+- No other issue starts, and no repair of a pull request. Tasks, comments and pull requests go on.
+- Banjo reads the time in the message. Without a time and a time zone, it tries again after an hour.
+- After that time, the next turn of the schedule asks the agent to go on, in the same chat and worktree. If the limit is still there, the pause starts again.
+- To go on earlier, the user writes **go on** in the chat of the stopped task, or asks for `resume_agents`. An answer that the agent finishes in the chat of a task ends the pause.
+- To give up on the issue, the user asks for `stop_issue`.
+- With `WORK_ISSUES` off, or in a chat where the user started the agent, Banjo does not go on by itself: the user does that in the chat.
 
 ## How it ends
 

@@ -46,7 +46,7 @@ async def make_offer(user, board: Board, issue: Issue, task: Any, prompt: str) -
         offered=issue.updated,
         question=question["id"],
         worked=True,
-        **dict.fromkeys(("error", "pull", "stop", "files", "turn", "look", "fix")),
+        **dict.fromkeys(("error", "pull", "stop", "files", "turn", "look", "fix", "limited")),
         **dict.fromkeys(("closed", "cleaned", "spent", "left")),
     )
     return chat

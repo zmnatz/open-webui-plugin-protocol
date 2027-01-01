@@ -58,6 +58,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | to know what an issue in `needs-triage` leaves open | `triage_issue` |
 | an agent on an issue now | `start_issue` |
 | to stop an agent | `stop_issue` |
+| the agents to go on before their usage limit resets | `resume_agents` |
 | a pull request from work that they finished by hand | `submit_issue` |
 | a merged pull request to finish its issue | `follow_pull_requests` |
 | changes on GitHub to show at once | `connect_webhook`. Ask first: it makes a webhook in the repository's settings, where its admins see the address of this Open-WebUI, and GitHub must reach that address from the internet. Then look at `webhook` in `board_status`. |
@@ -78,5 +79,6 @@ The schedule does these steps by itself. Call them when the user does not want t
 - An agent in `waiting_for_your_answer` asked the user something, or needs their approval. Give them the question and the link to the chat. They answer there, or answer a question with a comment on the task, and the same agent goes on. Do not answer for them.
 - A reason in `stopped` can be the question that an agent ended its work with. Give the user the whole question, with its choices and what the agent recommends. They answer in the chat of the task, or with a comment on the task, and the same agent goes on. Nobody drags the task. Tell them that a comment is published on the issue. Do not answer for them.
 - When the valve `ASSIGN_NEW_ISSUES` is off, a new issue is assigned to nobody. Unless `WORK_ANY_ISSUE` is on, most boards leave it alone until they assign it: on its task, with `assign_issue`, or on GitHub.
+- When an agent reaches its usage limit, all boards that use it pause, and go on by themselves after the reset. `paused` in `board_status` says until when. Call `resume_agents` only when the user asks for it: too early, the boards pause again.
 - If you work in the chat of an issue, commit your work, and end your last message with the pull request's text as the issue's message says. Without that text, the board does not push it. If you cannot do the issue without an answer, end with the section for a question in its place.
 - Never merge a pull request of the board: the merge is the user's approval.

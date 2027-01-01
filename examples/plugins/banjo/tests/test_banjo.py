@@ -61,6 +61,15 @@ for line in sys.stdin:
         if "ASKS" in text: text += ask("elicitation/create", {"mode": "form", "message": "Before I start:", "requestedSchema": {"required": ["owl"], "properties": {"owl": {"type": "string", "description": "Which owls?", "enum": ["barn", "snowy"]}}}})
         if "PERMIT" in text: text += ask("session/request_permission", {"toolCall": {"toolCallId": "t1", "title": "Run make"}, "options": [{"optionId": "yes", "kind": "allow_once", "name": "Yes"}, {"optionId": "no", "kind": "reject_once", "name": "No"}]})
         resolve = "Your commits conflict with" in text
+        if ("LIMITED" in text or "Your usage limit stopped you" in text) and not os.path.exists(cwd + "/../../window"):
+            # Its account has no usage left, until Setup.open_window(). Some agents fail, and some say it.
+            with open(cwd + "/../../limited", "a") as log: log.write(text.replace("\n", " ") + "\n")
+            limit = open(cwd + "/../../limit").read()
+            if "TOLD" in text:
+                send({"method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "I read the code.\n\n" + limit}}}})
+                send({"id": m["id"], "result": {"stopReason": "end_turn"}})
+            else: send({"id": m["id"], "error": {"code": -32603, "message": limit}})
+            continue
         if "HANG" in text and not resolve: time.sleep(600)
         for _ in range(3000 if "SLOW" in text else 0):  # until Setup.go_on(), a minute at most
             if os.path.exists(cwd + "/../../go-on"): break
@@ -456,6 +465,16 @@ class Setup:
     def go_on(self):
         """The agent of a SLOW issue finishes its work. Until then it waits."""
         (self.checkout.parent / "go-on").touch()
+
+    def open_window(self):
+        """The account of a LIMITED agent has usage again."""
+        (self.checkout.parent / "window").touch()
+
+    @property
+    def refused(self) -> list[str]:
+        """What a LIMITED agent was asked, and did not do because of its usage limit."""
+        log = self.checkout.parent / "limited"
+        return log.read_text().splitlines() if log.exists() else []
 
     def until(self, number, *columns, seconds=45):
         """Let Open-WebUI run until the issue has one of these labels, and its card shows it."""
@@ -1496,7 +1515,7 @@ def test_a_comment_and_a_move_start_the_agent_with_both(board, github):
     move(board, 1, "ready-for-agent")
     board.sync(work=True)
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     prompt = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
     assert prompt.count("Barn owls too.") == 1
 
@@ -2069,7 +2088,7 @@ def test_the_agent_writes_the_text_of_the_pull_request(board, github, title, pul
     board.make()
     board.sync(work=True)
     card = board.until(12, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     pull = github.pulls[card.data["banjo"]["pull"]]
     assert pull["title"] == pull_title
     assert pull["body"] == body
@@ -2145,8 +2164,16 @@ def test_a_question_beside_the_text_of_the_pull_request(board, github):
     assert board.status()[0]["stopped"] == {}
 
 
+def until_it_works(board, number) -> None:
+    """Let the board run until the agent is asked: its worktree is there, from the base as it is now."""
+    deadline = time.monotonic() + 30
+    while not (kept := board.cards()[number].data["banjo"]).get("chat"):
+        assert time.monotonic() < deadline, kept
+        board.owui.run(asyncio.sleep(0.05))
+
+
 def land(board, file, text="theirs"):
-    """Another pull request lands on the base, after the worktree of the issue was made."""
+    """Another pull request lands on the base."""
     other = board.checkout.parent / "other"
     git(other, "pull")
     (other / file).write_text(text)
@@ -2186,15 +2213,48 @@ def test_a_pull_request_starts_on_the_latest_base(board, github):
     github.add(1, "SLOW work", "ready-for-agent")
     board.make()
     board.sync(work=True)
+    until_it_works(board, 1)
     land(board, "other.txt")
     board.go_on()
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     assert subjects(board, 1) == ["feat: the work", "landed: other.txt", "latest", "first"]
     assert len(requests_to(board, 1)) == 1 and len(github.pulls) == 1
     # The board follows the checks of the commit that it pushed, not of the one before the rebase.
     [number] = github.pulls
     assert card.data["banjo"]["look"]["head"] == github.head(number)
+
+
+def test_a_look_at_the_files_does_not_lock_the_worktree(board, github):
+    """The board looks at the changed files while the agent works. Git then wants to save what it learned
+    in the index, and a commit of the agent at that moment fails. So the board does not save it.
+
+    By hand: none, the moment is too short."""
+    other = board.checkout.parent / "other"
+    (other / "owl.txt").write_text("hoot")
+    git(other, "add", ".")
+    git(other, "commit", "-m", "an owl")
+    git(other, "push")
+    github.add(1, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "in-review")
+    settle(board)
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    index = Path(git(tree, "rev-parse", "--path-format=absolute", "--git-path", "index").strip())
+    os.utime(tree / "owl.txt", (1, 1))  # git has to look at the file again, and finds no change
+    before = index.read_bytes()
+    names = type(board.owui.tool("banjo").instance).start_issue.__globals__
+
+    async def look(what):
+        [found] = await names["load_boards"](board.ada.id)
+        user = await names["owner_of"](board.ada.id)
+        return await getattr(names["Machine"](user, found), what)(1)
+
+    assert board.owui.run(look("changed_files")) == ["work.txt"]
+    assert index.read_bytes() == before
+    assert board.owui.run(look("finished_work")) == commit_of(board, 1)
+    assert index.read_bytes() == before
 
 
 def test_the_agent_resolves_a_conflict_before_the_pull_request(board, github):
@@ -2205,10 +2265,11 @@ def test_the_agent_resolves_a_conflict_before_the_pull_request(board, github):
     github.add(1, "SLOW work", "ready-for-agent")
     board.make()
     board.sync(work=True)
+    until_it_works(board, 1)
     land(board, "work.txt")
     board.go_on()
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     assert subjects(board, 1) == ["feat: the work", "landed: work.txt", "latest", "first"]
     _, again = requests_to(board, 1)
     assert "conflicts with the latest develop in work.txt" in again
@@ -2226,6 +2287,7 @@ def test_a_conflict_that_the_agent_does_not_resolve_goes_to_a_person(board, gith
     github.add(1, f"SLOW {how} work", "ready-for-agent")
     board.make()
     board.sync(work=True)
+    until_it_works(board, 1)
     land(board, "work.txt")
     board.go_on()
     card = board.until(1, "ready-for-human", "in-review")
@@ -2320,6 +2382,7 @@ def test_a_rebase_that_git_refuses(board, github):
     github.add(1, "SLOW work", "ready-for-agent")
     board.make()
     board.sync(work=True)
+    until_it_works(board, 1)
     land(board, "other.txt")
     board.go_on()
     card = board.until(1, "in-review", "ready-for-human")
@@ -2414,7 +2477,7 @@ def test_the_text_of_an_issue_is_never_part_of_a_command(board, github):
     board.make()
     board.sync(work=True)
     card = board.until(8, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     assert card.title == f"#8 {title}" and "^[[31mRed" in card.description  # as gh shows it
     pull = github.pulls[card.data["banjo"]["pull"]]
     assert (pull["title"], pull["head"]["ref"]) == (title, "agent/issue-8")
@@ -3078,6 +3141,214 @@ def test_an_agent_can_be_stopped(board, github):
     assert "No agent works on #1" in board.step("stop_issue", issue=1)["error"]
 
 
+LIMIT = "You've hit your 5-hour limit · resets 11am (America/New_York)"
+
+
+@pytest.fixture
+def limited(board):
+    """A board whose agent has no usage left for a LIMITED issue."""
+    (board.checkout.parent / "limit").write_text(LIMIT)
+    board.make()
+    return board
+
+
+def until_limited(board, number):
+    """Let the board run until the limit stopped the agent of this issue."""
+    deadline = time.monotonic() + 30
+    while not (card := board.cards()[number]).data["banjo"].get("limited"):
+        assert time.monotonic() < deadline, card.data
+        board.owui.run(asyncio.sleep(0.05))
+    settle(board)
+    return board.cards()[number]
+
+
+def window(board, seconds=0) -> dict:
+    """The pauses that the plugin keeps for the owner. With `seconds`, as if they began earlier."""
+    from open_webui.models.functions import Functions
+
+    async def change():
+        valves = await Functions.get_user_valves_by_id_and_user_id("banjo", board.ada.id)
+        for pause in valves.get("paused", {}).values():
+            pause["until"] -= seconds
+        if seconds:
+            await Functions.update_user_valves_by_id_and_user_id("banjo", board.ada.id, valves)
+        return valves.get("paused", {})
+
+    return board.owui.run(change())
+
+
+@pytest.mark.parametrize("how", ["LIMITED", "LIMITED TOLD"])
+def test_a_usage_limit_pauses_the_board_until_it_resets(limited, github, how):
+    """The issue stays in progress, no other issue starts, and GitHub gets no comment. When the window
+    opens, the agent goes on in the same chat and worktree, and then the next issue starts.
+
+    By hand: label two issues, and let the agent reach its usage limit. The status of your boards says
+    until when the agents are paused. After that time, the first issue goes on."""
+    board = limited
+    github.add(1, f"{how} DESCRIBED", "ready-for-agent")
+    github.add(2, "Next", "ready-for-agent")
+    board.sync(work=True)
+    card = until_limited(board, 1)
+    assert card.status == "in-progress" and github.said == [] and github.pulls == {}
+    # It waits for the time, and not for its owner.
+    assert 1 not in needs(board) and "needs-you" not in tags(board, 1) and comments(board, 1) == []
+    tick(board)
+    tick(board)
+    cards = board.cards()
+    assert [cards[n].status for n in (1, 2)] == ["in-progress", "ready-for-agent"]
+    assert "usage limit" in cards[2].data["banjo"]["error"]
+    assert len(board.refused) == 1  # nobody asked the agent again
+    assert LIMIT in board.status()[0]["paused"] and LIMIT in board.status()[0]["stopped"]["1"]
+
+    board.open_window()
+    window(board, seconds=8 * 86400)
+    tick(board)
+    done = board.until(1, "in-review", "ready-for-human")
+    assert done.status == "in-review", done.data
+    assert done.data["banjo"]["chat"] == card.data["banjo"]["chat"]
+    assert "Your usage limit stopped you" in messages(board, 1)[-2]["content"]
+    assert "paused" not in board.status()[0] and window(board) == {}
+    tick(board)
+    assert board.until(2, "in-review", "ready-for-human").status == "in-review"
+
+
+def test_a_limit_that_is_still_there_pauses_again(limited, github):
+    """The user starts the agents again too early. The issue stays in progress, and the board pauses
+    again. With usage, the same step lets it go on at once.
+
+    By hand: after a usage limit, ask the tool to resume the agents, before the window opens."""
+    board = limited
+    github.add(1, "LIMITED DESCRIBED", "ready-for-agent")
+    assert "nothing" in board.step("resume_agents")
+    board.sync(work=True)
+    until_limited(board, 1)
+    assert board.step("resume_agents") == {"going_on": [REPO]}
+    deadline = time.monotonic() + 30
+    while len(board.refused) < 2:
+        assert time.monotonic() < deadline
+        board.owui.run(asyncio.sleep(0.05))
+    assert until_limited(board, 1).status == "in-progress" and github.said == []
+    assert window(board)
+    board.open_window()
+    assert board.step("resume_agents") == {"going_on": [REPO]}
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+
+
+def test_an_answer_in_the_chat_ends_the_pause(limited, github):
+    """The user goes on in the chat of the stopped card before the window opens. An answer that fails
+    with the limit changes nothing. One that works ends the pause, and its work is submitted.
+
+    By hand: after a usage limit, buy more usage, and write "go on" in the chat of the card."""
+    board = limited
+    github.add(1, "LIMITED DESCRIBED", "ready-for-agent")
+    github.add(2, "Next", "ready-for-agent")
+    board.sync(work=True)
+    until_limited(board, 1)
+    window(board, seconds=8 * 86400)  # over, but the schedule did not run yet
+    answer_in(board, 1, "LIMITED go on")
+    settle(board)
+    [pause] = window(board).values()
+    assert pause["until"] > time.time() and board.cards()[1].data["banjo"]["limited"]
+    assert board.cards()[2].status == "ready-for-agent"
+
+    board.open_window()
+    event = {"subject": {"id": chat_of(board, 1).id}, "data": {}}
+    commit(board, 1, "the work")
+    later_turn(board, 1, FINISHED)
+    board.owui.run(board.plugin.instance.event(event, "chat.response_completed"))
+    settle(board)
+    assert window(board) == {}
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+    tick(board)
+    assert board.until(2, "in-review", "ready-for-human").status == "in-review"
+
+
+def test_an_agent_that_waits_for_its_limit_can_be_stopped(limited, github):
+    """The issue goes to a person, and does not go on when the window opens. To start another issue
+    while the board is paused is refused, and the answer says why.
+
+    By hand: after a usage limit, ask to stop the issue, and then to start another one."""
+    board = limited
+    github.add(1, "LIMITED", "ready-for-agent")
+    github.add(2, "Next", "ready-for-agent")
+    board.sync(work=True)
+    until_limited(board, 1)
+    assert "goes on first" in board.start(issue=2)["not_started"]
+    assert board.step("stop_issue", issue=1) == {"stopped": 1}
+    assert board.cards()[1].status == "ready-for-human"
+    assert "resume_agents" in board.start(issue=2)["not_started"]
+    board.step("recover_lost_runs")
+    assert board.cards()[1].status == "ready-for-human" and len(board.refused) == 1
+
+
+def test_a_conflict_waits_for_the_usage_limit(limited, github):
+    """The user finished work in the chat of a card, and it conflicts with the base. While the agent is
+    paused, nobody asks it. After that, it resolves the conflict.
+
+    By hand: none, it needs a conflict while the agents are paused."""
+    board = limited
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    limits = type(board.owui.tool("banjo").instance).start_issue.__globals__
+    board.owui.run(limits["pause"](board.ada.id, "agent:box:acp-scripted:scripted", LIMIT))
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    (tree / "work.txt").write_text("mine")
+    git(tree, "add", ".")
+    commit(board, 1, "the work")
+    land(board, "work.txt")
+    later_turn(board, 1, FINISHED)
+    for _ in range(2):
+        assert "paused until" in board.step("submit_issue")["error"]
+    assert board.cards()[1].status == "ready-for-human" and len(messages(board, 1)) == 4
+    window(board, seconds=8 * 86400)
+    assert board.step("submit_issue") == {"moved": {"1": "in-progress"}}
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+
+
+AT = 1798732800  # 2026-12-31 16:00 UTC, which is 11:00 in New York
+
+
+@pytest.mark.parametrize(
+    ("said", "seconds"),
+    [
+        ("You've hit your 5-hour limit · resets 1:30pm (America/New_York)", 2.5 * 3600),
+        ("You've hit your session limit · resets 11am (America/New_York)", 0),
+        ("You've hit your limit · resets 10am (America/New_York)", 23 * 3600),
+        ("You've hit your weekly limit · resets Jan 2, 12pm (UTC)", 44 * 3600),
+        ("Claude AI usage limit reached|1798736400", 3600),
+        ("You've hit your usage limit. Try again in 1 day 2 hours 5 minutes.", 93900),
+        ("You've hit your usage limit. Try again at 3:05 PM.", 3600),  # no time zone
+        ("You've hit your limit · resets 11am (Mars/Base)", 3600),
+        ("You've hit your limit · resets Feb 20, 1am (UTC)", 8 * 86400),  # look again before that
+    ],
+)
+def test_when_the_window_opens(board, said, seconds):
+    """The board reads the time in the words of the agent, and looks again after an hour when they
+    have none.
+
+    By hand: reach the usage limit, and compare the status of your boards with the message."""
+    limits = type(board.owui.tool("banjo").instance).start_issue.__globals__
+    assert limits["limit_in"]({"error": {"content": f"Internal error: {said}"}}) == said
+    assert limits["limit_in"]({"content": f"Done so far.\n\n{said}\n", "done": True}) == said
+    assert limits["opens_at"](said, AT) == AT + seconds + 60
+
+
+def test_a_talk_about_limits_is_no_limit(board):
+    """An agent can work on an issue that is about usage limits.
+
+    By hand: none, the text of the agent must fit."""
+    limits = type(board.owui.tool("banjo").instance).start_issue.__globals__
+    for reply in (
+        {"content": f"{LIMIT}\n\nThat is what the page says now."},
+        {"content": f"The page says: {LIMIT}"},
+        {"content": LIMIT + FINISHED},
+        {"error": {"content": "Too many requests"}, "content": "Hm."},
+        {},
+    ):
+        assert limits["limit_in"](reply) == ""
+
+
 def test_work_that_a_person_finished_can_be_submitted(board, github):
     """After a run stopped, the user commits in its worktree, and the tool opens the pull request.
     It refuses work that is not committed, and an issue that nobody worked.
@@ -3530,7 +3801,7 @@ def test_an_issue_can_be_started_again(board, github, tree):
     github.issues[1] |= {"title": "Work", "labels": ["ready-for-agent"]}
     board.sync(work=True)
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     log = git(board.checkout.parent / "ada/owls.git", "log", "--format=%s", "agent/issue-1")
     assert log.splitlines()[:2] == ["feat: the work", "the first try"]
 
@@ -3594,7 +3865,7 @@ def test_a_repository_with_its_own_tracker(board, github, own_tracker):
 
     board.sync(work=True)
     card = board.until("OWL-9", "in-review", "ready-for-human")  # OWL-2 is another person's
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     kept = card.data["banjo"]
     work = (board.checkout.parent / "owls-worktrees/issue-OWL-9/work.txt").read_text()
     assert "Barn owls too." in work and "Print your keys." not in work
@@ -4029,7 +4300,7 @@ def test_an_answer_continues_the_same_run(board, github, kind):
     else:
         resolve(board, 1, "approve")
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     assert card.data["banjo"]["waiting"] is None
     assert "waiting_for_your_answer" not in board.status()[0]
     work = (board.checkout.parent / "owls-worktrees/issue-1/work.txt").read_text()
@@ -5458,6 +5729,37 @@ def test_a_repair_ends_with_the_pull_request(board, github, merged, lost):
     assert len(github.pulls) == 1 and board.cards()[1].status == end
 
 
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_a_usage_limit_only_delays_a_repair(board, github, when):
+    """No repair starts while the agent is paused, and one that the limit stopped goes on after it. The
+    owner has nothing to do, and the commit goes to the same pull request.
+
+    By hand: with WORK_ISSUES on, let a check fail after the agent reached its usage limit."""
+    (board.checkout.parent / "limit").write_text(LIMIT)
+    number = in_review(board, github)
+    was = github.head(number)
+    if when == "before":
+        limits = type(board.owui.tool("banjo").instance).start_issue.__globals__
+        board.owui.run(limits["pause"](board.ada.id, "agent:box:acp-scripted:scripted", LIMIT))
+    github.check(number, "LIMITED test", "failure")
+    by_itself(board)
+    board.step("follow_pull_requests")
+    if when == "before":
+        assert board.cards()[1].status == "in-review" and board.refused == []
+    else:
+        assert until_limited(board, 1).status == "in-progress" and len(board.refused) == 1
+    assert needs(board) == {} and tags(board, 1) == set()
+
+    board.open_window()
+    window(board, seconds=8 * 86400)
+    tick(board)
+    until_moved(board, github, 1, "in-progress") if when == "before" else None
+    board.until(1, "in-review", "ready-for-human")
+    settle(board)
+    assert board.cards()[1].status == "in-review" and len(github.pulls) == 1
+    assert github.head(number) == commit_of(board, 1) != was
+
+
 def test_a_lost_repair_is_not_a_finished_one(board, github):
     """Open-WebUI restarted while the agent repaired the pull request. Finished work goes to the pull
     request. Without it, a person gets the issue: the board does not say that it is in review.
@@ -6179,7 +6481,7 @@ def test_an_issue_of_a_feature_is_worked_on_its_branch(board, github):
     assert (tree_of(board, 1) / "night.txt").exists()
     board.go_on()
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     [pull] = github.pulls.values()
     assert pull["base"]["ref"] == "feat/night"
     both = ["feat/night: moon.txt", "feat/night: night.txt", "latest", "first"]
@@ -6230,7 +6532,7 @@ def test_a_conflict_with_the_feature(board, github):
     feature(board, file="work.txt")
     board.go_on()
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     assert subjects(board, 1)[:2] == ["feat: the work", "feat/night: work.txt"]
     _, again = requests_to(board, 1)
     assert "conflicts with the latest feat/night in work.txt" in again
@@ -6251,6 +6553,7 @@ def test_a_feature_that_changes_during_the_work(board, github, into, conflict):
     github.add(1, "SLOW work", "ready-for-agent", *(mark if into == "base" else []))
     board.make()
     board.sync(work=True)
+    until_it_works(board, 1)
     if conflict and into == "feature":
         feature(board, file="work.txt")
     elif conflict:
@@ -6258,7 +6561,7 @@ def test_a_feature_that_changes_during_the_work(board, github, into, conflict):
     github.issues[1]["labels"] = ["in-progress", *(mark if into == "feature" else [])]
     board.go_on()
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     [pull] = github.pulls.values()
     night, day = ["feat/night: night.txt"], ["landed: day.txt"]
     clash = "feat/night: work.txt" if into == "feature" else "landed: work.txt"
@@ -6492,7 +6795,7 @@ def test_the_commits_of_an_old_feature_stay_behind(board, github, how):
     github.issues[1]["labels"] = ["in-progress"]
     board.go_on()
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
     assert subjects(board, 1) == ["feat: the work", "latest", "first"]
 
 
@@ -6517,7 +6820,7 @@ def test_a_label_does_not_stop_an_open_pull_request(board, github):
     github.check(number, "test", "failure")
     board.step("follow_pull_requests")
     card = board.until(1, "in-review", "ready-for-human")
-    assert card.status == "in-review", card.data
+    assert card.status == "in-review", card.data["banjo"]["error"]
 
 
 def test_an_answer_that_the_issue_is_part_of_a_feature(board, github):

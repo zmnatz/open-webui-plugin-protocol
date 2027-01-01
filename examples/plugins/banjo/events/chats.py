@@ -8,7 +8,7 @@ from owpp.lib import PluginEvents, on
 from shared.answers import back_to_work
 from shared.boards import DATA_KEY, in_background
 from shared.needs import watch
-from shared.steps import board_of, one_at_a_time, run_step
+from shared.steps import board_of, heed_limit, one_at_a_time, run_step
 
 
 class ChatTurns(PluginEvents):
@@ -19,14 +19,17 @@ class ChatTurns(PluginEvents):
         if data.get("role") == "user" and data.get("chat_id"):
             in_background(self.follow_chat(data["chat_id"], turn=True, actor=actor))
 
-    @on("chat.response_completed")
+    @on("chat.response_completed", "chat.response_failed")
     async def answer_finished(self, event):
-        in_background(self.follow_chat(event["subject"]["id"]))
+        in_background(self.follow_chat(event["subject"]["id"], answered=True))
 
-    async def follow_chat(self, chat_id: str, turn: bool = False, actor: str | None = None) -> None:
+    async def follow_chat(
+        self, chat_id: str, turn: bool = False, actor: str | None = None, answered: bool = False
+    ) -> None:
         """The user started the agent in a prepared chat, or the agent finished the work: the task
         moves, or the pull request opens. A `turn` that begins now can come to need the user. When the
-        owner began it, a task in ready-for-human goes back to in-progress."""
+        owner began it, a task in ready-for-human goes back to in-progress. When the agent `answered`,
+        that also shows whether it has usage left."""
         from open_webui.internal.db import get_async_db_context
         from open_webui.models.chats import Chat
         from sqlalchemy import select
@@ -38,6 +41,8 @@ class ChatTurns(PluginEvents):
             task, board, user = found
             if turn and actor == user.id:
                 await back_to_work(user, board, task.id, "ready-for-human")
+            if answered:
+                await heed_limit(user, board, chat_id)
             async with one_at_a_time(board):
                 await run_step(user, board, "submit_issue")
             if turn:
