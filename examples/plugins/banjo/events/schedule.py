@@ -7,11 +7,12 @@ import logging
 
 from owpp.lib import PluginScheduledSync, on
 
-from shared.boards import load_boards
+from shared.boards import boards_of, load_boards
 from shared.hooks import check
 from shared.limits import lift
 from shared.owner import owner_of
-from shared.steps import boards_of, look_here, read_anew, told_by_webhook, walk
+from shared.portal import refresh_dashboard
+from shared.steps import look_here, read_anew, told_by_webhook, walk
 
 log = logging.getLogger(__name__)
 
@@ -29,13 +30,15 @@ class Schedule(PluginScheduledSync):
         from open_webui.models.users import Users
 
         for person in (await Users.get_users())["users"]:
-            user = await owner_of(person.id) if await load_boards(person.id) else None
+            kept = await load_boards(person.id)
+            user = await owner_of(person.id) if kept else None
             if user is None:
                 continue
             # The ready issues waited for the end of a usage limit, and no delivery tells about that.
             if await lift(user.id, over=True):
                 read_anew()
-            for board in await boards_of(user):
+            boards = await boards_of(user)
+            for board in boards:
                 try:
                     if await told_by_webhook(board):
                         await look_here(user, board)
@@ -45,3 +48,5 @@ class Schedule(PluginScheduledSync):
                 except Exception:  # one board must not stop the others
                     read_anew()
                     log.exception("Banjo: the schedule of %s failed", board.repo)
+            if len(boards) < len(kept):  # a deleted board has no step that takes it off the screen
+                await refresh_dashboard(user)

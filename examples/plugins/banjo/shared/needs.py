@@ -187,7 +187,7 @@ async def show_work(user, folder_id: str) -> None:
         log.warning("Banjo: the tags of the tasks were not updated", exc_info=True)
     await redraw(user, folder_id)
     try:
-        await refresh_dashboard(user, folder_id)  # after the tags: it shows what needs the owner
+        await refresh_dashboard(user)  # after the tags: it shows what needs the owner
     except Exception:
         log.warning("Banjo: the dashboard was not updated", exc_info=True)
 

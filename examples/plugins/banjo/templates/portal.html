@@ -34,6 +34,10 @@
   .eyes { animation: blink 6s infinite; transform-box: fill-box; transform-origin: center; }
   #hello { position: absolute; top: 4.5vh; left: calc(2.5vw + var(--u) * 20); max-width: calc(var(--u) * 42); }
   #repo { font-size: 1em; font-weight: 600; opacity: .85; overflow-wrap: anywhere; }
+  #project { max-width: 100%; min-height: 44px; padding: .2em 2.2em .2em .8em; border: 1px solid #ffffff59; border-radius: .7em; appearance: none; background: #10172ab3 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23f6f7fb' stroke-width='2'/%3E%3C/svg%3E") no-repeat right .8em center / .8em; color: var(--ink); font: inherit; font-weight: 700; text-overflow: ellipsis; cursor: pointer; }
+  #project:focus-visible { outline: 3px solid #ffe2b0; outline-offset: 2px; }
+  #project option { background: #10172a; }
+  [hidden] { display: none !important; }
   h1 { margin: .1em 0 .15em; font-size: 4em; font-weight: 800; line-height: 1; letter-spacing: -.035em; text-shadow: 0 .05em .3em #0005; }
   #summary { font-size: 1.15em; }
 
@@ -44,6 +48,8 @@
   .sheep svg { display: block; width: 100%; overflow: visible; animation: graze 3.4s infinite ease-in-out; animation-delay: inherit; filter: drop-shadow(0 .25em .15em #0005); }
   .sheep.walks svg, .sheep.busy svg { animation: hop .7s infinite ease-in-out; }
   .ticket { position: absolute; top: 31%; left: 41%; display: flex; align-items: center; gap: .25em; padding: .08em .45em; border: .12em solid var(--dark); border-radius: .4em; transform: translateX(-50%) rotate(-4deg); background: var(--tone); color: #151927; font-size: .95em; font-weight: 800; white-space: nowrap; }
+  .of { position: absolute; top: 96%; left: 50%; max-width: 110%; overflow: hidden; transform: translateX(-50%); font-size: .72em; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000c; }
+  .back .of { top: -14%; } /* the sheep in front would hide it */
   .needs .ticket::after { content: '!'; }
   .checks .ticket::after { content: ''; width: .65em; aspect-ratio: 1; border: .15em solid #151927; border-top-color: transparent; border-radius: 50%; animation: turn 1.1s infinite linear; }
   .needs .ticket { animation: call 2s infinite; }
@@ -53,7 +59,6 @@
 
   main { position: absolute; inset: 63.5vh 2.2vw 3vh; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1.3vw; }
   section { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: .8em 1em .5em; border-radius: 1.1em; background: #10172af2; box-shadow: inset 0 .28em var(--tone), 0 .5em 1.4em #0005; }
-  section[hidden] { display: none; }
   h2 { display: flex; align-items: center; justify-content: space-between; margin: .1em 0 .35em; font-size: 1.15em; font-weight: 750; }
   h2 span { font-size: 1.4em; line-height: 1; }
   #needs { --tone: var(--needs); } #work { --tone: var(--work); } #incoming { --tone: var(--incoming); } #reviews { --tone: var(--review); }
@@ -131,7 +136,7 @@
   <path d="M-20 18Q0 8 20 18 22 34 0 42-22 34-20 18Z" fill="#17181f"/>
   <ellipse cx="-6" cy="20" rx="6" ry="3" fill="#6a6d7d"/>
 </g></svg>
-<div id="hello"><div id="repo">Banjo</div><h1 id="headline">Hello</h1><div id="summary"></div></div>
+<div id="hello"><div id="repo">Banjo</div><select id="project" aria-label="Project" hidden></select><h1 id="headline">Hello</h1><div id="summary"></div></div>
 <header><div id="clock"></div><div id="updated" role="status">Loading…</div></header>
 <main>
   <section id="needs"><h2>Needs you <span></span></h2><ul></ul></section>
@@ -166,8 +171,12 @@
     return element;
   };
   const numberOf = (row) => row.title.split(' ')[0]; // #12, or OWL-12
-  const flock = new Map(); // the sheep by number, so that one walks when its column changes
+  const keyOf = (row) => `${row.project || ''} ${numberOf(row)}`; // two projects can have the same number
+  const flock = new Map(); // the sheep by key, so that one walks when its column changes
   let updated = 0;
+  let boards = []; // all projects together, if there is more than one, and then each project
+  let chosen = document.querySelector('meta[name="banjo-first"]')?.content || '';
+  let inView; // the id of the board that the pasture shows
 
   for (let n = 0; n < 36; n++) {
     const star = make('i', '');
@@ -207,24 +216,31 @@
   };
 
   const herd = (data) => {
+    const other = inView !== data.id; // another project: nothing moved, so no sheep walks
+    inView = data.id;
+    if (other) {
+      for (const sheep of flock.values()) sheep.remove();
+      flock.clear();
+    }
     const rows = new Map();
     for (const list of ['incoming', 'work', 'needs'])
       for (const row of data[list]?.rows || [])
-        rows.set(numberOf(row), { ...rows.get(numberOf(row)), ...row, needs: list === 'needs' });
+        rows.set(keyOf(row), { ...rows.get(keyOf(row)), ...row, needs: list === 'needs' });
     const places = ZONES.map(() => 0);
     const there = new Set();
-    for (const [number, row] of rows) {
+    for (const [key, row] of rows) {
       const zone = ZONES.findIndex((z) => z.columns.includes(row.column));
       if (zone < 0 || places[zone] >= IN_ZONE) continue;
       const place = places[zone]++;
-      let sheep = flock.get(number);
+      let sheep = flock.get(key);
       if (!sheep) {
-        sheep = make('div', '', find('a-sheep').content.cloneNode(true).firstChild, make('span', 'ticket', number));
+        sheep = make('div', '', find('a-sheep').content.cloneNode(true).firstChild, make('span', 'ticket', numberOf(row)));
+        if (row.project) sheep.append(make('span', 'of', row.project));
         sheep.style.left = '-12%';
         sheep.style.top = '20%';
         sheep.style.animationDelay = `${-flock.size * 0.7}s`;
         find('pasture').append(sheep);
-        flock.set(number, sheep);
+        flock.set(key, sheep);
         sheep.getBoundingClientRect(); // it starts outside, and walks in
       }
       const state = row.needs ? 'needs' : row.state || '';
@@ -234,24 +250,43 @@
       // Two in front and two behind them, so that every number tag is readable.
       const back = place >= 2;
       sheep.style.zIndex = back ? 1 : 2;
-      walk(sheep, `${zone * 25 + 6.5 + (place % 2) * 12}%`, back ? '0%' : '38%');
-      there.add(number);
+      sheep.classList.toggle('back', back);
+      const left = `${zone * 25 + 6.5 + (place % 2) * 12}%`;
+      const top = back ? '0%' : '38%';
+      if (other) {
+        sheep.style.transition = 'none';
+        Object.assign(sheep.style, { left, top });
+        sheep.getBoundingClientRect();
+        sheep.style.transition = '';
+      } else walk(sheep, left, top);
+      there.add(key);
     }
-    for (const [number, sheep] of flock) {
-      if (there.has(number)) continue;
-      flock.delete(number);
-      if (rows.has(number)) sheep.style.opacity = 0; // no place in its zone
+    for (const [key, sheep] of flock) {
+      if (there.has(key)) continue;
+      flock.delete(key);
+      if (rows.has(key)) sheep.style.opacity = 0; // no place in its zone
       else walk(sheep, '112%', '25%'); // it is finished: through the gate
       setTimeout(() => (sheep.style.opacity = 0), 3600);
       setTimeout(() => sheep.remove(), 5000);
     }
   };
 
-  const show = (data) => {
-    updated = data.updated || 0;
+  const offer = (data) => {
+    const select = find('project');
+    const options = boards.map((board) => new Option(board.repo, board.id));
+    const same = options.length === select.options.length && options.every((o, n) => o.value === select.options[n].value && o.text === select.options[n].text);
+    if (!same) select.replaceChildren(...options); // not each time: that closes the open list
+    select.value = data.id || '';
+    select.hidden = boards.length < 2;
+    find('repo').hidden = !select.hidden;
     find('repo').textContent = data.repo || 'Banjo';
+  };
+
+  const show = () => {
+    const data = boards.find((board) => board.id === chosen) || boards[0] || {};
+    offer(data);
     tellTime();
-    if (!updated) find('updated').textContent = 'No board'; // the dashboard was removed
+    if (!updated) find('updated').textContent = 'No board'; // the dashboard was removed, or all boards
     const columns = Object.fromEntries((data.columns || []).map((column) => [column.id, column.count]));
     ZONES.forEach((zone, place) => {
       counts[place].textContent = zone.columns.reduce((sum, id) => sum + (columns[id] || 0), 0);
@@ -275,7 +310,7 @@
       section.querySelector('h2 span').textContent = number(id);
       section.querySelector('ul').replaceChildren(
         ...(rows.length
-          ? rows.map((row) => make('li', '', make('div', 'title', row.title), make('div', 'says', row.says)))
+          ? rows.map((row) => make('li', '', make('div', 'title', row.title), make('div', 'says', row.project ? `${row.says} · ${row.project}` : row.says)))
           : [make('li', 'none', 'Nothing now')])
       );
     }
@@ -291,9 +326,19 @@
   setInterval(tellTime, 5000);
   tellTime();
   const store = portal.stores && portal.stores.board;
+  const read = (data) => {
+    boards = data.boards || [];
+    updated = boards.length ? data.updated || 0 : 0;
+    show();
+  };
+  find('project').onchange = (event) => {
+    chosen = event.target.value;
+    for (const list of document.querySelectorAll('ul')) list.scrollTop = 0;
+    show();
+  };
   if (store) {
-    store.onchange = show;
-    if (store.data) show(store.data);
+    store.onchange = read;
+    if (store.data) read(store.data);
   }
 </script>
 </body>

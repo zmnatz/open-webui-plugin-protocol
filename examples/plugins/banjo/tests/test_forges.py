@@ -27,6 +27,7 @@ github, github_server, quick_looks, terminal = (
     banjo.quick_looks,
     banjo.terminal,
 )
+portal, portal_server = banjo.portal, banjo.portal_server
 ADDRESS = banjo.ADDRESS
 on_forgejo = pytest.mark.parametrize("site", [FakeForgejo], ids=["forgejo"], indirect=True)
 
@@ -670,11 +671,11 @@ def test_a_board_for_a_site_that_cannot_be(board, github, arguments, says):
     assert says in board.create(**arguments)["error"]
 
 
-def test_boards_on_two_sites_can_have_the_same_name(board, github, site):
+def test_boards_on_two_sites_can_have_the_same_name(board, github, site, portal):
     """`ada/owls` on GitHub and on another site are two boards. The address of the repository says which
-    one is meant, also for the schedule.
+    one is meant, also for the schedule and on the dashboard.
 
-    By hand: make a board for a repository and for its mirror."""
+    By hand: make a board for a repository and for its mirror, and show the dashboard on a screen."""
     banjo.configure_gh(github.home / "gh", github.home / "socket")
     github.add(1, "Work", "needs-info")
     board.make()
@@ -687,6 +688,10 @@ def test_boards_on_two_sites_can_have_the_same_name(board, github, site):
     banjo.tick(board)
     statuses = {c["status"] for c in all_cards(board)}
     assert statuses == {"ready-for-human"}
+    assert "error" not in board.step("show_on_portal", screen="Hall")
+    both = {"github.com/ada/owls", f"{site.url}/ada/owls".split("://")[1]}
+    assert {view["repo"] for view in portal.data["boards"]} == {"All projects", *both}
+    assert {row["project"] for row in portal.rows("incoming")} == both
 
 
 def all_cards(board) -> list[dict]:
