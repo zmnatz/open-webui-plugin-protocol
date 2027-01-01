@@ -129,6 +129,6 @@ class FakePortal:
         [store] = self.stores.values()
         return store["data"]
 
-    def rows(self, name: str) -> list[dict]:
-        """What one list of the dashboard shows."""
-        return self.data[name]["rows"]
+    def rows(self, name: str, board: int = 0) -> list[dict]:
+        """What one list of the dashboard shows. The first board is the one that the page opens with."""
+        return self.data["boards"][board][name]["rows"]

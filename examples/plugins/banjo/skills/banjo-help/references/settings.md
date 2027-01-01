@@ -42,7 +42,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, makes the chats for the reviews that the owner was asked for, and cleans up | the issues, the repository, the chats of the tasks and the machine |
 | `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |
 | `connect_webhook` | Makes the webhook on GitHub, or removes it | the repository's settings |
-| `show_on_portal` | Lists the screens of the user's Portal, shows the dashboard of a board on one, or removes it. Without a screen, it changes nothing. | the screen, and a store on the Portal |
+| `show_on_portal` | Lists the screens of the user's Portal, shows the dashboard of all boards on one, or removes it. Without a screen, it changes nothing. With `repo`, the screen opens with that project. | the screen, and a store on the Portal |
 | `map_architecture` | Draws the diagram anew | the canvas |
 | `update_architecture` | Changes some parts of the diagram | the canvas |
 
@@ -64,7 +64,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `low_stakes_not_merged` | For each `low-stakes` issue in review, why Banjo did not merge its pull request |
 | `tasks_without_an_issue` | New tasks whose issue is not made yet, and why |
 | `webhook` | `works`, or that no delivery arrived. Without the key, the board has no webhook. |
-| `portal` | The screens that got the dashboard, and the `problem` if its last update failed. Without the key, the board has no dashboard. |
+| `portal` | The screens that got the dashboard, and the `problem` if its last update failed. It is the same for each board: a user has one dashboard. Without the key, there is none. |
 | `canvas`, `canvas_missing` | The diagram, or that there is none |
 | `not_on_the_canvas` | A change of the architecture that an agent gave and that Banjo could not draw |
 | `left_on_your_machine` | What the cleanup could not remove, and why |

@@ -184,12 +184,6 @@ class Board(BaseModel):
     hook_secret: str = ""
     hook_works: bool = False
     labelled: bool = False  # the repository has the label `low-stakes`, or the board made it
-    # The dashboard of shared/portal.py: the MCP server that is the Portal, the store that the page
-    # reads, the screens that got the page (names by id), and why the last update failed.
-    portal: str = ""
-    portal_store: str = ""
-    portal_screens: dict[str, str] = Field(default_factory=dict)
-    portal_problem: str = ""
     # The branch of the feature that one issue is part of. Only on the copy that `within` makes.
     feature: str = Field(default="", exclude=True)
 
@@ -365,8 +359,19 @@ async def load_boards(user_id: str) -> list[Board]:
     return [Board(**board) for board in stored.get("boards") or []]
 
 
+async def boards_of(user) -> list[Board]:
+    """The user's boards. Who deletes the folder of a board deletes the board with it."""
+    from open_webui.models.folders import Folders
+
+    return [
+        board
+        for board in await load_boards(user.id)
+        if await Folders.get_folder_by_id_and_user_id(board.folder_id, user.id)
+    ]
+
+
 async def board_now(user_id: str, folder_id: str) -> Board | None:
-    """The board as it is now: a run can be older than its diagram or its dashboard."""
+    """The board as it is now: a run can be older than its diagram."""
     return next((b for b in await load_boards(user_id) if b.folder_id == folder_id), None)
 
 
@@ -381,7 +386,8 @@ async def save_boards(user_id: str, change: Callable[[list[Board]], list[Board]]
 
 
 async def change_stored(user_id: str, change: Callable[[dict[str, Any]], None]) -> None:
-    """Change what the plugin keeps for a user: the boards, and the pauses of shared/limits.py."""
+    """Change what the plugin keeps for a user: the boards, the pauses of
+    shared/limits.py and the dashboard of shared/portal.py."""
     from open_webui.models.functions import Functions
 
     async with claimed(f"boards:{user_id}"):

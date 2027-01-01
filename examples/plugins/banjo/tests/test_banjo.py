@@ -7597,7 +7597,7 @@ def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
     github.add(3, "Nest", "in-progress")
     github.add(4, "Sleep", "ready-for-agent")
     github.blocked_by[4] = [1]
-    folder = board.make()
+    board.make()
     settle(board)
     assert not portal.stores and "portal" not in board.status()[0]
 
@@ -7607,13 +7607,13 @@ def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
 
     assert board.step("show_on_portal", screen="office")["shown_on"] == "Office"
     page, [store] = portal.named("Office"), portal.stores
-    assert folder in page["content"] and "portal.stores.board" in page["content"]
+    assert board.ada.id in page["content"] and "portal.stores.board" in page["content"]
     assert "Hoot" not in page["content"]  # what changes is only in the store
     assert page["stores"] == {"board": {"id": store, "access": "read"}}
     assert 'id="banjo"' in page["content"] and 'id="pasture"' in page["content"]
     assert portal.named("Hall")["content"] is None
     assert board.status()[0]["portal"] == {"screens": ["Office"]}
-    assert portal.data["repo"] == REPO
+    assert [shown["repo"] for shown in portal.data["boards"]] == [REPO]  # no list to choose from
     assert portal.rows("work") == [
         {"title": "#3 Nest", "column": "in-progress", "says": "In progress"}
     ]
@@ -7629,7 +7629,7 @@ def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
     board.step("sync_board")
     settle(board)
     assert [row["title"] for row in portal.rows("work")] == ["#1 Hoot", "#3 Nest"]
-    counts = {column["id"]: column["count"] for column in portal.data["columns"]}
+    counts = {column["id"]: column["count"] for column in portal.data["boards"][0]["columns"]}
     assert counts["in-review"] == 1 and counts["needs-triage"] == 0
     assert portal.named("Office")["content"] == shown
 
@@ -7644,6 +7644,139 @@ def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
     }
 
 
+def add_bats(board, *issues) -> str:
+    """A second board, ada/bats, with these issues (number, title, column). The stand-in for GitHub has
+    only one repository, so the schedule does not know this one. Returns the folder's id."""
+    from open_webui.models.folders import FolderForm, Folders
+
+    module = board.owui.tool("banjo").module
+
+    async def add():
+        folder = await Folders.insert_new_folder(board.ada.id, FolderForm(name="bats"))
+        [owls] = await module.load_boards(board.ada.id)
+        bats = owls.model_copy(update={"folder_id": folder.id, "repo": "ada/bats"})
+        await module.save_boards(board.ada.id, lambda boards: [*boards, bats])
+        for number, title, column in issues:
+            issue = module.Issue(number=number, title=title, labels=[column])
+            await module.show_issue(board.ada, bats, issue)
+        return folder.id
+
+    return board.owui.run(add())
+
+
+def test_a_dashboard_shows_all_projects_together_and_each_one(board, github, portal):
+    """With more than one board, the dashboard opens with all projects together, and has each one too, so
+    that the list on the screen can go to it. In the first view, each task says its project, the numbers
+    count all, and a project with many tasks does not hide the others. A change of one board keeps the
+    others there. No board has to be named.
+
+    By hand: make two boards, and ask Banjo for the dashboard. Choose a project in the list on the
+    screen, and then All projects again."""
+    for number in range(1, 34):
+        github.add(number, "Hoot", "needs-triage")
+    owls = board.make()
+    bats = add_bats(board, (1, "Hang", "needs-triage"), (2, "Flap", "in-progress"))
+    settle(board)
+    shown = board.step("show_on_portal", screen="Hall")
+    assert shown["opens_with"] == "all projects"
+    assert '<meta name="banjo-first"' not in portal.named("Hall")["content"]
+    views = [(view["id"], view["repo"]) for view in portal.data["boards"]]
+    assert views == [("all", "All projects"), (bats, "ada/bats"), (owls, REPO)]
+    rows = portal.rows("incoming")
+    assert [(row["project"], row["title"]) for row in rows[:3]] == [
+        ("bats", "#1 Hang"),
+        ("owls", "#33 Hoot"),
+        ("owls", "#32 Hoot"),
+    ]
+    together = portal.data["boards"][0]
+    assert together["incoming"]["count"] == 34 and len(rows) == 30
+    counts = {column["id"]: column["count"] for column in together["columns"]}
+    assert counts["needs-triage"] == 34 and counts["in-progress"] == 1
+    assert [row["title"] for row in portal.rows("incoming", 1)] == ["#1 Hang"]
+    assert "project" not in portal.rows("incoming", 1)[0]
+    assert [status["portal"] for status in board.status()] == [{"screens": ["Hall"]}] * 2
+
+    github.issues[1]["labels"] = ["in-review"]
+    board.step("sync_board", repo=REPO)
+    settle(board)
+    assert [row["title"] for row in portal.rows("work")] == ["#2 Flap", "#1 Hoot"]
+
+
+def test_all_projects_show_the_longest_wait_first(board, github):
+    """What needs the owner is in the order of the wait, whichever project it is in. Two repositories with
+    the same name show their owners, too.
+
+    By hand: none, it needs two repositories with the same name."""
+    module = board.owui.tool("banjo").module
+
+    def shown(repo, *waits):
+        needs = [{"title": f"#{since}", "since": since} for since in waits]
+        none = {"count": 0, "rows": []}
+        lists = {"needs": {"count": len(needs), "rows": needs}}
+        return {
+            "repo": repo,
+            "columns": [],
+            "work": none,
+            "incoming": none,
+            "reviews": none,
+            **lists,
+        }
+
+    merged = module.together([shown("ada/owls", 3, 4), shown("bob/owls", 1), shown("ada/bats", 2)])
+    assert [(row["title"], row["project"]) for row in merged["needs"]["rows"]] == [
+        ("#1", "bob/owls"),
+        ("#2", "bats"),
+        ("#3", "ada/owls"),
+        ("#4", "ada/owls"),
+    ]
+
+
+def test_a_dashboard_can_open_with_one_project(board, github, portal):
+    """A screen that nobody can touch opens with the project that the owner names. The others stay in its
+    list. A project without a board is refused.
+
+    By hand: with two boards, ask Banjo to show one of them on a screen."""
+    board.make()
+    bats = add_bats(board)
+    assert (
+        "Say which board" in board.step("show_on_portal", screen="Hall", repo="ada/cats")["error"]
+    )
+    assert portal.named("Hall")["content"] is None
+    shown = board.step("show_on_portal", screen="Hall", repo="Ada/Bats")
+    assert shown["opens_with"] == "ada/bats" and len(portal.data["boards"]) == 3
+    assert f'<meta name="banjo-first" content="{bats}">' in portal.named("Hall")["content"]
+
+
+def test_a_deleted_board_leaves_the_dashboard(board, github, portal):
+    """When the owner deletes the folder of a board, its titles leave the screen at the next turn of the
+    schedule, also when it was the last board. A new board comes to it by itself. Without a board, there is
+    no dashboard to show, and one that is there can still be removed.
+
+    By hand: delete the folder of a board that is on a screen, and wait for the schedule."""
+    from open_webui.models.folders import Folders
+
+    assert "no board" in board.step("show_on_portal", screen="Hall")["error"]
+    owls = board.make()
+    bats = add_bats(board, (1, "Hang", "needs-triage"))
+    board.step("show_on_portal", screen="Hall")
+
+    def delete(folder):
+        board.owui.run(Folders.delete_folder_by_id_and_user_id(folder, board.ada.id))
+        board.owui.run(board.plugin.instance.sync())
+        settle(board)
+
+    delete(bats)
+    assert [shown["repo"] for shown in portal.data["boards"]] == [REPO]
+    delete(owls)
+    assert portal.data["boards"] == []
+    owls = board.make()  # a new board comes to the screen by itself
+    settle(board)
+    assert [shown["repo"] for shown in portal.data["boards"]] == [REPO]
+    delete(owls)
+    assert board.step("show_on_portal", remove=True)["dashboard"] == "removed"
+    assert portal.data == {} and portal.named("Hall")["content"] is None
+
+
 def test_a_dashboard_shows_what_needs_the_owner_and_not_the_question(board, github, portal):
     """An agent that asks something, and a review, show on the dashboard with the title of the issue.
     The text of the question does not: anybody near the screen can read it.
@@ -7655,9 +7788,9 @@ def test_a_dashboard_shows_what_needs_the_owner_and_not_the_question(board, gith
     board.sync(work=True)
     board.until(1, "ready-for-human")
     settle(board)
-    assert portal.rows("needs") == [
-        {"title": "#1 QUESTION", "column": "ready-for-human", "says": "has a question"}
-    ]
+    [row] = portal.rows("needs")
+    assert row.pop("since") > 0
+    assert row == {"title": "#1 QUESTION", "column": "ready-for-human", "says": "has a question"}
     assert portal.rows("incoming") == []  # it is in one list only
     assert "barn" not in json.dumps(portal.data)
 
@@ -7777,7 +7910,7 @@ def test_a_dashboard_is_removed_only_where_it_still_shows(board, github, portal)
     settle(board)
     assert portal.data == {}
     board.step("show_on_portal", screen="Hall")
-    assert len(portal.stores) == 1 and portal.data["repo"] == REPO
+    assert len(portal.stores) == 1 and portal.data["boards"][0]["repo"] == REPO
 
 
 def test_a_dashboard_can_be_removed_after_its_screen_or_portal_is_gone(board, github, portal):
@@ -7828,7 +7961,8 @@ def test_a_screen_that_cannot_be_used_is_refused(board, github, portal):
     assert "Use an id" in board.step("show_on_portal", screen="Office")["error"]
     assert board.step("show_on_portal", screen="b" * 24)["shown_on"] == "Office"
     module = board.owui.tool("banjo").module
-    board.owui.run(module.change_board(board.ada.id, board_of_ada(board).folder_id, portal="other"))
+    elsewhere = module.Dashboard(server="other")
+    board.owui.run(module.keep_dashboard(board.ada.id, elsewhere))
     assert "another Portal" in board.step("show_on_portal", screen="b" * 24)["error"]
     portal.screens = {}
     assert "No screen is on" in board.step("show_on_portal")["next"]
@@ -7836,6 +7970,6 @@ def test_a_screen_that_cannot_be_used_is_refused(board, github, portal):
     add_mcp(board, "private", portal.url, grants=[])
     bob = board.owui.add_user("Bob")  # Open-WebUI gives an admin all servers
     with pytest.raises(module.BoardError, match="No Portal"):
-        board.owui.run(module.find_screens(bob, board_of_ada(board)))
+        board.owui.run(module.find_screens(bob))
     board.owui.config["tool_server.connections"] = []
     assert "No Portal" in board.step("show_on_portal")["error"]
