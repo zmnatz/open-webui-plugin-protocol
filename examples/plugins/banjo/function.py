@@ -22,7 +22,7 @@ class Event(Cards, ChatTurns, Comments, Schedule, Webhooks):
             default=plugin_sync_minutes(),
             description=(
                 "How often to read the issues, in minutes. A board with a webhook reads them when "
-                "GitHub says that something changed, and once an hour. 0 reads them only at "
+                "the webhook says that something changed, and once an hour. 0 reads them only at "
                 "startup, on enable and when valves change. The default comes from "
                 "BANJO_SYNC_MINUTES."
             ),

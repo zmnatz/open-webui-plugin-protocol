@@ -29,7 +29,6 @@ from shared.boards import (
 )
 from shared.cards import board_tasks, new_cards, note, show_issue
 from shared.features import inherit, label_for
-from shared.machine import Machine
 from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
@@ -191,13 +190,10 @@ async def make_label(user, board: Board) -> None:
     if board.labelled or board.tracker or not wanted:
         return
     try:
-        if LOW_STAKES not in {name.lower() for name in await tracker_of(user, board).labels()}:
-            form = {
-                "name": LOW_STAKES,
-                "color": "c2e0c6",
-                "description": "Banjo merges its pull request when CI passes",
-            }
-            await Machine(user, board).write("POST", f"repos/{board.repo}/labels", form)
+        tracker = tracker_of(user, board)
+        if LOW_STAKES not in {name.lower() for name in await tracker.labels()}:
+            about = "Banjo merges its pull request when CI passes"
+            await tracker.make_label(LOW_STAKES, "c2e0c6", about)
     except BoardError as e:  # the next sync tries again
         log.warning("Banjo: no label %s in %s: %s", LOW_STAKES, board.repo, e)
         return

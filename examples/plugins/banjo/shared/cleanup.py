@@ -10,13 +10,14 @@ from typing import Any
 
 from shared.boards import DATA_KEY, LOST_AFTER, Board, Ticket, claimed, now, ref
 from shared.cards import note, own_column, under_way
-from shared.github import Pulls
+from shared.forge import Pull
+from shared.forges import forge_of
 from shared.machine import Machine
 
 log = logging.getLogger(__name__)
 
 
-async def tidy(user, board: Board, task: Any, pull: dict | None = None) -> str:
+async def tidy(user, board: Board, task: Any, pull: Pull | None = None) -> str:
     """Remove what the task's work does not need any more. Returns "", as a step that moves nothing."""
     from open_webui.models.tasks import Tasks
 
@@ -69,17 +70,15 @@ async def drop_copy(user, board: Board, task: Any) -> None:
 
 
 async def remove_work(
-    user, board: Board, machine: Machine, issue: Ticket, number: int | None, pull: dict | None
+    user, board: Board, machine: Machine, issue: Ticket, number: int | None, pull: Pull | None
 ) -> str:
     """All that the work on the issue made. Returns what stays, and why."""
 
     async def worktree() -> str:
-        found = pull or (await Pulls(user, board).read(number) if number else {})
-        head = found.get("head") or {}
-        ours = head.get("ref") == board.branch(issue)
-        sha = head.get("sha") or "" if ours else ""
-        merged = bool(ours and found.get("merged"))
-        return await machine.remove_worktree(issue, number, sha, merged)
+        found = pull or (await forge_of(user, board).pull(number) if number else None)
+        if found is None or found.branch != board.branch(issue):
+            return await machine.remove_worktree(issue, number, "", False)
+        return await machine.remove_worktree(issue, number, found.sha, found.merged)
 
     steps = (machine.remove_docker(issue), machine.remove_folders(issue), worktree())
     return " ".join([why for step in steps if (why := await problem_of(step))])

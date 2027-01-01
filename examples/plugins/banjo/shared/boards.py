@@ -9,9 +9,9 @@ import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from fnmatch import fnmatchcase
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from owpp.lib import PLUGIN_ID, plugin_app, plugin_claim, plugin_unclaim
 
@@ -43,6 +43,25 @@ LOW_STAKES = "low-stakes"
 # the branch that the feature is built on. The task has a tag with the same name.
 FEATURE_LABEL = "part-of:"
 BRANCH = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
+
+
+class Site(NamedTuple):
+    """What differs between the sites that keep repositories, apart from their commands."""
+
+    title: str
+    cli: str  # the command of its command-line tool
+    home: str  # the host of a board that names none
+    pull: str  # the page of a pull request, after the repository's
+    head: str  # where git finds the commits of a pull request, also without its branch
+
+
+FORGES = {
+    "github": Site("GitHub", "gh", "github.com", "/pull/{}", "refs/pull/{}/head"),
+    "gitlab": Site(
+        "GitLab", "glab", "gitlab.com", "/-/merge_requests/{}", "refs/merge-requests/{}/head"
+    ),
+    "forgejo": Site("Forgejo", "tea", "codeberg.org", "/pulls/{}", "refs/pull/{}/head"),
+}
 
 
 # An issue's number, or its key in a tracker that has keys, such as OWL-12.
@@ -158,8 +177,10 @@ class Board(BaseModel):
     """One repository's board, kept in its owner's own user valves, which only they can write."""
 
     folder_id: str = ""
-    repo: str  # owner/name
-    # The command that reaches the repository's own tracker, on the machine. Empty: GitHub's issues.
+    repo: str  # owner/name, and on GitLab also group/subgroup/name
+    forge: Literal["github", "gitlab", "forgejo"] = "github"  # which kind of site it is on
+    host: str = ""  # its server, if it is not the usual one: git.example.com, or http://host:port
+    # The command that reaches the repository's own tracker, on the machine. Empty: the site's issues.
     tracker: str = ""
     machine_id: str
     model: str  # an agent model, "agent:<machine>:<provider>:<model>"
@@ -170,9 +191,9 @@ class Board(BaseModel):
     parts: list[Part] = Field(default_factory=list)
     layout: int = 0  # the LAYOUT of shared/layout.py that the diagram has
     # Comments on the tasks from before this moment (in nanoseconds) stay here: nobody who wrote
-    # them knew that they would go to GitHub.
+    # them knew that they would go to the issue.
     comments_since: int = 0
-    # The webhook of shared/hooks.py: what GitHub signs its deliveries with, and whether they arrive.
+    # The webhook of shared/hooks.py: the secret that its deliveries show, and whether they arrive.
     hook_secret: str = ""
     hook_works: bool = False
     labelled: bool = False  # the repository has the label `low-stakes`, or the board made it
@@ -182,9 +203,26 @@ class Board(BaseModel):
     @field_validator("repo")
     @classmethod
     def _repo(cls, value: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", value):
+        # No name starts with a dash: a command would read it as an option.
+        if not re.fullmatch(r"[A-Za-z0-9_.][A-Za-z0-9_.-]*(/[A-Za-z0-9_.][A-Za-z0-9_.-]*)+", value):
             raise ValueError("use owner/name")
         return value
+
+    @field_validator("host")
+    @classmethod
+    def _host(cls, value: str) -> str:
+        value = value.strip().rstrip("/").lower().removeprefix("https://")
+        if value and not re.fullmatch(r"(http://)?[a-z0-9][a-z0-9.-]*(:[0-9]{1,5})?", value):
+            raise ValueError("use the name of the server, such as git.example.com")
+        return value
+
+    @model_validator(mode="after")
+    def _forge(self) -> Board:
+        if self.repo.count("/") > 1 and self.forge != "gitlab":
+            raise ValueError("use owner/name")
+        if self.forge == "github" and self.host not in ("", "github.com"):
+            raise ValueError("a board works with github.com only, not with another GitHub server")
+        return self
 
     @field_validator("base")
     @classmethod
@@ -227,6 +265,24 @@ class Board(BaseModel):
         """The branch that the work starts from, and that its pull request goes into."""
         return self.feature or self.base
 
+    @property
+    def site(self) -> Site:
+        return FORGES[self.forge]
+
+    @property
+    def server(self) -> str:
+        """The host as its command-line tool knows it."""
+        return self.host or self.site.home
+
+    @property
+    def page(self) -> str:
+        """The repository's page."""
+        where = self.server if "://" in self.server else f"https://{self.server}"
+        return f"{where}/{self.repo}"
+
+    def pull_page(self, number: int) -> str:
+        return self.page + self.site.pull.format(number)
+
     def part_of(self, file: str) -> Part | None:
         """The part that names the file most closely."""
         best = max(self.parts, key=lambda part: part.match(file), default=None)
@@ -252,7 +308,7 @@ class Board(BaseModel):
 
     def project(self, issue: Ticket) -> str:
         """The name that its Docker objects have, as a Compose project or as a label."""
-        name = re.sub(r"[^a-z0-9_-]", "-", self.repo.split("/")[1].lower())
+        name = re.sub(r"[^a-z0-9_-]", "-", self.repo.split("/")[-1].lower())
         return f"banjo-{name}-{self._checkout}-{issue}".lower()
 
     @property
@@ -266,7 +322,7 @@ def is_branch(name: str) -> bool:
 
 
 def features_in(labels: list[str]) -> list[str]:
-    """The branches that labels or tags with FEATURE_LABEL name. A label's name has no case on GitHub."""
+    """The branches that labels or tags with FEATURE_LABEL name. Its case does not count: on GitHub, a label has none."""
     return [x[len(FEATURE_LABEL) :].strip() for x in labels if x.lower().startswith(FEATURE_LABEL)]
 
 
@@ -309,7 +365,7 @@ class Issue(BaseModel):
 
     @property
     def low_stakes(self) -> bool:
-        """Whether it has the label. A label's name has no case on GitHub."""
+        """Whether it has the label. Its case does not count: on GitHub, a label has none."""
         return LOW_STAKES in [label.lower() for label in self.labels]
 
     @property

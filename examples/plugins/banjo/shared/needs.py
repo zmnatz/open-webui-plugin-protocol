@@ -77,7 +77,7 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
     went_on = about not in (None, reply.get("id"))
     if column == "in-review":
         if pull := kept.get("pull"):
-            page = f"https://github.com/{board.repo}/pull/{pull}"
+            page = board.pull_page(pull)
             # Without it, the task is from before the board looked at the checks.
             look = kept.get("look") or {"state": "ready", "why": ""}
             error = "" if went_on else error

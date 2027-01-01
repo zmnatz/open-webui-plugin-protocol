@@ -58,8 +58,11 @@ The code is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-proto
 | What the agent is told, its questions, the text of the pull request | `shared/agent.py` |
 | Commands on the machine: `git`, `gh`, worktrees, Docker | `shared/machine.py` |
 | What Banjo removes, and when | `shared/cleanup.py` |
-| Searching for repositories, opening pull requests, and reading their checks and reviews | `shared/github.py` |
-| GitHub's issues, or another tracker | `shared/tracker.py` |
+| What Banjo asks of each site: issues, pull requests, checks, reviews, webhooks | `shared/forge.py` |
+| The commands for each site | `shared/github.py`, `shared/gitlab.py`, `shared/forgejo.py` |
+| Which site a repository is on, and searching for repositories | `shared/forges.py` |
+| Opening a pull request | `shared/pulls.py` |
+| The issues of the site, or another tracker | `shared/tracker.py` |
 | The architecture diagram, and the places on it | `shared/diagram.py`, `shared/layout.py`, `shared/routes.py` |
 | As whom Banjo acts, and the permission that it needs | `shared/owner.py` |
 

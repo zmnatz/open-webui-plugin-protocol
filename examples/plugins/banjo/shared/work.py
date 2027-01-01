@@ -44,13 +44,14 @@ from shared.cards import board_tasks, is_alive, note, own_column, show_issue, wa
 from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files
 from shared.features import open_features
-from shared.github import Pulls
+from shared.forges import forge_of
 from shared.homes import agent_of, ask_again, home_of, model_in, work_at_home
 from shared.limits import UsageLimit, limit_in, pause, paused
 from shared.machine import Machine
 from shared.merge import merge_low_stakes
 from shared.needs import show_work
 from shared.offers import answered, make_offer, renew_offer, withdraw
+from shared.pulls import open_pull_request
 from shared.reviews import (
     GAVE_UP,
     NOT_ALLOWED,
@@ -143,7 +144,7 @@ async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> No
 
 
 async def follow_pull(user, board: Board, task: Any) -> str:
-    """A merge finishes the issue, also when the base is not the default branch (GitHub closes an
+    """A merge finishes the issue, also when the base is not the default branch (a site closes an
     issue only for that one). The board merges a low-stakes one itself (shared/merge.py). A pull
     request closed without a merge goes back to a person. Returns the column that the issue moved
     to, or ""."""
@@ -151,11 +152,10 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     submitting = task.status == "in-progress" and kept.get("alive")
     if not kept.get("pull") or submitting:
         return await tidy(user, board, task)
-    pull = await Pulls(user, board).read(kept["pull"])
-    head = pull.get("head") or {}
-    if head.get("ref") != board.branch(kept["issue"]):
+    pull = await forge_of(user, board).pull(kept["pull"])
+    if pull.branch != board.branch(kept["issue"]):
         return await tidy(user, board, task)
-    if (pull.get("state") or "") == "open":
+    if pull.is_open:
         if kept.get("closed"):  # somebody opened it again
             task = await note(user, task.id, closed=None)
         if not await merge_low_stakes(user, board, task, pull):
@@ -164,13 +164,13 @@ async def follow_pull(user, board: Board, task: Any) -> str:
                 return ""
             text = await follow_review(user, board, task, pull)
             return await repair(user, board, task, text) if text else ""
-        pull = await Pulls(user, board).read(kept["pull"])
-    if not pull.get("merged") and kept.get("closed") == kept["pull"]:  # it went to a person already
+        pull = await forge_of(user, board).pull(kept["pull"])
+    if not pull.merged and kept.get("closed") == kept["pull"]:  # it went to a person already
         return await tidy(user, board, task, pull)
     await withdraw_fix(user, task)
     tracker = tracker_of(user, board)
     issue = await tracker.issue(kept["issue"])
-    if not pull.get("merged"):
+    if not pull.merged:
         task = await note(
             user,
             task.id,
@@ -246,7 +246,7 @@ async def end_with_pull(user, board: Board, task: Any) -> str:
     """The pull request was merged or closed while the agent repaired it: nothing is left to submit.
     Returns the column that the issue moved to, or "" when the pull request is still open."""
     kept = task.data[DATA_KEY]
-    if (await Pulls(user, board).read(kept["pull"])).get("state") == "open":
+    if (await forge_of(user, board).pull(kept["pull"])).is_open:
         return ""
     turn = await finished_turn(kept.get("chat"))
     return await follow_pull(user, board, await note(user, task.id, **RUN_ENDED, turn=turn))
@@ -440,22 +440,24 @@ async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
     branch, chat = board.branch(issue.number), task.data[DATA_KEY].get("chat")
     turn = await finished_turn(chat)
     await Machine(user, board).finished_work(issue.number)
-    pull = await Pulls(user, board).find(branch)
+    pull = await forge_of(user, board).find_pull(branch)
     if not pull:  # an open one keeps its base, whatever its issue is part of now
         # As it is now: a person can have made it part of a feature while the agent worked.
         current = await tracker_of(user, board).issue(issue.number)
         board = board.within(current.features)
-    machine, pulls = Machine(user, board), Pulls(user, board)
+    machine = Machine(user, board)
     if not pull:
         await machine.rebase(issue.number)
     head = await machine.finished_work(issue.number)  # a rebase makes new commits
     await machine.push(issue.number, replace=not pull)
     await map_work(user, board, issue.number, task)
     try:
-        pull = pull or await pulls.open(issue, branch, *await pull_text(chat))
+        if not pull:
+            pull = await open_pull_request(user, board, issue, branch, *await pull_text(chat))
     except Exception as e:
         raise BoardError(
-            f"The commits are pushed to {branch}, but GitHub did not open a pull request: {e}"
+            f"The commits are pushed to {branch}, but {board.site.title} did not open a "
+            f"pull request: {e}"
         ) from e
     look = unlooked(head)  # before the task is in review: it does not need its owner yet
     task = await note(user, task.id, pull=pull, turn=turn, look=look, repairing=None)
@@ -477,7 +479,7 @@ async def brief(user, board: Board, issue: Issue, task: Any, together: bool = Fa
     """What the agent is asked."""
     # What the user wrote on the task belongs to the work, too.
     await sync_comments(user, board, issue.number, task)
-    current = next((b for b in await load_boards(user.id) if b.repo == board.repo), board)
+    current = next((b for b in await load_boards(user.id) if b.folder_id == board.folder_id), board)
     try:
         diagram = await architecture(current)
     except BoardError:

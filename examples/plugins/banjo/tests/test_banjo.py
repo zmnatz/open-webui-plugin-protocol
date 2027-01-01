@@ -552,7 +552,7 @@ def test_a_sync_does_not_undo_a_move_that_it_did_not_see(board, github, monkeypa
     github.add(1, "Work", "in-progress")
     github.add(2, "Other", "needs-info")
     board.make()
-    read = module.GitHubIssues.open_issues
+    read = module.ForgeIssues.open_issues
 
     async def overtaken(tracker):
         issues = await read(tracker)
@@ -562,7 +562,7 @@ def test_a_sync_does_not_undo_a_move_that_it_did_not_see(board, github, monkeypa
         await module.show_issue(tracker.machine.user, tracker.board, moved, card)
         return issues
 
-    monkeypatch.setattr(module.GitHubIssues, "open_issues", overtaken)
+    monkeypatch.setattr(module.ForgeIssues, "open_issues", overtaken)
     board.step("sync_board")
     assert github.issues[1]["labels"] == ["in-review"]
     assert {n: c.status for n, c in board.cards().items()} == {1: "in-review", 2: "needs-info"}
@@ -4104,6 +4104,8 @@ def test_repositories_can_be_searched(board, github):
             "default_branch": "develop",
             "private": False,
             "open_issues": 3,
+            "forge": "github",
+            "host": "github.com",
             "has_board": True,
         },
         {
@@ -4112,6 +4114,8 @@ def test_repositories_can_be_searched(board, github):
             "default_branch": "",
             "private": True,
             "open_issues": 0,
+            "forge": "github",
+            "host": "github.com",
             "has_board": False,
         },
     ]
@@ -4123,7 +4127,7 @@ def test_repositories_can_be_searched(board, github):
         ("org:owls", ""),
     ]
     github.sign_out()
-    assert "GitHub could not be searched" in board.find(query="owls")["error"]
+    assert "No repository could be searched" in board.find(query="owls")["error"]
 
 
 def test_the_setup_prompt_is_installed(board):

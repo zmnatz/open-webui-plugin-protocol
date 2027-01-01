@@ -1,5 +1,5 @@
-# The schedule: every few minutes, the steps of the workflow for each board. It does not read GitHub for a
-# board that GitHub tells about its changes (events/webhooks.py), except once an hour.
+# The schedule: every few minutes, the steps of the workflow for each board. It does not read the issues
+# of a board that a webhook tells about its changes (events/webhooks.py), except once an hour.
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from shared.boards import load_boards
 from shared.hooks import check
 from shared.limits import lift
 from shared.owner import owner_of
-from shared.steps import boards_of, look_here, read_anew, told_by_github, walk
+from shared.steps import boards_of, look_here, read_anew, told_by_webhook, walk
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ class Schedule(PluginScheduledSync):
                 read_anew()
             for board in await boards_of(user):
                 try:
-                    if await told_by_github(board):
+                    if await told_by_webhook(board):
                         await look_here(user, board)
                     else:
                         await walk(user, board)
