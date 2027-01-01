@@ -667,7 +667,11 @@ async def gives_work(forge: Forge, board: Board, author: str, features: list[str
     if board.tracker:
         return True
     try:
-        return await forge.may_give_work(author, board.within(features).target)
+        branch = board.within(features).target
+    except BoardError:  # the start itself says what is wrong with the label
+        branch = board.base
+    try:
+        return await forge.may_give_work(author, branch)
     except BoardError as e:
         log.warning("Banjo: nobody knows whether %s may give work: %s", author, e)
         return False
