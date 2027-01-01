@@ -75,7 +75,6 @@ nav = [
       { "Stale Data Dashboard" = "examples/stale_data.md" },
       { "Stale Data Artifact" = "examples/stale_data_artifact.md" },
       { "Tab Middle Close" = "examples/tab_middle_close.md" },
-      { "Theme Gallery" = "examples/theme_gallery.md" },
     ] },
     { "Upstream sourced" = [
       { "Clear thinking tags" = "examples/clear_thinking_tags.md" },
@@ -85,6 +84,7 @@ nav = [
     { "Legacy" = [
       { "Excalidraw" = "examples/excalidraw.md" },
       { "Theme Designer Pro" = "examples/theme_designer_pro.md" },
+      { "Theme Gallery" = "examples/theme_gallery.md" },
     ] },
   ] },
   { "Review" = [

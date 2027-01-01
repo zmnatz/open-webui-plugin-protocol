@@ -6,6 +6,9 @@ from __future__ import annotations
 import pytest
 from conftest import URL
 
+# A legacy example: the script stays as an example, and a run skips it. Delete this line to run it.
+pytestmark = pytest.mark.skip(reason="legacy example: its screenshots are not taken")
+
 
 @pytest.fixture(scope="module", autouse=True)
 def sample_themes(api):

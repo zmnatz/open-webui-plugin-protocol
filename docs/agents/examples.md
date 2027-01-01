@@ -6,9 +6,15 @@ They split into two groups: the ones written here, and the ones sourced from ups
 
 ## Legacy examples
 
-An example that owpp no longer keeps current lives in `examples/legacy/`, not in `examples/plugins/`. No CI job tests, checks or deploys it. Do not change it, except to move or rename it. Its README says why it is legacy. The docs site lists it under Legacy.
+An example that owpp no longer keeps current lives in `examples/legacy/`, not in `examples/plugins/`. No CI job tests, lints, checks or deploys it. Do not change it, except to move or rename it: do not update it for a new Open-WebUI, owpp or upstream version, and do not run or fix its tests. Its README says why it is legacy. The docs site lists it under Legacy.
 
-To make an example legacy, move its folder with `git mv`. Then fix the links to it, and run `uv run python tools/build_docs.py`.
+To make an example legacy:
+
+1. Move its folder with `git mv`.
+2. Say at the top of its README why it is legacy, and what to use in its place.
+3. Skip its tests: the hook in `tests/conftest.py`, the `LEGACY` marker in `tools/live/`, and `pytestmark` in its `shots_<id>.py`. Copy them from `excalidraw`.
+4. Fix the links to it, and move it to Legacy in the Examples menu of `zensical.toml`.
+5. Run `uv run --group docs python tools/build_docs.py`.
 
 ## 1. Take the code, and credit it
 

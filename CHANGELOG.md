@@ -18,6 +18,7 @@
 - **The sync removes tools that somebody added by hand to a plugin's artifact in Open-WebUI.** It logs a warning, as for changed files. Name the tools in `plugin.yaml` to keep them ([tools of an artifact](docs/runtime.md#tools-of-an-artifact)).
 - **CI takes no screenshots when `main` merges back into `develop`.** A release takes them on its own branch ([taking them](docs/screenshots.md#taking-them), [#346](https://github.com/zmnatz/open-webui-plugin-protocol/issues/346)).
 - **CI runs fewer tests for a change to one example, or only to the docs.** For an example, it tests only that one. For the docs, it runs only the tests that read them ([what to run before you push](docs/contributing.md#what-to-run-before-you-push), [#373](https://github.com/zmnatz/open-webui-plugin-protocol/issues/373)).
+- **Theme Gallery is now a legacy example.** [Theme Designer Pro](https://silentoplayz.github.io/theme-designer-pro-presets/) by silentoplayz has a Themes widget built in, so use that. Thank you for the amazing work! The example moved to `examples/legacy/`, and owpp does not test or update it. If you take the plugin from git, change its `path:` to `examples/legacy/theme_gallery` when you move its `ref:` ([Theme Gallery](examples/legacy/theme_gallery/README.md), [#396](https://github.com/zmnatz/open-webui-plugin-protocol/issues/396)).
 
 ## 0.13.4 (2026-12-30)
 
@@ -113,7 +114,7 @@
 
 ### New Features
 
-- Theme Gallery example 0.1.0: a Home widget that lists the themes of Theme Designer Pro and applies one with a click. It holds no themes: it reads them from their repository, or from a folder on the server. It shows how a sandboxed artifact page can ask the Open-WebUI page to act ([Theme Gallery](examples/plugins/theme_gallery/README.md)).
+- Theme Gallery example 0.1.0: a Home widget that lists the themes of Theme Designer Pro and applies one with a click. It holds no themes: it reads them from their repository, or from a folder on the server. It shows how a sandboxed artifact page can ask the Open-WebUI page to act ([Theme Gallery](examples/legacy/theme_gallery/README.md)).
 
 ## 0.12.5 (2026-12-22)
 
