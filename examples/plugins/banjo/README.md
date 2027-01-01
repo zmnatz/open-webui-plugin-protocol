@@ -100,9 +100,18 @@ Do not use it for an issue that nobody has decided on yet: an agent builds what 
 - Optional: Open-WebUI's **tool permissions** on, for [the triage](#triage-an-issue). An admin turns them on in the admin settings, or with `ENABLE_TOOL_PERMISSIONS=true`.
 - Open-WebUI v0.14.3 or newer, and the permission to use automations.
 - An Open Terminal machine, or a computer that you reach through Tether, with a checkout of the repository, git access to push, and a coding agent.
-- The [GitHub CLI](https://cli.github.com) on that machine, signed in (`gh auth login`) as a user who can change the repository's issues and open pull requests.
+- The [GitHub CLI](https://cli.github.com) on that machine, and [a sign-in to GitHub](#sign-in-to-github) as a user who can change the repository's issues and open pull requests.
 - With more than one worker, Redis.
 - Open-WebUI's **tool sandbox** off. The tool needs the server, so it does not load in the sandbox. With the sandbox on, a run that is under way finishes, but the boards do not sync and no issue starts.
+
+### Sign in to GitHub
+
+Banjo has no sign-in of its own. It uses the one that Open-WebUI keeps on the machine for its Git panel. If the Git panel shows the pull requests of the repository, you are signed in already.
+
+1. In Open-WebUI, open **Git accounts** in the settings of the machine. The Git panel of a chat on that machine also opens it.
+2. Select **Sign in with GitHub**, and approve the one-time code on GitHub.
+
+If you prefer a terminal, run `gh auth login` on the machine. The result is the same.
 
 ## Make a board
 
@@ -244,7 +253,7 @@ You can go on with the agent in the issue's chat, for example to answer its ques
 
 To try an issue again, move it back to **Ready for agent**. The agent gets a new chat, and goes on from what is in the worktree.
 
-Everything runs as you, on your machine, with the sign-in that `git` and `gh` have there. Open-WebUI's own Git features use the same one.
+Everything runs as you, on your machine, with [your sign-in](#sign-in-to-github) there.
 
 **Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run waits for [your approval](#the-agent-asks-you).
 
@@ -664,7 +673,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | No agent starts | With `WORK_ISSUES` off, open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
 | An issue stays in **In progress**, and nothing happens | Its agent can wait for you. Look for the tag [`needs-you`](#find-what-needs-you). |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
-| "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
+| "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and [sign in to GitHub](#sign-in-to-github). |
 | `paused`, or "Agents are paused until" | The agent reached its [usage limit](#usage-limits). Wait, or start the agents again yourself. |
 | An issue is in **Ready for human** | Open the chat of its task, and read the last reply. Answer there. If the agent asked something, you can [answer with a comment](#answer-with-a-comment). |
 | An issue stays in **In review** without the tag `needs-you` | [Its checks still run](#the-pull-request-needs-a-change), or an agent works in its chat. |

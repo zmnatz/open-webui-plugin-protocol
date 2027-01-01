@@ -10,7 +10,7 @@ Set up Banjo for the repository "{{repo | text:placeholder="a name, owner/name, 
 3. **Base branch.** Look in the repository's AGENTS.md, CLAUDE.md or contributing guide for the branch that pull requests go into. If they do not say, use the default branch.
 4. **Issues.** Read in the same documents where the repository has its issues. If they say nothing, they are on GitHub. If they name another tracker, such as Jira, or an MCP server, use that: write the command for it as the `banjo` skill says, in `references/own-tracker.md`.
 5. **Check** what you can, and change nothing:
-   - `gh auth status` on the machine. The board uses `gh` for the issues and the pull requests, as the GitHub user that it is signed in as.
+   - `gh auth status` on the machine. The board uses `gh` for the issues and the pull requests, as the GitHub user that it is signed in as. If it is signed out, ask me to sign in under **Git accounts**, in Open-WebUI's settings of this machine.
    - Whether the base branch is protected. If it is not, warn me: the agent works with my git sign-in, so nothing else stops a push to it.
    - Which open issues are `ready-for-agent` and assigned to me. An agent can start on them soon after the board is made.
 6. **Map the architecture.** Every board has a diagram of its repository. Read the documents and the code in the checkout, and choose its parts and connections. The `banjo` skill says how, under "Map a repository". Change nothing in the checkout.

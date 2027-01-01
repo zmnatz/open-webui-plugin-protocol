@@ -2517,8 +2517,28 @@ def test_without_a_sign_in_no_board_is_made(board, github):
     from open_webui.models.folders import Folders
 
     github.sign_out()
-    assert "gh auth login" in board.create()["error"]
+    assert "not signed in" in (error := board.create()["error"]) and "Git accounts" in error
     assert board.owui.run(Folders.get_folders_by_user_id(board.ada.id)) == []
+
+
+def test_the_sign_in_is_the_one_of_git_accounts(board, github, terminal):
+    """What Open-WebUI shows under Git accounts is what the board uses, so a sign-in there is enough.
+    The test only reads it: a real sign-in would go to the keychain of whoever runs the tests.
+
+    By hand: sign out and in under Git accounts, and ask for a repository each time."""
+
+    def account():
+        url = f"{terminal}/git/account?host=github.com"
+        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {KEY}"})
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            return json.load(answer)["account"]
+
+    assert account() == github.login
+    board.make()
+    assert "error" not in board.find(query="owls")
+    github.sign_out()
+    assert account() is None
+    assert "Git accounts" in board.find(query="owls")["error"]
 
 
 def test_a_sign_in_that_is_gone_starts_no_agent(board, github):

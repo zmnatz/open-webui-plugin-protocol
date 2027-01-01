@@ -78,7 +78,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 
 - An admin, because the tool, the prompts and the skills are private. The owner needs the permission to use automations.
 - Open-WebUI's Tasks on, and its tool sandbox off. Canvases must be on for the diagram, comments for the comments, and both comments and notifications for the entries in the inbox.
-- A machine with a checkout of the repository, a coding agent, and `gh`, signed in.
+- A machine with a checkout of the repository, a coding agent, and `gh`, signed in to GitHub. The sign-in is the one under **Git accounts**, in Open-WebUI's settings of the machine.
 - Tool permissions on in Open-WebUI, only for a triage.
 - With more than one worker, Redis.
 

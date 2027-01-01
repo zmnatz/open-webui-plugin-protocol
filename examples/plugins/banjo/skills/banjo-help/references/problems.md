@@ -63,7 +63,7 @@ With `WORK_ISSUES` on, Banjo starts the agent by itself, and the issue does not 
 | --- | --- |
 | "The check … failed" | Answer **start** in the chat of the task, and the agent repairs it. For a check that failed by chance, run it again on GitHub. |
 | "… asked for changes" | Answer **start** in the chat, or say there what to do differently |
-| "Its checks cannot be read with the sign-in of `gh`" (the kind is `review`) | Look at the checks on GitHub. To let Banjo read them, sign `gh` in with `gh auth login`. |
+| "Its checks cannot be read with the sign-in of `gh`" (the kind is `review`) | Look at the checks on GitHub. To let Banjo read them, sign out of GitHub under **Git accounts**, in Open-WebUI's settings of the machine. Then sign in again with the one-time code. |
 
 If the chat has no message with the problem, load its page again. Banjo adds none after a question of the agent that has no answer yet.
 
@@ -81,7 +81,7 @@ If the chat has no message with the problem, load its page again. Banjo adds non
 
 | The user sees | What to do |
 | --- | --- |
-| "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there |
+| "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine. Then sign in to GitHub under **Git accounts**, in Open-WebUI's settings of that machine. `gh auth login` in a terminal there does the same. |
 | "The board's machine did not answer." | Turn on the machine, and look at its connection in Open-WebUI |
 | "… was not done after 5 minutes." | A `git` or `gh` command hung: run it by hand on the machine |
 | "… is not a checkout of …" | The `origin` of the folder is another repository |

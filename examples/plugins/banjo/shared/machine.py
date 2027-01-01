@@ -32,8 +32,13 @@ LINES = f'(if type == "array" then .[] else . end | "{MARK}" + (tojson | @base64
 
 
 class Shell:
-    """Commands on the owner's machine, and GitHub through its `gh`. Open-WebUI's own Git features use
-    the same sign-in."""
+    """Commands on the owner's machine, and GitHub through its `gh`, with the sign-in that Open-WebUI
+    shows under Git accounts.
+
+    The Git panel has an API of its own on the machine (`/git/...`), which cannot do this work. Its
+    issues have no parent and no blockers, and it cannot set their labels. Its lists end at 50. It does
+    not give the commit of a pull request, merge only that commit, or push with a lease. And
+    `get_machine_json` does not say why a request failed."""
 
     def __init__(self, user, machine_id: str):
         self.user, self.machine_id = user, machine_id
@@ -66,8 +71,10 @@ class Shell:
         code = result.get("exit_code")
         if what.startswith("gh ") and code in (4, 127):
             problem = "is not signed in" if code == 4 else "is not installed"
+            first = "Sign in" if code == 4 else "Install `gh` there, and sign in"
             raise BoardError(
-                f"The GitHub CLI {problem} on the board's machine. It needs `gh auth login` there."
+                f"The GitHub CLI {problem} on the board's machine. {first} to GitHub under Git "
+                "accounts, in Open-WebUI's settings of that machine."
             )
         if code is None:
             raise BoardError(f"{what} was not done after 5 minutes.")
