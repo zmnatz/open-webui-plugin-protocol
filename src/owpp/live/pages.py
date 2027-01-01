@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import time
 
 from .client import url
@@ -30,7 +29,9 @@ def new_page(browser):
 
 
 def sign_in(browser, account: dict):
-    """A page signed in as `account`, at Open-WebUI's home, with the What's New dialog closed.
+    """A page signed in as `account`, at Open-WebUI's home, without the What's New dialog.
+    owpp live's compose file turns the dialog off. A repository's own compose file can replace that
+    setting, so the page also closes the dialog when it is in the way.
     It signs in on Open-WebUI's own login page, and each page has a session of its own: since
     v0.14.2 a refresh token works once, and Open-WebUI revokes the session when a second
     context refreshes a copy of it. Open-WebUI limits sign-ins (429 after 15 in 3 minutes for
@@ -39,6 +40,7 @@ def sign_in(browser, account: dict):
 
     for _ in range(SIGN_IN_TRIES):
         page = new_page(browser)
+        page.add_locator_handler(page.get_by_text("Okay, Let's Go!"), lambda okay: okay.click())
         page.goto(url() + "/auth")
         page.fill("input[name=email]", account["email"])
         page.fill("input[name=password]", account["password"])
@@ -54,8 +56,6 @@ def sign_in(browser, account: dict):
             time.sleep(SIGN_IN_WAIT)
     else:
         raise AssertionError(f"Open-WebUI kept refusing to sign {account['email']} in")
-    with contextlib.suppress(PlaywrightTimeout):
-        page.get_by_text("Okay, Let's Go!").click(timeout=5000)
     return page
 
 

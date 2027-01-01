@@ -11,6 +11,7 @@
 ### Fixes
 
 - **The workflow in the docs that opens a pull request for each upgrade hid some problems.** It now fails when `owpp pull` fails, commits a new `CHANGELOG.md`, and shows the result of `owpp check`. The page also names the GitHub setting that it needs. Copy the workflow again if you use it ([`owpp pull`](docs/commands/pull.md#a-pull-request-for-each-upgrade)).
+- **A live test could fail because the What's New dialog covered the page.** `owpp live` now turns the dialog off with `DEFAULT_INTERFACE_SETTINGS`. An admin's sign-in also no longer waits for it. If your own compose file sets `DEFAULT_INTERFACE_SETTINGS`, add `"showChangelog": false` to it ([#422](https://github.com/zmnatz/open-webui-plugin-protocol/issues/422)).
 - **A live test could fail with `KeyError: 'messages'` after an earlier test had a long chat.** aimock does not keep the body of a request larger than 64 KB, and `aimock.requests()` returned a marker in its place. It now leaves out these requests ([the fixtures](docs/testing/live.md#the-fixtures)).
 
 ### Changes

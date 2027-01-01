@@ -27,6 +27,8 @@ services:
       # Nothing downloaded at startup, no update checks: the run is the same offline or not.
       OFFLINE_MODE: "true"
       ENABLE_VERSION_UPDATE_CHECK: "false"
+      # No What's New dialog over the page when an admin signs in.
+      DEFAULT_INTERFACE_SETTINGS: '{"showChangelog": false}'
       # No title, tag or follow-up requests after a reply: a fixture would have to copy
       # Open-WebUI's task prompts to answer them, and they would fill aimock's journal.
       ENABLE_TITLE_GENERATION: "false"

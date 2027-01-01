@@ -114,6 +114,8 @@ If a plugin calls a different service, add a stand-in in your repository's `live
 
 owpp's stack lets every user use every model, so the user account can chat immediately. To test a plugin that gives or needs model grants, set `BYPASS_MODEL_ACCESS_CONTROL: "false"` there, as on a real instance.
 
+owpp's stack turns off the What's New dialog, which can cover the page after an admin signs in. If you set `DEFAULT_INTERFACE_SETTINGS` there, your value replaces the one of owpp. Keep `"showChangelog": false` in it.
+
 ### Trying things out
 
 `owpp live --up` starts the same stack, deploys the plugins and does not stop the stack. You get a throwaway Open-WebUI where you can try a plugin by hand. It uses no real model and no API key, `OFFLINE_MODE` is on, and nothing is kept after it stops. The command prints the address and both accounts.

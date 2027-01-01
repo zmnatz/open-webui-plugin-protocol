@@ -23,7 +23,8 @@ services:
       # excalidraw (a legacy example) shows a page in the Preview panel, which needs this on
       # (`requires: iframe_sandbox_allow_same_origin` in their plugin.yaml; owpp deploy warns
       # without it). shots_excalidraw.py turns it off and on again for its "without" shot.
-      DEFAULT_INTERFACE_SETTINGS: '{"iframeSandboxAllowSameOrigin": true}'
+      # This replaces owpp live's value, so it also has that one's setting (no What's New dialog).
+      DEFAULT_INTERFACE_SETTINGS: '{"showChangelog": false, "iframeSandboxAllowSameOrigin": true}'
       # Read by examples/plugins/mcpo_sync, whose MCPO_BASE_URL default is http://mcpo:8000.
       MCPO_API_KEY: mcpo-key
     depends_on: [static, machine]
