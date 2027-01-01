@@ -40,6 +40,7 @@ The board uses GitHub's **blocked by** links. An open issue that waits for anoth
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a task. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
+| See your work when you open Open-WebUI | Add a list of tasks to Home. See [Your tasks on Home](#your-tasks-on-home). |
 | Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the task, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
 | Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
@@ -53,7 +54,7 @@ Do not use it for an issue that nobody has decided on yet: an agent builds what 
 
 ## What it needs
 
-- An admin. The plugin installs a tool, the prompts `/banjo`, `/banjo-plan`, `/banjo-map` and `/banjo-help`, and the skills `banjo` and `banjo-help`. They are for admins only, because a board runs commands on a machine.
+- An admin. The plugin installs a tool, the prompts `/banjo`, `/banjo-plan`, `/banjo-map` and `/banjo-help`, the skills `banjo` and `banjo-help`, and [three lists for Home](#your-tasks-on-home). They are for admins only, because a board runs commands on a machine.
 - Open-WebUI's **Tasks** on. They are off by default. An admin turns them on in the admin settings, or with `ENABLE_TASKS=true`. Without them, the tool makes no board.
 - Optional: the skills `tdd`, `code-review` and `pr` for the work, and `grilling` and `domain-modeling` for [planning](#plan-tickets). The agent uses them if you have them. The plugin does not install these. They are in [mattpocock/skills](https://github.com/mattpocock/skills).
 - Optional: Open-WebUI's **tool permissions** on, for [the triage](#triage-an-issue). An admin turns them on in the admin settings, or with `ENABLE_TOOL_PERMISSIONS=true`.
@@ -362,6 +363,32 @@ These rules apply:
 - A pull request that is open is not rebased, because a person can have read its commits. New commits go on top.
 - The board replaces a branch on GitHub only if it has no open pull request, and only if the worktree had all of its commits. It never replaces commits that another person pushed.
 
+## Your tasks on Home
+
+Banjo installs three lists as artifacts. Each one is a page, and a widget for Home.
+
+| Artifact | It shows |
+| --- | --- |
+| **Banjo: needs you** | the tasks with [the tag `needs-you`](#find-what-needs-you) |
+| **Banjo: in work** | the tasks in **In progress** and **In review** |
+| **Banjo: triage** | the tasks in **Needs triage** and **Needs info** |
+
+To add one to Home:
+
+1. Open **Library > Artifacts**, then the list.
+2. Allow the tool `builtin.search_tasks`. Without it, the list cannot find your tasks.
+3. In the menu of the list, select **Add to Home**.
+
+These rules apply:
+
+- Each person sees the tasks in the folders that they can open, from all boards. The list shows the tasks that are assigned to them or to nobody. It does not show the tasks of other people.
+- The board does not know who the other users of GitHub are. Thus an issue that is assigned to one of them shows as `unassigned`.
+- A list reads the tasks in Open-WebUI. It works when your machine is off, and it is as new as the last sync. An open list looks again each minute.
+- Open-WebUI does not let a page with a tool open links. Thus you cannot click a task. A click on the widget opens the list.
+- A `+` after the number means that there can be more tasks. Open-WebUI gives at most 50 for each search.
+- **In progress** is also a column of ordinary folders. From that column, the list shows only the titles that start with an issue number, such as `#12` or `OWL-12`.
+- Only admins can open the lists, as with the tool. To give them to a group, use the valve [`ACCESS_GROUPS`](../../../docs/runtime.md#extra-grants-groups-and-admins). To remove them, turn off `INSTALL_ARTIFACTS`.
+
 ## Low stakes
 
 The label `low-stakes` says that nobody needs to review the change. The board then merges the pull request of the issue after CI passes on it.
@@ -619,7 +646,8 @@ By hand, on a test repository:
 21. Turn on tool permissions, and put an issue that leaves a decision open in **Needs triage**. Ask for its triage in a chat. The task shows the questions, and nothing changes on GitHub. Ask again: the same answer comes back, and there is no new chat. Change the text of the issue, sync, and ask again. A new chat starts. Drag the task to another column, and sync. The folder `<checkout>-triage/issue-<number>` is gone.
 22. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the task is in **Done**.
 23. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
-24. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
+24. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
+25. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
 
 ## Deploy
 

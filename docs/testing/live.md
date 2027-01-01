@@ -209,6 +209,7 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_the_open_editor_shows_the_drawing_after_the_models_changes` | In the browser, the editor opens in the Artifacts panel. After the model's changes in a later reply, the editor's poll shows the new drawing. |
 | `test_the_chat_makes_the_board_with_its_diagram` | In the browser, `/banjo` runs, and the model makes the board in the chat. The folder has its columns, tasks, machine and canvas. |
 | `test_only_admins_have_the_tool_and_its_prompts` | A user who is not an admin does not get the tool and the prompts of `banjo`. |
+| `test_a_list_of_tasks_is_a_widget_on_home` | In the browser, a list of `banjo` shows the admin's tasks after they allow its tool, and its widget shows them on Home. |
 | `test_a_card_moved_with_the_mouse_changes_the_label` | In the browser, a drag on Open-WebUI's board reaches the plugin, which changes the label of the issue. |
 | `test_a_card_added_on_the_board_becomes_an_issue` | In the browser, the dialog for a new task offers **Needs triage**. The task becomes an issue, and its page shows the link. |
 | `test_comments_go_both_ways_in_the_browser` | A comment on the page of a task goes to the issue, and one on the issue comes to the open page. |

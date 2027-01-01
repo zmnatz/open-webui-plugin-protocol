@@ -48,6 +48,7 @@
 - The cards of the tickets are in a list under the diagram, and have no lines to the parts any more. A part still shows the numbers and the color of its tickets.
 - When a map is hard to read, `map_architecture` and `create_board` tell the model what to change, for example too many parts or arrows without a label.
 - Banjo's docs, status and messages say **task**, as Open-WebUI does, for what they called a card. In the status of your boards, `cards_without_an_issue` is now `tasks_without_an_issue` ([#390](https://github.com/zmnatz/open-webui-plugin-protocol/issues/390)).
+- **Your tasks on Home.** Banjo comes with three lists, each with a Home widget: what needs you, what is in work, and what to triage. Each person sees their own tasks. Open one in **Library > Artifacts**, allow its tool, and select **Add to Home** ([your tasks on Home](README.md#your-tasks-on-home), [#399](https://github.com/zmnatz/open-webui-plugin-protocol/issues/399)).
 
 ## 0.2.1 (2026-12-30)
 

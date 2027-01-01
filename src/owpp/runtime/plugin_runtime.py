@@ -25,7 +25,7 @@ except ImportError:
 
 _plog = _logging.getLogger(__name__ + ".plugin") if _logging else None
 # {"tools": [{id, name, access, self, valves, content, stub?}], "skills": [{id, name, description, access, files: [{path, content, encoding?}]}],
-#  "artifacts": [{id, title, access, files: [{path, content, encoding?}]}],
+#  "artifacts": [{id, title, access, tools?, files: [{path, content, encoding?}]}],
 #  "prompts": [{id, name, tags, access, content}],
 #  "models": [{id, name, access, params, meta, capabilities, tags, base: {prefer, needs, required},
 #              uses: [{plugin, required, tools?, skills?, function?}], knowledge: [id or name | {env, default}]}]}
@@ -544,9 +544,30 @@ def plugin_artifact_id(artifact: str, function_id: _Optional[str] = None) -> str
     return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
 
 
-def _plugin_artifact_digest(title: str, files) -> str:
-    """The SHA-256 of an artifact's title and its files' (path, SHA-256)."""
-    return _hashlib.sha256(_json.dumps([title, sorted(files)]).encode()).hexdigest()
+def _plugin_artifact_digest(title: str, files, tools) -> str:
+    """The SHA-256 of an artifact's title, its files' (path, SHA-256) and its tools. Without tools
+    it is the one that an owpp before them recorded."""
+    parts = [title, sorted(files), *([sorted(tools)] if tools else [])]
+    return _hashlib.sha256(_json.dumps(parts).encode()).hexdigest()
+
+
+def _plugin_artifact_tools(item: dict) -> list:
+    """The tools that the page may call, as Open-WebUI saves them. Each is a built-in one. Open-WebUI
+    itself knows which of these only read."""
+    names = [tool.removeprefix("builtin.") for tool in dict.fromkeys(item.get("tools") or [])]
+    return [
+        {
+            "namespace": "builtin",
+            "name": name,
+            "source": {"type": "builtin", "name": name},
+            "read_only": False,
+        }
+        for name in names
+    ]
+
+
+def _plugin_tool_names(tools) -> list:
+    return [f"{tool['namespace']}.{tool['name']}" for tool in tools]
 
 
 def _plugin_file_bytes(file: dict) -> bytes:
@@ -559,12 +580,17 @@ def _plugin_file_bytes(file: dict) -> bytes:
 
 def _plugin_item_digest(item: dict) -> str:
     files = [(f["path"], _hashlib.sha256(_plugin_file_bytes(f)).hexdigest()) for f in item["files"]]
-    return _plugin_artifact_digest(item["title"], files)
+    return _plugin_artifact_digest(
+        item["title"], files, _plugin_tool_names(_plugin_artifact_tools(item))
+    )
 
 
 def _plugin_installed_digest(artifact) -> str:
-    files = [(f["path"], f["hash"]) for f in (artifact.data or {}).get("files", [])]
-    return _plugin_artifact_digest(artifact.title, files)
+    data = artifact.data or {}
+    files = [(f["path"], f["hash"]) for f in data.get("files", [])]
+    return _plugin_artifact_digest(
+        artifact.title, files, _plugin_tool_names(data.get("tools") or [])
+    )
 
 
 async def _plugin_db(work):
@@ -638,7 +664,7 @@ async def _plugin_install_artifacts(function) -> None:
                     artifact_id,
                     function.user_id,
                     item["title"],
-                    {"files": files, "tools": []},
+                    {"files": files, "tools": _plugin_artifact_tools(item)},
                     access_grants=_plugin_public_read() if item["access"] == "public" else [],
                     commit_message=message,
                 )
@@ -657,7 +683,7 @@ async def _plugin_install_artifacts(function) -> None:
         if recorded and current != recorded:
             _plog.warning(
                 "plugin %s: artifact %r was changed in Open-WebUI since the function installed "
-                "it; replaced with the plugin's files. The change is in the artifact's history",
+                "it; replaced with the plugin's version. The change is in the artifact's history",
                 function.id,
                 item["id"],
             )
@@ -668,11 +694,13 @@ async def _plugin_install_artifacts(function) -> None:
             for f in (artifact.data or {}).get("files", [])
             if f["path"] not in paths
         ]
-        # Access grants and what the page saved stay as they are.
+        # Access grants and what the page saved stay as they are. The tools go in with the artifact:
+        # as names, Open-WebUI would look them up for a signed-in user, and a sync has none.
+        data = {**(artifact.data or {}), "tools": _plugin_artifact_tools(item)}
         await update_artifact(
             None,
             owner,
-            artifact,
+            artifact.model_copy(update={"data": data}),
             title=item["title"],
             operations=deletes + puts,
             commit_message=message,

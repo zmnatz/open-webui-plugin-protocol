@@ -392,7 +392,11 @@ def _adds(code: str, parts: list[_Part], res: dict) -> list[str]:
         where = "this file" if tool.get("self") else "in the JSON of the plugin runtime"
         lines.append(f"{_item('tool', tool, 'name')}. Its code is {where}.")
     for kind, title in (("skills", "name"), ("artifacts", "title"), ("prompts", "name")):
-        lines += [f"{_item(_KIND_NAMES[kind], item, title)}." for item in res[kind]]
+        for item in res[kind]:
+            lines.append(f"{_item(_KIND_NAMES[kind], item, title)}.")
+            if kind == "artifacts" and item.get("tools"):
+                called = ", ".join(map(_clean, item["tools"]))
+                lines[-1] += f" Its page may call {called}, as the person who opens it."
     lines += [f"{_item('model', item, 'name')}." for item in res["models"]]
     return lines
 

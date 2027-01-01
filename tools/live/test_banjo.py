@@ -16,7 +16,7 @@ from owpp.live import url
 from owpp.live.pages import sign_in
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "screenshots"))
-from banjo import CHECKOUT, REPO, Stage  # noqa: E402
+from banjo import CHECKOUT, REPO, Stage, inside  # noqa: E402
 
 pytestmark = pytest.mark.example("banjo")
 
@@ -78,6 +78,19 @@ def test_only_admins_have_the_tool_and_its_prompts(stage, api, user_api):
 
     assert seen(api) == (True, True)
     assert seen(user_api) == (False, False)
+
+
+def test_a_list_of_tasks_is_a_widget_on_home(stage, admin):
+    """A page that calls a tool runs in a closed frame, and the viewer allows the tool first. The list
+    then shows their tasks, and its widget shows them on Home.
+
+    By hand: open Library > Artifacts > Banjo: triage, and allow its tool. In its menu, choose Add to
+    Home, and open Home."""
+    stage.add_to_home(admin, "Banjo: triage")
+    admin.goto(url())
+    tile = inside(admin, "Banjo: triage")
+    tile.get_by_text("#6 Show when an owl was seen").wait_for()
+    assert tile.locator("#count").inner_text() == "3"  # #5 and #6, and #8 in Needs info
 
 
 def test_a_card_moved_with_the_mouse_changes_the_label(stage, admin):

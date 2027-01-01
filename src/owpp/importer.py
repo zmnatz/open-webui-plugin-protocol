@@ -191,6 +191,8 @@ def _taken_out(
         settings = {"title": artifact.get("title") or artifact["id"]}
         if artifact.get("access") == "public":
             settings["access"] = "public"
+        if artifact.get("tools"):
+            settings["tools"] = artifact["tools"]
         artifacts.append(Key(str(artifact["id"]), flow(settings)))
     if artifacts:
         entries.append(Section("artifacts", artifacts))
