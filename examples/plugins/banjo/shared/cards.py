@@ -10,9 +10,9 @@ from typing import Any
 from shared.boards import (
     COLUMNS,
     DATA_KEY,
+    FEATURE_LABEL,
     LOST_AFTER,
     ON_ITS_WAY,
-    PART_OF,
     TRIAGED_IN,
     Board,
     BoardError,
@@ -153,7 +153,7 @@ def description_of(issue: Issue, triage: dict) -> str:
 
 def feature_line(features: list[str]) -> str:
     if len(features) > 1:
-        named = " and ".join(f"`{PART_OF}{feature}`" for feature in features)
+        named = " and ".join(f"`{FEATURE_LABEL}{feature}`" for feature in features)
         return (
             f"**Part of more than one feature:** {named}. No work starts until one label is left."
         )

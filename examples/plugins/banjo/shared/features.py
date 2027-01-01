@@ -6,7 +6,16 @@ from __future__ import annotations
 
 import logging
 
-from shared.boards import NEW_IN, PART_OF, Board, BoardError, Issue, is_branch, ref
+from shared.boards import (
+    FEATURE_LABEL,
+    NEW_IN,
+    Board,
+    BoardError,
+    Issue,
+    features_in,
+    is_branch,
+    ref,
+)
 from shared.github import one_line
 from shared.machine import Machine
 from shared.tracker import tracker_of
@@ -17,15 +26,20 @@ LONGEST = 50  # characters of a label's name on GitHub
 
 
 async def open_features(user, board: Board) -> dict[str, str]:
-    """The features that have a label and still have their branch, each with what its label says."""
-    labels = await tracker_of(user, board).labels()
-    found = {
-        name[len(PART_OF) :].strip(): one_line(about)
-        for name, about in labels.items()
-        if name.lower().startswith(PART_OF)
-    }
-    found = {branch: about for branch, about in found.items() if is_branch(branch)}
-    there = await Machine(user, board).branches(list(found)) if found else []
+    """The features that have a label and still have their branch, each with what its label says. They only
+    help an agent, so a problem with them stops nothing."""
+    try:
+        labels = await tracker_of(user, board).labels()
+        found = {
+            branch: one_line(about)
+            for name, about in labels.items()
+            for branch in features_in([name])
+            if is_branch(branch)
+        }
+        there = await Machine(user, board).branches(list(found)) if found else []
+    except BoardError as e:
+        log.warning("Banjo: the features of %s are not known: %s", board.repo, e)
+        return {}
     return {branch: found[branch] for branch in there}
 
 
@@ -35,11 +49,11 @@ async def label_for(user, board: Board, branch: str, make: bool = True) -> str:
     branch = branch.strip()
     if board.tracker:
         raise BoardError(
-            f"Set the label {PART_OF}{branch} in the tracker itself: the board cannot."
+            f"Set the label {FEATURE_LABEL}{branch} in the tracker itself: the board cannot."
         )
-    label = f"{PART_OF}{branch}"
+    label = f"{FEATURE_LABEL}{branch}"
     if not is_branch(branch) or len(label) > LONGEST:
-        most = LONGEST - len(PART_OF)
+        most = LONGEST - len(FEATURE_LABEL)
         raise BoardError(
             f"{branch[:80]!r} is not the name of a branch with at most {most} characters."
         )
@@ -83,7 +97,7 @@ async def inherit(user, board: Board, issues: list[Issue]) -> list[Issue]:
         new = not issue.features and issue.parent and issue.own_column in NEW_IN
         if new and len(features := from_above(issue)) == 1:
             try:
-                label = f"{PART_OF}{features[0]}"
+                label = f"{FEATURE_LABEL}{features[0]}"
                 issue = await tracker.mark(issue.number, label)
             except BoardError as e:  # the next sync tries again
                 log.warning("Banjo: no label of its parent on %s: %s", ref(issue.number), e)

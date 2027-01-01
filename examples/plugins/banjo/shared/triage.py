@@ -57,7 +57,7 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
     # What the user wrote on the task belongs to the issue, too.
     await sync_comments(user, board, number, task)
     board = board.within(issue.features)
-    others = {} if board.feature else await open_features(user, board)
+    features = await open_features(user, board)
     comments = await tracker.comments(number)
     async with claimed(f"triage:{task.id}"):
         kept = (await note(user, task.id)).data[DATA_KEY].get("triage") or {}
@@ -76,7 +76,7 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
             board,
             issue,
             task,
-            triage_prompt(board, issue, comments, TRIAGE_MINUTES, others),
+            triage_prompt(board, issue, comments, TRIAGE_MINUTES, features),
             kept,
             started,
         )

@@ -41,7 +41,7 @@ LOST_AFTER = 300  # a run with no sign of life for this many seconds died with i
 LOW_STAKES = "low-stakes"
 # A label that starts with this says which feature the issue is part of: part-of:feat/night. The rest is
 # the branch that the feature is built on. The task has a tag with the same name.
-PART_OF = "part-of:"
+FEATURE_LABEL = "part-of:"
 BRANCH = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
 
 
@@ -212,12 +212,14 @@ class Board(BaseModel):
         if not features:
             return self
         if len(features) > 1:
-            named = ", ".join(f"{PART_OF}{feature}" for feature in features)
+            named = ", ".join(f"{FEATURE_LABEL}{feature}" for feature in features)
             raise BoardError(
                 f"The issue is part of more than one feature: {named}. Keep one label."
             )
         if not is_branch(features[0]):
-            raise BoardError(f"{features[0][:80]!r} in the label {PART_OF} is not a branch name.")
+            raise BoardError(
+                f"{features[0][:80]!r} in the label {FEATURE_LABEL} is not a branch name."
+            )
         return self.model_copy(update={"feature": "" if features[0] == self.base else features[0]})
 
     @property
@@ -264,8 +266,8 @@ def is_branch(name: str) -> bool:
 
 
 def features_in(labels: list[str]) -> list[str]:
-    """The branches that labels or tags with PART_OF name. A label's name has no case on GitHub."""
-    return [x[len(PART_OF) :].strip() for x in labels if x.lower().startswith(PART_OF)]
+    """The branches that labels or tags with FEATURE_LABEL name. A label's name has no case on GitHub."""
+    return [x[len(FEATURE_LABEL) :].strip() for x in labels if x.lower().startswith(FEATURE_LABEL)]
 
 
 def ticket(value: Any) -> Ticket:

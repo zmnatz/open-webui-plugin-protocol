@@ -377,14 +377,15 @@ async def submit(user, board: Board, issue: Issue, task: Any) -> int:
 
 
 async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
-    # As it is now: a person can have made it part of a feature while the agent worked.
-    current = await tracker_of(user, board).issue(issue.number)
-    board = board.within(current.features)
-    machine, chat = Machine(user, board), task.data[DATA_KEY].get("chat")
+    branch, chat = board.branch(issue.number), task.data[DATA_KEY].get("chat")
     turn = await finished_turn(chat)
-    await machine.finished_work(issue.number)
-    pulls, branch = Pulls(user, board), board.branch(issue.number)
-    pull = await pulls.find(branch)
+    await Machine(user, board).finished_work(issue.number)
+    pull = await Pulls(user, board).find(branch)
+    if not pull:  # an open one keeps its base, whatever its issue is part of now
+        # As it is now: a person can have made it part of a feature while the agent worked.
+        current = await tracker_of(user, board).issue(issue.number)
+        board = board.within(current.features)
+    machine, pulls = Machine(user, board), Pulls(user, board)
     if not pull:
         await machine.rebase(issue.number)
     head = await machine.finished_work(issue.number)  # a rebase makes new commits
@@ -423,8 +424,7 @@ async def brief(user, board: Board, issue: Issue, task: Any, together: bool = Fa
         diagram = {}  # nobody drew it, or the canvas was deleted
     comments = await tracker_of(user, board).comments(issue.number)
     board = board.within(issue.features)
-    others = {} if board.feature else await open_features(user, board)
-    return prompt_for(board, issue, comments, diagram, together, others)
+    return prompt_for(board, issue, comments, diagram, together, await open_features(user, board))
 
 
 async def begin(
@@ -445,7 +445,11 @@ async def begin(
 async def begin_fix(user, board: Board, issue: Issue, task: Any, text: str) -> tuple[str, str]:
     """Ask the agent to change its open pull request, in the chat that the task has. Returns the ids of
     the chat and of the reply."""
-    await Machine(user, board.within(issue.features)).add_worktree(issue.number)
+    machine = Machine(user, board)
+    if await machine.has_worktree(issue.number):  # an open pull request keeps its base
+        await machine.make_folders(issue.number)
+    else:
+        await Machine(user, board.within(issue.features)).add_worktree(issue.number)
     return task.data[DATA_KEY]["chat"], await ask_fix(user, board, task, text)
 
 

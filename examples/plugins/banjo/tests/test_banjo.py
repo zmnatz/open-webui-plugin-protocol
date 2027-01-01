@@ -6169,6 +6169,7 @@ def test_an_issue_of_a_feature_is_worked_on_its_branch(board, github):
     `ready-for-agent`. Look at its card, at the instructions in its chat, and at the base of its pull
     request."""
     feature(board)
+    github.labels["part-of:feat/night"] = "Dark pages"
     github.add(1, "SLOW work", "ready-for-agent", "part-of:feat/night")
     github.add(2, "Other", "needs-info")
     board.make()
@@ -6185,6 +6186,7 @@ def test_an_issue_of_a_feature_is_worked_on_its_branch(board, github):
     assert subjects(board, 1) == ["feat: the work", *both]
 
     [prompt] = requests_to(board, 1)
+    assert "`feat/night` (Dark pages)" in prompt
     assert "part of a larger feature" in prompt and "`origin/feat/night`" in prompt
     assert "goes into it, and not into `develop`" in prompt
     assert card.description.startswith(
@@ -6203,7 +6205,8 @@ def test_an_issue_of_a_feature_is_worked_on_its_branch(board, github):
 def test_a_low_stakes_issue_of_a_feature_is_merged_into_it(board, github):
     """CI passed, so the board merges the pull request into the branch of the feature.
 
-    By hand: add the label `low-stakes` to an issue of a feature, in a repository with CI."""
+    By hand: add the label `low-stakes` to an issue of a feature, in a repository with CI. After CI
+    passes, GitHub shows the merge into the branch of the feature."""
     feature(board)
     github.add(12, "Work", "ready-for-agent", "low-stakes", "part-of:feat/night")
     board.make()
@@ -6464,3 +6467,102 @@ def test_a_feature_in_the_own_tracker(board, github, own_tracker):
     board.sync(work=True)
     board.until("OWL-9", "in-review", "ready-for-human")
     assert [pull["base"]["ref"] for pull in github.pulls.values()] == ["feat/night"]
+
+
+@pytest.mark.parametrize("how", ["forced", "deleted"])
+def test_the_commits_of_an_old_feature_stay_behind(board, github, how):
+    """The branch that the work started from was rewritten or deleted, and the issue is no part of the
+    feature any more. The pull request still has only the commits of the agent.
+
+    By hand: while an agent works an issue of a feature, delete the branch of the feature and the label.
+    The pull request goes into the base branch, without the commits of the feature."""
+    feature(board)
+    github.add(1, "SLOW work", "ready-for-agent", "part-of:feat/night")
+    board.make()
+    board.sync(work=True)
+    other = board.checkout.parent / "other"
+    if how == "forced":
+        git(other, "checkout", "feat/night")
+        git(other, "commit", "--amend", "-m", "rewritten")
+        git(other, "push", "--force", "origin", "feat/night")
+        git(other, "checkout", "develop")
+    else:
+        git(other, "push", "origin", ":feat/night")
+    git(board.checkout, "fetch", "--prune", "origin")
+    github.issues[1]["labels"] = ["in-progress"]
+    board.go_on()
+    card = board.until(1, "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data
+    assert subjects(board, 1) == ["feat: the work", "latest", "first"]
+
+
+def test_a_label_does_not_stop_an_open_pull_request(board, github):
+    """The pull request keeps its base, so later commits reach it also when the label of its issue is wrong.
+
+    By hand: give the issue of an open pull request a label with a branch that is not there. Ask the agent
+    in its chat for another change. The pull request gets the commit."""
+    github.add(1, "DESCRIBED", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "in-review")
+    github.issues[1]["labels"] += ["part-of:feat/gone", "part-of:feat/night"]
+    board.sync(work=True)
+    tree = tree_of(board, 1)
+    (tree / "more.txt").write_text("more")
+    git(tree, "add", ".")
+    commit(board, 1, "more")
+    assert "pull_request" in board.step("submit_issue", issue=1)
+    assert subjects(board, 1)[0] == "more"
+    [number] = github.pulls
+    github.check(number, "test", "failure")
+    board.step("follow_pull_requests")
+    card = board.until(1, "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data
+
+
+def test_an_answer_that_the_issue_is_part_of_a_feature(board, github):
+    """The agent asked, and built nothing. The user gives the label and answers with a comment. The agent
+    goes on in the same chat, on the branch of the feature, and the message says so.
+
+    By hand: let an agent ask whether its issue belongs to a feature. Ask in a chat to make it part of it,
+    and write "yes" on the card."""
+    feature(board)
+    github.add(1, "NOTHING QUESTION", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    board.step("set_feature", issue="1", branch="feat/night")
+    comment(board, 1, "Yes, build it there.")
+    assert (tree_of(board, 1) / "night.txt").exists()
+    last = requests_to(board, 1)[-1]
+    assert last.startswith("Yes, build it there.") and "starts from `feat/night` now" in last
+
+
+def test_features_that_cannot_be_read_stop_nothing(board, github, monkeypatch):
+    """The list of features only helps the agent. Without it, the work starts all the same.
+
+    By hand: there is nothing to see. The log of Open-WebUI says it."""
+    github.add(1, "Work", "ready-for-agent")
+    board.make()
+    read = github.read
+
+    def refuse(path, query):
+        if path.endswith("/labels"):
+            raise Refused(502, "Server Error")
+        return read(path, query)
+
+    monkeypatch.setattr(github, "read", refuse)
+    board.sync(work=True)
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+
+
+def test_a_sub_issue_taken_out_of_a_feature(board, github):
+    """The parent still has the label, so the answer says what else to change.
+
+    By hand: ask in a chat to take a sub-issue out of the feature of its parent."""
+    parent = {"parent_issue_url": f"https://api.github.com/repos/{REPO}/issues/1"}
+    github.add(1, "Night mode", "ready-for-human", "part-of:feat/night")
+    github.add(2, "Child", "needs-triage", **parent)
+    board.make()
+    answer = board.step("set_feature", issue="2")
+    assert "sub-issue of #1" in answer["but_first"]

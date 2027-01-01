@@ -58,9 +58,10 @@ When the feature is complete, open the pull request from its branch into the bas
 
 These rules apply:
 
-- **The agent can ask.** When an issue has no such label, its agent gets the list of the features. If the issue clearly belongs to one, the agent stops and asks you, and builds nothing. A triage asks too. Add the label, and move the issue to **Ready for agent** again.
+- **The agent can ask.** When an issue has no such label, its agent gets the list of the features. If the issue clearly belongs to one, the agent stops and asks you, and builds nothing. A triage asks too. Add the label, sync, and answer with a comment, or move the issue to **Ready for agent** again.
 - The label decides. On the task of an issue, a tag that starts with `part-of:` and that you set or remove goes back at the next sync.
 - If you change the label before the pull request opens, the work moves to the new branch. The commits of the old branch do not come with it.
+- The board does not tell an agent that works already about a new label. It moves the work when the agent is done.
 - A pull request that is open keeps its base. Change that on GitHub.
 - No work starts on an issue with two such labels, or with a branch that is not on GitHub. The status gives the reason.
 - To take a sub-issue out of a feature, also remove the link to its parent. Otherwise the next sync adds the label again.
@@ -146,7 +147,7 @@ You can ask for the issue in a chat outside the board's folder. After your yes, 
 ### What the board does with it
 
 - A task for which you choose no column goes to **Needs triage**. To start an agent on it, choose **Ready for agent**.
-- The dialog for a new task has no field for other labels, such as `bug`. The exception is the tag of [a feature](#features-on-a-branch-of-their-own). Add those on GitHub, or make the issue in a chat. With [another tracker](#another-tracker), the board sets only the column.
+- The dialog for a new task has no field for other labels, such as `bug`. Add those on GitHub, or make the issue in a chat. Only the tag of [a feature](#features-on-a-branch-of-their-own) becomes a label. With [another tracker](#another-tracker), the board sets only the column.
 - A new issue cannot start in a column of work that is in progress, in review or finished. Such a task goes to **Needs triage**.
 - After that, the issue is the source of truth. Change its title and its text on GitHub: a sync overwrites a change on the task. To add something, write a comment.
 - If GitHub does not take the issue, the task stays, and the next sync tries again. The status of your boards gives the reason.

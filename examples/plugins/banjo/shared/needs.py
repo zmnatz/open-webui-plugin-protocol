@@ -12,7 +12,7 @@ from owpp.lib import PLUGIN_ID, plugin_stored_valves
 from shared.agent import at_work, current_reply, last_block, open_request, stopped
 from shared.boards import (
     DATA_KEY,
-    PART_OF,
+    FEATURE_LABEL,
     Board,
     Ticket,
     WorkSettings,
@@ -183,8 +183,11 @@ async def tag_cards(user, board: Board) -> None:
         # By id, which has no case, with the name.
         has = {tag["id"]: tag["name"] for tag in tags.get(task.id, [])}
         ours = {i: n for i, n in has.items() if i == get_tag_id(NEEDS_TAG) or features_in([n])}
-        names = [f"{PART_OF}{feature}" for feature in task.data[DATA_KEY].get("features") or []]
+        names = [
+            f"{FEATURE_LABEL}{feature}" for feature in task.data[DATA_KEY].get("features") or []
+        ]
         names += [NEEDS_TAG] if need else []
+        # A tag has at most 64 characters. Only the label of another tracker can be longer.
         wanted = {get_tag_id(name): name for name in names if len(name) <= 64}
         for id in ours.keys() - wanted.keys():
             await Tags.remove_tag_from_resource("task", task.id, ours[id], user.id)

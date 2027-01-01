@@ -11,7 +11,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from shared.boards import (
-    PART_OF,
+    FEATURE_LABEL,
     STATE_LABELS,
     Board,
     BoardError,
@@ -256,7 +256,7 @@ class OwnTracker(Tracker):
 
     async def mark(self, number: Ticket, label: str) -> Issue:
         raise BoardError(
-            f"Set the label {label or PART_OF} in the tracker itself: the board cannot."
+            f"Set the label {label or FEATURE_LABEL} in the tracker itself: the board cannot."
         )
 
     async def _assign(self, number: Ticket, mine: bool) -> None:

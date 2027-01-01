@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from owpp.lib import plugin_app
 
-from shared.boards import PART_OF, Board, BoardError, Issue, Ticket, now, ref
+from shared.boards import FEATURE_LABEL, Board, BoardError, Issue, Ticket, now, ref
 from shared.cards import place_chats
 from shared.machine import LABEL
 from shared.owner import owner_request
@@ -31,11 +31,12 @@ another directory, go there first. If the branch has no commits of its \
 own, first run `git fetch origin` and `git merge --ff-only origin/{{base}}`: this chat can have waited \
 for a while."""
 
-PART = """\
-This issue is part of a larger feature, which is built on a branch of its own, `{feature}`. Your branch \
+IN_FEATURE = """\
+This issue is part of a larger feature, which is built on a branch of its own, `{feature}`{about}. Your branch \
 starts from `{feature}`, and your pull request goes into it, and not into `{base}`. This is so also when \
 the repository's instructions name another branch for that. `git log origin/{base}..origin/{feature}` \
-shows what the feature has so far: build on that.
+shows what the feature has so far: build on that. If an earlier try left commits on your branch that do not \
+have it yet, the board puts them on top of it before the pull request.
 
 """
 # The label comes from a person who can change the repository. Only they decide what is part of a feature.
@@ -50,10 +51,10 @@ This issue is not marked as part of one, so its branch is `{base}`. {then}
 WORKER_ASKS = f"""\
 If it clearly belongs to one of them, for example because it changes something that only that branch has, \
 do not build it here: commit nothing, and end with the question below. Name the branch, and say that your \
-user can give the issue the label `{PART_OF}<branch>` and move it to ready-for-agent again."""
+user can give the issue the label `{FEATURE_LABEL}<branch>` and move it to ready-for-agent again."""
 TRIAGE_ASKS = f"""\
 If it clearly belongs to one of them, ask about that too. Name the branch, and say that your user can give \
-the issue the label `{PART_OF}<branch>`."""
+the issue the label `{FEATURE_LABEL}<branch>`."""
 
 # Open-WebUI folds `<details>`, and prints each tag that it does not know as text. So nothing here, and
 # nothing that the agent is told to write, uses another tag. The ticket comes after the instructions, so
@@ -244,11 +245,11 @@ def prompt_for(
     comments: list[Remark],
     diagram: dict,
     together: bool = False,
-    others: dict[str, str] | None = None,
+    features: dict[str, str] | None = None,
 ) -> str:
-    """`others` are the features that the issue is not marked as part of."""
+    """`features` are those that there are, with what their labels say."""
     instructions = PROMPT.format(
-        feature=feature_text(board, others, WORKER_ASKS),
+        feature=feature_text(board, features, WORKER_ASKS),
         who=TOGETHER.format(base=board.target, path=board.worktree(issue.number))
         if together
         else ALONE,
@@ -268,20 +269,22 @@ def triage_prompt(
     issue: Issue,
     comments: list[Remark],
     minutes: int,
-    others: dict[str, str] | None = None,
+    features: dict[str, str] | None = None,
 ) -> str:
-    feature = feature_text(board, others, TRIAGE_ASKS)
+    feature = feature_text(board, features, TRIAGE_ASKS)
     instructions = TRIAGE.format(base=board.target, minutes=minutes, feature=feature)
     return instructions + ticket_text(issue, comments)
 
 
-def feature_text(board: Board, others: dict[str, str] | None, then: str) -> str:
+def feature_text(board: Board, features: dict[str, str] | None, then: str) -> str:
     """Which feature the issue is part of, or which ones there are."""
     if board.feature:
-        return PART.format(feature=board.feature, base=board.base)
-    if not others:
+        about = (features or {}).get(board.feature)
+        about = f" ({about})" if about else ""
+        return IN_FEATURE.format(feature=board.feature, base=board.base, about=about)
+    if not features:
         return ""
-    listed = (f"- `{name}`" + (f": {about}" if about else "") for name, about in others.items())
+    listed = (f"- `{name}`" + (f": {about}" if about else "") for name, about in features.items())
     return OTHERS.format(features="\n".join(listed), base=board.base, then=then)
 
 

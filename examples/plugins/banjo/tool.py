@@ -501,6 +501,12 @@ class Tools:
             await show_work(user, board.folder_id)
             into = board.within(marked.features).target
             answer = {"issue": number, "pull_request_goes_into": into}
+            above = (await board_tasks(board.folder_id)).get(marked.parent)
+            if not label and above and above.data[DATA_KEY].get("features"):
+                answer["but_first"] = (
+                    f"It is a sub-issue of {ref(marked.parent)}, which is part of a feature. Remove that "
+                    "link on GitHub, or the next sync gives it the label again."
+                )
             if pull := await Pulls(user, board).find(board.branch(number)):
                 answer["but"] = (
                     f"The pull request #{pull} is open already, and stays as it is. To change where it "
