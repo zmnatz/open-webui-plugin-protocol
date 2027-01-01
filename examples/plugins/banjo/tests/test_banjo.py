@@ -6019,7 +6019,7 @@ def test_a_repair_waits_for_the_agent_at_work(board, github):
     board.step("sync_board")
     by_itself(board)
     board.step("start_issue", issue="2")
-    github.check(number, "test", "failure")
+    github.check(number, "SLOW", "failure")
     board.step("follow_pull_requests")
     assert board.cards()[1].status == "in-review" and needs(board) == {}
     assert board.status()[0]["repair_waits_for_another_agent"] == [1]
@@ -6027,9 +6027,11 @@ def test_a_repair_waits_for_the_agent_at_work(board, github):
     board.go_on()
     board.until(2, "in-review")
     settle(board)
+    (board.checkout.parent / "go-on").unlink()  # the repair must not end before the next look
     board.step("follow_pull_requests")
     assert "repair_waits_for_another_agent" not in board.status()[0]
     assert "not_started" in board.step("start_issue")
+    board.go_on()
     board.until(1, "in-review")
 
 
