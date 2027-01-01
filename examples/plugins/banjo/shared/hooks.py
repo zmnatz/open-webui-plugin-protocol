@@ -19,6 +19,7 @@ EVENTS = [
     "issues",
     "issue_comment",
     "issue_dependencies",
+    "sub_issues",
     "pull_request",
     "pull_request_review",
     "check_suite",

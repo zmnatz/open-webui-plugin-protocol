@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from owpp.lib import plugin_app
 
-from shared.boards import Board, BoardError, Issue, Ticket, now, ref
+from shared.boards import FEATURE_LABEL, Board, BoardError, Issue, Ticket, now, ref
 from shared.cards import place_chats
 from shared.machine import LABEL
 from shared.owner import owner_request
@@ -31,6 +31,31 @@ another directory, go there first. If the branch has no commits of its \
 own, first run `git fetch origin` and `git merge --ff-only origin/{{base}}`: this chat can have waited \
 for a while."""
 
+IN_FEATURE = """\
+This issue is part of a larger feature, which is built on a branch of its own, `{feature}`{about}. Your branch \
+starts from `{feature}`, and your pull request goes into it, and not into `{base}`. This is so also when \
+the repository's instructions name another branch for that. `git log origin/{base}..origin/{feature}` \
+shows what the feature has so far: build on that. If an earlier try left commits on your branch that do not \
+have it yet, the board puts them on top of it before the pull request.
+
+"""
+# The label comes from a person who can change the repository. Only they decide what is part of a feature.
+OTHERS = """\
+Larger features of this repository are built on branches of their own:
+
+{features}
+
+This issue is not marked as part of one, so its branch is `{base}`. {then}
+
+"""
+WORKER_ASKS = f"""\
+If it clearly belongs to one of them, for example because it changes something that only that branch has, \
+do not build it here: commit nothing, and end with the question below. Name the branch, and say that your \
+user can give the issue the label `{FEATURE_LABEL}<branch>` and move it to ready-for-agent again."""
+TRIAGE_ASKS = f"""\
+If it clearly belongs to one of them, ask about that too. Name the branch, and say that your user can give \
+the issue the label `{FEATURE_LABEL}<branch>`."""
+
 # Open-WebUI folds `<details>`, and prints each tag that it does not know as text. So nothing here, and
 # nothing that the agent is told to write, uses another tag. The ticket comes after the instructions, so
 # nothing in it can end them.
@@ -44,7 +69,7 @@ You are in a git worktree made for it, on its own branch. Stay in this directory
 There can be work on it already, from an earlier try: look at `git log` and `git status` first, and \
 go on from there.
 
-1. Read the repository's agent instructions (AGENTS.md or CLAUDE.md), and follow them. Look for its \
+{feature}1. Read the repository's agent instructions (AGENTS.md or CLAUDE.md), and follow them. Look for its \
 guidelines for pull requests and for reviews too: a pull request template, CONTRIBUTING.md, and what \
 these files link to.
 2. Use the `tdd` skill if you have it. Work in small steps, and run the type checks and the tests \
@@ -139,7 +164,7 @@ repository. Do not write files, do not run anything that changes something, here
 no tool that changes something in Open-WebUI. Each request for an approval is refused, and nobody \
 answers a question during your run: go on without them.
 
-1. Read the repository's agent instructions (AGENTS.md or CLAUDE.md), and the documents that they name \
+{feature}1. Read the repository's agent instructions (AGENTS.md or CLAUDE.md), and the documents that they name \
 for the subject of the issue.
 2. Read the code that the issue touches. Look for what the issue leaves open, for what does not fit the \
 code, and for how one would see that the work is done.
@@ -187,7 +212,7 @@ section. This paragraph is the last one of the instructions.
 RESOLVE = """\
 Your commits conflict with the latest `{base}`, so there is no pull request yet. {why}
 
-1. Run `git fetch origin` and `git rebase origin/{base}`.
+1. Run `git fetch origin` and `{rebase}`.
 2. Resolve each conflict. Keep what both sides wanted: the other change is on `{base}` already, and \
 must still work. Then run `GIT_EDITOR=true git rebase --continue`, until the rebase is done.
 3. Run the checks and the tests that the resolved files touch, and commit what you fix.
@@ -215,13 +240,20 @@ OPENING = re.compile(r"^([ \t>*+\-\d.)]*)<(?=details)", re.MULTILINE)
 
 
 def prompt_for(
-    board: Board, issue: Issue, comments: list[Remark], diagram: dict, together: bool = False
+    board: Board,
+    issue: Issue,
+    comments: list[Remark],
+    diagram: dict,
+    together: bool = False,
+    features: dict[str, str] | None = None,
 ) -> str:
+    """`features` are those that there are, with what their labels say."""
     instructions = PROMPT.format(
-        who=TOGETHER.format(base=board.base, path=board.worktree(issue.number))
+        feature=feature_text(board, features, WORKER_ASKS),
+        who=TOGETHER.format(base=board.target, path=board.worktree(issue.number))
         if together
         else ALONE,
-        base=board.base,
+        base=board.target,
         uv=shlex.quote(f"{board.caches(issue.number)}/uv"),
         npm=shlex.quote(f"{board.caches(issue.number)}/npm"),
         temp=shlex.quote(board.temp(issue.number)),
@@ -232,8 +264,28 @@ def prompt_for(
     return instructions + ticket_text(issue, comments)
 
 
-def triage_prompt(board: Board, issue: Issue, comments: list[Remark], minutes: int) -> str:
-    return TRIAGE.format(base=board.base, minutes=minutes) + ticket_text(issue, comments)
+def triage_prompt(
+    board: Board,
+    issue: Issue,
+    comments: list[Remark],
+    minutes: int,
+    features: dict[str, str] | None = None,
+) -> str:
+    feature = feature_text(board, features, TRIAGE_ASKS)
+    instructions = TRIAGE.format(base=board.target, minutes=minutes, feature=feature)
+    return instructions + ticket_text(issue, comments)
+
+
+def feature_text(board: Board, features: dict[str, str] | None, then: str) -> str:
+    """Which feature the issue is part of, or which ones there are."""
+    if board.feature:
+        about = (features or {}).get(board.feature)
+        about = f" ({about})" if about else ""
+        return IN_FEATURE.format(feature=board.feature, base=board.base, about=about)
+    if not features:
+        return ""
+    listed = (f"- `{name}`" + (f": {about}" if about else "") for name, about in features.items())
+    return OTHERS.format(features="\n".join(listed), base=board.base, then=then)
 
 
 def ticket_text(issue: Issue, comments: list[Remark]) -> str:

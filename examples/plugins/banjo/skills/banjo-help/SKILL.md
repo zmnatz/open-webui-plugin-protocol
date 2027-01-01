@@ -44,6 +44,7 @@ The code is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-proto
 | Making a board, or making one from a folder | `shared/setup.py` |
 | Reading the issues, and making issues from tasks | `shared/sync.py` |
 | Which issue starts, a run, its end, the pull request | `shared/work.py` |
+| The feature that an issue is part of: the label `part-of:` | `shared/features.py` |
 | The triage of an issue, and its limits | `shared/triage.py` |
 | The comment and the inbox entry with which Banjo calls the user | `shared/calls.py` |
 | An answer in the chat or in a comment that takes a task back to work | `shared/answers.py` |

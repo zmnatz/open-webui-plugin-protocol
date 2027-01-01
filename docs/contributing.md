@@ -5,7 +5,7 @@ This page says what a change to this repository includes. Then the person who [r
 ## Before you start
 
 1. Find or open an issue on [GitHub Issues](https://github.com/zmnatz/open-webui-plugin-protocol/issues) that says what you change and why.
-2. Create your branch from `develop`, not `main` ([branches](#branches)).
+2. Create your branch from the branch that [the table](#branches) gives. For most changes, that is `develop`.
 3. Install [uv](https://docs.astral.sh/uv/).
 4. Install Bun, Node (20 or newer) or Docker. The example tests that ask a model run [aimock](testing/harness.md#the-model-aimock) with the first one that is installed.
 5. Run `uv sync`. It installs Python 3.12, the Python of the pinned Open-WebUI (`.python-version`). To run the tests on Python 3.13 as CI does, set `UV_PYTHON=3.13`.
@@ -93,7 +93,7 @@ Write the prose in `docs/`, except [blog posts](#writing-a-blog-post), in Simpli
 7. Update the guide and the changelog.
 8. Check this site: `uv run --group docs python tools/build_docs.py`. A broken link fails the build.
 9. If you changed `src/owpp/sandbox.py`, run `uv run python tools/check_sandbox_parity.py <open-webui dev checkout>`. The script compares the tool sandbox check with Open-WebUI's own loader. It must print `0 difference(s)`.
-10. Open a pull request into `develop`. Say what changed, why, and which live checks you did.
+10. Open a pull request into the branch that yours [starts from](#branches). Say what changed, why, and which live checks you did.
 11. Fix each failure that the pull request's [live suite](testing/live.md#this-repositorys-live-suite) reports.
 
 `.github/workflows/sandbox-parity.yml` runs the parity script every week on Open-WebUI's `dev` branch. The run fails when the script finds a difference.
@@ -156,6 +156,7 @@ The repository follows [gitflow](https://nvie.com/posts/a-successful-git-branchi
 | Branch | Starts from | Merges into | How |
 | --- | --- | --- | --- |
 | a change: `feat/…`, `fix/…`, `docs/…`, named after its type | `develop` | `develop` | squash |
+| a change that is part of a larger feature: its issue has the label `part-of:<branch>` | that branch | that branch | squash |
 | `release/<version>` | `develop` | `main`, then `main` into `develop` | merge commit |
 | `hotfix/<version>` | `main` | `main`, then `main` into `develop` | merge commit |
 

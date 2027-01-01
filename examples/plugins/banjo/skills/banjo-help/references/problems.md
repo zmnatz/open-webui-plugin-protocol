@@ -34,6 +34,8 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 | Reason | What happened | What to do |
 | --- | --- | --- |
 | "The work conflicts with the latest …" | The agent did not resolve a conflict with the base | Tell it in its chat what to keep. Or rebase in the worktree, and call `submit_issue` with the number. |
+| "There is no branch … on GitHub." | The label `part-of:<branch>` of the issue names a branch that is not there | Push the branch, or correct the label. Then move the issue back. |
+| "The issue is part of more than one feature" | It has two labels that start with `part-of:` | Remove one, and move the issue back |
 | A question, with choices and a recommendation | The agent could not do the issue as it is written | Answer in the chat, or with a comment on the task. The same agent goes on, and the task moves by itself. The comment is public if the issue is. |
 | "Your comment did not reach the agent: …" | The machine or its agent did not answer. The comment is on the issue. | Turn on the machine, and answer in the chat |
 | "The agent made no commits." | The agent did nothing, and did not say why in the section for a question | Read the chat, and answer there |

@@ -41,6 +41,7 @@ from shared.boards import (
 from shared.cards import board_tasks, is_alive, note, own_column, show_issue, waits_until
 from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files
+from shared.features import open_features
 from shared.github import Pulls
 from shared.homes import ask_again, home_of, work_at_home
 from shared.machine import Machine
@@ -376,11 +377,15 @@ async def submit(user, board: Board, issue: Issue, task: Any) -> int:
 
 
 async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
-    machine, chat = Machine(user, board), task.data[DATA_KEY].get("chat")
+    branch, chat = board.branch(issue.number), task.data[DATA_KEY].get("chat")
     turn = await finished_turn(chat)
-    await machine.finished_work(issue.number)
-    pulls, branch = Pulls(user, board), board.branch(issue.number)
-    pull = await pulls.find(branch)
+    await Machine(user, board).finished_work(issue.number)
+    pull = await Pulls(user, board).find(branch)
+    if not pull:  # an open one keeps its base, whatever its issue is part of now
+        # As it is now: a person can have made it part of a feature while the agent worked.
+        current = await tracker_of(user, board).issue(issue.number)
+        board = board.within(current.features)
+    machine, pulls = Machine(user, board), Pulls(user, board)
     if not pull:
         await machine.rebase(issue.number)
     head = await machine.finished_work(issue.number)  # a rebase makes new commits
@@ -418,7 +423,8 @@ async def brief(user, board: Board, issue: Issue, task: Any, together: bool = Fa
     except BoardError:
         diagram = {}  # nobody drew it, or the canvas was deleted
     comments = await tracker_of(user, board).comments(issue.number)
-    return prompt_for(board, issue, comments, diagram, together)
+    board = board.within(issue.features)
+    return prompt_for(board, issue, comments, diagram, together, await open_features(user, board))
 
 
 async def begin(
@@ -427,7 +433,7 @@ async def begin(
     """Start the agent on the issue. Returns the ids of the chat and of the reply. `home` is the chat
     that the ticket was made in."""
     prompt = await brief(user, board, issue, task, bool(home))
-    await Machine(user, board).add_worktree(issue.number)
+    await Machine(user, board.within(issue.features)).add_worktree(issue.number)
     if not home:
         return await start_chat(user, board, issue, task, prompt)
     # The chat can be waiting for this very answer: it is quiet only after that.
@@ -439,7 +445,11 @@ async def begin(
 async def begin_fix(user, board: Board, issue: Issue, task: Any, text: str) -> tuple[str, str]:
     """Ask the agent to change its open pull request, in the chat that the task has. Returns the ids of
     the chat and of the reply."""
-    await Machine(user, board).add_worktree(issue.number)
+    machine = Machine(user, board)
+    if await machine.has_worktree(issue.number):  # an open pull request keeps its base
+        await machine.make_folders(issue.number)
+    else:
+        await Machine(user, board.within(issue.features)).add_worktree(issue.number)
     return task.data[DATA_KEY]["chat"], await ask_fix(user, board, task, text)
 
 
@@ -448,7 +458,7 @@ async def ask_to_resolve(
 ) -> tuple[str, str]:
     """Let the agent resolve the conflicts with the base, in the chat of its work. Returns the ids of
     the chat and of the reply."""
-    prompt = RESOLVE.format(base=board.base, why=conflict)
+    prompt = RESOLVE.format(base=conflict.target, why=conflict, rebase=conflict.command)
     return chat_id, await ask_again(user, board, issue, chat_id, prompt)
 
 
@@ -648,6 +658,7 @@ async def prepare(
             if there:  # the machine can have restarted
                 await set_directory(user, board, issue.number, kept["chat"])
             if there and (not issue.updated or kept.get("offered") != issue.updated):
+                await Machine(user, board.within(issue.features)).add_worktree(issue.number)
                 await renew_offer(user, issue, task, await brief(user, board, issue, task, True))
             if not there:
                 if (kept.get("offer") and not asked) or new == OFFERS:
