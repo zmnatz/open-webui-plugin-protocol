@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Repo Board is now Banjo, the task herder, everywhere.** The id of the plugin, its function and its tool is `banjo`. Before, it was `repo_board`. Open-WebUI sees a new plugin, so your boards, valves and webhooks do not move to it ([#352](https://github.com/zmnatz/open-webui-plugin-protocol/issues/352), [#375](https://github.com/zmnatz/open-webui-plugin-protocol/issues/375)). To change to it:
+- **Repo Board is now Banjo, everywhere.** The function has the full name **Banjo: Task Herder**, and its tool is **Banjo**. The id of the plugin, its function and its tool is `banjo`. Before, it was `repo_board`. Open-WebUI sees a new plugin, so your boards, valves and webhooks do not move to it ([#352](https://github.com/zmnatz/open-webui-plugin-protocol/issues/352), [#375](https://github.com/zmnatz/open-webui-plugin-protocol/issues/375)). To change to it:
     1. Let the agents finish, and merge or close their pull requests. Banjo does not know the chats and the pull requests of the old boards.
     2. Ask in a chat to remove the webhook of each board.
     3. Delete the function `repo_board` in **Admin Panel > Functions**. Its tool, prompts and skill go with it. A full `owpp deploy` also deletes it, if it deployed it.

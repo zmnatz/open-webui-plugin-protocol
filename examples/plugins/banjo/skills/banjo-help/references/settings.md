@@ -2,7 +2,7 @@
 
 ## The valves
 
-An admin changes them in **Admin Panel > Functions > Banjo**. They apply to all boards of all users. To save them also starts a sync.
+An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They apply to all boards of all users. To save them also starts a sync.
 
 | Valve | Default | What it does |
 | --- | --- | --- |

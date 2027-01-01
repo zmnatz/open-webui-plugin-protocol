@@ -21,11 +21,11 @@ Banjo is the Open-WebUI plugin `banjo`. It has a function (the schedule and the 
 
 - Keep what you read apart from what you suppose. If neither the pages nor the code say it, tell the user that you do not know.
 - A question is not an order. Do not move, start, stop, sync, submit or assign anything to find an answer. Offer it, and wait for a yes. The skill `banjo` says how to do it.
-- The board's valves are not in `board_status`. An admin sees them in **Admin Panel > Functions > Banjo**. If the answer depends on one, ask for its value, or answer for both.
+- The board's valves are not in `board_status`. An admin sees them in **Admin Panel > Functions > Banjo: Task Herder**. If the answer depends on one, ask for its value, or answer for both.
 
 ## Where the code is
 
-The code is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-protocol` on GitHub. Each version has the tag `examples/banjo/v<version>`. The user finds the version at the function Banjo in **Admin Panel > Functions**. Without it, use the branch `main`, which is the latest release, and say so. Read only the files that you need, with one of these:
+The code is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-protocol` on GitHub. Each version has the tag `examples/banjo/v<version>`. The user finds the version at the function **Banjo: Task Herder** in **Admin Panel > Functions**. Without it, use the branch `main`, which is the latest release, and say so. Read only the files that you need, with one of these:
 
 - a shell with `gh`: `gh api -H "Accept: application/vnd.github.raw" "repos/zmnatz/open-webui-plugin-protocol/contents/examples/plugins/banjo/<file>?ref=<tag or main>"`
 - `fetch_url`: `https://raw.githubusercontent.com/zmnatz/open-webui-plugin-protocol/<refs/tags/... or main>/examples/plugins/banjo/<file>`
