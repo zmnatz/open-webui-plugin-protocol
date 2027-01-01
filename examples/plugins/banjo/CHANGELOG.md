@@ -52,6 +52,7 @@
 - Each part can say in plain words what it does. Type `/banjo-map` to give the parts of your diagram these texts.
 - The cards of the tickets are in a list under the diagram, and have no lines to the parts any more. A part still shows the numbers and the color of its tickets.
 - When a map is hard to read, `map_architecture` and `create_board` tell the model what to change, for example too many parts or arrows without a label.
+- The names of outside services on the diagram, such as GitHub and Open WebUI, stay as they are. Before, Banjo told the model that they look like code ([#405](https://github.com/zmnatz/open-webui-plugin-protocol/issues/405)).
 - **Banjo knows which issues are part of a larger feature.** Give an issue the label `part-of:<branch>`. Its work then starts from that branch, and its pull request goes into it. The task has a tag with the same name, and the agent is told. Sub-issues get the label from their parent ([features on a branch of their own](README.md#features-on-a-branch-of-their-own), [#398](https://github.com/zmnatz/open-webui-plugin-protocol/issues/398)).
 - When an issue without the label clearly belongs to a feature, the agent asks you, and builds nothing on the wrong branch.
 - The new tool method `set_feature` makes an issue part of a feature. `create_issue` can do the same for a new one.
