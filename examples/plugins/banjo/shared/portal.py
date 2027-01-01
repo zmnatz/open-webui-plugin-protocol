@@ -137,7 +137,7 @@ async def dashboard(board: Board) -> dict:
     for _, task in sorted(tasks.items(), key=lambda item: by_age(item[0])):
         kept, column = task.data[DATA_KEY], own_column(task)
         need = kept.get("needs")
-        row = {"title": task.title}
+        row = {"title": task.title, "column": task.status}  # the page knows the columns by id
         for pull, review in (kept.get("reviews") or {}).items():
             if review.get("asked"):
                 says = "ready for you"
@@ -154,9 +154,9 @@ async def dashboard(board: Board) -> dict:
             if need:
                 says += ", needs you"
             elif column == "in-progress" and (is_alive(task) or await works_in(kept.get("chat"))):
-                says = "Agent at work"
+                says, row["state"] = "Agent at work", "busy"
             elif column == "in-review" and (kept.get("look") or {}).get("state") == "running":
-                says += ", checks run"
+                says, row["state"] = f"{says}, checks run", "checks"
             work.append({**row, "says": says})
         elif not need and task.status in (*NEW_IN, "blocked"):
             incoming.append({**row, "says": names[task.status]})
@@ -173,7 +173,8 @@ async def dashboard(board: Board) -> dict:
         "repo": board.repo,
         "updated": now(),
         "columns": [
-            {"name": column["name"], "count": statuses.count(column["id"])} for column in COLUMNS
+            {"id": column["id"], "name": column["name"], "count": statuses.count(column["id"])}
+            for column in COLUMNS
         ],
         **{name: {"count": len(rows), "rows": rows[:ROWS_AT_MOST]} for name, rows in lists.items()},
     }

@@ -7582,10 +7582,13 @@ def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
     assert folder in page["content"] and "portal.stores.board" in page["content"]
     assert "Hoot" not in page["content"]  # what changes is only in the store
     assert page["stores"] == {"board": {"id": store, "access": "read"}}
+    assert 'id="banjo"' in page["content"] and 'id="pasture"' in page["content"]
     assert portal.named("Hall")["content"] is None
     assert board.status()[0]["portal"] == {"screens": ["Office"]}
     assert portal.data["repo"] == REPO
-    assert portal.rows("work") == [{"title": "#3 Nest", "says": "In progress"}]
+    assert portal.rows("work") == [
+        {"title": "#3 Nest", "column": "in-progress", "says": "In progress"}
+    ]
     incoming = [(row["title"], row["says"]) for row in portal.rows("incoming")]
     assert incoming == [
         ("#4 Sleep", "Blocked"),
@@ -7598,15 +7601,19 @@ def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
     board.step("sync_board")
     settle(board)
     assert [row["title"] for row in portal.rows("work")] == ["#1 Hoot", "#3 Nest"]
-    counts = {column["name"]: column["count"] for column in portal.data["columns"]}
-    assert counts["In review"] == 1 and counts["Needs triage"] == 0
+    counts = {column["id"]: column["count"] for column in portal.data["columns"]}
+    assert counts["in-review"] == 1 and counts["needs-triage"] == 0
     assert portal.named("Office")["content"] == shown
 
     # A new issue from a chat does not wait for the next sync. The newest is the first one.
     made = {"title": "Molt", "this_chat": False, "confirmed": True}
     board.step("create_issue", **made)
     settle(board)
-    assert portal.rows("incoming")[0] == {"title": "#5 Molt", "says": "Needs triage"}
+    assert portal.rows("incoming")[0] == {
+        "title": "#5 Molt",
+        "column": "needs-triage",
+        "says": "Needs triage",
+    }
 
 
 def test_a_dashboard_shows_what_needs_the_owner_and_not_the_question(board, github, portal):
@@ -7620,7 +7627,9 @@ def test_a_dashboard_shows_what_needs_the_owner_and_not_the_question(board, gith
     board.sync(work=True)
     board.until(1, "ready-for-human")
     settle(board)
-    assert portal.rows("needs") == [{"title": "#1 QUESTION", "says": "has a question"}]
+    assert portal.rows("needs") == [
+        {"title": "#1 QUESTION", "column": "ready-for-human", "says": "has a question"}
+    ]
     assert portal.rows("incoming") == []  # it is in one list only
     assert "barn" not in json.dumps(portal.data)
 
@@ -7635,7 +7644,14 @@ def test_a_dashboard_shows_an_agent_at_work(board, github, portal):
     board.step("show_on_portal", screen="Hall")
     board.step("start_issue")
     reply = send_in(board, 1, "start")
-    at_work = [{"title": "#1 SLOW DESCRIBED", "says": "Agent at work"}]
+    at_work = [
+        {
+            "title": "#1 SLOW DESCRIBED",
+            "column": "in-progress",
+            "state": "busy",
+            "says": "Agent at work",
+        }
+    ]
     deadline = time.monotonic() + 20
     while portal.rows("work") != at_work and time.monotonic() < deadline:
         board.owui.run(asyncio.sleep(0.1))
@@ -7644,9 +7660,9 @@ def test_a_dashboard_shows_an_agent_at_work(board, github, portal):
     finish_answer(board, 1, reply)
     settle(board)
     module = board.owui.tool("banjo").module
-    for look, needs, says in (
-        ("running", None, "In review, checks run"),
-        ("ready", {"kind": "review", "since": 1}, "In review, needs you"),
+    for look, needs, says, state in (
+        ("running", None, "In review, checks run", "checks"),
+        ("ready", {"kind": "review", "since": 1}, "In review, needs you", None),
     ):
         card = board.cards()[1].id
         board.owui.run(
@@ -7654,6 +7670,8 @@ def test_a_dashboard_shows_an_agent_at_work(board, github, portal):
         )
         shown = board.owui.run(module.dashboard(board_of_ada(board)))
         assert shown["work"]["rows"][0]["says"] == says
+        assert shown["work"]["rows"][0]["column"] == "in-review"
+        assert shown["work"]["rows"][0].get("state") == state
 
 
 def board_of_ada(board):
