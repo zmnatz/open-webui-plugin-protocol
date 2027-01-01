@@ -365,6 +365,11 @@ async def load_boards(user_id: str) -> list[Board]:
     return [Board(**board) for board in stored.get("boards") or []]
 
 
+async def board_now(user_id: str, folder_id: str) -> Board | None:
+    """The board as it is now: a run can be older than its diagram or its dashboard."""
+    return next((b for b in await load_boards(user_id) if b.folder_id == folder_id), None)
+
+
 async def save_boards(user_id: str, change: Callable[[list[Board]], list[Board]]) -> None:
     """Change the boards as they are now: another step can have changed them."""
 

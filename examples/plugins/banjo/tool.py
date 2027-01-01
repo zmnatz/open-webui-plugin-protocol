@@ -46,7 +46,7 @@ from shared.machine import Machine
 from shared.needs import needs_of, show_work
 from shared.offers import answered
 from shared.owner import owner_of
-from shared.portal import find_screens, remove_from, show_on
+from shared.portal import find_screens, refresh_dashboard, remove_from, show_on
 from shared.reviewer import follow_requests, reviews_in
 from shared.setup import create_board
 from shared.steps import resume
@@ -357,7 +357,7 @@ class Tools:
                 return await remove_from(user, board)
             if screen.strip():
                 return await show_on(user, board, screen)
-            screens = [{"id": s["id"], "name": s["name"]} for s in await find_screens(user)]
+            screens = [{"id": s["id"], "name": s["name"]} for s in await find_screens(user, board)]
             then = "Ask the user which screen to use. The dashboard replaces what it shows."
             if not screens:
                 then = "No screen is on. The user opens the Portal on one, and then you ask again."
@@ -453,6 +453,7 @@ class Tools:
             if moving:
                 task = await card_of(board, made.number)
                 answer["this_chat"] = await move_in(user, board, task, moving)
+            await refresh_dashboard(user, board.folder_id)
             return answer
 
         return await as_owner(__user__, repo, step)

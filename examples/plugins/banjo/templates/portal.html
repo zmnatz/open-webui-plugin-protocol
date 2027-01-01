@@ -79,9 +79,9 @@
       })
     );
     for (const id of ['needs', 'work', 'incoming', 'reviews']) {
-      const rows = data[id] || [];
+      const { rows = [], count = 0 } = data[id] || {};
       const section = find(id);
-      section.querySelector('h2 span').textContent = rows.length;
+      section.querySelector('h2 span').textContent = count;
       section.querySelector('ul').replaceChildren(
         ...(rows.length ? rows : [{ title: 'Nothing now', says: '', none: true }]).map((row) => {
           const item = make('li', row.none ? 'none' : '');

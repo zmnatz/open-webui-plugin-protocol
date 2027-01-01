@@ -34,6 +34,8 @@ Go through these in this order:
 | --- | --- | --- |
 | "No Portal found." | No MCP server that is on, answers, and is shared with the owner has the tools of a Portal | An admin adds the Portal in Open-WebUI, with an address that ends with `/mcp`, or gives access to it |
 | "No screen …" | The screen is off, or has another name | Open the Portal on the screen, and use a name from the list |
+| "Several screens have that name. Use an id" | Two screens have the same name | Give the id from the list |
+| "The dashboard is on another Portal." | A board can be on one Portal at a time | Call `show_on_portal` with `remove`, then choose the new screen |
 | "The Portal did not do …" | The Portal refused, such as a key without write access to stores, a screen that is not approved, or it is down | The text has the Portal's own reason |
 | The dashboard is old | The last update failed, or the schedule does not run | Look at `portal` in `board_status` |
 | The screen shows something else | Somebody replaced the page. Banjo does not take the screen back. | Ask for `show_on_portal` with the screen again |

@@ -46,7 +46,7 @@ class FakePortal:
     def reset(self):
         self.down = False
         self.stores: dict[str, dict] = {}
-        self.writes = 0  # of stores
+        self.refuses = self.loses = False  # the page, or the answer about it
         self.screens = {
             "a" * 24: {"name": "Office", "screen": True, "content": "<h1>Dinner</h1>"},
             "b" * 24: {"name": "Hall", "screen": True, "content": None},
@@ -83,6 +83,8 @@ class FakePortal:
         self, content: str | None, device: str | None = None, stores: dict | None = None
     ) -> dict:
         self._check()
+        if self.refuses:
+            raise ToolError("The Portal refused the page")
         if stores and not device:
             raise ToolError("Attach stores to one paired device")
         for store in (stores or {}).values():
@@ -90,6 +92,8 @@ class FakePortal:
                 raise ToolError("Store unavailable")
         for id in [self._device(device)] if device else self.screens:
             self.screens[id] |= {"content": content, "stores": stores or {}}
+        if self.loses:
+            raise ToolError("The connection was lost")
         return {"ok": True, "result": None}
 
     def list_stores(self) -> list[dict]:
@@ -111,7 +115,6 @@ class FakePortal:
         self._check()
         if store not in self.stores:
             raise ToolError("Store unavailable")
-        self.writes += 1
         self.stores[store]["data"] = merge(self.stores[store]["data"], data)
         return {"ok": True, "rev": "1"}
 
@@ -125,3 +128,7 @@ class FakePortal:
         """What the one store has."""
         [store] = self.stores.values()
         return store["data"]
+
+    def rows(self, name: str) -> list[dict]:
+        """What one list of the dashboard shows."""
+        return self.data[name]["rows"]
