@@ -657,7 +657,7 @@ The board's code does the merge, not the agent. It reads the checks that the sit
 - The pull request does not change the CI configuration of the site. On GitHub, Banjo checks `.github/workflows/` and `.github/actions/`. On GitLab, it checks the project's CI configuration path and `.gitlab-ci.yml`. It also checks any `.yml` or `.yaml` file with `gitlab-ci` in its name or under `.gitlab/`, `ci/` or `.ci/`. On Forgejo and Gitea, it checks `.forgejo/`, `.gitea/`, `.github/workflows/`, `.github/actions/` and `.woodpecker`.
 - No review asks for changes.
 
-The board uses a squash merge. If the repository does not allow that, it uses a merge commit or a rebase.
+The board uses a squash merge. If the repository does not allow that, it uses another way that the repository allows, such as a merge commit or a rebase.
 
 **No CI:** if no check passes or fails within 15 minutes, the board ignores the label. It says so one time in a comment on the issue, and asks you to set up CI. A person merges the pull request.
 

@@ -28,6 +28,7 @@ github, github_server, quick_looks, terminal = (
     banjo.terminal,
 )
 ADDRESS = banjo.ADDRESS
+on_forgejo = pytest.mark.parametrize("site", [FakeForgejo], ids=["forgejo"], indirect=True)
 
 
 @pytest.fixture(params=[FakeGitLab, FakeForgejo], ids=["gitlab", "forgejo"])
@@ -333,6 +334,123 @@ def test_a_low_stakes_merge_that_needs_a_person(board, github, site, why):
     assert expected[why] in banjo.said(github)[0]
 
 
+@on_forgejo
+def test_a_label_of_a_later_page_on_forgejo_is_not_made_again(board, github, site):
+    """The list of labels has pages, but no link to the next one. A label of a later page is there, and
+    is not made again: Forgejo allows two labels with one name.
+
+    By hand: move a task in a repository on Forgejo with more than 50 labels, and look at its labels."""
+    github.labels |= {f"label {n}": "" for n in range(5)} | {"ready-for-human": "For a person"}
+    github.add(1, "Work", "needs-info", "label 4")
+    board.make()
+    banjo.move(board, 1, "ready-for-human")
+    assert sorted(github.issues[1]["labels"]) == ["label 4", "ready-for-human"]
+    assert site.duplicate_labels == []
+
+
+@on_forgejo
+def test_labels_of_an_organization_on_forgejo_are_used(board, github, site):
+    """A repository of an organization has the labels of both, and the board makes none of them again.
+
+    By hand: give an organization on Forgejo the label `ready-for-human`, and move a task there."""
+    site.of_organization = ["one", "two", "ready-for-human"]
+    github.add(1, "Work", "needs-info")
+    board.make()
+    banjo.move(board, 1, "ready-for-human")
+    assert github.issues[1]["labels"] == ["ready-for-human"]
+    assert "ready-for-human" not in github.labels
+
+
+@on_forgejo
+def test_a_blocked_issue_on_forgejo_cannot_be_done(board, github, site):
+    """Forgejo does not close an issue that waits for an open one. The task goes back and says why, and the
+    issue keeps its labels.
+
+    By hand: drag a blocked task of a repository on Forgejo to Done."""
+    github.add(1, "First", "needs-info")
+    github.add(2, "Second", "ready-for-agent")
+    github.blocked_by[2] = [1]
+    board.make()
+    banjo.move(board, 2, "done")
+    task = board.cards()[2]
+    assert task.status == "blocked" and "open dependencies" in task.data["banjo"]["error"]
+    assert github.issues[2]["state"].lower() == "open"
+    assert github.issues[2]["labels"] == ["ready-for-agent"]
+
+
+@on_forgejo
+@pytest.mark.parametrize("closed", [31, 51])
+def test_the_last_of_many_blockers_on_forgejo_blocks_an_issue(board, github, site, closed):
+    """Forgejo gives at most 30 of the issues that one waits for, or 50 if it is asked, and does not say
+    that there are more. The open one can be the last.
+
+    By hand: let an issue on Forgejo wait for 31 issues, and close those that its page shows first."""
+    for number in range(2, closed + 2):
+        github.add(number, f"Issue {number}", state="closed")
+    github.add(closed + 2, "Open", "needs-info")
+    github.add(1, "Waits", "ready-for-agent")
+    github.blocked_by[1] = list(range(2, closed + 3))
+    board.make()
+    assert board.cards()[1].status == "blocked"
+
+
+@on_forgejo
+@pytest.mark.parametrize(
+    ("results", "merged"),
+    [
+        (["success", "success", "failure"], False),  # on the second page
+        (["skipped", "skipped"], False),
+        (["success", "skipped"], True),
+    ],
+)
+def test_a_merge_on_forgejo_needs_a_passed_job_and_no_failed_one(
+    board, github, site, results, merged
+):
+    """Before a merge, the board reads the checks of all pages: the count in the answer is only that of the
+    page. A skipped job of Forgejo Actions has the status of a success, and shows nothing about the work.
+
+    By hand: label an issue `low-stakes` in a repository on Forgejo whose jobs are all skipped. The board does not merge its pull
+    request, and asks for a person."""
+    number, sha = banjo.low_stakes(board, github)
+    banjo.by_itself(board, work=False)  # with it on, the agent repairs the failed check
+    github.checks[sha] = [
+        banjo.check_run(f"job {n}", result) | {"html_url": "https://ci.example/1"}
+        for n, result in enumerate(results)
+    ]
+    banjo.follow(board)
+    assert github.pulls[number]["merged"] == merged
+
+
+@on_forgejo
+@pytest.mark.parametrize(
+    ("ways", "refusals", "how"),
+    [
+        (["squash", "merge"], 2, "squash"),
+        (["squash", "merge"], 1000, None),
+        (["rebase-merge"], 0, "rebase-merge"),
+        (["fast-forward-only"], 0, "fast-forward-only"),
+    ],
+    ids=["checks", "conflict", "rebase-merge", "fast-forward-only"],
+)
+def test_the_board_merges_on_forgejo_when_and_how_the_server_allows_it(
+    board, github, site, ways, refusals, how
+):
+    """After each change of the base, Forgejo refuses a merge until it has checked the pull request again.
+    The board tries for some seconds. With a conflict, the answer stays the same, and a person gets it. The
+    board merges in a way that the repository allows.
+
+    By hand: let two low-stakes pull requests on Forgejo pass CI, and sync. Both are merged. Do
+    it again with a pull request that has a conflict: a comment asks for a person. Then allow only another way
+    to merge in the settings of the repository."""
+    number, sha = banjo.low_stakes(board, github)
+    github.checks[sha] = [banjo.check_run() | {"html_url": "https://ci.example/1"}]
+    site.ways, site.refusals_left = ways, refusals
+    banjo.follow(board)
+    assert github.pulls[number].get("merge_method") == how
+    if not how:
+        assert "It can have conflicts with develop" in banjo.said(github)[0]
+
+
 def test_the_webhook_of_another_site(board, github, site):
     """The site tells the board about a change, and shows the secret in its own way. A request without it
     counts for nothing. Removing the webhook removes it there.
@@ -372,6 +490,22 @@ def test_the_webhook_of_another_site(board, github, site):
 
     board.step("connect_webhook", remove=True)
     assert site.hooks == {} and deliver(secret) == 404
+
+
+@on_forgejo
+def test_to_connect_again_renews_the_webhook_on_forgejo(board, github, site):
+    """Forgejo cannot add the events of Actions to a webhook that is there. So the board makes a new one, with
+    all events and a new secret, in the place of the old one.
+
+    By hand: connect the webhook of a board on Forgejo two times, and look at the repository's webhooks."""
+    board.make()
+    board.step("connect_webhook", url=ADDRESS)
+    [old] = site.hooks.values()
+    old["events"] = ["issues"]
+    board.step("connect_webhook", url=ADDRESS)
+    [new] = site.hooks.values()
+    assert new["config"]["secret"] != old["config"]["secret"]
+    assert {"issues", "pull_request_review", "action_run_failure"} < set(new["events"])
 
 
 def test_repositories_of_another_site_can_be_searched(board, github, site):

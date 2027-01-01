@@ -154,7 +154,8 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 
 With `MERGE_LOW_STAKES` on, Banjo merges the pull request of an issue with the label `low-stakes`. Everybody who can label an issue can add the label.
 
-- At least one check must have passed, and none can have failed or still run. The commit must be five minutes old for Banjo.
+- At least one check must have passed, and none can have failed or still run. A skipped check is not a passed one. The commit must be five minutes old for Banjo.
+- It uses a squash merge, or else another way that the repository allows. When the site refuses the merge, for example because of a conflict, the issue gets a comment with the reason.
 - It does not merge a draft, a change of `.github/workflows/` or `.github/actions/`, a pull request with a request for changes, or a branch that differs from the worktree.
 - Without CI, it ignores the label after 15 minutes, says so on the issue, and a person merges.
 - While it waits for CI to merge, the task does not need the user. `low_stakes_not_merged` says why it did not merge.

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from contextlib import suppress
@@ -30,6 +31,22 @@ FORGEJO_EVENTS = [  # an older server leaves out those that it does not know
     "action_run_recover",
 ]
 AT_ONCE = 50  # requests in one command
+MERGES = {  # a way to merge, and the setting of the repository that allows it. The first one counts.
+    "squash": "allow_squash_merge",
+    "merge": "allow_merge_commits",
+    "rebase": "allow_rebase",
+    "rebase-merge": "allow_rebase_explicit",
+    "fast-forward-only": "allow_fast_forward_only_merge",
+}
+MANY = 30  # the shortest page that a server gives for a list with more items
+MERGE_TRIES = 5  # one each second, while the server still checks whether it can merge
+
+
+def commit_state(raw: dict) -> str:
+    """Forgejo Actions calls a skipped job a success: only the description says that it did not run."""
+    if raw["status"] == "success" and raw.get("description") == "Has been skipped":
+        return "skipped"
+    return COMMIT_STATES.get(raw["status"], "failed")
 
 
 class Forgejo(Forge):
@@ -95,12 +112,22 @@ class Forgejo(Forge):
         return f"{path}?{urlencode(query)}" if query else path
 
     async def listed(self, rest: str, **query: Any) -> list[dict]:
-        """The items of all pages. The server decides how long a page can be."""
+        """The items of all pages of a list of the repository."""
+        return await self.all_of(self.at(rest), **query)
+
+    async def all_of(self, path: str, key: str = "", **query: Any) -> list[dict]:
+        """The items of all pages, which can be under a key of the answer. The server decides how long a
+        page can be. Only some lists have a link to the next page, but all say in a header how many items
+        there are. A total in the answer itself counts only that page."""
         found, page = [], 1
         while True:
-            [answer] = await self.asked("GET", [self.at(rest, limit=50, page=page, **query)])
-            found += self.parsed(answer) or []
-            if not re.search(r'^Link:.*rel="next"', answer.said, re.M | re.I):
+            query |= {"limit": 50, "page": page}
+            [answer] = await self.asked("GET", [f"{path}?{urlencode(query)}"])
+            items = self.parsed(answer)
+            some = (items.get(key) if key else items) or []
+            found += some
+            total = re.search(r"^X-Total-Count: *(\d+)", answer.said, re.M | re.I)
+            if not some or (total and len(found) >= int(total[1])):
                 return found
             page += 1
 
@@ -156,9 +183,11 @@ class Forgejo(Forge):
             return issues
         for start in range(0, len(asks), AT_ONCE):
             some = asks[start : start + AT_ONCE]
-            paths = [self.at(f"issues/{issue.number}/dependencies") for issue in some]
+            paths = [self.at(f"issues/{issue.number}/dependencies", limit=50) for issue in some]
             for issue, answer in zip(some, await self.asked("GET", paths), strict=True):
                 others = self.parsed(answer) or []
+                if len(others) >= MANY:  # this list does not say whether there are more
+                    others = await self.listed(f"issues/{issue.number}/dependencies")
                 issue.blocked = sum(other["state"] == "open" for other in others)
         return issues
 
@@ -202,8 +231,8 @@ class Forgejo(Forge):
         """Those of the repository, and of its organization."""
         found = await self.listed("labels")
         with suppress(BoardError):  # its owner is a person
-            path = f"orgs/{quote(self.repo.split('/')[0], safe='')}/labels?limit=50"
-            found += await self.tea("GET", path)
+            path = f"orgs/{quote(self.repo.split('/')[0], safe='')}/labels"
+            found += await self.all_of(path)
         return found
 
     async def _label_ids(self, names: list[str]) -> list[int]:
@@ -288,15 +317,8 @@ class Forgejo(Forge):
 
     async def _states(self, pull: Pull) -> list[tuple[dict, str]]:
         """The newest status of each check. Forgejo Actions makes one for each job."""
-        found, page = [], 1
-        while True:
-            path = self.at(f"commits/{pull.sha}/status", limit=50, page=page)
-            answer = await self.tea("GET", path)
-            some = answer.get("statuses") or []
-            found += some
-            if not some or len(found) >= answer["total_count"]:
-                return [(x, COMMIT_STATES.get(x["status"], "failed")) for x in found]
-            page += 1
+        found = await self.all_of(self.at(f"commits/{pull.sha}/status"), key="statuses")
+        return [(raw, commit_state(raw)) for raw in found]
 
     async def checks(self, pull: Pull) -> list[dict[str, str]]:
         return [
@@ -357,11 +379,21 @@ class Forgejo(Forge):
         return [f[key] for f in found for key in ("filename", "previous_filename") if f.get(key)]
 
     async def merge(self, pull: Pull) -> None:
+        """After each change of the base, the server checks again whether it can merge. Until then it
+        refuses, with the same answer as for a conflict."""
         allowed = await self.tea("GET", self.at())
-        kinds = {"squash": "allow_squash_merge", "merge": "allow_merge_commits"}
-        how = next((kind for kind, key in kinds.items() if allowed.get(key)), "rebase")
+        how = next((way for way, setting in MERGES.items() if allowed.get(setting)), "merge")
         form = {"Do": how, "head_commit_id": pull.sha}
-        await self.tea("POST", self.at(f"pulls/{pull.number}/merge"), form)
+        for left in reversed(range(MERGE_TRIES)):
+            try:
+                await self.tea("POST", self.at(f"pulls/{pull.number}/merge"), form)
+                return
+            except BoardError as e:
+                if "try again later" not in str(e):
+                    raise
+                if not left:
+                    raise BoardError(f"It can have conflicts with {pull.base}. {e}") from e
+            await asyncio.sleep(1)
 
     # Webhooks
 
@@ -375,6 +407,8 @@ class Forgejo(Forge):
             )
             for raw in await self.listed("hooks")
         ]
+
+    # There is no renew_hook: a PATCH cannot add the events of Actions. To connect again makes a new one.
 
     async def add_hook(self, url: str, secret: str) -> None:
         config = {"url": url, "content_type": "json", "secret": secret}
