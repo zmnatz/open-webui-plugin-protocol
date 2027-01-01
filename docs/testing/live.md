@@ -77,7 +77,7 @@ Give each test the same docstring as every owpp test, with its **By hand** steps
 | Fixture | Is |
 | --- | --- |
 | `api`, `user_api` | Open-WebUI's HTTP API as the admin, or as a user who is not an admin. `api("GET", path)` and `api("POST", path, body)` return `(status, body)`, also for an error. Put the body in the assertion message: Open-WebUI gives the cause in `detail`. |
-| `aimock` | `aimock.requests()` returns every chat request that Open-WebUI sent to the model, from aimock's journal, newest last. The messages in them are the messages after all filters ran. |
+| `aimock` | `aimock.requests()` returns every chat request that Open-WebUI sent to the model, from aimock's journal, newest last. The messages in them are the messages after all filters ran. It leaves out a request larger than 64 KB, because aimock does not keep the body of one. |
 | `admin`, `user`, `signed_out` | A [Playwright](https://playwright.dev/python/) page, signed in as the admin or the user, or with no session. |
 | `admin_account`, `user_account` | The accounts: `name`, `email`, `password`, `token`. |
 
