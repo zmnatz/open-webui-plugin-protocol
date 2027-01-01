@@ -220,6 +220,17 @@ Banjo installs three artifacts, each with a Home widget: **Banjo: needs you** (t
 - From a column with the name "In progress", it shows only titles that start with an issue number. Ordinary folders have that column too.
 - Only admins can open the lists, unless `ACCESS_GROUPS` names a group.
 
+## The dashboard on a Portal
+
+It is off until the user asks for `show_on_portal`. Open WebUI Portal shows pages on tablets and other screens, and Open-WebUI reaches it as an MCP server. Banjo knows it by its tools, and not by its name.
+
+- The user chooses a screen that is on. The dashboard replaces what the screen shows. More screens can have it too.
+- It has four lists: what needs the user, the work (`in-progress` and `in-review`), the new issues (the columns before those, without the tasks that need the user), and the reviews that the user was asked for. Each list has at most 30 entries. It also has the number of tasks in each column.
+- It shows titles, and not the questions of agents or the reasons of a failure, because everybody near the screen can read it.
+- Banjo updates it after each step that can change a task, and at each turn of the schedule. It changes only a store on the Portal, which the page reads. So it never takes back a screen that shows something else by now. To get the dashboard back, the user asks for it again.
+- No step waits for the Portal. If it does not answer, `portal` in `board_status` has the `problem`, and the next update tries again.
+- To remove it clears the screens that still show it, and empties the store. Only an admin of the Portal can delete the store. When the user deletes the folder of the board first, the screen keeps the last data.
+
 ## Comments
 
 - Each comment on an open issue comes to its task, with its author. A later edit comes too.

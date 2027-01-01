@@ -184,6 +184,12 @@ class Board(BaseModel):
     hook_secret: str = ""
     hook_works: bool = False
     labelled: bool = False  # the repository has the label `low-stakes`, or the board made it
+    # The dashboard of shared/portal.py: the MCP server that is the Portal, the store that the page
+    # reads, the screens that got the page (names by id), and why the last update failed.
+    portal: str = ""
+    portal_store: str = ""
+    portal_screens: dict[str, str] = Field(default_factory=dict)
+    portal_problem: str = ""
     # The branch of the feature that one issue is part of. Only on the copy that `within` makes.
     feature: str = Field(default="", exclude=True)
 

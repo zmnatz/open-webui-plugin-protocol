@@ -31,6 +31,7 @@ from fake_github import (  # noqa: E402
     gh_script,
     installed_gh,
 )
+from fake_portal import FakePortal  # noqa: E402
 
 OPEN_TERMINAL = "open-terminal==0.19.4"
 PLUGIN = Path(__file__).parent.parent
@@ -7522,3 +7523,181 @@ def test_a_usage_limit_pauses_the_reviews(limited, github):
     look_again(board)
     look_again(board)
     assert review_chats(board, 2) == [] and "paused until" in waits_for(board, 2)
+
+
+@pytest.fixture(scope="session")
+def portal_server():
+    port = free_port()
+    server = FakePortal(port)
+    wait_for(server.url)
+    yield server
+    server.server.should_exit = True
+
+
+@pytest.fixture
+def portal(portal_server, board):
+    """A Portal that Open-WebUI has as an MCP server, next to one that is something else."""
+    portal_server.reset()
+    add_mcp(board, "screens", portal_server.url)
+    return portal_server
+
+
+def add_mcp(board, id, url, grants=None):
+    everyone = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
+    connections = board.owui.config.get("tool_server.connections") or []
+    board.owui.config["tool_server.connections"] = [
+        *connections,
+        {
+            "type": "mcp",
+            "url": url,
+            "auth_type": "none",
+            "info": {"id": id, "name": id},
+            "config": {"enable": True, "access_grants": everyone if grants is None else grants},
+        },
+    ]
+
+
+def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
+    """The owner chooses a screen of their Portal, and it shows a dashboard of the board. To ask which
+    screens there are changes nothing. Later changes go to the store that the page reads, and the page
+    stays. What did not change is not sent again. The status says on which screens it is.
+
+    By hand: with a Portal as an MCP server in Open-WebUI, ask Banjo in a chat to show the board on a
+    screen. Change a label on GitHub, and sync. The screen shows it without a reload."""
+    github.add(1, "Hoot", "needs-triage")
+    github.add(2, "Fly", "ready-for-human")
+    github.add(3, "Nest", "in-progress")
+    github.add(4, "Sleep", "ready-for-agent")
+    github.blocked_by[4] = [1]
+    folder = board.make()
+    settle(board)
+    assert not portal.stores and "portal" not in board.status()[0]
+
+    listed = board.step("show_on_portal")
+    assert [screen["name"] for screen in listed["screens"]] == ["Office", "Hall"]
+    assert portal.named("Office")["content"] == "<h1>Dinner</h1>" and not portal.stores
+
+    assert board.step("show_on_portal", screen="office")["shown_on"] == "Office"
+    page, [store] = portal.named("Office"), portal.stores
+    assert folder in page["content"] and "portal.stores.board" in page["content"]
+    assert "Hoot" not in page["content"]  # what changes is only in the store
+    assert page["stores"] == {"board": {"id": store, "access": "read"}}
+    assert portal.named("Hall")["content"] is None
+    assert board.status()[0]["portal"] == {"screens": ["Office"]}
+    assert portal.data["repo"] == REPO
+    assert portal.data["work"] == [{"title": "#3 Nest", "says": "In progress"}]
+    incoming = [(row["title"], row["says"]) for row in portal.data["incoming"]]
+    assert incoming == [
+        ("#1 Hoot", "Needs triage"),
+        ("#2 Fly", "Ready for human"),
+        ("#4 Sleep", "Blocked"),
+    ]
+
+    shown = page["content"]
+    github.issues[1]["labels"] = ["in-review"]
+    board.step("sync_board")
+    settle(board)
+    assert [row["title"] for row in portal.data["work"]] == ["#1 Hoot", "#3 Nest"]
+    counts = {column["name"]: column["count"] for column in portal.data["columns"]}
+    assert counts["In review"] == 1 and counts["Needs triage"] == 0
+    assert portal.named("Office")["content"] == shown
+
+    writes = portal.writes
+    board.step("sync_board")
+    settle(board)
+    assert portal.writes == writes
+
+
+def test_a_dashboard_shows_what_needs_the_owner_and_not_the_question(board, github, portal):
+    """An agent that asks something, and a review, show on the dashboard with the title of the issue.
+    The text of the question does not: anybody near the screen can read it.
+
+    By hand: give an agent an issue that leaves a decision open, and look at the screen."""
+    github.add(1, "QUESTION", "ready-for-agent")
+    board.make()
+    board.step("show_on_portal", screen="Hall")
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    settle(board)
+    assert portal.data["needs"] == [{"title": "#1 QUESTION", "says": "has a question"}]
+    assert portal.data["incoming"] == []  # it is in one list only
+    assert "barn" not in json.dumps(portal.data)
+
+
+def test_a_dashboard_shows_the_reviews_asked_of_the_owner(board, github, portal):
+    """A pull request of another person that the owner has to review is in a list of its own.
+
+    By hand: let another person ask you to review a pull request of an issue, and look at the screen."""
+    github.add(1, "Hoot", "in-progress")
+    board.make()
+    module = board.owui.tool("banjo").module
+    review = {"asked": True, "chat": None, "waits": "Its checks still run.", "at": 1}
+    board.owui.run(module.note(board.ada, board.cards()[1].id, reviews={"50": review}))
+    board.step("show_on_portal", screen="Hall")
+    row = {"title": "Pull request #50 for #1 Hoot", "says": "waits for its checks"}
+    assert portal.data["reviews"] == [row]
+
+
+def test_a_portal_that_is_down_stops_nothing(board, github, portal):
+    """The board goes on without its dashboard, and the status says why. The next sync after the Portal
+    is back brings the dashboard up to date.
+
+    By hand: stop the Portal, sync, and ask for the status. Start it again, and sync."""
+    github.add(1, "Hoot", "needs-triage")
+    board.make()
+    board.step("show_on_portal", screen="Hall")
+    portal.down = True
+    github.issues[1]["labels"] = ["needs-info"]
+    assert "error" not in board.step("sync_board")
+    settle(board)
+    assert board.cards()[1].status == "needs-info"
+    assert "Portal is down" in board.status()[0]["portal"]["problem"]
+    assert portal.data["incoming"][0]["says"] == "Needs triage"
+    portal.down = False
+    board.step("sync_board")
+    settle(board)
+    assert portal.data["incoming"][0]["says"] == "Needs info"
+    assert board.status()[0]["portal"] == {"screens": ["Hall"]}
+
+
+def test_a_dashboard_is_removed_only_where_it_still_shows(board, github, portal):
+    """To remove the dashboard clears its screens, and empties its store. A screen that shows something
+    else by now keeps that. The same store is used when the dashboard comes back.
+
+    By hand: show the dashboard on two screens, show something else on one of them, and ask Banjo to
+    remove the dashboard."""
+    board.make()
+    assert "no dashboard" in board.step("show_on_portal", remove=True)["error"]
+    for screen in ("Office", "Hall"):
+        board.step("show_on_portal", screen=screen)
+    assert len(portal.stores) == 1
+    portal.named("Office")["content"] = "<h1>Dinner</h1>"
+    assert board.step("show_on_portal", remove=True)["dashboard"] == "removed"
+    assert portal.named("Office")["content"] == "<h1>Dinner</h1>"
+    assert portal.named("Hall")["content"] is None
+    assert portal.data == {} and "portal" not in board.status()[0]
+    board.step("sync_board")
+    settle(board)
+    assert portal.data == {}
+    board.step("show_on_portal", screen="Hall")
+    assert len(portal.stores) == 1 and portal.data["repo"] == REPO
+
+
+def test_a_screen_that_cannot_be_used_is_refused(board, github, portal):
+    """Without a Portal, for a screen that is not on, and for a name that two screens have, Banjo says what
+    is wrong, and shows nothing. A Portal that is not shared with the user does not count, and neither
+    does another MCP server that does not answer.
+
+    By hand: ask for a screen with a name that there is not."""
+    board.make()
+    add_mcp(board, "broken", f"http://127.0.0.1:{free_port()}/mcp")
+    assert "Office (" in board.step("show_on_portal", screen="Kitchen")["error"]
+    assert "No screen Button" in board.step("show_on_portal", screen="Button")["error"]
+    portal.named("Hall")["name"] = "Office"
+    assert "Use an id" in board.step("show_on_portal", screen="Office")["error"]
+    assert board.step("show_on_portal", screen="b" * 24)["shown_on"] == "Office"
+    board.step("show_on_portal", remove=True)
+    portal.screens = {}
+    assert "No screen is on" in board.step("show_on_portal")["next"]
+    board.owui.config["tool_server.connections"] = []
+    assert "No Portal" in board.step("show_on_portal")["error"]
