@@ -74,8 +74,26 @@
     for (const [name, value] of Object.entries(colors)) preview.style.setProperty(`--${name}`, value);
   };
 
+  // Theme Designer Pro's own picture of the theme in this mode, over the drawing. Without one, or
+  // when it does not load, the drawing stays.
+  const picture = (theme, preview) => {
+    const { card } = theme[document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'];
+    const shown = preview.querySelector('img');
+    if ((shown?.src ?? '') === (card ?? '')) return;
+    shown?.remove();
+    if (!card) return;
+    const image = Object.assign(document.createElement('img'), { alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' });
+    image.addEventListener('error', () => image.remove());
+    image.src = card;
+    preview.append(image);
+  };
+
   let cards = [];
-  const paintAll = () => cards.forEach(({ theme, preview }) => paint(theme, preview));
+  const paintAll = () =>
+    cards.forEach(({ theme, preview }) => {
+      paint(theme, preview);
+      picture(theme, preview);
+    });
 
   const show = (themes) => {
     const current = document.querySelector('.card[aria-current]')?.dataset.id;
