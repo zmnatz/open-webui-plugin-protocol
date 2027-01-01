@@ -11,7 +11,7 @@ from owpp.lib import PLUGIN_ID, plugin_stored_valves
 
 from shared.agent import answer_request, ask, at_work, current_reply, finished_turn, stopped
 from shared.boards import DATA_KEY, Board, BoardError, WorkSettings, claimed
-from shared.cards import note, own_column, show_issue
+from shared.cards import note, own_column, show_issue, waits_for_split
 from shared.homes import agent_of
 from shared.machine import Machine
 from shared.needs import need_of, show_work
@@ -80,14 +80,14 @@ async def send(user, board: Board, task: Any, last: dict, text: str) -> str:
 
 
 async def back_to_work(user, board: Board, task_id: str, *columns: str) -> None:
-    """The agent has its answer: a task in one of the `columns` goes to in-progress. When that fails, the
-    agent works all the same, and its pull request still opens."""
+    """The agent has its answer: a task in one of the `columns` goes to in-progress, and so does one that
+    was too large. When that fails, the agent works all the same, and its pull request still opens."""
     from open_webui.models.tasks import Tasks
 
     try:
         async with claimed(f"go-on:{task_id}", 300):  # not while a step submits its work
             task = await Tasks.get_task_by_id(task_id)
-            if task is None or own_column(task) not in columns:
+            if task is None or (own_column(task) not in columns and not waits_for_split(task)):
                 return
             if await finished_turn(task.data[DATA_KEY].get("chat")):  # it was quick
                 return
@@ -96,7 +96,9 @@ async def back_to_work(user, board: Board, task_id: str, *columns: str) -> None:
             if issue.column != task.status:  # it moved: the next sync shows where
                 return
             moved = await tracker.move(issue, "in-progress")
-            await show_issue(user, board, moved, await note(user, task_id, error=None))
+            await show_issue(
+                user, board, moved, await note(user, task_id, error=None, too_large=None)
+            )
         await show_work(user, board.folder_id)
     except Exception as e:
         log.warning("Banjo: the task %s did not go to in-progress: %s", task_id, e)

@@ -16,6 +16,7 @@ from shared.agent import (
     RESOLVE,
     finished_turn,
     last_message,
+    last_reply,
     open_request,
     prompt_for,
     pull_text,
@@ -40,11 +41,20 @@ from shared.boards import (
     now,
     ref,
 )
-from shared.cards import board_tasks, is_alive, note, own_column, show_issue, waits_until
+from shared.cards import (
+    board_tasks,
+    is_alive,
+    note,
+    own_column,
+    show_issue,
+    waits_for_split,
+    waits_until,
+)
 from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files
 from shared.features import open_features
 from shared.github import Pulls
+from shared.handoff import CHATS, TooLarge, hand_off, open_end, so_far, why_too_large
 from shared.homes import agent_of, ask_again, home_of, model_in, work_at_home
 from shared.limits import UsageLimit, limit_in, pause, paused
 from shared.machine import Machine
@@ -124,22 +134,33 @@ async def wait_for_reply(
         await asyncio.sleep(1)
 
 
-async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> None:
-    """Stop, and leave the issue to a person. The issue may be public, so it gets no details."""
+async def hand_over(
+    user, board: Board, issue: Issue, task: Any, why: str, large: bool = False
+) -> str:
+    """Stop, and leave the issue to a person. One that is too `large` needs to be broken down, unless it
+    has a pull request already. The issue may be public, so it gets no details. Returns its column."""
     kept = (await note(user, task.id)).data[
         DATA_KEY
     ]  # as it is now: `task` can be from before the chat
-    await note(user, task.id, waiting=None, **await stopped(kept.get("chat"), why))
+    large = large and not kept.get("pull")
+    column = "needs-info" if large else "ready-for-human"
+    halted = {**await stopped(kept.get("chat"), why), "too_large": large or None}
+    if not await finished_turn(kept.get("chat")):  # the schedule must not go on from a handoff
+        halted["turn"] = (await last_reply(kept.get("chat"))).get("id")
+    await note(user, task.id, waiting=None, **halted)
     tracker = tracker_of(user, board)
-    moved = await tracker.move(issue, "ready-for-human")
+    moved = await tracker.move(issue, column)
     # Only now: until the label moved, `recover` tries again.
     task = await note(user, task.id, **RUN_ENDED, spent=True)  # its caches can go
     await show_issue(user, board, moved, task)
     text = "The agent stopped before this was done. A person needs to look at it."
+    if large:
+        text = "This issue is too large for one pull request. A person needs to break it down."
     try:
         await tracker.comment(issue.number, text)
     except BoardError as e:  # the label says it too
         log.warning("Banjo: no comment on %s %s: %s", board.repo, ref(issue.number), e)
+    return column
 
 
 async def follow_pull(user, board: Board, task: Any) -> str:
@@ -334,8 +355,12 @@ async def keep_working(user, board: Board, issue: Issue, task: Any, begun, asked
 async def finish(user, board: Board, task: Any) -> str:
     """The agent finished the work in a later turn of its chat: after a person answered it, or while
     the pull request is in review. Its commits go to the pull request, once for each turn. If they
-    conflict with the base, a run of the board asks the agent to resolve that."""
+    conflict with the base, a run of the board asks the agent to resolve that. When the agent did not
+    finish, but handed over, a run of the board goes on in the next chat."""
     kept = task.data[DATA_KEY]
+    how, reply = await open_end(kept.get("chat"))
+    if how and reply != kept.get("turn"):
+        return await pass_on(user, board, task, how)
     turn = await finished_turn(kept.get("chat"))
     if not turn or turn == kept.get("turn"):
         return ""
@@ -365,6 +390,26 @@ async def finish(user, board: Board, task: Any) -> str:
         await note(user, task.id, **why, **tried)
         raise
     return "in-review" if issue.column != "in-review" else ""
+
+
+async def pass_on(user, board: Board, task: Any, how: str) -> str:
+    """The agent ended its chat with a handoff, or said that the issue is too large, and no run of the
+    board saw it. Returns the column that the issue moved to, or ""."""
+    kept = task.data[DATA_KEY]
+    issue = await tracker_of(user, board).issue(kept["issue"])
+    if issue.column != task.status:  # it moved: the next sync shows where
+        return ""
+    if how == "too_large":
+        why = await why_too_large(kept["chat"])
+        return await hand_over(user, board, issue, task, why, large=True)
+    if why := await paused(user.id, await model_in(board, kept["chat"])):
+        raise BoardError(why)  # the schedule tries again
+    if issue.column != "in-progress":
+        issue = await tracker_of(user, board).move(issue, "in-progress")
+    going = {"alive": now(), **dict.fromkeys(("error", "stop", "stopped_at", "spent", "limited"))}
+    task = await show_issue(user, board, issue, await note(user, task.id, **going))
+    await keep_working(user, board, issue, task, next_chat(user, board, issue, task), asked=0)
+    return "in-progress"
 
 
 async def go_on(user, board: Board, task: Any) -> str:
@@ -401,7 +446,7 @@ async def follow_chat_of(user, board: Board, task: Any) -> str:
         if kept.get("alive") or not kept.get("chat"):  # the board's own run does all of this
             return moved
         await note_files(user, board, kept["issue"], task.id)
-    elif own_column(task) not in ("ready-for-human", "in-review"):
+    elif own_column(task) not in ("ready-for-human", "in-review") and not waits_for_split(task):
         return moved
     return await finish(user, board, task) or moved
 
@@ -473,8 +518,10 @@ async def review(user, board: Board, issue: Issue, task: Any) -> None:
     await show_issue(user, board, issue, task)
 
 
-async def brief(user, board: Board, issue: Issue, task: Any, together: bool = False) -> str:
-    """What the agent is asked."""
+async def brief(
+    user, board: Board, issue: Issue, task: Any, together: bool = False, chat: int = 1
+) -> str:
+    """What the agent is asked, in the `chat`-th chat of the issue."""
     # What the user wrote on the task belongs to the work, too.
     await sync_comments(user, board, issue.number, task)
     current = next((b for b in await load_boards(user.id) if b.repo == board.repo), board)
@@ -484,7 +531,8 @@ async def brief(user, board: Board, issue: Issue, task: Any, together: bool = Fa
         diagram = {}  # nobody drew it, or the canvas was deleted
     comments = await tracker_of(user, board).comments(issue.number)
     board = board.within(issue.features)
-    return prompt_for(board, issue, comments, diagram, together, await open_features(user, board))
+    features = await open_features(user, board)
+    return prompt_for(board, issue, comments, diagram, together, features, chat, CHATS)
 
 
 async def begin(
@@ -500,6 +548,25 @@ async def begin(
     await note(user, task.id, chat=home)
     started.set_result({"chat": home})
     return home, await work_at_home(user, board, issue, home, prompt)
+
+
+async def next_chat(user, board: Board, issue: Issue, task: Any) -> tuple[str, str]:
+    """Go on with the work in a new chat of the task, from the handoff that the last one ended with.
+    Returns the ids of the chat and of the reply."""
+    chats, text = await hand_off(user, task)
+    count = len(chats) + 1
+    prompt = await brief(user, board, issue, task, chat=count)
+    model = await model_in(board, chats[-1]["chat"])  # the user can have chosen another one there
+    chat_id, reply_id = await start_chat(
+        user,
+        board.model_copy(update={"model": model}),
+        issue,
+        task,
+        so_far(issue.number, chats, text) + prompt,
+        f"{ref(issue.number)} {issue.title} ({count})",
+    )
+    await note(user, task.id, chat=chat_id, handoffs=chats)
+    return chat_id, reply_id
 
 
 async def begin_fix(user, board: Board, issue: Issue, task: Any, text: str) -> tuple[str, str]:
@@ -538,6 +605,7 @@ async def work(
     chat_id, problem = "", ""  # the chat, once the agent works in it
     asks = ""  # what the agent wants to know, if it stopped with a question
     limit = ""  # what the agent said when its account had no usage left
+    large = False  # whether the agent recommends to break the issue down
     beat = asyncio.create_task(heartbeat(user, task.id))
     try:
         chat_id, reply_id = await begun
@@ -555,6 +623,12 @@ async def work(
             task = await note(user, task.id)
             if task.data[DATA_KEY].get("repairing") and await end_with_pull(user, board, task):
                 return await show_work(user, board.folder_id)
+            how, _ = await open_end(chat_id)
+            if how == "too_large":
+                raise TooLarge(await why_too_large(chat_id))
+            if how == "handoff":
+                chat_id, reply_id = await next_chat(user, board, issue, task)
+                continue
             try:
                 await submit(user, board, issue, task)
                 break
@@ -570,6 +644,7 @@ async def work(
         limit = str(e)
     except Exception as e:
         problem = (isinstance(e, NotFinished) and asks) or str(e) or type(e).__name__
+        large = isinstance(e, TooLarge)
         if not isinstance(e, BoardError):
             log.exception("Banjo: %s %s failed", board.repo, ref(issue.number))
     finally:
@@ -591,7 +666,7 @@ async def work(
             halted = {**await stopped(chat_id, limit), "limited": {"asked": asked}}
             await note(user, task.id, alive=None, waiting=None, **halted)
         elif problem:
-            await hand_over(user, board, issue, task, problem)
+            await hand_over(user, board, issue, task, problem, large)
         else:
             await note(user, task.id, **RUN_ENDED)  # a last sign of life can have come after it
     except Exception:
@@ -695,7 +770,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 turn=None,
                 look=None,
                 fix=None,
-                **dict.fromkeys(("repairing", "repairs", "repair_waits")),
+                **dict.fromkeys(("repairing", "repairs", "repair_waits", "handoffs", "too_large")),
                 home=None,  # another try gets a chat of its own
                 worked=True,
                 **dict.fromkeys(("closed", "cleaned", "spent", "left", "stopped_at", "limited")),

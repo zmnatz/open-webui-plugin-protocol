@@ -28,7 +28,7 @@ class ChatTurns(PluginEvents):
     ) -> None:
         """The user started the agent in a prepared chat, or the agent finished the work: the task
         moves, or the pull request opens. A `turn` that begins now can come to need the user. When the
-        owner began it, a task in ready-for-human goes back to in-progress. When the agent `answered`,
+        owner began it, a task in ready-for-human, or one that was too large, goes back to in-progress. When the agent `answered`,
         that also shows whether it has usage left."""
         from open_webui.internal.db import get_async_db_context
         from open_webui.models.chats import Chat
