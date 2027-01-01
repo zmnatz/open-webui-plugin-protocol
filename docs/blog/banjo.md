@@ -8,11 +8,13 @@ At some point you notice that the agent isn't the slow part. You are.
 
 ## How it works
 
-Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue is a task. One that's blocked by another issue sits in its own **Blocked** column until that one is closed.
+Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue is a task. Where your site has blocking issues, one that's blocked by another sits in its own **Blocked** column until that one is closed.
 
-The labels are the truth. Drag a task and the label changes on GitHub. Change the label on GitHub and the task moves.
+It works with repositories on GitHub, GitLab, Forgejo and Gitea. Each site has its own command-line tool: `gh` on GitHub, `glab` on GitLab, and `tea` on Forgejo or Gitea. The [compatibility table](https://zmnatz.github.io/open-webui-plugin-protocol/examples/banjo/#compatibility-with-each-site) lists what each site can do and the limits.
 
-Every few minutes, the plugin looks for an issue that's ready. If GitHub can reach your Open-WebUI, connect the webhook and it doesn't have to look: GitHub tells it. Then it:
+The labels are the truth. Drag a task and the label changes on the site. Change the label there and the task moves.
+
+Every few minutes, the plugin looks for an issue that's ready. If your site can reach your Open-WebUI, connect the webhook and it doesn't have to look: the site tells it. Then it:
 
 1. makes a git worktree, so your own checkout is never touched;
 2. starts your coding agent there, in a chat that belongs to the task;
@@ -23,29 +25,29 @@ Every few minutes, the plugin looks for an issue that's ready. If GitHub can rea
 
 Once you've merged, it closes the issue and cleans up after itself: the worktree, the caches and the Docker objects that belong to that issue, and nothing else on your machine.
 
-It uses the `git` and `gh` you already have on your machine, signed in as you. There's no bot account and no token to paste anywhere.
+It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as you. There's no bot account and no token to paste into Banjo.
 
 ## What you get
 
 ### Getting work onto the board
 
-**Got an idea? Add a task.** It turns into an issue on GitHub, assigned to you. New tasks land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the task and does the work, so you don't have to explain it all again.
+**Got an idea? Add a task.** It turns into an issue on your site, assigned to you. New tasks land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the task and does the work, so you don't have to explain it all again.
 
-**A bigger idea? Get grilled first.** Type `/banjo-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn in **Blocked**, so you can queue up a whole plan and it moves along as you merge.
+**A bigger idea? Get grilled first.** Type `/banjo-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Where your site has blocking issues, tickets that build on each other wait their turn in **Blocked**, so you can queue up a whole plan and it moves along as you merge.
 
 **Building something bigger?** Give the feature a branch of its own, and put the label `part-of:feat/night` on its issues. Agents start from that branch, and their pull requests go into it, so your main branch stays clean until the whole thing is done. The task carries the same tag in Open-WebUI, so you can see what belongs together in both places. Forgot the label? If an issue clearly belongs to a feature, the agent asks before it builds on the wrong branch.
 
 **Comments go both ways.** Yours on the task end up on the issue, and the issue's comments show up on the task.
 
-**No waiting around.** Ask for the webhook in a chat, and a label you change on GitHub moves the task seconds later. The board still checks once an hour, in case a message got lost. Running Open-WebUI only at home? Skip it, and the board keeps looking every few minutes.
+**No waiting around.** Ask for the webhook in a chat, and a label you change on the site moves the task seconds later. The board still checks once an hour, in case a message got lost. Running Open-WebUI only at home? Skip it, and the board keeps looking every few minutes.
 
-**Not on GitHub issues?** If your repository says its issues live somewhere else, like Jira, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub.
+**Issues live somewhere else?** If your repository says its issues live in another tracker, like Jira, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub, GitLab, Forgejo or Gitea.
 
 ### While the agents work
 
 **Every agent has a chat you can open.** The ticket is right at the top, so you can see what it's about. Watch it work, or read back later why it did what it did. Does it have a question? It waits for you: answer in the chat, and it carries on where it was. Did it stop altogether? Ask for the status of your boards, and you'll see what it wants to know, with the choices and its own pick. Reply in its chat, or just write a comment on the task. The same agent picks it up, and the task moves back to **In progress** on its own. No dragging.
 
-**Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the task tells you which one and why. With `WORK_ISSUES` on, the agent goes back and fixes it on the same pull request. If one try doesn't do it, it calls you. With it off, the details are laid out in the agent's chat, and it waits for your "start".
+**Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the task points you at the check or the review, and at what the reviewer asked for. With `WORK_ISSUES` on, the agent goes back and fixes it on the same pull request. If one try doesn't do it, it calls you. With it off, the details are laid out in the agent's chat, and it waits for your "start".
 
 **Hit your usage limit? It waits.** When your agent says "You've hit your 5-hour limit", the board pauses instead of throwing the next issue at the same wall. Once the limit resets, the agent picks up where it stopped, in the same chat. Bought more usage? Write "go on" in that chat, and you don't have to wait.
 
@@ -67,7 +69,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Keep your hand on the wheel.** Don't want agents starting on their own? Leave `WORK_ISSUES` off. Each ready issue gets a chat with the task laid out. Open it, say "use the existing date helper, and start", and off it goes.
 
-**Find the holes before an agent does.** Not sure an issue says enough? Ask for its triage. An agent reads the issue and your code, and either says "ready" or puts its questions on the task. They stay on your board, not on GitHub, and nothing moves until you move it.
+**Find the holes before an agent does.** Not sure an issue says enough? Ask for its triage. An agent reads the issue and your code, and either says "ready" or puts its questions on the task. They stay on your board, not on the site, and nothing moves until you move it.
 
 **Turn "we should really have dark mode" into work.** Run `/banjo-plan`, answer the awkward questions, and you've got four tickets in the right order instead of one vague one. Merge the first, and the second can start.
 
@@ -85,7 +87,8 @@ It's a poor fit for issues where nobody has decided what should happen. An agent
 
 - **Merging is yours**, unless you label an issue `low-stakes`. Then the board merges its pull request after CI passes. With no CI, it asks you to set it up.
 - **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing. The one exception: if an agent has been waiting 15 minutes for your answer, the next issue starts, so one question doesn't cost you the night. Answer while that one is busy, and you'll have both at work for a bit.
-- **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. By default, only issues assigned to you count. Assign a task to yourself and the issue on GitHub follows.
+- **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. By default, only issues assigned to you count. Assign a task to yourself and the issue on the site follows.
+- **Each site keeps its own limits.** GitHub Enterprise doesn't work. GitLab needs a paid plan for blocking issues, has one assignee on its free plan, and won't say which commit a review was for, so Banjo works it out. Forgejo and Gitea have no sub-issues, and Banjo trusts comments and reviews of other people there only when its user is an admin of the repository. Forgejo won't say whether the last webhook arrived.
 
 Do take this one seriously, though: an agent runs commands on your machine, with your access, based on the text of an issue. Read an issue before you label it, and protect your main branch. The same goes for a triage. Banjo gives that agent a throwaway copy of your code and turns down everything it asks permission for, but Open-WebUI has no real read-only mode for agents. That's why a triage only ever starts when you ask, and why it needs tool permissions turned on in the admin settings.
 
@@ -100,7 +103,7 @@ banjo/
   function.py      # the valves, and which handlers there are
   tool.py
   events/          # cards.py, comments.py, webhooks.py, ...
-  shared/          # machine.py, github.py, tracker.py, ...
+  shared/          # machine.py, forge.py, tracker.py, ...
 ```
 
 **owpp turns it into the single file that Open-WebUI needs.** The [bundling docs](https://zmnatz.github.io/open-webui-plugin-protocol/bundling/#code-in-folders) have the details.
@@ -124,7 +127,7 @@ You'll need:
 
 - Open-WebUI 0.14.3 or newer, and an admin account.
 - **Tasks** turned on in the admin settings (they're off by default), Canvas on (it is by default), and the tool sandbox off.
-- A machine connected to Open-WebUI that has a checkout of your repository, a coding agent, and the [GitHub CLI](https://cli.github.com). Sign in to GitHub under **Git accounts** in Open-WebUI's settings of that machine. If its Git panel already shows your pull requests, you're done.
+- A machine connected to Open-WebUI that has a checkout of your repository, a coding agent, and the CLI for your site: [`gh`](https://cli.github.com) on GitHub, [`glab`](https://gitlab.com/gitlab-org/cli) on GitLab, or [`tea`](https://gitea.com/gitea/tea) on Forgejo or Gitea. Sign in with that tool on the machine: on GitHub under **Git accounts** in Open-WebUI's settings (if the Git panel already shows your pull requests, you're done); on GitLab with `glab auth login`; on Forgejo or Gitea with `tea login add`. The [sign-in section](https://zmnatz.github.io/open-webui-plugin-protocol/examples/banjo/#sign-in-to-the-site) explains each one.
 
 You **don't need owpp** to use this. It's a regular Open-WebUI function once it's built:
 
@@ -154,5 +157,7 @@ This is optional, but handy if you like your functions in git and updates that a
 - [Banjo documentation](https://zmnatz.github.io/open-webui-plugin-protocol/examples/banjo/)
 - [Source code of the plugin](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/banjo)
 - [GitHub CLI](https://cli.github.com)
+- [GitLab CLI](https://gitlab.com/gitlab-org/cli)
+- [tea, for Forgejo and Gitea](https://gitea.com/gitea/tea)
 - [Get started with owpp](https://zmnatz.github.io/open-webui-plugin-protocol/getting-started/)
 - [Report a problem](https://github.com/zmnatz/open-webui-plugin-protocol/issues)
