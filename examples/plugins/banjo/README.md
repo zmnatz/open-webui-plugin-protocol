@@ -25,7 +25,7 @@ To start, go to [Set it up](#set-it-up). To see what it can do for you, read the
 | Ask you | [mark what needs you](#find-what-needs-you), [call you](#the-board-calls-you), take [a comment as the answer](#answer-with-a-comment), and [list your tasks on Home](#your-tasks-on-home) |
 | Finish it | let the agent [repair a failed check or answer a review](#the-pull-request-needs-a-change), merge [low-stakes](#low-stakes) changes, and [clean up](#what-the-board-removes) |
 | Review for others | prepare [a review that somebody asks you for](#review-a-pull-request-of-another-person) |
-| Keep the overview | show the work on [an architecture diagram](#the-architecture-diagram), and [explain what it did](#ask-banjo) |
+| Keep the overview | show the work on [an architecture diagram](#the-architecture-diagram), show it on a screen with [a dashboard](#a-dashboard-on-a-portal), and [explain what it did](#ask-banjo) |
 | Connect | follow the site at once with [a webhook](#webhook), and read issues from [another tracker](#another-tracker) |
 
 ## Set it up
@@ -60,6 +60,7 @@ Optional:
 
 - Comments and notifications on in Open-WebUI, for [comments](#comments) and for [the entries in your inbox](#the-board-calls-you).
 - **Tool permissions** on in Open-WebUI, for [the triage](#triage-an-issue). An admin turns them on in the admin settings, or with `ENABLE_TOOL_PERMISSIONS=true`.
+- [Open WebUI Portal](https://github.com/open-webui/portal), version 0.7 or newer, for [a dashboard on a screen](#a-dashboard-on-a-portal).
 - The skills `tdd`, `code-review` and `pr` for the work, and `grilling` and `domain-modeling` for [planning](#plan-tickets). The agent uses them if you have them. The plugin does not install these. They are in [mattpocock/skills](https://github.com/mattpocock/skills).
 
 ### Install the plugin
@@ -212,6 +213,7 @@ To decide whose comments and reviews to trust, Banjo reads `glab api "projects/G
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
 | See your work when you open Open-WebUI | Add a list of tasks to Home. See [Your tasks on Home](#your-tasks-on-home). |
+| See the board on a tablet or a screen on the wall | Show it on a screen of your Portal. See [A dashboard on a Portal](#a-dashboard-on-a-portal). |
 | Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the task, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
 | Get help with a review that a colleague asks you for | Open the new chat on the task of the issue. See [Review a pull request of another person](#review-a-pull-request-of-another-person). |
 | Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
@@ -673,6 +675,48 @@ These rules apply:
 - **In progress** is also a column of ordinary folders. From that column, the list shows only the titles that start with an issue number, such as `#12` or `OWL-12`.
 - Only admins can open the lists, as with the tool. To give them to a group, use the valve [`ACCESS_GROUPS`](../../../docs/runtime.md#extra-grants-groups-and-admins). To remove them, turn off `INSTALL_ARTIFACTS`.
 
+### A dashboard on a Portal
+
+[Open WebUI Portal](https://github.com/open-webui/portal) shows pages on a tablet, a TV or another screen. Banjo can show a dashboard of a board there.
+
+The dashboard is a pasture under the sky of the time of day. Banjo the sheepdog stands beside it.
+
+- Each open task is a sheep with its number. It walks between the four zones as its column changes.
+- The number of each zone counts all its tasks, also tasks that have no sheep on the pasture.
+- Tasks that need you wear a red tag, and Banjo holds the number of the first one.
+- Blocked tasks sleep, and done tasks leave through the gate, which counts the done ones.
+
+Four lists under the pasture name the tasks:
+
+| List | It shows |
+| --- | --- |
+| **Needs you** | the tasks that [wait for you](#find-what-needs-you), the longest wait first |
+| **In work** | the tasks in **In progress** and **In review**, and whether an agent works |
+| **Incoming** | the tasks before **In progress** that do not wait for you, with their column, the newest first |
+| **Reviews asked of you** | the pull requests of other people that [you were asked to review](#review-a-pull-request-of-another-person) |
+
+**Caution:** the dashboard replaces what the screen shows. If you need that page again, first save it in the Portal.
+
+**Caution:** everybody near the screen can read the titles of the issues. So can everybody with a key of the Portal that reads all stores. The dashboard does not show the questions of the agents or the reasons of a failure.
+
+To show it:
+
+1. In the admin settings of Open-WebUI, add the Portal as an MCP server. Its address ends with `/mcp`. Give the owner of the board access to it.
+2. If the connection uses a key from the admin page of the Portal, give that key write access to all stores. The key of the server has it already.
+3. Open the Portal on the screen.
+4. Approve the screen on the admin page of the Portal.
+5. In a chat with the **Banjo** tool, ask for the dashboard. Banjo lists the screens that are on.
+6. Choose a screen.
+
+These rules apply:
+
+- Nothing shows on a screen until you choose it. You can choose more than one, one after the other. All screens of one board must be on the same Portal.
+- The dashboard follows each change that Banjo sees, without a reload. Its time is from the last update. The time turns orange after two hours without one.
+- Banjo changes only a store of the Portal, which the page reads. If you show something else on the screen, Banjo leaves that there. To get the dashboard back, ask for it again.
+- If the Portal does not answer, the board goes on. The status of your boards has the reason under `portal`, and the next sync tries again.
+- To remove the dashboard, ask for that in the chat. Banjo empties the store, and clears the screens that still show it. If the Portal does not answer, nothing is removed: ask again later. To delete the store, use the admin page of the Portal.
+- Remove the dashboard before you delete the folder of the board. Otherwise, the screen keeps the last data.
+
 ## Low stakes
 
 The label `low-stakes` says that nobody needs to review the change. The board then merges the pull request of the issue after CI passes on it.
@@ -847,6 +891,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
 | `resume_agents` | Ends the pause of a [usage limit](#usage-limits) now. | no |
 | `connect_webhook` | Makes the [webhook](#webhook) of a board, or removes it. | no |
+| `show_on_portal` | Lists the screens of your Portal, shows [the dashboard](#a-dashboard-on-a-portal) on one, or removes it. | no. Each step that changes a task updates the dashboard. |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
 | `find_repos`, `create_board`, `board_status` | Find a repository, make its board, and show your boards. | no |
@@ -877,6 +922,8 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | A new task has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
 | A task goes back after you move it | The site refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. A task that goes back to **Blocked** [waits for another issue](#blocked-issues). |
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then the recent deliveries or events. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. On Forgejo and Gitea, Banjo cannot read the last delivery from the site: until a delivery arrives, the status says this too. |
+| "No Portal found" | Add the Portal [as an MCP server](#a-dashboard-on-a-portal). It must be on, and you must have access to it. |
+| The dashboard is old | Ask for the status of your boards. `portal` has the reason. |
 | Comments do not arrive | Turn on comments in the admin settings. |
 | Your inbox has no entry for a question | Turn on comments and notifications in the admin settings. |
 
@@ -934,6 +981,7 @@ By hand, on a test repository:
 26. Label two issues, and let the agent reach its usage limit. The first task stays in **In progress** without the tag `needs-you`, and the second one waits. After the reset, the first one goes on in the same chat.
 27. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
 28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on the site, and sync. Do this on each site that you use. The tag `needs-you` is gone.
+29. With a Portal as an MCP server, ask for the dashboard of the board. The answer lists the screens, and no screen changes. Choose one. It shows the lists. Change a label on the site, and sync. The screen changes without a reload. Show something else on the screen, and ask Banjo to remove the dashboard. The other page stays. Show the dashboard again, stop the Portal, and sync. The board goes on, and the status has the reason. Start the Portal, and sync. The dashboard is up to date.
 
 ## Deploy
 

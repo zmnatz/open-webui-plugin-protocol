@@ -16,10 +16,10 @@ from shared.boards import (
     Board,
     Ticket,
     WorkSettings,
+    board_now,
     by_age,
     claimed,
     features_in,
-    load_boards,
     now,
 )
 from shared.calls import ITS_TURN, NO_REASON, call_owner
@@ -28,6 +28,7 @@ from shared.diagram import redraw
 from shared.homes import home_of
 from shared.limits import limit_in
 from shared.offers import answered, answered_in
+from shared.portal import refresh_dashboard
 
 log = logging.getLogger(__name__)
 
@@ -174,16 +175,20 @@ def since(task: Any, need: dict) -> int:
 
 
 async def show_work(user, folder_id: str) -> None:
-    """Bring the tags of the tasks and the diagram up to date, and call the owner to a task that came to
-    need them. All of this only shows the work, so a problem with it stops nothing."""
+    """Bring the tags of the tasks, the diagram and the dashboard up to date, and call the owner to a task
+    that came to need them. All of this only shows the work, so a problem with it stops nothing."""
     try:
         async with claimed(f"needs:{folder_id}"):  # the last one to look must be the last to write
-            board = next((b for b in await load_boards(user.id) if b.folder_id == folder_id), None)
+            board = await board_now(user.id, folder_id)
             if board:
                 await tag_cards(user, board)
     except Exception:
         log.warning("Banjo: the tags of the tasks were not updated", exc_info=True)
     await redraw(user, folder_id)
+    try:
+        await refresh_dashboard(user, folder_id)  # after the tags: it shows what needs the owner
+    except Exception:
+        log.warning("Banjo: the dashboard was not updated", exc_info=True)
 
 
 async def tag_cards(user, board: Board) -> None:

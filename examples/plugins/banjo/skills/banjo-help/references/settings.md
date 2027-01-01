@@ -42,6 +42,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, makes the chats for the reviews that the owner was asked for, and cleans up | the issues, the repository, the chats of the tasks and the machine |
 | `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |
 | `connect_webhook` | Makes the webhook on the repository's site, or removes it | the repository's settings |
+| `show_on_portal` | Lists the screens of the user's Portal, shows the dashboard of a board on one, or removes it. Without a screen, it changes nothing. | the screen, and a store on the Portal |
 | `map_architecture` | Draws the diagram anew | the canvas |
 | `update_architecture` | Changes some parts of the diagram | the canvas |
 
@@ -63,6 +64,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `low_stakes_not_merged` | For each `low-stakes` issue in review, why Banjo did not merge its pull request |
 | `tasks_without_an_issue` | New tasks whose issue is not made yet, and why |
 | `webhook` | `works`, or that no delivery arrived. Without the key, the board has no webhook. |
+| `portal` | The screens that got the dashboard, and the `problem` if its last update failed. Without the key, the board has no dashboard. |
 | `canvas`, `canvas_missing` | The diagram, or that there is none |
 | `not_on_the_canvas` | A change of the architecture that an agent gave and that Banjo could not draw |
 | `left_on_your_machine` | What the cleanup could not remove, and why |
@@ -114,10 +116,12 @@ What does not work, or works in another way:
 - Open-WebUI's Tasks on, and its tool sandbox off. Canvases must be on for the diagram, comments for the comments, and both comments and notifications for the entries in the inbox.
 - A machine with a checkout of the repository, a coding agent, and the command-line tool of the repository's site, signed in (see [The sites](#the-sites)).
 - Tool permissions on in Open-WebUI, only for a triage.
+- Open WebUI Portal 0.7 or newer as an MCP server in Open-WebUI, only for a dashboard. The owner needs access to the connection, and the key of the Portal needs write access to all stores.
 - With more than one worker, Redis.
 
 ## What it does not do
 
+- Show a dashboard on a screen that the user did not choose.
 - Start a triage by itself. Open-WebUI cannot force an agent to only read, and anybody can write an issue.
 - Merge a pull request without the label `low-stakes`, or push to the base branch or to the branch of a feature. The agent has the user's own access, so a protected base branch is the only real guard.
 - Write, approve or send a review on the site. It only helps the user with theirs.

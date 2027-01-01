@@ -205,6 +205,12 @@ class Board(BaseModel):
     hook_secret: str = ""
     hook_works: bool = False
     labelled: bool = False  # the repository has the label `low-stakes`, or the board made it
+    # The dashboard of shared/portal.py: the MCP server that is the Portal, the store that the page
+    # reads, the screens that got the page (names by id), and why the last update failed.
+    portal: str = ""
+    portal_store: str = ""
+    portal_screens: dict[str, str] = Field(default_factory=dict)
+    portal_problem: str = ""
     # The branch of the feature that one issue is part of. Only on the copy that `within` makes.
     feature: str = Field(default="", exclude=True)
 
@@ -413,6 +419,11 @@ async def load_boards(user_id: str) -> list[Board]:
 
     stored = await Functions.get_user_valves_by_id_and_user_id(PLUGIN_ID, user_id) or {}
     return [Board(**board) for board in stored.get("boards") or []]
+
+
+async def board_now(user_id: str, folder_id: str) -> Board | None:
+    """The board as it is now: a run can be older than its diagram or its dashboard."""
+    return next((b for b in await load_boards(user_id) if b.folder_id == folder_id), None)
 
 
 async def save_boards(user_id: str, change: Callable[[list[Board]], list[Board]]) -> None:

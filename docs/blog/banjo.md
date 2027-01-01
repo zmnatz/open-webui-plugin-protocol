@@ -59,6 +59,8 @@ It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as yo
 
 **It's on your Home screen, too.** Banjo comes with three small widgets: what needs you, what's in work, and what's waiting for triage. Add the ones you like to Home, and your day starts with the list instead of a search for it. Everybody sees their own tasks, from all their boards.
 
+**Put it on the wall.** Got a spare tablet running [Open WebUI Portal](https://github.com/open-webui/portal)? Ask Banjo to show the board on it. You'll see what needs you, what the agents are up to, what just came in and who's waiting for your review, and it keeps itself up to date. It only takes over a screen that you pick, and it shows titles only, so an agent's question doesn't end up on the living room wall.
+
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow while an agent works, red when it needs you, whether that's a question or a review. When the ticket is done, it disappears.
 
 **Wondering what it's up to? Ask.** A lot happens while you're not looking. Type `/banjo-help` and ask "why hasn't anything started on issue 12?" It checks your board and tells you, and it won't touch anything. Found a bug in Banjo itself? It'll help you write that up too.
