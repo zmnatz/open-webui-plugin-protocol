@@ -36,7 +36,7 @@ The setup has four steps:
 3. [Sign in to GitHub](#sign-in-to-github) on the machine, if you are not signed in.
 4. [Make a board](#make-a-board), and [start the first agent](#start-the-first-agent).
 
-If you have the older plugin Repo Board, first follow the steps in the [changelog](CHANGELOG.md).
+If you have this plugin under its older name, first follow the steps in the [changelog](CHANGELOG.md).
 
 ### What it needs
 

@@ -2994,6 +2994,38 @@ def test_a_map_that_is_hard_to_read_gets_advice(board):
     assert board.step("read_architecture")["parts"][0]["about"] == "Sells the seeds"
 
 
+def test_the_name_of_an_outside_service_does_not_look_like_code(board):
+    """The names of outside services are right as they are, also inside the name of another part.
+    Names from the code still get the advice.
+
+    By hand: ask to map a repository with GitHub as a `cloud` part, and with the parts "GitHub sync"
+    and "OrderRepo". Open the answer of the tool: only "OrderRepo" looks like code."""
+    board.create()
+
+    def advice(*names):
+        # "Git" and "Order" are also the start of other names, and must not hide those.
+        clouds = [
+            {"id": f"cloud{n}", "name": name, "about": "Helps from outside", "shape": "cloud"}
+            for n, name in enumerate(("Git", "GitHub", "Open WebUI", "Order"))
+        ]
+        parts = [
+            {"id": f"p{n}", "name": name, "about": "Does one thing", "shape": "rectangle"}
+            for n, name in enumerate(names)
+        ]
+        ids = [part["id"] for part in clouds + parts]
+        links = [{"from": a, "to": b, "label": "asks"} for a, b in zip(ids, ids[1:], strict=False)]
+        answer = board.step("map_architecture", parts=clouds + parts, connections=links)
+        assert "error" not in answer, answer
+        return answer.get("make_it_clearer", [])
+
+    assert advice() == []
+    assert advice("GitHub sync", "Chats of Open WebUI") == []
+    code = ["OrderRepo", "src/orders", "order_history", "orders.py", "GitHubSync", "GitHub.ts"]
+    assert advice("GitHub sync", *code) == [
+        f"These names look like code. Say what the part is: {', '.join(code)}."
+    ]
+
+
 async def owner(board):
     from open_webui.models.users import Users
 

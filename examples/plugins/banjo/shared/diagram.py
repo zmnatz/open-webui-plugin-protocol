@@ -121,6 +121,15 @@ def rearranged(board: Board, nodes: dict, edges: dict) -> list[dict]:
     ]
 
 
+def looks_like_code(name: str, services: list[str]) -> bool:
+    """Whether a part has a name from the code, such as `OrderRepo`. The names of outside services
+    in it do not count: "GitHub sync" is fine."""
+    for service in sorted(services, key=len, reverse=True):  # "GitHub Actions" before "GitHub"
+        # Only whole words, and a letter in their place: "GitHub.ts" is still a file.
+        name = re.sub(rf"(?<!\w){re.escape(service)}(?!\w)", "x", name)
+    return bool(re.search(r"[/_]|\w\.\w|[a-z][A-Z]", name))
+
+
 def advice(parts: list[Part], links: list[dict]) -> dict:
     """What makes a map hard to read for somebody who does not know the code. No place on the
     canvas solves these: only the model that drew the map can. The answer to it says them."""
@@ -129,6 +138,8 @@ def advice(parts: list[Part], links: list[dict]) -> dict:
         return ", ".join(found[:8]) + (" and more" if len(found) > 8 else "")
 
     names = {part.node: part.name for part in parts}
+    services = [part.name for part in parts if part.shape == "cloud"]
+    own = [part.name for part in parts if part.shape != "cloud"]
     said = []
     if len(parts) > 15:
         said.append(f"{len(parts)} parts are too many to take in. Join some, to have 15 at most.")
@@ -136,7 +147,7 @@ def advice(parts: list[Part], links: list[dict]) -> dict:
         said.append(f"{len(links)} arrows are too many. Keep those that tell the main story.")
     if bare := [part.name for part in parts if not part.about]:
         said.append(f"Say in `about` what these do, in plain words: {named(bare)}.")
-    if code := [part.name for part in parts if re.search(r"[/_]|\w\.\w|[a-z][A-Z]", part.name)]:
+    if code := [name for name in own if looks_like_code(name, services)]:
         said.append(f"These names look like code. Say what the part is: {named(code)}.")
     if mute := [
         f"{names.get(e['fromNode'], e['fromNode'])} → {names.get(e['toNode'], e['toNode'])}"
