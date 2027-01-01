@@ -182,7 +182,7 @@ The commands use these names:
 | Make a label (`make_label`) | Works on all sites. | `gh api -X POST repos/OWNER/REPO/labels` | `glab api -X POST projects/GROUP%2FPROJECT/labels` | `tea api -X POST repos/OWNER/REPO/labels` |
 | Make an issue (`create`) | Works on all sites. Forgejo and Gitea make missing labels first. | `gh api -X POST repos/OWNER/REPO/issues` | `glab api -X POST projects/GROUP%2FPROJECT/issues` | `tea api -X POST repos/OWNER/REPO/issues` |
 | Make an issue wait (`block`) | Works on all sites. GitLab needs a paid plan for blocking issues. Forgejo and Gitea need `internal_tracker.enable_issue_dependencies`. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies/blocked_by` (`issue_id`); `gh api repos/OWNER/REPO/issues/NUMBER` (`issue_dependencies_summary`) | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/links` (`target_project_id`, `target_issue_iid`, `link_type: is_blocked_by`); `glab api -X POST graphql` (`WorkItemWidgetLinkedItems`, `blockedByCount`) | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies` (`owner`, `repo`, `index`); `tea api repos/OWNER/REPO/issues/NUMBER/dependencies` |
-| Comment on an issue (`say`) | Works on all sites. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/comments` | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/notes` | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/comments` |
+| Comment on an issue (`say`) | Works on all sites. On GitLab, a line such as `/close` is a quick action. Banjo puts a backslash before it in each comment, issue and merge request that it writes, so it does not run. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/comments` | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/notes` | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/comments` |
 | Find an open pull request (`find_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api "repos/OWNER/REPO/pulls?state=open&head=OWNER:BRANCH"` | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&source_branch=BRANCH&per_page=100"` | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` |
 | Open a pull request (`open_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api -X POST repos/OWNER/REPO/pulls` | `glab api -X POST projects/GROUP%2FPROJECT/merge_requests` | `tea api -X POST repos/OWNER/REPO/pulls` |
 | Read a pull request (`pull`) | Works on all sites. | `gh api repos/OWNER/REPO/pulls/NUMBER` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` | `tea api repos/OWNER/REPO/pulls/NUMBER` |
@@ -723,7 +723,7 @@ The label `low-stakes` says that nobody needs to review the change. The board th
 
 **Caution:** the board cannot tell what a check does. A check that runs no tests, such as a preview build, also counts. Use the label only in a repository whose CI tests each pull request.
 
-**Caution:** everybody who can label an issue on the site can add `low-stakes`. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
+**Caution:** everybody who can label an issue on the site can add `low-stakes`. On GitLab, [a Guest can do this on a new issue](#share-the-work). A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
 
 1. Set up CI that tests each pull request.
 2. Add the label `low-stakes` to the issue, together with its state label. The board makes the label in the repository, but not for [another tracker](#another-tracker).
@@ -865,6 +865,8 @@ The status of your boards lists what is left, and why. The next sync tries again
 ### Share the work
 
 With `WORK_ANY_ISSUE` on, everybody who can label an issue on the site can give it to your agent. The valve applies to all boards.
+
+**Caution:** on GitLab, a member with the role Guest can set the labels and the assignee of a new issue. So a Guest can give your agent work, also with `WORK_ANY_ISSUE` off.
 
 - The agent runs on the machine of the board's owner, with their sign-in. The pull request is theirs, too.
 - Several people can each have a board for one repository. The label `in-progress` keeps the other boards away from an issue that one has started.

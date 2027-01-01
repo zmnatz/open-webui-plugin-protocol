@@ -36,6 +36,17 @@ LINKS = """query($path: ID!, $iids: [String!], $after: String) {
 }"""
 
 
+# GitLab runs a line such as `/close` or `/approve` in a text, and then removes it: a quick action. Only one
+# at the start of a line counts.
+QUICK_ACTION = re.compile(r"(?<![^\r\n])/(?=\w+(?:\s|$))")
+
+
+def only_text(text: str) -> str:
+    """The text without quick actions. They would run as the board's owner, and an agent or another person
+    can have written the text. With the backslash, the line still looks the same."""
+    return QUICK_ACTION.sub(r"\\/", text)
+
+
 def moment(when: str) -> datetime:
     return datetime.fromisoformat(when)
 
@@ -53,7 +64,7 @@ class GitLab(Forge):
         command += ["--paginate", "--output", "ndjson"] if pages else []
         [answer] = await self.ask(command, body=body)
         if answer.code != 0:
-            if "401" in answer.said:
+            if re.search(r"HTTP 401|401 Unauthorized", answer.said):  # not the number of an issue
                 raise self.unusable("is not signed in")
             why = answer.said or answer.out
             raise BoardError(f"glab api {method} {path} failed: {why[-1000:] or answer.code}")
@@ -225,7 +236,7 @@ class GitLab(Forge):
         await self.glab("POST", self.at("labels"), form)
 
     async def create(self, title: str, body: str, labels: list[str], mine: bool) -> int:
-        form = {"title": title, "description": body, "labels": ",".join(labels)}
+        form = {"title": title, "description": only_text(body), "labels": ",".join(labels)}
         if mine:
             form["assignee_ids"] = [(await self.account())["id"]]
         made = await self.glab("POST", self.at("issues"), form)
@@ -244,7 +255,8 @@ class GitLab(Forge):
             ) from e
 
     async def say(self, number: Ticket, body: str) -> Ticket | None:
-        return (await self.glab("POST", self.at(f"issues/{number}/notes"), {"body": body}))["id"]
+        form = {"body": only_text(body)}
+        return (await self.glab("POST", self.at(f"issues/{number}/notes"), form))["id"]
 
     # Merge requests
 
@@ -255,7 +267,8 @@ class GitLab(Forge):
         return next(own, None)
 
     async def open_pull(self, branch: str, base: str, title: str, text: str) -> int:
-        form = {"source_branch": branch, "target_branch": base, "title": title, "description": text}
+        form = {"source_branch": branch, "target_branch": base, "title": title}
+        form["description"] = only_text(text)
         made = await self.glab("POST", self.at("merge_requests"), form)
         if not (made or {}).get("iid"):
             raise BoardError("GitLab did not say which merge request it opened.")

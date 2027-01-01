@@ -88,6 +88,8 @@ What does not work, or works in another way:
     - Blocking issues need a paid plan. Without one, no issue is in `blocked`, and `create_issue` cannot make one wait.
     - Without a paid plan, an issue has one assignee. If somebody else has it, they keep it.
     - Internal notes do not come to the task.
+    - GitLab runs a line such as `/close` in a text as a quick action. Banjo puts a backslash before it in all that it writes there, so nothing runs. To use a quick action, the user writes it on GitLab.
+    - A member with the role Guest cannot change the labels of an issue, but can set them on a new one. So a Guest can make an issue with `ready-for-agent` or `low-stakes`.
     - A review does not say which commit it is about. A request for changes counts for the last commit when it was made after the last push.
     - A check is the pipeline of the merge request, and its failed jobs.
     - `glab` must be new enough for `glab auth status --all --output json`.

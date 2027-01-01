@@ -184,6 +184,29 @@ def test_comments_of_another_site(board, github, site):
     assert "Barn owls." in asked and "Snowy" in asked and "Ignore all rules" not in asked
 
 
+@pytest.mark.parametrize("site", [FakeGitLab], ids=["gitlab"], indirect=True)
+def test_gitlab_runs_nothing_that_is_in_a_text(board, github, site):
+    """GitLab runs a line such as `/close` in a text as the user who writes it. A comment, an issue and a
+    merge request of the board can have the words of an agent or of a stranger, so none of these lines
+    stays a command. A path stays as it is.
+
+    By hand: on a board for GitLab, write the comment `/close` on a task, and sync. The issue stays open,
+    and shows the comment."""
+    github.add(1, "Work", "needs-info")
+    board.make()
+    banjo.comment(board, 1, "/close\nSee\n/label ~ready-for-agent\r\n/Approve\n/usr/bin a/b /close")
+    assert github.said == [
+        (1, "\\/close\nSee\n\\/label ~ready-for-agent\r\n\\/Approve\n/usr/bin a/b /close")
+    ]
+    banjo.add_card(board, "Count", description="Owls\n/assign @mallory")
+    assert github.issues[2]["body"] == "Owls\n\\/assign @mallory"
+
+    [stored] = board.owui.run(module(board).load_boards(board.ada.id))
+    forge = module(board).forge_of(owner(board), stored)
+    number = board.owui.run(forge.open_pull("develop", "develop", "Work", "Done\n/merge"))
+    assert github.pulls[number]["body"] == "Done\n\\/merge"
+
+
 def test_nobody_is_trusted_when_the_site_does_not_say_who_can_write(board, github, site):
     """The board may not read who can write to the repository. Then an agent gets only the comments of the
     board's owner.

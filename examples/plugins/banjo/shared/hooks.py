@@ -1,6 +1,6 @@
 # The board's webhook on the site of its repository, as the user of the site's command-line tool. The site
-# then tells the board about a change, at the address that events/webhooks.py answers. Each board has a webhook and a secret
-# of its own.
+# then tells the board about a change, at the address that events/webhooks.py answers. Each board has a
+# webhook and a secret of its own.
 
 from __future__ import annotations
 

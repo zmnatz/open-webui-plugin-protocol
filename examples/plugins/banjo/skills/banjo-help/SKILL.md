@@ -57,7 +57,7 @@ Banjo's own code is on GitHub, whatever site the user's repository is on. It is 
 | What waits for the user: the tag `needs-you` and the list `needs_you` | `shared/needs.py` |
 | The lists with a widget for Home | `artifacts/` |
 | What the agent is told, its questions, the text of the pull request | `shared/agent.py` |
-| Commands on the machine: `git`, `gh`, worktrees, Docker | `shared/machine.py` |
+| Commands on the machine: `git`, worktrees, Docker | `shared/machine.py` |
 | What Banjo removes, and when | `shared/cleanup.py` |
 | What Banjo asks of each site: issues, pull requests, checks, reviews, webhooks | `shared/forge.py` |
 | The commands for each site | `shared/github.py`, `shared/gitlab.py`, `shared/forgejo.py` |
