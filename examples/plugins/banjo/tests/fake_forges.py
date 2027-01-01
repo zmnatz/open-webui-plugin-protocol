@@ -2,8 +2,8 @@
 
 Both show the repository of fake_github.py in their own way, so a test changes the same issues and pull
 requests for each site, and reads there what the board wrote. Only the answers are written here: the
-paths and the fields are those of the REST APIs. Those of Forgejo were compared with Forgejo 14, and the
-ones of GitLab that need no sign-in with gitlab.com."""
+paths and the fields are those of the REST APIs. Those of Forgejo were compared with Forgejo 14.0.5, and
+the ones of GitLab that need no sign-in with gitlab.com."""
 
 from __future__ import annotations
 
@@ -94,6 +94,11 @@ class Site:
         self.tests_of_hooks: list[int] = []
         self.pushed: dict[int, list[str]] = {}  # the commits that a pull request had
         self.no_blockers = self.hide_people = False
+        self.total: int | None = None  # of the last answer, when it is not a list of all
+
+    def links_pages(self, path: str) -> bool:
+        """Whether a list says which page is next."""
+        return True
 
     # What both sites have
 
@@ -403,12 +408,31 @@ class FakeGitLab(Site):
         raise Refused(404, "Not Found")
 
 
+FORGEJO_WAYS = {  # to merge, with the setting of the repository
+    "squash": "allow_squash_merge",
+    "merge": "allow_merge_commits",
+    "rebase": "allow_rebase",
+    "rebase-merge": "allow_rebase_explicit",
+    "fast-forward-only": "allow_fast_forward_only_merge",
+}
+
+
 class FakeForgejo(Site):
     key = "forgejo"
 
     def reset(self) -> None:
         super().reset()
         self.ids: dict[str, int] = {}  # of labels
+        self.of_organization: list[str] = []  # labels, if the owner is an organization
+        self.duplicate_labels: list[
+            str
+        ] = []  # made with a name that was there: the server allows it
+        self.ways = ["squash", "merge"]  # the ways to merge that the repository allows
+        self.refusals_left = 0  # how many more times it refuses a merge, after a change of the base
+
+    def links_pages(self, path: str) -> bool:
+        """The other lists have only a header with the number of all items."""
+        return path.endswith(("/issues", "/pulls", "/files"))
 
     def configure(self, folder: Path) -> str:
         """The settings of a `tea` that is signed in here. Returns the command."""
@@ -423,12 +447,14 @@ class FakeForgejo(Site):
     def answer(self, method: str, path: str, query: dict, body: Any) -> Any:
         path = path.removeprefix("api/v1/")
         if path == "version":
-            return {"version": "14.0.0+gitea-1.22.0"}
+            return {"version": "14.0.5+gitea-1.22.0"}
         if path == "user":
             return person(self.hub.login)
         if path == "repos/search":
             self.hub.searches.append((query.get("q", ""), query.get("uid", "")))
             return {"ok": True, "data": self.hub.repos}
+        if path == f"orgs/{self.hub.repo.split('/')[0]}/labels" and self.of_organization:
+            return [self.label(name) for name in self.of_organization]
         start = f"repos/{self.hub.repo}"
         if path != start and not path.startswith(f"{start}/"):
             raise Refused(404, "The target couldn't be found.")
@@ -467,7 +493,7 @@ class FakeForgejo(Site):
         hub = self.hub
         match what:
             case []:
-                allowed = {f"allow_{way}": True for way in ("squash_merge", "merge_commits")}
+                allowed = {setting: way in self.ways for way, setting in FORGEJO_WAYS.items()}
                 tracker = {"enable_issue_dependencies": not self.no_blockers}
                 return {**allowed, "internal_tracker": tracker}
             case ["issues"]:
@@ -478,7 +504,10 @@ class FakeForgejo(Site):
                 self.issue_of(number)
                 return self.issue(int(number))
             case ["issues", number, "dependencies"] if not self.no_blockers:
-                return [self.issue(n) for n in hub.blocked_by.get(int(number), [])]
+                # 30 at a time if the board does not ask for more, and nothing says that there are more.
+                size, page = min(int(query.get("limit", 30)), 50), int(query.get("page", 1))
+                some = hub.blocked_by.get(int(number), [])[(page - 1) * size : page * size]
+                return tuple(self.issue(n) for n in some)
             case ["issues", number, "comments"]:
                 return tuple(  # all at once
                     {**c, "user": self.user(c["user"]["login"])}
@@ -491,7 +520,10 @@ class FakeForgejo(Site):
                     raise Refused(403, "Only admins can query all permissions")
                 return {"permission": "write" if login in self.writers() else "read"}
             case ["hooks"]:
-                return list(self.hooks.values())
+                return [
+                    {**hook, "config": {k: v for k, v in hook["config"].items() if k != "secret"}}
+                    for hook in self.hooks.values()
+                ]
             case ["pulls"]:
                 fork = {"number": 999, "state": "open", "base": {"ref": "develop", "repo_id": 1}}
                 fork["head"] = {"ref": "agent/issue-1", "repo_id": 2}
@@ -505,10 +537,10 @@ class FakeForgejo(Site):
                 return [{"filename": name} for name in hub.files.get(int(number), [])]
             case ["pulls", number, "reviews"]:
                 states = {"CHANGES_REQUESTED": "REQUEST_CHANGES"}
-                return [
+                return tuple(  # all at once
                     {**r, "state": states.get(r["state"], r["state"]), "dismissed": False}
                     for r in hub.reviews.get(int(number), [])
-                ]
+                )
             case ["pulls", number, "reviews", id, "comments"]:
                 lines = hub.review_comments.get(int(number), [])
                 return [
@@ -518,15 +550,23 @@ class FakeForgejo(Site):
                 ]
             case ["commits", commit, "status"]:
                 found = [self.status(run) for run in hub.checks_of(commit)]
-                size, page = int(query["limit"]), int(query["page"])
+                size, page = min(int(query["limit"]), 2), int(query["page"])
                 some = found[(page - 1) * size : page * size]
-                return {"state": "pending", "total_count": len(found), "statuses": some or None}
+                self.total = len(found) if some else None  # the count in the answer is of this page
+                return {"state": "pending", "total_count": len(some), "statuses": some or None}
         raise Refused(404, "The target couldn't be found.")
 
     def status(self, run: dict) -> dict:
-        state = run["conclusion"] or "pending"
+        state, about = run["conclusion"] or "pending", ""
+        if state == "skipped":  # Forgejo Actions says it only in words
+            state, about = "success", "Has been skipped"
         page = urlsplit(run["html_url"]).path  # Forgejo Actions gives only the path
-        return {"context": run["name"], "status": state, "target_url": page}
+        return {
+            "context": run["name"],
+            "status": state,
+            "description": about,
+            "target_url": page,
+        }
 
     def write(self, method: str, what: list[str], query: dict, body: Any) -> Any:
         hub = self.hub
@@ -552,7 +592,8 @@ class FakeForgejo(Site):
                     issue["assignees"] = body["assignees"]
                 return self.issue(int(number))
             case "PUT", ["issues", number, "labels"]:
-                self.issue_of(number)["labels"] = [names[id] for id in body["labels"]]
+                known = [names[id] for id in body["labels"] if id in names]  # it drops the others
+                self.issue_of(number)["labels"] = known
                 hub.moves.append((int(number), hub.issues[int(number)]["labels"]))
                 return [self.label(name) for name in hub.issues[int(number)]["labels"]]
             case "POST", ["issues", number, "dependencies"]:
@@ -565,12 +606,19 @@ class FakeForgejo(Site):
                 hub.said.append((int(number), body["body"]))
                 return hub.say(int(number), body["body"])
             case "POST", ["labels"]:
+                if body["name"] in hub.labels:
+                    self.duplicate_labels.append(body["name"])
                 hub.labels[body["name"]] = body["description"]
                 return self.label(body["name"])
             case "POST", ["pulls"]:
                 number = self.open_pull(body["title"], body["body"], body["head"], body["base"])
                 return self.pull(number)
             case "POST", ["pulls", number, "merge"]:
+                if body["Do"] not in self.ways:
+                    raise Refused(405, f"{body['Do']} is not allowed an allowed merge style")
+                if self.refusals_left:
+                    self.refusals_left -= 1
+                    raise Refused(405, "Please try again later")
                 self.merge(self.pull_of(number), body["head_commit_id"], body["Do"])
                 return None
             case "POST", ["hooks"]:
@@ -606,18 +654,22 @@ class Handler(BaseHTTPRequestHandler):
     def respond(self) -> None:
         site, url = self.server.site, urlsplit(self.path)
         query, sent = dict(parse_qsl(url.query)), self.sent()
-        status, link = (201 if self.command == "POST" else 200), ""
+        status, link, total = (201 if self.command == "POST" else 200), "", None
         try:
             if not self.signed_in():
                 raise Refused(401, "401 Unauthorized")
             path = url.path.strip("/")
             with self.server.one_at_a_time:
                 site.asked.append((self.command, path))
+                site.total = None
                 answer = site.answer(self.command, path, query, json.loads(sent) if sent else None)
+                total = site.total
+            if isinstance(answer, list | tuple) and not path.endswith("/dependencies"):
+                total = len(answer)
             if isinstance(answer, list):  # in pages of two at most, with a link to the next one
                 asked = int(query.get("per_page") or query.get("limit") or 30)
                 size, page = min(asked, 2), int(query.get("page", 1))
-                if len(answer) > page * size:
+                if len(answer) > page * size and site.links_pages(path):
                     more = urlencode({**query, "page": page + 1})
                     link = f'<{site.url}{url.path}?{more}>; rel="next"'
                 answer = answer[(page - 1) * size : page * size]
@@ -630,6 +682,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         if answer is not None:
             self.send_header("Content-Length", str(len(data)))
+        if total is not None:
+            self.send_header("X-Total-Count", str(total))
         if link:
             self.send_header("Link", link)
             self.send_header("X-Next-Page", str(int(query.get("page", 1)) + 1))
