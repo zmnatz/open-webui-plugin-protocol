@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import contextlib
+import functools
 import importlib
 import inspect
 import json
@@ -176,6 +177,10 @@ class _Runtime:
                 runtime.recorder.requirements.append(requirements)
 
         _replace(plugin.install_frontmatter_requirements, install_frontmatter_requirements)
+
+        # Open-WebUI parses and compiles a plugin's whole code here, each time it loads it. The
+        # answer depends only on the code, so the tests of a large plugin share it.
+        _replace(plugin.upgrade_source, functools.lru_cache(maxsize=32)(plugin.upgrade_source))
 
         # Open-WebUI's API answers a plugin that fails to load with a bare 400: keep the
         # ModuleNotFoundError of one that imports a package the slim set lacks, for load().
