@@ -165,6 +165,7 @@ What happens then:
 - With `WORK_ISSUES` off, the user answers **start**. With it on, the agent starts by itself, but only when the author of the pull request is an owner, a member or a collaborator of the repository. For others the user starts it, because the agent reads their text and code on the user's machine.
 - A review that Banjo starts waits for the end of a usage limit, and for another review. It does not wait for an agent that works on an issue.
 - The agent reads in a worktree at `<checkout>-reviews/pull-<number>`, with the permission mode Ask. In a run that Banjo started, each request for approval is refused. This is not a full guard.
+- When a usage limit, an error or a restart stops a review, the user writes **go on** in its chat. The review does not go on by itself.
 - Nothing goes to GitHub, and the issue does not move. The user writes the review on GitHub. After that, or when nobody asks for it any more, the task does not need them for it.
 - There is one chat for each request. New commits start no other one, but a chat without an answer is replaced. A new request after a review makes a new chat.
 

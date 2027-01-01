@@ -79,9 +79,16 @@ def reviews_in(board: Board, tasks: dict[Ticket, Any]) -> dict[Ticket, list[dict
     return shown
 
 
+async def reviews_now(task: Any) -> dict[str, dict]:
+    """Without a write: a task that nobody changed must not look changed."""
+    from open_webui.models.tasks import Tasks
+
+    return reviews_of(await Tasks.get_task_by_id(task.id) or task)
+
+
 async def keep(user, task: Any, number: int, review: dict | None) -> None:
     """Only under the claim of `follow_requests`: nobody else writes the reviews."""
-    reviews = reviews_of(await note(user, task.id))
+    reviews = await reviews_now(task)
     new = {k: v for k, v in reviews.items() if k != str(number)}
     new |= {str(number): review} if review else {}
     if new != reviews:
@@ -125,7 +132,7 @@ async def follow_requests(user, board: Board) -> str:
                 why = str(e) or type(e).__name__
                 failed.append(f"Review of #{number}: {why}")
                 if task is not None:
-                    review = reviews_of(await note(user, task.id)).get(str(number)) or {}
+                    review = (await reviews_now(task)).get(str(number)) or {}
                     review = {**review, "asked": number in asked, "waits": why}
                     await keep(user, task, number, review)
         return "; ".join(failed)

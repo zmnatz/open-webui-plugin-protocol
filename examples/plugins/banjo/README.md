@@ -497,6 +497,7 @@ These rules apply:
 
 - The agent works at `<checkout>-reviews/pull-<number>`, a worktree at the last commit of the pull request.
 - Its tool permission mode is **Ask**. In a review that the board starts, the board refuses each request for approval. As for [a triage](#the-limits-of-the-agent-that-reads), this is not a full guard.
+- When a usage limit, an error or a restart stops a review, you write **go on** in its chat. The review does not go on by itself.
 - The board writes nothing on GitHub for a review.
 - The task has the tag [`needs-you`](#find-what-needs-you) until you give your review, or until nobody asks for it any more.
 - You get one chat for each request. If the author asks you again after your review, you get a new one. For new commits before that, ask in the chat.

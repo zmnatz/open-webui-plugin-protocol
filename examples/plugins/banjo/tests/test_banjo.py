@@ -7447,3 +7447,49 @@ def test_a_review_finds_its_issue_in_the_own_tracker(board, github, own_tracker)
     look_again(board)
     look_again(board)
     assert len(review_chats(board, "OWL-10")) == 1
+
+
+def test_reviews_start_one_after_the_other(board, github):
+    """With WORK_ISSUES on, one agent reads at a time. While it reads, its card does not need the user. The
+    next pull request waits for it.
+
+    By hand: turn WORK_ISSUES on, and let a collaborator ask for two reviews at the same time."""
+    github.add(1, "SLOW", "in-review", mine=False)
+    github.add(2, "Other", "in-review", mine=False)
+    board.make()
+    board.sync(work=True)
+    ask_review(board, github, 50)
+    ask_review(board, github, 51, body="Fixes ada/owls#2")
+    for number in (50, 51):
+        github.check(number, "test")
+    look_again(board)
+    look_again(board)
+    assert len(review_chats(board, 1)) == 1 and review_chats(board, 2) == []
+    assert "another pull request" in waits_for(board, 2) and needs(board) == {}
+    board.go_on()
+    settle(board)
+    look_again(board)
+    settle(board)
+    assert len(review_chats(board, 2)) == 1 and needs(board).keys() == {1, 2}
+
+
+def test_a_usage_limit_pauses_the_reviews(limited, github):
+    """An agent that reaches its usage limit in a review pauses the boards, and the next review waits.
+
+    By hand: none, a limit does not come when you want it."""
+    board = limited
+    github.add(1, "LIMITED", "in-review", mine=False)
+    github.add(2, "Other", "in-review", mine=False)
+    board.sync(work=True)
+    ask_review(board, github, 50)
+    github.check(50, "test")
+    look_again(board)
+    look_again(board)
+    settle(board)
+    assert "stopped before it was done" in needs(board)[1][1]
+    assert "usage limit" in board.status()[0]["paused"]
+    ask_review(board, github, 51, body="Fixes #2")
+    github.check(51, "test")
+    look_again(board)
+    look_again(board)
+    assert review_chats(board, 2) == [] and "paused until" in waits_for(board, 2)
