@@ -39,12 +39,15 @@ What is different for the user when it is done, and the decisions from the inter
 - [ ] Something that can be checked
 ```
 
+When the tickets make sense only together, recommend a branch for the feature: the base branch gets nothing until all is done. Tickets that are each useful alone do not need one. The label `part-of:<branch>` on a ticket says that its work starts from that branch and goes into it. If the documents of the interview belong to the feature, their pull request goes into that branch too.
+
 Use the words of the glossary. Name files only where that makes the ticket clearer: the board uses them to show the ticket on the diagram, and they get old. Put nothing private in the text.
 
 ## Make them
 
 1. Show the user all tickets, numbered: the title, the text, what each one waits for, its column, and its labels. One call of `create_issue` without `confirmed` makes nothing, and gives the labels that the repository has. Ask whether to split, join or change some. Say that they are published under the user's name.
 2. Ask whether the columns and the labels are right. `ready-for-agent` starts an agent on the first ticket within minutes. If the pull request with the documents is still open, recommend `needs-triage` until it is merged.
-3. After a yes, call `create_issue` with `confirmed` for each ticket, one after the other. Make a ticket after those that it waits for, and give their numbers in `blocked_by`. Give `this_chat` false, unless there is only one ticket. If an answer has an error that says that the ticket is made, do not make it again: tell the user.
-4. If the plan started from an issue, put "Part of #12" in each ticket. Leave that issue as it is, and ask the user whether to close it.
-5. Give the user the links, and say which ticket is first.
+3. If the user wants a branch for the feature, push it first, in the checkout: `git fetch origin` and `git push origin origin/<base>:refs/heads/<branch>`. Then give the branch as `feature` in each call of `create_issue`. The name of the branch has at most 42 characters.
+4. After a yes, call `create_issue` with `confirmed` for each ticket, one after the other. Make a ticket after those that it waits for, and give their numbers in `blocked_by`. Give `this_chat` false, unless there is only one ticket. If an answer has an error that says that the ticket is made, do not make it again: tell the user.
+5. If the plan started from an issue, put "Part of #12" in each ticket. Leave that issue as it is, and ask the user whether to close it.
+6. Give the user the links, and say which ticket is first.

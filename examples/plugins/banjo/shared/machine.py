@@ -125,28 +125,99 @@ class Machine(Shell):
         if not re.search(rf"[/:]{re.escape(self.board.repo)}$", path, re.IGNORECASE):
             raise BoardError(f"{self.board.directory} is not a checkout of {self.board.repo}.")
 
-    async def add_worktree(self, issue: Ticket) -> str:
-        """A new one from the latest base. What an earlier try left behind stays, to go on from."""
-        path, branch, base = self.board.worktree(issue), self.board.branch(issue), self.board.base
+    async def add_worktree(self, issue: Ticket) -> bool:
+        """A new one from the latest base, or from the branch of the issue's feature. What an earlier try
+        left behind stays, to go on from. Returns whether an unused one went to another branch."""
+        path, branch = self.board.worktree(issue), self.board.branch(issue)
         await self.make_folders(issue)
         await self.git("worktree", "prune")  # forget one whose folder somebody deleted
-        await self.git("fetch", "origin", base)
+        await self.fetch_target()
         # In a rebase that somebody has to finish, the worktree is on no branch.
         there = f"test -e {shlex.quote(f'{path}/.git')} && echo yes || true"
         if await self.has_worktree(issue) or await self.run(there, "test"):
-            return path
+            return await self.move_unused(issue)
         if await self.git("branch", "--list", branch):
             await self.git("worktree", "add", path, branch)
-        else:
-            await self.git("worktree", "add", "-b", branch, path, f"origin/{base}")
-        return path
+            return await self.move_unused(issue)
+        base = f"origin/{self.board.target}"
+        await self.git("worktree", "add", "-b", branch, path, base)
+        await self.keep_start(issue)
+        return False
+
+    async def fetch_target(self, cwd: str | None = None) -> None:
+        try:
+            await self.git("fetch", "origin", self.board.target, cwd=cwd)
+        except BoardError:
+            if await self.has_branch(self.board.target):
+                raise
+            raise BoardError(f"There is no branch {self.board.target} on GitHub.") from None
+
+    async def has_branch(self, name: str) -> bool:
+        """Whether GitHub has the branch now."""
+        return bool(await self.branches([name]))
+
+    async def branches(self, names: list[str]) -> list[str]:
+        """Those of the branches that GitHub has now."""
+        wanted = [f"refs/heads/{name}" for name in names]
+        listed = re.findall(r"\srefs/heads/(\S+)", await self.git("ls-remote", "origin", *wanted))
+        return [name for name in names if name in listed]
+
+    def start_key(self, issue: Ticket) -> str:
+        """Git's setting for the branch and the commit that the work started from. It goes with the issue's
+        branch."""
+        return f"branch.{self.board.branch(issue)}.banjoStart"
+
+    async def keep_start(self, issue: Ticket) -> None:
+        """The work is on top of the target now."""
+        target = self.board.target
+        commit = await self.git("rev-parse", f"origin/{target}")
+        await self.git("config", self.start_key(issue), f"{target} {commit}")
+
+    async def start_of(self, issue: Ticket, exact: bool = False) -> str:
+        """Where the issue's own commits begin: the target, or a commit when the work started from another
+        branch, because a person changed the feature of the issue. With `exact`, it is always a commit."""
+        path, target = self.board.worktree(issue), self.board.target
+        kept = await self.git(
+            "config", "--default", self.board.base, "--get", self.start_key(issue)
+        )
+        branch, _, commit = kept.partition(" ")
+        if branch == target and not exact:
+            return f"origin/{target}"
+        found = ""
+        there = f"refs/remotes/origin/{branch}"
+        if await self.git("for-each-ref", "--format=%(refname)", there) == there:
+            found = await self.git("merge-base", there, "HEAD", cwd=path)
+        # After a forced push, or without the branch, only the commit from then says it. But the work can
+        # be on a later one, or on another branch since.
+        known = commit and await self.contains("HEAD", commit, path)
+        if known and (not found or await self.contains(commit, found, path)):
+            found = commit
+        return found or await self.git("merge-base", f"origin/{target}", "HEAD", cwd=path)
+
+    async def contains(self, later: str, commit: str, path: str) -> bool:
+        return await self.git("rev-list", "--count", commit, f"^{later}", cwd=path) == "0"
+
+    async def move_unused(self, issue: Ticket) -> bool:
+        """Nobody worked in the worktree yet, and the work has to start from another branch now. Returns
+        whether it moved."""
+        path, base = self.board.worktree(issue), f"origin/{self.board.target}"
+        start = await self.start_of(issue)
+        if start == base or await self.git("status", "--porcelain", cwd=path):
+            return False
+        if await self.git("branch", "--show-current", cwd=path) != self.board.branch(issue):
+            return False
+        if await self.git("rev-list", "--count", f"{start}..HEAD", cwd=path) != "0":
+            return False
+        await self.git("reset", "--keep", base, cwd=path)
+        await self.keep_start(issue)
+        return True
 
     async def copy_base(self, issue: Ticket) -> None:
         """The files of the latest base in a folder of their own, without Git: an agent that only reads
         has nothing there to commit in or to push from."""
-        path, base = self.board.copy_for(issue), self.board.base
+        path, base = self.board.copy_for(issue), self.board.target
         await self.remove_copy(issue)
-        await self.git("fetch", "origin", base)
+        await self.fetch_target()
         await self.run(shlex.join(["mkdir", "-p", path]), "mkdir")
         # Not `git archive`: that leaves out the files that .gitattributes keeps from a release.
         git = ["git", "-C", self.board.directory]
@@ -163,10 +234,13 @@ class Machine(Shell):
         await self.run(shlex.join(["rm", "-rf", "--", path, f"{path}.index"]), "rm")
 
     async def files(self) -> list[str]:
-        """The files of the repository, as the checkout has them on the base branch."""
-        base = f"origin/{self.board.base}"
-        found = await self.git("-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", base)
-        return found.splitlines()
+        """The files of the repository, as the checkout has them on the base branch, and on the branch of the
+        feature."""
+        found = set()
+        for base in {self.board.base, self.board.target}:
+            tree = ("ls-tree", "-r", "--name-only", f"origin/{base}")
+            found |= {*(await self.git("-c", "core.quotePath=false", *tree)).splitlines()}
+        return sorted(found)
 
     async def working_files(self) -> list[str]:
         """The files that are in the checkout now, committed or not."""
@@ -176,7 +250,7 @@ class Machine(Shell):
     async def changed_files(self, issue: Ticket) -> list[str]:
         """What the issue's worktree changed since it left the base branch, committed or not."""
         path = self.board.worktree(issue)
-        base = await self.git("merge-base", f"origin/{self.board.base}", "HEAD", cwd=path)
+        base = await self.git("merge-base", await self.start_of(issue), "HEAD", cwd=path)
         quiet = ("-c", "core.quotePath=false")
         changed = await self.git(*quiet, "diff", "--name-only", base, cwd=path)
         new = await self.git(*quiet, "ls-files", "--others", "--exclude-standard", cwd=path)
@@ -190,24 +264,32 @@ class Machine(Shell):
         branch = await self.git("branch", "--show-current", cwd=path)
         if branch != self.board.branch(issue):
             raise NotFinished("The agent left the issue's branch.")
-        made = await self.git("rev-list", "--count", f"origin/{self.board.base}..HEAD", cwd=path)
+        start = await self.start_of(issue)
+        made = await self.git("rev-list", "--count", f"{start}..HEAD", cwd=path)
         if int(made) == 0:
             raise NotFinished("The agent made no commits.")
         return await self.git("rev-parse", "HEAD", cwd=path)
 
     async def rebase(self, issue: Ticket) -> None:
         """Put the issue's commits on top of the latest base. On a conflict, the worktree stays as it
-        was."""
-        path, base = self.board.worktree(issue), f"origin/{self.board.base}"
-        await self.git("fetch", "origin", self.board.base, cwd=path)
-        if await self.git("rev-list", "--count", f"HEAD..{base}", cwd=path) == "0":
-            return
+        was. Commits of the branch that the work started from stay behind, if the base does not have them."""
+        path, base = self.board.worktree(issue), f"origin/{self.board.target}"
+        await self.fetch_target(cwd=path)
+        start = await self.start_of(issue, exact=True)
+        if not await self.contains(base, start, path):
+            await self.rebase_onto(path, ["--onto", base, start])
+        elif not await self.contains("HEAD", base, path):
+            await self.rebase_onto(path, [base])
+        await self.keep_start(issue)
+
+    async def rebase_onto(self, path: str, onto: list[str]) -> None:
+        target = self.board.target
         # The agent can commit under a name of its own, on a machine where git has none.
         who = (await self.git("log", "-1", "--format=%cn%n%ce", cwd=path)).splitlines()
         settings = [f"user.name={who[0]}", f"user.email={who[-1]}", "rebase.updateRefs=false"]
         options = [part for setting in settings for part in ("-c", setting)]
         try:
-            await self.git(*options, "rebase", base, cwd=path)
+            await self.git(*options, "rebase", *onto, cwd=path)
         except BoardError:
             unmerged = ("diff", "--name-only", "--diff-filter=U")
             files = await self.git("-c", "core.quotePath=false", *unmerged, cwd=path)
@@ -215,12 +297,15 @@ class Machine(Shell):
                 await self.git("rebase", "--abort", cwd=path)
             if not files:
                 raise
+            command = f"git rebase {' '.join(onto)}"
             raise Conflicts(
-                f"The work conflicts with the latest {self.board.base} in "
-                f"{', '.join(files.splitlines())}. Run `git rebase {base}` in {path}, and resolve it."
+                f"The work conflicts with the latest {target} in {', '.join(files.splitlines())}. "
+                f"Run `{command}` in {path}, and resolve it.",
+                target,
+                command,
             ) from None
-        if await self.git("rev-list", "--count", f"{base}..HEAD", cwd=path) == "0":
-            raise NotFinished(f"All that the agent changed is on {self.board.base} already.")
+        if await self.git("rev-list", "--count", f"origin/{target}..HEAD", cwd=path) == "0":
+            raise NotFinished(f"All that the agent changed is on {target} already.")
 
     async def push(self, issue: Ticket, replace: bool = False) -> None:
         """With `replace`, the branch on GitHub can be from before a rebase. It is replaced only if this
@@ -241,9 +326,10 @@ class Machine(Shell):
 
     async def remove_unused(self, issue: Ticket) -> None:
         """A worktree that nobody worked in. One with changes or commits stays."""
-        path, base = self.board.worktree(issue), f"origin/{self.board.base}"
+        path = self.board.worktree(issue)
         if not await self.has_worktree(issue) or await self.git("status", "--porcelain", cwd=path):
             return
+        base = await self.start_of(issue)
         if await self.git("rev-list", "--count", f"{base}..HEAD", cwd=path) == "0":
             head = await self.git("rev-parse", "HEAD", cwd=path)
             await self.git("worktree", "remove", path)

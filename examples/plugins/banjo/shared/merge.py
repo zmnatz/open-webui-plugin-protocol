@@ -60,8 +60,9 @@ async def merge_low_stakes(user, board: Board, task: Any, pull: dict) -> bool:
 
 async def try_merge(user, board: Board, task: Any, pull: dict) -> bool:
     kept, number = task.data[DATA_KEY], pull["number"]
+    board = board.within(kept.get("features"))
     sha = (pull.get("head") or {}).get("sha") or ""
-    if not sha or pull.get("draft") or (pull.get("base") or {}).get("ref") != board.base:
+    if not sha or pull.get("draft") or (pull.get("base") or {}).get("ref") != board.target:
         if kept.get("ci_wait"):  # it waits for a person, and not for CI
             await note(user, task.id, ci_wait=None)
         return False

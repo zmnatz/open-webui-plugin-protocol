@@ -29,6 +29,45 @@ The board uses GitHub's **blocked by** links. An open issue that waits for anoth
 - The board has no label for this column. It leaves a label `blocked` of your own alone.
 - The first sync adds the column to a board from an older version. If you delete the column, the next sync adds it again.
 
+### Features on a branch of their own
+
+A larger feature can have a branch of its own, which collects the work until the feature is complete. To say that an issue is part of it, use the name `part-of:<branch>`, for example `part-of:feat/night`. It is a label on GitHub, and a tag on the task in Open-WebUI.
+
+For an issue with this label:
+
+- The work starts from the branch of the feature, and the pull request goes into it. This is so also when `AGENTS.md` names another branch.
+- The board [rebases](#up-to-date-with-the-base) onto that branch. A [triage](#triage-an-issue) reads it, and a [low-stakes](#low-stakes) pull request merges into it.
+- The first line of the task says which feature it is part of. The instructions of the agent say it too.
+- The issue goes to **Done** after the merge into the branch of the feature.
+
+To start a feature:
+
+1. Push its branch to GitHub: `git push origin origin/<base>:refs/heads/<branch>`.
+2. In a chat with the **Banjo** tool, ask to make an issue part of the feature. The board makes the label in the repository.
+3. On GitHub, change the description of the label to say what the feature is. The agents read it.
+
+To add more issues, do one of these:
+
+- Give the issue the label on GitHub, or ask for it in a chat.
+- Add a task with the tag `part-of:<branch>`. Its new issue gets the label.
+- Make the issue a sub-issue of an open issue that has the label. The next sync gives it the same label, if nobody works on it yet.
+
+To see all tasks of a feature, filter the tasks by the tag. The status of your boards lists them in `features`.
+
+When the feature is complete, open the pull request from its branch into the base branch yourself. The board does not do this. Then delete the branch.
+
+These rules apply:
+
+- **The agent can ask.** When an issue has no such label, its agent gets the list of the features. If the issue clearly belongs to one, the agent stops and asks you, and builds nothing. A triage asks too. Add the label, sync, and answer with a comment, or move the issue to **Ready for agent** again.
+- The label decides. On the task of an issue, a tag that starts with `part-of:` and that you set or remove goes back at the next sync.
+- If you change the label before the pull request opens, the work moves to the new branch. The commits of the old branch do not come with it.
+- The board does not tell an agent that works already about a new label. It moves the work when the agent is done.
+- A pull request that is open keeps its base. Change that on GitHub.
+- No work starts on an issue with two such labels, or with a branch that is not on GitHub. The status gives the reason.
+- To take a sub-issue out of a feature, also remove the link to its parent. Otherwise the next sync adds the label again.
+- The name of the branch has at most 42 characters, because GitHub allows 50 in a label.
+- With [another tracker](#another-tracker), set the label there. The board only reads it.
+
 ## Use cases
 
 | You want to | Do this |
@@ -37,6 +76,7 @@ The board uses GitHub's **blocked by** links. An open issue that waits for anoth
 | Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
 | Ship a small change without a review | Add the label `low-stakes` to the issue. The board merges the pull request after CI passes. See [Low stakes](#low-stakes). |
 | Build a feature that is too large for one pull request | Type `/banjo-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
+| Collect that feature on a branch until it is complete | Give its issues the label `part-of:<branch>`. See [Features on a branch of their own](#features-on-a-branch-of-their-own). |
 | Keep a problem that you found during other work | Ask for an issue in the chat, or add a task. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
@@ -107,7 +147,7 @@ You can ask for the issue in a chat outside the board's folder. After your yes, 
 ### What the board does with it
 
 - A task for which you choose no column goes to **Needs triage**. To start an agent on it, choose **Ready for agent**.
-- The dialog for a new task has no field for other labels, such as `bug`. Add those on GitHub, or make the issue in a chat. With [another tracker](#another-tracker), the board sets only the column.
+- The dialog for a new task has no field for other labels, such as `bug`. Add those on GitHub, or make the issue in a chat. Only the tag of [a feature](#features-on-a-branch-of-their-own) becomes a label. With [another tracker](#another-tracker), the board sets only the column.
 - A new issue cannot start in a column of work that is in progress, in review or finished. Such a task goes to **Needs triage**.
 - After that, the issue is the source of truth. Change its title and its text on GitHub: a sync overwrites a change on the task. To add something, write a comment.
 - If GitHub does not take the issue, the task stays, and the next sync tries again. The status of your boards gives the reason.
@@ -189,7 +229,7 @@ With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `r
 With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` issue, one at a time:
 
 1. It sets the label `in-progress`.
-2. It fetches the base branch, and makes a worktree at `<checkout>-worktrees/issue-<number>`.
+2. It fetches the base branch, or the branch of [the issue's feature](#features-on-a-branch-of-their-own), and makes a worktree at `<checkout>-worktrees/issue-<number>`.
 3. It starts a chat of the task in that worktree, with your coding agent. The chat is always in the column of its task.
 4. The agent reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills. The text is a folded section at the end of its reply: click it to read it.
 5. It checks that the agent committed its work, and [rebases it onto the latest base](#up-to-date-with-the-base).
@@ -322,7 +362,7 @@ These rules apply:
 - An issue that a person put in **Ready for human**, and that no agent worked, does not have the tag.
 - With `WORK_ISSUES` on, a ready issue waits for the board and not for you. So it does not have the tag.
 - The tag changes at once when you act in Open-WebUI. After a change on GitHub, such as a merge, or after you delete a chat, it changes at the next sync.
-- The board sets and removes only this tag. Your other tags stay. If you set or remove `needs-you` on the task of an issue yourself, the next sync undoes that.
+- The board sets and removes only this tag and the tag of [a feature](#features-on-a-branch-of-their-own). Your other tags stay. If you set or remove `needs-you` on the task of an issue yourself, the next sync undoes that.
 - The tag is only in Open-WebUI. The issue on GitHub does not get a label.
 
 ### The board calls you
@@ -396,7 +436,7 @@ In all cases, the status of your boards says why a pull request is not merged. I
 
 ## Webhook
 
-The board reads GitHub every `SYNC_INTERVAL_MINUTES`. With a webhook, GitHub tells the board about a change, and the board syncs at once. The webhook reports changes of issues, comments, **blocked by** links and pull requests, reviews, and the end of checks.
+The board reads GitHub every `SYNC_INTERVAL_MINUTES`. With a webhook, GitHub tells the board about a change, and the board syncs at once. The webhook reports changes of issues, comments, **blocked by** links, sub-issues and pull requests, reviews, and the end of checks.
 
 It needs these things:
 
@@ -548,6 +588,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `sync_board` | Reads the issues, and puts each task in its column. Copies new [comments](#comments). | yes |
 | `create_issue` | Makes [an issue](#make-an-issue) and its task. The issue can [wait for others](#plan-tickets). | no. For a task that you add, `sync_board` makes the issue. |
 | `move_issue` | Moves an issue to another column: it changes the label. | when you drag a task |
+| `set_feature` | Makes an issue part of [a feature](#features-on-a-branch-of-their-own), or takes it out of one. | no |
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a task to yourself, or unassign it |
 | `sync_issue_comments` | Copies the new comments of one issue. It does not [answer an agent](#answer-with-a-comment). | when you comment on a task |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. For an open one, it finds out [whose turn it is](#the-pull-request-needs-a-change). [Removes](#what-the-board-removes) what finished work left. | yes |
@@ -582,6 +623,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
 | "A triage needs Open-WebUI's tool permissions" | Turn on tool permissions in the admin settings. |
 | "The work conflicts with the latest" base branch | The agent did not resolve [the conflicts](#up-to-date-with-the-base). Tell it in its chat what to keep. Or rebase in the worktree yourself, and ask for `submit_issue` with the issue's number. |
+| "There is no branch … on GitHub" | The label `part-of:` of the issue names a branch that is not there. Push the branch, or correct [the label](#features-on-a-branch-of-their-own). Then move the issue to **Ready for agent**. |
 | A new task has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
 | A task goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. A task that goes back to **Blocked** [waits for another issue](#blocked-issues). |
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
@@ -620,6 +662,7 @@ By hand, on a test repository:
 22. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the task is in **Done**.
 23. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
 24. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
+25. Push a branch `feat/night` with a commit of its own. Ask in a chat to make an issue part of it, and label the issue `ready-for-agent`. GitHub shows the label `part-of:feat/night`, and the task has the tag. The pull request goes into `feat/night`, and has only the commits of the agent. Then start an issue without the label that clearly belongs to the feature. The agent asks, and builds nothing.
 
 ## Deploy
 

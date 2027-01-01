@@ -346,6 +346,7 @@ async def map_work(user, board: Board, issue: Ticket, task: Any) -> None:
     try:
         # Loaded again: a run can be older than the diagram.
         board = next(b for b in await load_boards(user.id) if b.folder_id == board.folder_id)
+        board = board.within(task.data[DATA_KEY].get("features"))
         files = await Machine(user, board).changed_files(issue)
         await change_map(user, board, json.loads(changes), files)
     except Exception as e:

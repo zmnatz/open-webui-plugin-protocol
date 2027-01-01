@@ -33,7 +33,7 @@ async def answered(task: Any) -> bool | None:
 
 async def make_offer(user, board: Board, issue: Issue, task: Any, prompt: str) -> str:
     """A chat that waits for the user. Returns its id."""
-    await Machine(user, board).add_worktree(issue.number)
+    await Machine(user, board.within(issue.features)).add_worktree(issue.number)
     chat, question, reply = await make_chat(
         user, board, issue, task, prompt, OFFER.format(ref=ref(issue.number))
     )

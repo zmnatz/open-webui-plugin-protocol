@@ -31,6 +31,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `create_issue` | Makes an issue. The first call only shows what it would make. | the issues |
 | `move_issue` | Changes the state label. Refused while an agent works on the issue. | the issue |
 | `assign_issue` | Assigns the issue to the owner, or takes it from them | the issue |
+| `set_feature` | Makes an issue part of a larger feature, with the label `part-of:<branch>`, or takes it out of one | the issue, and the labels of the repository |
 | `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the task |
 | `triage_issue` | Lets an agent read one issue in `needs-triage` and the code, and say "ready" or ask its questions | the task, and a copy of the code on the machine |
 | `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. | the issue and the machine |
@@ -49,6 +50,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `columns` | How many tasks each column has |
 | `needs_you` | All that waits for the user, the longest wait first: the tasks with the tag `needs-you` |
 | `stopped` | For each issue, why its work stopped, did not start, or why a change of its task failed |
+| `features` | For each branch of a feature, its issues that are not finished |
 | `wait_for_this_many_open_issues` | Issues that others block |
 | `waiting_for_your_answer` | Agents that asked something or need an approval, with the chat |
 | `triage` | For each issue in `needs-triage` or `needs-info` that had a triage: `answer` (`ready` or `questions`) with its `text`, `under_way`, or the `problem`. `outdated`: the title or the text of the issue changed after it. |
@@ -82,6 +84,6 @@ The schedule calls the same methods as a chat, so a step does the same from both
 ## What it does not do
 
 - Start a triage by itself. Open-WebUI cannot force an agent to only read, and anybody can write an issue.
-- Merge a pull request without the label `low-stakes`, or push to the base branch. The agent has the user's own access, so a protected base branch is the only real guard.
+- Merge a pull request without the label `low-stakes`, or push to the base branch or to the branch of a feature. The agent has the user's own access, so a protected base branch is the only real guard.
 - Assign an issue to another person: Banjo does not know who the users of Open-WebUI are on GitHub.
 - Work on a repository whose code is not on GitHub. Its issues can be in another tracker, through a command that the setup writes.
