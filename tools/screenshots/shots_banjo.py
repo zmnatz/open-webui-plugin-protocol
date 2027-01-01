@@ -3,7 +3,7 @@ real one, with stand-ins for GitHub and for the coding agent (machine/)."""
 
 from __future__ import annotations
 
-from banjo import Stage
+from banjo import Stage, inside
 from conftest import URL
 
 WIDE = {"width": 1600, "height": 620}  # the columns side by side
@@ -74,6 +74,24 @@ def test_from_the_setup_to_the_pull_request(admin, shot):
         )
 
         admin.set_viewport_size(USUAL)
+        lists = ("Banjo: needs you", "Banjo: in work", "Banjo: triage")
+        for name in lists:
+            stage.add_to_home(admin, name)
+        admin.goto(URL)
+        for name in lists:
+            inside(admin, name).locator(".task").first.wait_for()
+        admin.wait_for_timeout(1000)
+        shot(
+            admin,
+            "banjo",
+            "8-home",
+            "Three widgets on Home: the tasks that need you, the ones in work, and the ones to "
+            "triage. Each person sees their own.",
+            illustrates=[
+                "test_the_lists_are_installed_with_a_widget_for_home",
+                "test_the_lists_find_the_tasks_of_the_one_who_looks",
+            ],
+        )
         admin.goto(f"{URL}/canvases/{stage.canvas()['id']}")
         admin.get_by_text("in progress").first.wait_for()
         admin.wait_for_timeout(1500)  # the canvas moves to its elements

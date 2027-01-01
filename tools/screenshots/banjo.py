@@ -26,6 +26,12 @@ SETTINGS = "/api/v1/auths/admin/config"
 MACHINES = "/api/v1/configs/machines"
 
 
+def inside(page, name: str):
+    """What an artifact's page or widget shows: Open-WebUI puts it in a frame in a frame. Another tab of
+    Open-WebUI can have the same one, out of sight."""
+    return page.frame_locator(f'iframe[title="{name}"]:visible').frame_locator("iframe")
+
+
 class Stage:
     """The admin's Open-WebUI with the machine, and with Tasks and comments on, which are off by
     default. `with Stage() as stage` puts all of it back at the end."""
@@ -58,6 +64,8 @@ class Stage:
         if self.folder:
             self.ask("DELETE", f"/api/v1/folders/{self.folder}?delete_contents=true")
         self.ask("POST", "/api/v1/models/model/delete", {"id": MODEL})
+        home = {"homeWidgets": None, "artifactTools": None}  # null resets a setting
+        self.ask("POST", "/api/v1/users/user/settings/update", {"ui": home})
         self.ask("POST", SETTINGS, settings)
         self.ask("POST", MACHINES, machines)
 
@@ -167,6 +175,17 @@ class Stage:
         page.keyboard.press("Escape")
         page.get_by_text("Layout", exact=True).wait_for(state="detached")
         page.get_by_text("#8 Import the sightings of the bird club", exact=True).wait_for()
+
+    def add_to_home(self, page, name: str) -> None:
+        """Open one of Banjo's lists, such as "Banjo: triage", let it read the tasks, and put its
+        widget on Home."""
+        page.goto(f"{url()}/library/artifacts")
+        page.get_by_role("link", name=name, exact=True).click()
+        page.get_by_role("button", name="Allow", exact=True).click()
+        inside(page, name).locator(".task").first.wait_for()
+        page.get_by_role("button", name="More").first.click()
+        page.get_by_role("menuitem", name="Add to Home").click()
+        page.get_by_role("menuitem", name="Add to Home").wait_for(state="detached")
 
     def new_card(self, page, title: str, text: str) -> None:
         """Fill in the dialog for a new card, on the board that is open."""

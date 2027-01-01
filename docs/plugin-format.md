@@ -171,11 +171,12 @@ artifacts:
   updates:                  # the folder name in artifacts/<id>/
     title: Function Updates  # default: the <title> of index.html, then the id
     access: public           # default: private (admins only)
+    tools: [builtin.search_tasks]  # default: none. The tools that the page can call
 ```
 
-An `artifacts/<id>/` folder is a saved Open-WebUI artifact. It needs a UTF-8 `index.html`. Other files in the folder go with it, such as `widget.html` for a Home widget. The runtime [installs it](runtime.md#artifacts). The `artifacts:` key is optional; it sets the title and the access of an artifact.
+An `artifacts/<id>/` folder is a saved Open-WebUI artifact. It needs a UTF-8 `index.html`. Other files in the folder go with it, such as `widget.html` for a Home widget. The runtime [installs it](runtime.md#artifacts). The `artifacts:` key is optional; it sets the title, the access and the tools of an artifact.
 
-An artifact only reads files in its folder and the state that the function saves in it. To save state, call `plugin_artifact_state(id, changes)` from the function; the page reads it with `openwebui.get(key)` or `openwebui.watch(key, callback)` ([saving artifact state](runtime.md#saving-artifact-state)).
+An artifact reads files in its folder, the state that the function saves in it, and the answers of its [`tools`](runtime.md#tools-of-an-artifact). To save state, call `plugin_artifact_state(id, changes)` from the function; the page reads it with `openwebui.get(key)` or `openwebui.watch(key, callback)` ([saving artifact state](runtime.md#saving-artifact-state)).
 
 Artifacts need Open-WebUI v0.14.1 or newer. On an older version the runtime logs a warning and does not install them. See [artifacts in the runtime](runtime.md#artifacts).
 

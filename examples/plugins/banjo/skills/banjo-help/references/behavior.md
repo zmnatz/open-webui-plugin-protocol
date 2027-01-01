@@ -177,6 +177,16 @@ For a `question`, an `approval` or a `failure`, Banjo also calls the user:
 - Without comments in Open-WebUI there is no comment and no entry. Without notifications there is only the comment. The tag and `needs_you` work all the same.
 - The first sync after an update from a version without this calls the user for each task that waits already.
 
+## The lists for Home
+
+Banjo installs three artifacts, each with a Home widget: **Banjo: needs you** (the tag `needs-you`), **Banjo: in work** (`in-progress` and `in-review`) and **Banjo: triage** (`needs-triage` and `needs-info`).
+
+- The user opens one in **Library > Artifacts**, allows its tool `builtin.search_tasks`, and selects **Add to Home** in its menu.
+- It shows the tasks of the person who looks: those in folders that they can open, assigned to them or to nobody. It reads Open-WebUI's tasks, not the machine or GitHub, so it is as new as the last sync. An open list looks again each minute.
+- A task in it is not a link, because Open-WebUI lets no page with a tool open one. A `+` after the number means that there can be more tasks.
+- From a column with the name "In progress", it shows only titles that start with an issue number. Ordinary folders have that column too.
+- Only admins can open the lists, unless `ACCESS_GROUPS` names a group.
+
 ## Comments
 
 - Each comment on an open issue comes to its task, with its author. A later edit comes too.

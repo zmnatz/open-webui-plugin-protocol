@@ -96,4 +96,7 @@ If the chat has no message with the problem, load its page again. Banjo adds non
 | The folder shows a list and no columns | In the folder's **Tasks**, choose **Board** under **Display options** |
 | Comments do not arrive | An admin turns on comments in the settings |
 | The inbox has no entry for a question | An admin turns on comments and notifications in the settings |
+| A list on Home says "Open this artifact to allow its tools." | Click it, and allow the tool |
+| A list on Home says that `builtin.search_tasks` is not available | An admin turns on Tasks in the settings |
+| A list on Home does not show a task | The task is assigned to another person, is in another column, or is in a folder that the user cannot open |
 | The tool or the prompts are not there | The user is not an admin, or the function is off |

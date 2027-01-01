@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Banjo: needs you</title>
+<style>
+  body { display: flex; flex-direction: column; gap: .25rem; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; color: var(--owui-muted); }
+  #count { font-size: 1.25rem; line-height: 1.2; color: var(--owui-text); }
+  #status { color: var(--owui-muted); }
+  #status:empty { display: none; }
+  /* A task that does not fit goes to a second column, out of sight: no row is cut in half. */
+  #tasks { flex: 1; min-height: 0; display: flex; flex-flow: column wrap; overflow: hidden; }
+  .task { width: 100%; display: flex; gap: .5rem; padding: .125rem 0; white-space: nowrap; }
+  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .about { max-width: 50%; overflow: hidden; text-overflow: ellipsis; color: var(--owui-muted); }
+  .needs { color: var(--owui-red); }
+  @media (max-width: 320px) { .about { display: none; } }
+</style>
+</head>
+<body data-list="needs_you">
+<header><span>Banjo: needs you</span><span id="count">…</span></header>
+<p id="status" role="status"></p>
+<ul id="tasks"></ul>
+<script src="tasks.js"></script>
+</body>
+</html>

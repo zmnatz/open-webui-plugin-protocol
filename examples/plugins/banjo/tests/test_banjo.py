@@ -6566,3 +6566,79 @@ def test_a_sub_issue_taken_out_of_a_feature(board, github):
     board.make()
     answer = board.step("set_feature", issue="2")
     assert "sub-issue of #1" in answer["but_first"]
+
+
+LISTS = ("in_work", "needs_you", "triage")
+
+
+def page_finds(board, user, name, **question) -> dict:
+    """{title: task} of what a list's page gets from Open-WebUI's own tool, for the one who looks."""
+    from owpp.lib import plugin_artifact_id
+
+    call = {"name": "builtin.search_tasks", "arguments": {**question, "count": 50}}
+    url = f"/api/v1/artifacts/{plugin_artifact_id(name, 'banjo')}/call"
+    answer = board.owui.client(user).post(url, json=call)
+    answer.raise_for_status()
+    return {task["title"]: task for task in answer.json()["result"]}
+
+
+def test_the_lists_are_installed_with_a_widget_for_home(board):
+    """Banjo comes with three artifacts: needs you, in work, and triage. Each has a Home widget, and may
+    call one tool of Open-WebUI, which only reads. A user who is not an admin cannot open them. The
+    script is the same file in each folder.
+
+    By hand: open Library > Artifacts as an admin. The three lists are there. In the menu of one, choose
+    Add to Home. Look again as a user who is not an admin: they are not there."""
+    from owpp.lib import plugin_artifact_id
+
+    bob = board.owui.add_user("Bob")
+    for name in LISTS:
+        id = plugin_artifact_id(name, "banjo")
+        kept = board.owui.artifacts[id]
+        files = [file["path"] for file in kept.data["files"]]
+        assert files == ["index.html", "tasks.js", "widget.html"]
+        shown = board.owui.client(board.ada).get(f"/api/v1/artifacts/{id}").json()
+        assert shown["data"]["tools"] == [{"name": "builtin.search_tasks", "read_only": True}]
+        assert board.owui.client(bob).get(f"/api/v1/artifacts/{id}").status_code == 403
+    scripts = {(PLUGIN / f"artifacts/{name}/tasks.js").read_text() for name in LISTS}
+    assert len(scripts) == 1
+
+
+def test_the_lists_find_the_tasks_of_the_one_who_looks(board, github):
+    """A page asks for the tasks that are assigned to the viewer, and for those of nobody. The names of
+    the columns and the tag in its script are the ones that the board gives its tasks. Another admin does
+    not get the tasks of a folder that they cannot open.
+
+    By hand: put issues in Needs triage, Needs info and In review, and one in Ready for agent with
+    WORK_ISSUES off. Open each list. It shows the issues of its columns, and Needs you shows the one that
+    you can start. Open the lists as another admin: they are empty."""
+    github.add(1, "New", "needs-triage")
+    github.add(2, "Nobody's", "needs-triage", mine=False)
+    github.add(3, "Unclear", "needs-info")
+    github.add(4, "Start me", "ready-for-agent")
+    github.add(5, "Look", "in-review")
+    folder = board.make()
+    board.sync()
+    triage = page_finds(board, board.ada, "triage", status="todo", assignee="me")
+    assert triage["#1 New"]["status"] == "Needs triage" and "#2 Nobody's" not in triage
+    assert "#2 Nobody's" in page_finds(board, board.ada, "triage", status="todo", assignee="none")
+    waiting = page_finds(board, board.ada, "triage", status="waiting", assignee="me")
+    assert waiting["#3 Unclear"]["status"] == "Needs info"
+    work = page_finds(board, board.ada, "in_work", status="in_progress", assignee="me")
+    assert work["#5 Look"]["status"] == "In review"
+    mine = page_finds(board, board.ada, "needs_you", tag="needs-you", assignee="me")
+    assert list(mine) == ["#4 Start me"] and mine["#4 Start me"]["tags"] == ["needs-you"]
+
+    other = board.owui.add_user("Eve", role="admin")
+    for assignee in ("me", "none"):
+        assert page_finds(board, other, "triage", status="todo", assignee=assignee) == {}
+
+    script = (PLUGIN / "artifacts/triage/tasks.js").read_text()
+    named = re.findall(r"columns: \[(.*)\]", script)
+    names = {name.strip("' ") for line in named for name in line.split(",")}
+    assert names == {"Needs triage", "Needs info", "In progress", "In review"}
+    columns = (
+        board.owui.client(board.ada).get(f"/api/v1/folders/{folder}").json()["meta"]["statuses"]
+    )
+    assert names <= {column["name"] for column in columns}
+    assert "NEEDS_YOU = 'needs-you'" in script

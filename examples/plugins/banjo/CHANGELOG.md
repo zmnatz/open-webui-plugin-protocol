@@ -52,6 +52,7 @@
 - The new tool method `set_feature` makes an issue part of a feature. `create_issue` can do the same for a new one.
 - The webhook also reports sub-issues.
 - Banjo's docs, status and messages say **task**, as Open-WebUI does, for what they called a card. In the status of your boards, `cards_without_an_issue` is now `tasks_without_an_issue` ([#390](https://github.com/zmnatz/open-webui-plugin-protocol/issues/390)).
+- **Your tasks on Home.** Banjo comes with three lists, each with a Home widget: what needs you, what is in work, and what to triage. Each person sees their own tasks. Open one in **Library > Artifacts**, allow its tool, and select **Add to Home** ([your tasks on Home](README.md#your-tasks-on-home), [#399](https://github.com/zmnatz/open-webui-plugin-protocol/issues/399)).
 
 ## 0.2.1 (2026-12-30)
 
