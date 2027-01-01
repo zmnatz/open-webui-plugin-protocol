@@ -245,7 +245,9 @@ filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecate
 line-length = 100
 target-version = "py312"  # the oldest Python owpp runs on (requires-python)
 # Classic298's Shared Assets Protocol, vendored byte for byte: never lint or reformat it.
+# Nor the legacy examples, which owpp no longer keeps current (docs/agents/examples.md).
 extend-exclude = [
+  "examples/legacy",
   "src/owpp/runtime/lib/shared_assets.py",
   "src/owpp/runtime/lib/live_reload.py",
 ]

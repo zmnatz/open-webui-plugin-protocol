@@ -392,10 +392,9 @@ def _examples_index() -> str:
             "## Legacy",
             "",
             "A legacy example still shows how to write or adapt a plugin with owpp. owpp does "
-            "not keep it current with each Open-WebUI version. It changes the example only when "
-            "it stops working. The example's README tells why it is legacy, and what to use in "
-            "its place. Its tests stay in the repository as examples. No test, check or deploy of "
-            "owpp runs them.",
+            "not update it, also when a new Open-WebUI version breaks it. The example's README "
+            "tells why it is legacy, and what to use in its place. Its tests stay in the "
+            "repository as examples. No test, check or deploy of owpp runs them.",
             "",
             "| Plugin | What it does | Tests |",
             "| --- | --- | --- |",

@@ -1,15 +1,17 @@
 # Theme Gallery
 
+> **Legacy example.** [Theme Designer Pro](https://silentoplayz.github.io/theme-designer-pro-presets/) has this built in since version 1.33.0: a **Themes** widget of its own, by silentoplayz (G30), who also made all the themes. Thank you for the amazing work! This copy still shows how a sandboxed artifact page can ask the Open-WebUI page to act. owpp does not keep it current with Theme Designer Pro or with each Open-WebUI version, so its tests are skipped. To apply a theme with a click, use Theme Designer Pro.
+
 A Home widget and a page with the themes of [Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets) by silentoplayz (G30). A click applies a theme to your own Open-WebUI, live. **Undo** takes it back.
 
 The plugin holds no themes. It reads them from their repository, or from a folder on the server, so a new version of the themes needs no new version of the plugin. It needs the Theme Designer Pro function, which saves the theme.
 
 ## Theme Designer Pro's own widget
 
-Theme Designer Pro 1.33.0 has a **Themes** widget of its own, made after this one. It is on from the start. With both functions, the Library lists two artifacts with the name **Themes**.
+The **Themes** widget of Theme Designer Pro is on from the start. With both functions, the Library lists two artifacts with the name **Themes**.
 
-- Use the widget of Theme Designer Pro if you want its themes and nothing else. You do not need this plugin.
-- Use this plugin to keep the themes at a commit that you reviewed, or to read them from your own repository or folder. Theme Designer Pro's widget always reads the `main` branch. To show one artifact only, turn off **Show Themes Widget** in Theme Designer Pro's valves.
+- Use the widget of Theme Designer Pro. You do not need this plugin.
+- Only this plugin can keep the themes at a commit that you reviewed, or read them from your own repository or folder. Theme Designer Pro 1.33.0's widget always reads the `main` branch. To show one artifact only, turn off **Show Themes Widget** in Theme Designer Pro's valves.
 
 ## How it works
 
@@ -62,7 +64,7 @@ In `modes`, `dark` and `light` each need the theme's `h`, `c` and `l`; `hasFX` i
 ## Test
 
 - `owpp check theme_gallery --strict` bundles it as `owpp deploy` does and checks it.
-- `owpp test theme_gallery` runs `tests/` against the real Open-WebUI in process, with a stand-in for the repository.
+- `owpp test theme_gallery` skips `tests/`, because this is a legacy example. They run against the real Open-WebUI, in process, with a stand-in for the repository, once you delete the skip hook in `tests/conftest.py`.
 - On a live Open-WebUI with Theme Designer Pro:
   1. Open **Library > Artifacts > Themes**. The page lists the themes with their pictures.
   2. In its menu, choose **Add to Home**.
