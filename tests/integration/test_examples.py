@@ -119,3 +119,12 @@ def test_the_live_tests_are_marked_with_examples_that_exist():
         for name in re.findall(r'mark\.example\("([^"]*)"\)', path.read_text())
     }
     assert marks and marks <= set(NAMES)
+
+
+def test_a_live_test_file_with_the_name_of_an_example_is_all_about_it():
+    """A change to the file runs only the live tests of its example (tools/affected_tests.py), so a
+    test there without the mark would not run."""
+    for path in (EXAMPLES.parents[1] / "tools" / "live").glob("test_*.py"):
+        name = path.stem.removeprefix("test_")
+        if name in NAMES:
+            assert f'\npytestmark = pytest.mark.example("{name}")\n' in path.read_text(), path.name

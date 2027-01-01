@@ -11,6 +11,8 @@ jobs:
     outputs:
       owpp: ${{ steps.plan.outputs.owpp }}
       integration: ${{ steps.plan.outputs.integration }}
+      package: ${{ steps.plan.outputs.package }}
+      touched: ${{ steps.plan.outputs.touched }}
       tests: ${{ steps.plan.outputs.tests }}
       check: ${{ steps.plan.outputs.check }}
       examples: ${{ steps.plan.outputs.examples }}
@@ -79,9 +81,11 @@ jobs:
           path: examples/.owpp/store
           key: owpp-store-${{ hashFiles('examples/plugins/**/plugin.yaml') }}
       - run: uv sync
-      - name: The checks over every example (the test job includes them)
+      - name: The checks over the examples (the test job includes them, for every example)
         if: needs.affected.outputs.integration == 'true'
-        run: uv run pytest -n auto tests/integration
+        env:
+          TOUCHED: ${{ needs.affected.outputs.touched }}
+        run: uv run pytest -n auto tests/integration --examples "$TOUCHED"
       # $TESTS and $CHECK are lists of ids, so they have no quotes.
       - name: Run the example plugins' tests the way a plugin repository would
         if: env.TESTS != ''
@@ -90,6 +94,9 @@ jobs:
         if: env.CHECK != ''
         run: uv run owpp check --strict --dir examples/plugins $CHECK
   package:
+    # A change to an example changes nothing in the wheel.
+    needs: affected
+    if: needs.affected.outputs.package == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

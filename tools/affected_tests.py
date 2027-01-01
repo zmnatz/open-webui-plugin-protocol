@@ -39,6 +39,12 @@ OWPP_ONLY = re.compile(
     r"(tests|docs|skills|tools|\.github)/|(README|CHANGELOG|GLOSSARY|AGENTS|SECURITY|NOTICE)\.md$"
     r"|LICENSE$|action\.yml$|zensical\.toml$|\.gitignore$"
 )
+# What a change to an example brings with it outside its folder: its blog post, pictures and
+# screenshots script. Of the tests, only tests/integration/ reads any of it.
+EXAMPLE_PAGES = re.compile(r"docs/(blog|assets|screenshots)/|tools/screenshots/shots_\w+\.py$")
+# The live tests of one example, when <id> is an example. Each test in the first is marked with it
+# (tests/integration/test_examples.py checks that). The second is what they and its pictures share.
+EXAMPLE_LIVE = re.compile(r"tools/(?:live/test_|screenshots/)(?P<id>\w+)\.py$")
 EVERYTHING = {".github/workflows/ci.yml", "tools/affected_tests.py"}
 # What the live suite runs on, besides owpp and the examples. The screenshots' own scripts are not.
 LIVE = re.compile(r"tools/(live|screenshots)/(?!shots_)|\.github/workflows/live\.yml$")
@@ -52,6 +58,8 @@ PAGES = {"README.md", "CHANGELOG.md"}
 class Plan:
     owpp: bool  # owpp's own tests, with tests/integration/
     integration: bool  # tests/integration/ alone
+    package: bool  # the built wheel, and examples/gitops with it
+    touched: list[str]  # the examples that tests/integration/ alone checks
     tests: list[str]  # the examples whose tests run
     check: list[str]  # the examples that `owpp check` reads
     live: list[str]  # the examples whose live tests run, or [ALL]
@@ -61,7 +69,8 @@ class Plan:
         if self.owpp:
             out.append("uv run pytest -n auto")
         if self.integration:
-            out.append("uv run pytest -n auto tests/integration")
+            ids = " ".join(self.touched)
+            out.append(f'uv run pytest -n auto tests/integration --examples "{ids}"')
         if self.tests:
             out.append(f"uv run owpp test --dir {EXAMPLES} {' '.join(self.tests)} -- -n auto")
         if self.check:
@@ -73,6 +82,8 @@ class Plan:
         return [
             f"owpp={json.dumps(self.owpp)}",
             f"integration={json.dumps(self.integration)}",
+            f"package={json.dumps(self.package)}",
+            f"touched={' '.join(self.touched)}",
             f"tests={' '.join(self.tests)}",
             f"check={' '.join(self.check)}",
             f"live={' '.join(self.live)}",
@@ -96,7 +107,8 @@ def with_live_tests(root: Path) -> set[str]:
 def plan(files: list[str], examples: list[str], live_tested: set[str]) -> Plan:
     """The tests for a change of `files`, in a repository with these `examples`, of which those in
     `live_tested` have live tests."""
-    owpp = integration = all_live = False
+    owpp = integration = gitops = all_live = False
+    touched: set[str] = set()
     live: set[str] = set()
     tests: set[str] = set()
     check: set[str] = set()
@@ -105,10 +117,18 @@ def plan(files: list[str], examples: list[str], live_tested: set[str]) -> Plan:
         if file.startswith("examples/legacy/"):
             continue  # no job tests a legacy example
         if file.startswith("examples/gitops/"):  # CI's `package` job checks its plugins
+            integration = gitops = True
+            continue
+        if EXAMPLE_PAGES.match(file):
             integration = True
+            continue
+        if (own := EXAMPLE_LIVE.match(file)) and own["id"] in examples:
+            integration = True
+            live.update({own["id"]} & live_tested)
             continue
         if file.startswith(f"{EXAMPLES}/") and inside:
             integration = True
+            touched.update({folder} & set(examples))
             if folder in examples and inside not in PAGES:  # one that was removed has no tests
                 tests.add(folder)
                 check.add(folder)
@@ -126,6 +146,8 @@ def plan(files: list[str], examples: list[str], live_tested: set[str]) -> Plan:
     return Plan(
         owpp,
         integration and not owpp,
+        owpp or gitops,
+        [] if owpp else sorted(touched),
         sorted(tests),
         sorted(check),
         [ALL] if all_live else sorted(live),
