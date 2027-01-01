@@ -378,11 +378,12 @@ async def submit(user, board: Board, issue: Issue, task: Any) -> int:
 async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
     machine, chat = Machine(user, board), task.data[DATA_KEY].get("chat")
     turn = await finished_turn(chat)
-    head = await machine.finished_work(issue.number)
+    await machine.finished_work(issue.number)
     pulls, branch = Pulls(user, board), board.branch(issue.number)
     pull = await pulls.find(branch)
     if not pull:
         await machine.rebase(issue.number)
+    head = await machine.finished_work(issue.number)  # a rebase makes new commits
     await machine.push(issue.number, replace=not pull)
     await map_work(user, board, issue.number, task)
     try:

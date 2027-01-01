@@ -2192,6 +2192,9 @@ def test_a_pull_request_starts_on_the_latest_base(board, github):
     assert card.status == "in-review", card.data
     assert subjects(board, 1) == ["feat: the work", "landed: other.txt", "latest", "first"]
     assert len(requests_to(board, 1)) == 1 and len(github.pulls) == 1
+    # The board follows the checks of the commit that it pushed, not of the one before the rebase.
+    [number] = github.pulls
+    assert card.data["banjo"]["look"]["head"] == github.head(number)
 
 
 def test_the_agent_resolves_a_conflict_before_the_pull_request(board, github):
