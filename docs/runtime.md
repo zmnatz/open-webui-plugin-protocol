@@ -12,7 +12,7 @@ The runtime marks what it installs:
 | --- | --- |
 | Tool | `meta.manifest.parent_function_id = <function id>`, and `meta.manifest.owpp_content_sha256`: the SHA-256 of the code it installed |
 | Skill | tag `plugin:<function id>` |
-| Artifact | `meta.owpp.parent_function_id = <function id>`, and `meta.owpp.owpp_content_sha256`: the SHA-256 of its title and files. Its id is a [UUID](#artifacts) |
+| Artifact | `meta.owpp.parent_function_id = <function id>`, and `meta.owpp.owpp_content_sha256`: the SHA-256 of its title, files and tools. Its id is a [UUID](#artifacts) |
 | Prompt | `meta.owpp.parent_function_id = <function id>`, and `meta.owpp.owpp_content_sha256`: the SHA-256 of its name, text and tags |
 | Model | `meta.owpp.parent_function_id = <function id>`, and what the plugin wrote in the model: the names of the settings, the references and their SHA-256 |
 
@@ -36,7 +36,7 @@ A sync installs an artifact owned by the admin whose function it is. Its id is a
 
 An artifact with `access: public` gets Open-WebUI's `user:*` read grant when it is first installed. Without it, only admins (and the owner) can open it, and each admin gets a read grant at each sync, with no valve. Admins get no write grant, because a later sync replaces an edit to the files. Later changes to the grants from the UI stay.
 
-The runtime compares an artifact's title and file hashes with the SHA-256 in its `meta.owpp` marker. If the files were changed in Open-WebUI, the sync logs a warning and replaces them with the plugin's files. Open-WebUI keeps the earlier version in the artifact's history.
+The runtime compares an artifact's title, file hashes and tools with the SHA-256 in its `meta.owpp` marker. If one of these was changed in Open-WebUI, the sync logs a warning and puts the plugin's version back. Open-WebUI keeps the earlier version in the artifact's history.
 
 ## Saving artifact state
 
@@ -54,7 +54,33 @@ async def check():
 
 `plugin_artifact_id(artifact_id)` returns the Open-WebUI id of the plugin's artifact.
 
-An artifact page runs in Open-WebUI's sandbox. It can read its files and state without a tool call. It can call tools only when its saved tools list names them; owpp does not set that list now.
+An artifact page runs in Open-WebUI's sandbox. It can read its files and state without a tool call.
+
+## Tools of an artifact
+
+The state of an artifact is the same for each person who opens it. To show a person their own data, the page calls a built-in tool of Open-WebUI. Name the tool in [`plugin.yaml`](plugin-format.md#artifacts):
+
+```yaml
+artifacts:
+  updates:
+    tools: [builtin.search_tasks]
+```
+
+The page then calls it with `openwebui.call`:
+
+```js
+const tasks = await openwebui.call('builtin.search_tasks', { assignee: 'me', count: 50 });
+```
+
+These rules come from Open-WebUI:
+
+- The tool runs as the person who opens the page. It gives only what that person can see.
+- The person must allow the tools on the page of the artifact. Before that, `openwebui.call` fails in the page and in the Home widget. Show the message of the error.
+- Open-WebUI asks again for each call of a tool that changes something. It does not ask again for a tool that only reads the person's own data, such as `search_tasks`, `search_notes` and `search_chats`.
+- A page with tools can load only the files in its folder. It cannot open a link, or load a script from a CDN.
+- An admin can turn off a feature, such as Tasks. Then its tools are not available.
+
+owpp accepts only the built-in tools of Open-WebUI, `builtin.<name>`. It does not check that Open-WebUI has the tool. For an example, see [Banjo](examples/banjo.md).
 
 ## Prompts
 

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banjo: triage</title>
+<style>
+  #count { color: var(--owui-muted); }
+  #status { color: var(--owui-muted); }
+  ul { padding: 0; list-style: none; }
+  .task { display: flex; flex-wrap: wrap; gap: 0 .75rem; padding: .375rem 0; border-top: 1px solid var(--owui-border); }
+  .title { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
+  .about { color: var(--owui-muted); }
+  .needs { color: var(--owui-red); }
+</style>
+</head>
+<body data-list="triage">
+<h1>Banjo: triage <span id="count">…</span></h1>
+<p>The issues that nobody decided on yet, and those that wait for more information. Open the task in its folder to move it.</p>
+<p id="status" role="status"></p>
+<div id="tasks"></div>
+<script src="tasks.js"></script>
+</body>
+</html>

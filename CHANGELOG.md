@@ -6,12 +6,16 @@
 
 - **A repository to copy, for people who only want to install plugins.** It lists other people's plugins, also those that do not use owpp. It deploys them after each change, and opens a pull request when one has a new version. It works with GitHub Actions, or with a small service beside an Open-WebUI in a private network, for example in Portainer ([installing other people's plugins](docs/install-plugins.md), [#348](https://github.com/zmnatz/open-webui-plugin-protocol/issues/348)).
 
+- **An artifact can show each person their own data.** Name the built-in tools of Open-WebUI that its page can call, for example `tools: [builtin.search_tasks]`, under `artifacts:` in `plugin.yaml`. The tool runs as the person who opens the page. The guide at the top of a bundle lists these tools ([tools of an artifact](docs/runtime.md#tools-of-an-artifact), [#399](https://github.com/zmnatz/open-webui-plugin-protocol/issues/399)).
+
 ### Fixes
 
 - **The workflow in the docs that opens a pull request for each upgrade hid some problems.** It now fails when `owpp pull` fails, commits a new `CHANGELOG.md`, and shows the result of `owpp check`. The page also names the GitHub setting that it needs. Copy the workflow again if you use it ([`owpp pull`](docs/commands/pull.md#a-pull-request-for-each-upgrade)).
+- **A live test could fail with `KeyError: 'messages'` after an earlier test had a long chat.** aimock does not keep the body of a request larger than 64 KB, and `aimock.requests()` returned a marker in its place. It now leaves out these requests ([the fixtures](docs/testing/live.md#the-fixtures)).
 
 ### Changes
 
+- **The sync removes tools that somebody added by hand to a plugin's artifact in Open-WebUI.** It logs a warning, as for changed files. Name the tools in `plugin.yaml` to keep them ([tools of an artifact](docs/runtime.md#tools-of-an-artifact)).
 - **CI takes no screenshots when `main` merges back into `develop`.** A release takes them on its own branch ([taking them](docs/screenshots.md#taking-them), [#346](https://github.com/zmnatz/open-webui-plugin-protocol/issues/346)).
 
 ## 0.13.4 (2026-12-30)
@@ -42,7 +46,7 @@
 ### New Features
 
 - **Organize a plugin's event handlers in files of their own.** An `events/` folder holds them, for example one file for each subject: `events/cards.py`, `events/comments.py`. `function.py` combines their classes, so each handler is short and easy to find. In the same way, `shared/` can replace `shared.py` when it gets long. The bundle is still one file, and plugins without these folders work as before ([code in folders](docs/bundling.md#code-in-folders), [#318](https://github.com/zmnatz/open-webui-plugin-protocol/issues/318)).
-- **New example: Repo Board 0.1.0.** It shows a GitHub repository's issues as a board in Open-WebUI, and lets your coding agent work them ([Repo Board](examples/plugins/repo_board/README.md), [the blog post](docs/blog/repo-board.md), [#316](https://github.com/zmnatz/open-webui-plugin-protocol/issues/316)):
+- **New example: Repo Board 0.1.0.** It shows a GitHub repository's issues as a board in Open-WebUI, and lets your coding agent work them ([Repo Board](examples/plugins/banjo/README.md), [the blog post](docs/blog/banjo.md), [#316](https://github.com/zmnatz/open-webui-plugin-protocol/issues/316)):
     - The columns are the issue labels. Drag a card, and the label changes on GitHub. Comments go both ways.
     - An agent works each ready issue in its own worktree and chat, and the board opens the pull request. You merge.
     - Agents start by themselves, or each issue waits in a prepared chat for your "start". Waiting is the default.

@@ -1,0 +1,405 @@
+# What a board, an issue and a part of the diagram are, and where a user's boards are kept.
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import re
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from fnmatch import fnmatchcase
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from owpp.lib import PLUGIN_ID, plugin_app, plugin_claim, plugin_unclaim
+
+# The columns, in order. An open issue's column is the label with the column's id, so the ids are
+# the label names. Two have no label: "done" is an issue closed as completed, and "blocked" is one that
+# waits for others. Its label says where it goes after that.
+# Open-WebUI puts a new task in the first column with the glyph "todo", when nobody chose one. That
+# must not be ready-for-agent: an agent would start on it.
+COLUMNS = [
+    {"id": "needs-triage", "name": "Needs triage", "glyph": "todo", "color": "gray"},
+    {"id": "needs-info", "name": "Needs info", "glyph": "waiting", "color": "amber"},
+    {"id": "blocked", "name": "Blocked", "glyph": "waiting", "color": "red"},
+    {"id": "ready-for-agent", "name": "Ready for agent", "glyph": "todo", "color": "blue"},
+    {"id": "ready-for-human", "name": "Ready for human", "glyph": "todo", "color": "gray"},
+    {"id": "in-progress", "name": "In progress", "glyph": "in_progress", "color": "amber"},
+    {"id": "in-review", "name": "In review", "glyph": "in_progress", "color": "violet"},
+    {"id": "done", "name": "Done", "glyph": "done", "color": "violet"},
+    {"id": "wontfix", "name": "Won't fix", "glyph": "canceled", "color": "gray"},
+]
+STATE_LABELS = [column["id"] for column in COLUMNS if column["id"] not in ("done", "blocked")]
+TRIAGED_IN = STATE_LABELS[:2]  # where a task shows the answer of its triage: nobody decided yet
+NEW_IN = STATE_LABELS[:4]  # where a new issue can start: nobody works on it, and it is open
+DATA_KEY = "banjo"  # what a task's `data` keeps about its issue
+ON_ITS_WAY = 60  # seconds that a task moved by hand stays before the sync puts it back
+LOST_AFTER = 300  # a run with no sign of life for this many seconds died with its process
+# An issue with this label says that its pull request can be merged without a review, once CI passed.
+LOW_STAKES = "low-stakes"
+# A label that starts with this says which feature the issue is part of: part-of:feat/night. The rest is
+# the branch that the feature is built on. The task has a tag with the same name.
+FEATURE_LABEL = "part-of:"
+BRANCH = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
+
+
+# An issue's number, or its key in a tracker that has keys, such as OWL-12.
+Ticket = int | str
+KEY = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"  # it is part of the branch and of the worktree's path
+
+
+class BoardError(Exception):
+    """Something the user can act on: its text is shown to them."""
+
+
+class NotFinished(BoardError):
+    """The work itself is not ready, so another try with the same work fails too."""
+
+
+class Conflicts(NotFinished):
+    """The work changes the same lines as the latest base, so git cannot join them by itself."""
+
+    def __init__(self, text: str, target: str, command: str):
+        super().__init__(text)
+        self.target, self.command = target, command  # the branch, and the rebase that stopped
+
+
+class WorkSettings(BaseModel):
+    """The function's valves that the tool obeys, too."""
+
+    WORK_ISSUES: bool = Field(
+        default=False,
+        description=(
+            "Start an agent on the issues labelled ready-for-agent. Off, each of them gets a chat "
+            "with the work prepared, and the agent starts when you answer there. The same is true for "
+            "a pull request that needs a change, such as one with a failed check."
+        ),
+    )
+    WORK_ANY_ISSUE: bool = Field(
+        default=False,
+        description=(
+            "Work every issue labelled ready-for-agent, also one that is assigned to somebody else "
+            "or to nobody. Off, a board works only the issues that are assigned to its owner, "
+            "unless the board was made for all issues."
+        ),
+    )
+    ASSIGN_NEW_ISSUES: bool = Field(
+        default=True,
+        description=(
+            "Assign the issues that a board makes to its owner, if the task has no other assignee. "
+            "Off, they are assigned to nobody, unless the owner assigned the task to themselves. "
+            "With WORK_ANY_ISSUE off, most boards leave these alone until you assign them."
+        ),
+    )
+    MERGE_LOW_STAKES: bool = Field(
+        default=True,
+        description=(
+            "Merge the pull request of an issue labelled low-stakes once CI passed. Off, the board "
+            "never merges."
+        ),
+    )
+    MAX_RUN_MINUTES: int = Field(
+        default=120,
+        ge=1,
+        description=(
+            "Hand an issue to a person when its agent is not done after this long. The time that the "
+            "agent waits for you does not count."
+        ),
+    )
+    WAIT_FOR_ANSWER_MINUTES: int = Field(
+        default=15,
+        ge=0,
+        description=(
+            "Start the next ready issue when an agent has waited this long for your answer or your "
+            "approval. The agent that waits goes on after your answer."
+        ),
+    )
+    MAX_REPAIRS: int = Field(
+        default=1,
+        ge=0,
+        description=(
+            "With WORK_ISSUES on, how many times in a row an agent starts by itself on a pull "
+            "request that needs a change, such as one with a failed check. After that, you start "
+            "it in the chat. The count starts again when the pull request is ready for your review. "
+            "With 0, you always start it."
+        ),
+    )
+
+
+class Part(BaseModel):
+    """One part of the system, on the architecture diagram."""
+
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    name: str = Field(min_length=1, max_length=80, pattern=r"^[^\n]*$")
+    # What it does, for somebody who does not write code. It stands under the name.
+    about: str = Field(default="", max_length=120, pattern=r"^[^\n]*$")
+    paths: list[str] = Field(default_factory=list)  # as in .gitignore: src/game/, src/*.css
+    shape: Literal["rectangle", "cylinder", "cloud", "person", "hexagon"] = "rectangle"
+    area: str = Field(default="", max_length=80, pattern=r"^[^\n]*$")  # the frame around it
+
+    @property
+    def node(self) -> str:
+        return f"part-{self.id}"
+
+    def match(self, file: str) -> int:
+        """How closely it names the file: the length of the pattern that fits best, or 0."""
+
+        def fits(path: str) -> bool:
+            # Next.js has files like pages/[id].tsx: a bracket is only a bracket.
+            pattern = path.replace("[", "[[]")
+            return fnmatchcase(file, f"{pattern}*" if path.endswith("/") else pattern)
+
+        return max((len(path) for path in self.paths if fits(path)), default=0)
+
+
+class Board(BaseModel):
+    """One repository's board, kept in its owner's own user valves, which only they can write."""
+
+    folder_id: str = ""
+    repo: str  # owner/name
+    # The command that reaches the repository's own tracker, on the machine. Empty: GitHub's issues.
+    tracker: str = ""
+    machine_id: str
+    model: str  # an agent model, "agent:<machine>:<provider>:<model>"
+    directory: str  # the repository's checkout on the machine
+    base: str
+    only_mine: bool = True  # pick up only issues that are assigned to the owner
+    canvas_id: str = ""  # the architecture diagram, once somebody made one
+    parts: list[Part] = Field(default_factory=list)
+    layout: int = 0  # the LAYOUT of shared/layout.py that the diagram has
+    # Comments on the tasks from before this moment (in nanoseconds) stay here: nobody who wrote
+    # them knew that they would go to GitHub.
+    comments_since: int = 0
+    # The webhook of shared/hooks.py: what GitHub signs its deliveries with, and whether they arrive.
+    hook_secret: str = ""
+    hook_works: bool = False
+    labelled: bool = False  # the repository has the label `low-stakes`, or the board made it
+    # The branch of the feature that one issue is part of. Only on the copy that `within` makes.
+    feature: str = Field(default="", exclude=True)
+
+    @field_validator("repo")
+    @classmethod
+    def _repo(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", value):
+            raise ValueError("use owner/name")
+        return value
+
+    @field_validator("base")
+    @classmethod
+    def _base(cls, value: str) -> str:
+        if not is_branch(value):
+            raise ValueError("not a branch name")
+        return value
+
+    @field_validator("tracker")
+    @classmethod
+    def _tracker(cls, value: str) -> str:
+        if value and not value.startswith("/"):
+            raise ValueError("use the absolute path of the command")
+        return value
+
+    @field_validator("directory")
+    @classmethod
+    def _directory(cls, value: str) -> str:
+        if not value.startswith("/") or value.rstrip("/") == "":
+            raise ValueError("use the absolute path of the checkout")
+        return value.rstrip("/")
+
+    def within(self, features: list[str] | None) -> Board:
+        """The board for an issue that is part of these features. An issue can go into one branch only."""
+        if not features:
+            return self
+        if len(features) > 1:
+            named = ", ".join(f"{FEATURE_LABEL}{feature}" for feature in features)
+            raise BoardError(
+                f"The issue is part of more than one feature: {named}. Keep one label."
+            )
+        if not is_branch(features[0]):
+            raise BoardError(
+                f"{features[0][:80]!r} in the label {FEATURE_LABEL} is not a branch name."
+            )
+        return self.model_copy(update={"feature": "" if features[0] == self.base else features[0]})
+
+    @property
+    def target(self) -> str:
+        """The branch that the work starts from, and that its pull request goes into."""
+        return self.feature or self.base
+
+    def part_of(self, file: str) -> Part | None:
+        """The part that names the file most closely."""
+        best = max(self.parts, key=lambda part: part.match(file), default=None)
+        return best if best and best.match(file) else None
+
+    def branch(self, issue: Ticket) -> str:
+        return f"agent/issue-{issue}"
+
+    def worktree(self, issue: Ticket) -> str:
+        return f"{self.directory}-worktrees/issue-{issue}"
+
+    def caches(self, issue: Ticket) -> str:
+        """The package caches of the issue's agent. The board deletes them."""
+        return f"{self.directory}-caches/issue-{issue}"
+
+    def copy_for(self, issue: Ticket) -> str:
+        """The code that a triage reads. It is no Git repository."""
+        return f"{self.directory}-triage/issue-{issue}"
+
+    def temp(self, issue: Ticket) -> str:
+        """Its temporary files. The path is short: a Unix socket's path has a low limit."""
+        return f"/tmp/banjo-{self._checkout}-{issue}"
+
+    def project(self, issue: Ticket) -> str:
+        """The name that its Docker objects have, as a Compose project or as a label."""
+        name = re.sub(r"[^a-z0-9_-]", "-", self.repo.split("/")[1].lower())
+        return f"banjo-{name}-{self._checkout}-{issue}".lower()
+
+    @property
+    def _checkout(self) -> str:
+        """Tells apart two checkouts on one machine."""
+        return hashlib.sha256(self.directory.encode()).hexdigest()[:8]
+
+
+def is_branch(name: str) -> bool:
+    return bool(re.fullmatch(BRANCH, name)) and ".." not in name
+
+
+def features_in(labels: list[str]) -> list[str]:
+    """The branches that labels or tags with FEATURE_LABEL name. A label's name has no case on GitHub."""
+    return [x[len(FEATURE_LABEL) :].strip() for x in labels if x.lower().startswith(FEATURE_LABEL)]
+
+
+def ticket(value: Any) -> Ticket:
+    """The issue that a person or a tracker means: 12, "12", "#12" or "OWL-12"."""
+    text = str(value).strip().removeprefix("#")
+    if not re.fullmatch(KEY, text):
+        raise BoardError(f"{text[:80]!r} is not an issue's number or key.")
+    return int(text) if text.isdecimal() else text
+
+
+def ref(number: Ticket) -> str:
+    """How people write it: #12, or OWL-12."""
+    return f"#{number}" if isinstance(number, int) else number
+
+
+def by_age(number: Ticket) -> tuple[str, int]:
+    """The order of the issues, the oldest first: OWL-9 is before OWL-10."""
+    name, digits = re.fullmatch(r"(.*?)(\d*)", str(number)).groups()
+    return name, int(digits or 0)
+
+
+class Issue(BaseModel):
+    number: Ticket
+    title: str
+    body: str = ""
+    state: str = "open"
+    state_reason: str = ""
+    url: str = ""
+    labels: list[str] = Field(default_factory=list)
+    mine: bool = False  # it is assigned to the board's owner
+    updated: str = ""  # also changes with a new comment
+    blocked: int = 0  # how many open issues must be done first
+    parent: int | None = None  # the issue of the repository that it is a sub-issue of
+    at: str = ""  # its column, from a tracker of the repository's own, which has no state labels
+
+    @property
+    def state_labels(self) -> list[str]:
+        return [label for label in STATE_LABELS if label in self.labels]
+
+    @property
+    def low_stakes(self) -> bool:
+        """Whether it has the label. A label's name has no case on GitHub."""
+        return LOW_STAKES in [label.lower() for label in self.labels]
+
+    @property
+    def features(self) -> list[str]:
+        """The branch of the feature that it is part of. More than one is a mistake of a person."""
+        return features_in(self.labels)
+
+    @property
+    def column(self) -> str:
+        """The column of its task. One that waits for other issues is blocked, unless somebody works
+        on it already."""
+        return "blocked" if self.blocked and self.own_column in NEW_IN else self.own_column
+
+    @property
+    def own_column(self) -> str:
+        """The column the labels put it in, also while it is blocked. Nothing is guessed: an open
+        issue with no state label, or with two that disagree, needs triage."""
+        if self.at:
+            return self.at
+        if self.state == "closed":
+            dropped = self.state_reason in ("not_planned", "duplicate") or "wontfix" in self.labels
+            return "wontfix" if dropped else "done"
+        return self.state_labels[0] if len(self.state_labels) == 1 else "needs-triage"
+
+    def labels_for(self, column: str) -> list[str]:
+        """Its labels once it is in `column`: that state label, and all that are not states."""
+        kept = [label for label in self.labels if label not in STATE_LABELS]
+        return kept if column == "done" else [*kept, column]
+
+
+async def load_boards(user_id: str) -> list[Board]:
+    from open_webui.models.functions import Functions
+
+    stored = await Functions.get_user_valves_by_id_and_user_id(PLUGIN_ID, user_id) or {}
+    return [Board(**board) for board in stored.get("boards") or []]
+
+
+async def save_boards(user_id: str, change: Callable[[list[Board]], list[Board]]) -> None:
+    """Change the boards as they are now: another step can have changed them."""
+
+    def change_boards(stored: dict[str, Any]) -> None:
+        boards = change([Board(**board) for board in stored.get("boards") or []])
+        stored["boards"] = [board.model_dump() for board in boards]
+
+    await change_stored(user_id, change_boards)
+
+
+async def change_stored(user_id: str, change: Callable[[dict[str, Any]], None]) -> None:
+    """Change what the plugin keeps for a user: the boards, and the pauses of shared/limits.py."""
+    from open_webui.models.functions import Functions
+
+    async with claimed(f"boards:{user_id}"):
+        stored = await Functions.get_user_valves_by_id_and_user_id(PLUGIN_ID, user_id) or {}
+        change(stored)
+        await Functions.update_user_valves_by_id_and_user_id(PLUGIN_ID, user_id, stored)
+
+
+async def change_board(user_id: str, folder_id: str, **changes: Any) -> None:
+    await save_boards(
+        user_id,
+        lambda boards: [
+            b.model_copy(update=changes) if b.folder_id == folder_id else b for b in boards
+        ],
+    )
+
+
+@asynccontextmanager
+async def claimed(key: str, seconds: int = 120):
+    """One at a time, on all workers. Waits for its turn."""
+    deadline = time.monotonic() + seconds
+    while not await plugin_claim(key, seconds):
+        if time.monotonic() > deadline:
+            raise BoardError("Another step takes too long. Try again.")
+        await asyncio.sleep(0.2)
+    try:
+        yield
+    finally:
+        await plugin_unclaim(key)
+
+
+def in_background(job) -> None:
+    """Run it without the caller. The set keeps the run: the event loop does not. It is the
+    server's, so it also outlives this module, which every deploy replaces."""
+    state = plugin_app().state
+    if not hasattr(state, "banjo_runs"):
+        state.banjo_runs = set()
+    run = asyncio.get_running_loop().create_task(job)
+    state.banjo_runs.add(run)
+    run.add_done_callback(state.banjo_runs.discard)
+
+
+def now() -> int:
+    return int(time.time())

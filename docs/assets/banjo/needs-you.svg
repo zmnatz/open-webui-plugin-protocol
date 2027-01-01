@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 260" role="img" aria-labelledby="t d">
+<title id="t">Banjo needs you</title>
+<desc id="d">Banjo the Australian shepherd holds a ticket with a question mark and says: this one needs you.</desc>
+<rect width="520" height="260" rx="24" fill="#e6f1e1"/><g transform="translate(134 138) scale(.92) rotate(-5)"><g id="head" stroke-linejoin="round">
+  <clipPath id="coat"><path d="M0-104C44-105 78-84 90-44 96-26 97-14 99 0L112 16 99 22 107 42 91 46 93 66 75 67 70 85 52 83C38 98 20 106 0 106S-38 98-52 83L-70 85-75 67-93 66-91 46-107 42-99 22-112 16-99 0C-97-14-96-26-90-44-78-84-44-105 0-104Z"/></clipPath>
+  <g clip-path="url(#coat)"><rect x="-120" y="-110" width="240" height="220" fill="#93a1b5"/>
+    <path d="M-100-70C-80-108-40-112-22-98-30-84-24-72-36-64-50-56-48-38-62-34-76-30-74-14-92-14Z" fill="#3b4152"/>
+    <path d="M34-104C52-100 62-88 58-78 52-68 40-74 34-84 30-92 28-100 34-104Z" fill="#3b4152"/>
+    <path d="M100-52C84-58 74-46 78-34 70-26 74-10 86-10 92-4 100-4 104-10Z" fill="#3b4152"/>
+    <path d="M-116 10C-100 0-88 8-92 20-84 28-92 40-104 38Z" fill="#5d687c"/><path d="M116 24C102 20 92 28 96 38 90 46 96 54 108 50Z" fill="#3b4152"/>
+    <circle cx="30" cy="-58" r="6" fill="#5d687c"/><circle cx="66" cy="-62" r="5" fill="#5d687c"/><circle cx="-84" cy="0" r="5" fill="#3b4152"/><circle cx="24" cy="-84" r="4" fill="#5d687c"/>
+    <path d="M-50 10C-74 4-92 22-88 44L-80 50-82 64-66 66-60 82-40 90ZM50 10C74 4 92 22 88 44L80 50 82 64 66 66 60 82 40 90Z" fill="#c67c3f"/></g>
+  <path d="M0-104C13-104 17-72 18-40 20-8 60 6 60 44 60 82 32 106 0 106S-60 82-60 44C-60 6-20-8-18-40-17-72-13-104 0-104Z" fill="#fff"/>
+  <path d="M-32-93C-48-120-82-130-97-112-114-92-126-62-122-36-121-27-113-26-106-32L-74-58C-62-74-48-86-32-93Z" fill="#2b2d38"/><path d="M-97-112C-114-92-126-62-122-36-121-27-113-26-106-32L-92-43C-98-66-100-90-97-112Z" fill="#454b5e"/>
+  <path d="M32-93C48-120 82-130 97-112 114-92 126-62 122-36 121-27 113-26 106-32L74-58C62-74 48-86 32-93Z" fill="#5d687c"/><path d="M97-112C114-92 126-62 122-36 121-27 113-26 106-32L92-43C98-66 100-90 97-112Z" fill="#3b4152"/>
+  <ellipse cx="-44" cy="-39" rx="11" ry="7" fill="#d98d4c" transform="rotate(-14-44-39)"/>
+  <ellipse cx="44" cy="-39" rx="11" ry="7" fill="#c67c3f" transform="rotate(14 44-39)"/>
+  <circle cx="-42" cy="-12" r="15" fill="#fff"/><circle cx="42" cy="-12" r="15" fill="#fff"/>
+  <circle cx="-40" cy="-11" r="11" fill="#6b3d1e"/><circle cx="40" cy="-11" r="11" fill="#58b4ea"/>
+  <circle cx="-40" cy="-11" r="6" fill="#111"/><circle cx="40" cy="-11" r="6" fill="#111"/>
+  <circle cx="-36" cy="-16" r="4" fill="#fff"/><circle cx="44" cy="-16" r="4" fill="#fff"/>
+  <path d="M0 40V54Q-6 66-28 60M0 54Q6 66 28 60" fill="none" stroke="#17181f" stroke-width="5" stroke-linecap="round"/>
+  <g transform="translate(0 84) rotate(-5)"><path d="M-74-26H74V-10A10 10 0 0 0 74 10V26H-74V10A10 10 0 0 0-74-10Z" fill="#ff9c94" stroke="#2b2d38" stroke-width="4"/><text y="11" text-anchor="middle" font-size="31" font-weight="700" fill="#2b2d38" font-family="ui-rounded,'SF Pro Rounded',Nunito,'Segoe UI',system-ui,sans-serif">#15 ?</text></g>
+  <path d="M-22 56Q0 70 22 56" fill="none" stroke="#17181f" stroke-width="5" stroke-linecap="round"/>
+  <path d="M-20 18Q0 8 20 18 22 34 0 42-22 34-20 18Z" fill="#17181f"/>
+  <ellipse cx="-6" cy="20" rx="6" ry="3" fill="#6a6d7d"/>
+</g></g>
+<path d="M286 62H474Q492 62 492 80V146Q492 164 474 164H300L262 186 270 146V80Q270 62 286 62Z" fill="#fff" stroke="#2b2d38" stroke-width="4" stroke-linejoin="round"/>
+<text x="382" y="106" text-anchor="middle" font-size="27" font-weight="700" fill="#2b2d38" font-family="ui-rounded,'SF Pro Rounded',Nunito,'Segoe UI',system-ui,sans-serif">This one</text><text x="382" y="140" text-anchor="middle" font-size="27" font-weight="700" fill="#2b2d38" font-family="ui-rounded,'SF Pro Rounded',Nunito,'Segoe UI',system-ui,sans-serif">needs you.</text>
+</svg>

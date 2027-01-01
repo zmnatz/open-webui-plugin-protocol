@@ -43,6 +43,9 @@ class Filter:
 """
 
 
+TOOLS = "artifacts:\n  updates: {tools: [builtin.search_tasks]}\n"
+
+
 def plugin(root: Path, manifest: str = "", files: dict | None = None) -> Path:
     folder = root / "demo"
     (folder / "artifacts" / "updates").mkdir(parents=True)
@@ -83,6 +86,16 @@ class TestBundle:
         (art,) = embedded(bundle_function(plugin(tmp_path, manifest)))["artifacts"]
         assert (art["title"], art["access"]) == ("Function updates", "public")
 
+    def test_plugin_yaml_names_the_tools_that_the_page_may_call(self, tmp_path):
+        """The guide at the top of the bundle names them too, for the person who reviews it."""
+        code = bundle_function(plugin(tmp_path, TOOLS))
+        (art,) = embedded(code)["artifacts"]
+        assert art["tools"] == ["builtin.search_tasks"]
+        guide = " ".join(code.partition("THE PARTS")[2].replace("#", " ").split())
+        assert "Its page may call builtin.search_tasks, as the person who opens it." in guide
+        (without,) = embedded(bundle_function(plugin(tmp_path / "without")))["artifacts"]
+        assert "tools" not in without
+
     def test_a_file_that_is_not_text_is_embedded_as_base64(self, tmp_path):
         icon = bytes(range(256))
         folder = plugin(tmp_path, files={"artifacts/updates/icon.bin": icon})
@@ -98,6 +111,13 @@ class TestBundle:
             ("artifacts:\n  updates: {icon: x}\n", {}, "unknown key icon"),
             ("artifacts:\n  updates: {access: everyone}\n", {}, "access must be public"),
             ("artifacts: [updates]\n", {}, "must be a map of artifact ids"),
+            ("artifacts:\n  updates: {tools: search_tasks}\n", {}, "tools must be a list"),
+            (
+                "artifacts:\n  updates: {tools: [search_tasks]}\n",
+                {},
+                "such as builtin.search_tasks",
+            ),
+            ("artifacts:\n  updates: {tools: [mail.send]}\n", {}, "such as builtin.search_tasks"),
             ("", {"artifacts/Bad Name/index.html": PAGE}, "may only use a-z"),
         ],
     )
@@ -115,14 +135,21 @@ class TestBundle:
 
 def test_owpp_import_brings_artifacts_back(tmp_path):
     """A bundled artifact comes back as artifacts/<id>/ and its plugin.yaml entry."""
-    manifest = "artifacts:\n  updates: {title: Function updates, access: public}\n"
+    manifest = (
+        "artifacts:\n  updates:\n    title: Function updates\n    access: public\n"
+        "    tools: [builtin.search_tasks]\n"
+    )
     folder = plugin(tmp_path / "src", manifest)
     content = bundle_function(folder)
     imported = import_code(tmp_path / "plugins", content, "demo", "test")
     assert (imported.folder / "artifacts/updates/index.html").read_text() == PAGE
     assert (imported.folder / "artifacts/updates/widget.html").read_text() == WIDGET
     assert read_manifest(imported.folder)["artifacts"] == {
-        "updates": {"access": "public", "title": "Function updates"}
+        "updates": {
+            "access": "public",
+            "title": "Function updates",
+            "tools": ["builtin.search_tasks"],
+        }
     }
     with Sources() as sources:
         assert bundle_function(sources.resolve(imported.folder)) == content
@@ -207,6 +234,65 @@ def test_an_artifact_changed_in_open_webui_is_replaced_with_a_warning(tmp_path, 
         with caplog.at_level(logging.WARNING):
             owui.set_valves("demo", NOTE="sync")
         assert files_of(owui.artifacts[ID]) == files_of(art)
+        assert "artifact 'updates' was changed in Open-WebUI" in caplog.text
+
+
+def call(owui, user, tool: str, **arguments):
+    with owui.client(user) as client:
+        form = {"name": tool, "arguments": arguments}
+        return client.post(f"/api/v1/artifacts/{ID}/call", json=form)
+
+
+def test_the_page_calls_its_tools_as_the_person_who_opens_it(tmp_path):
+    """Open-WebUI runs a tool that plugin.yaml names as the viewer, and refuses each other one."""
+    from open_webui.models.config import Config  # noqa: PLC0415
+
+    with Harness() as owui:
+        owui.load(plugin(tmp_path, "artifacts:\n  updates: {tools: [builtin.search_notes]}\n"))
+        owui.run(Config.upsert({"notes.enable": True}))
+        owui.add_note(owui.admin, "Owls", "hoot")
+        answer = call(owui, owui.admin, "builtin.search_notes", query="Owls")
+        assert answer.status_code == 200 and "Owls" in str(answer.json()["result"])
+        other = owui.add_user("Ada", role="admin")
+        answer = call(owui, other, "builtin.search_notes", query="Owls")
+        assert answer.status_code == 200 and "Owls" not in str(answer.json()["result"])
+        assert call(owui, owui.admin, "builtin.search_chats").status_code == 403
+
+
+def test_other_tools_are_a_new_version(tmp_path, caplog):
+    """A redeploy with other tools, or with none, changes what the page may call. It is no edit by
+    hand, so there is no warning. An unchanged artifact stays as it is."""
+
+    def tools():
+        return [f"{t['namespace']}.{t['name']}" for t in owui.artifacts[ID].data["tools"]]
+
+    with Harness() as owui, caplog.at_level(logging.WARNING):
+        owui.load(plugin(tmp_path))
+        owui.update("demo", plugin(tmp_path / "v2", TOOLS))
+        assert tools() == ["builtin.search_tasks"]
+        version = owui.artifacts[ID].version_id
+        owui.set_valves("demo", NOTE="sync")
+        assert owui.artifacts[ID].version_id == version
+        owui.update("demo", plugin(tmp_path / "v3"))
+        assert tools() == []
+        assert "was changed in Open-WebUI" not in caplog.text
+
+
+def test_tools_added_in_open_webui_go_with_a_warning(tmp_path, caplog):
+    with Harness() as owui:
+        owui.load(plugin(tmp_path))
+        from open_webui.models.artifacts import Artifacts  # noqa: PLC0415
+
+        art = owui.artifacts[ID]
+        tool = {"namespace": "builtin", "name": "view_chat", "read_only": False}
+        edited = {
+            **art.data,
+            "tools": [{**tool, "source": {"type": "builtin", "name": "view_chat"}}],
+        }
+        owui.run(Artifacts.update_artifact_by_id(ID, art.version_id, owui.admin.id, data=edited))
+        with caplog.at_level(logging.WARNING):
+            owui.set_valves("demo", NOTE="sync")
+        assert owui.artifacts[ID].data["tools"] == []
         assert "artifact 'updates' was changed in Open-WebUI" in caplog.text
 
 

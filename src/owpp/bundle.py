@@ -9,7 +9,7 @@ header and the code is function.py. A plugin may also have
   include:  built-in libraries (see libraries.py, the library catalogue)
   skills/<id>/   a skill folder: SKILL.md plus any supporting files
   artifacts/<id>/   an artifact (a page in Open-WebUI): index.html, an optional widget.html for
-            Home, and the files they load; `artifacts: {<id>: {title, access}}` names it
+            Home, and the files they load; `artifacts: {<id>: {title, access, tools}}` names it
   prompts/<command>.md   a prompt (/<command> in a chat): its text, with optional front matter
   models:   workspace models, each with its instructions in models/<id>.md (models.py)
   static/   files served as they are, to signed-in users unless `static:` says otherwise
@@ -84,6 +84,8 @@ NOTE = "Git-controlled: edits made here are overwritten on the next deploy."
 VALID_ID = re.compile(r"[a-z_][a-z0-9_]*")
 VALID_SKILL_ID = re.compile(r"[a-z0-9_-]+")
 VALID_ARTIFACT_ID = re.compile(r"[a-z0-9_-]+")
+# A tool that an artifact's page may call. Of the other kinds, only Open-WebUI knows the source.
+ARTIFACT_TOOL = re.compile(r"builtin\.[a-z0-9_]+")
 # An artifact's title, when plugin.yaml names none: its index.html's <title>.
 HTML_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
@@ -410,7 +412,8 @@ def _resource_ids(res: dict) -> dict:
 
 def _plugin_artifacts(folder: Path, manifest: dict) -> list[dict]:
     """The plugin's artifacts/<id>/ folders, as the runtime installs them: {id, title, access,
-    files}. `artifacts:` in plugin.yaml may give each a `title` and `access: public`."""
+    files, tools?}. `artifacts:` in plugin.yaml may give each a `title`, `access: public` and the
+    `tools` that its page may call."""
     declared = manifest.get("artifacts")
     if declared is not None and not isinstance(declared, dict):
         raise OwppError(f"{folder.name}/plugin.yaml: `artifacts:` must be a map of artifact ids")
@@ -427,13 +430,23 @@ def _plugin_artifacts(folder: Path, manifest: dict) -> list[dict]:
         if artifact_id not in found:
             raise OwppError(f"{where} has no folder artifacts/{artifact_id}/")
         if settings is not None and not isinstance(settings, dict):
-            raise OwppError(f"{where} must be a map (`title`, `access`)")
-        extra = sorted(set(settings or {}) - {"title", "access"})
+            raise OwppError(f"{where} must be a map (`title`, `access`, `tools`)")
+        extra = sorted(set(settings or {}) - {"title", "access", "tools"})
         if extra:
-            raise OwppError(f"{where}: unknown key {', '.join(extra)} (known: title, access)")
+            raise OwppError(
+                f"{where}: unknown key {', '.join(extra)} (known: title, access, tools)"
+            )
         access = (settings or {}).get("access")
         if access not in (None, "public", "private"):
             raise OwppError(f"{where}: access must be public or private")
+        tools = (settings or {}).get("tools")
+        if tools is not None and not isinstance(tools, list):
+            raise OwppError(f"{where}: tools must be a list")
+        for tool in tools or []:
+            if not isinstance(tool, str) or not ARTIFACT_TOOL.fullmatch(tool):
+                raise OwppError(
+                    f"{where}: {tool!r} is no built-in tool of Open-WebUI, such as builtin.search_tasks"
+                )
     artifacts = []
     for artifact_id, path in found.items():
         where = f"{folder.name}/artifacts/{path.name}"
@@ -454,6 +467,7 @@ def _plugin_artifacts(folder: Path, manifest: dict) -> list[dict]:
                 or artifact_id,
                 "access": "public" if settings.get("access") == "public" else "private",
                 "files": files,
+                **({"tools": tools} if (tools := settings.get("tools")) else {}),
             }
         )
     return artifacts

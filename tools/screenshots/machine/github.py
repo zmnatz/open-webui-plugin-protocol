@@ -1,4 +1,4 @@
-"""GitHub, on the machine of the live suite and the screenshots of Repo Board (docs/testing/live.md).
+"""GitHub, on the machine of the live suite and the screenshots of Banjo (docs/testing/live.md).
 The machine has the real `gh`, and this is the server that it talks to: the one of the plugin's own
 tests (fake_github.py, which compose.yaml puts in /fake_github), with a real git repository.
 
@@ -63,6 +63,11 @@ class OwlPost(FakeGitHub):
 
     def commit(self, branch):
         return git(ORIGIN, "rev-parse", branch)
+
+    def checks_of(self, commit):
+        """The checks of every commit pass at once, so a pull request waits for its review."""
+        done = {"status": "completed", "conclusion": "success", "app": {"id": 1}}
+        return [{"id": 1, "name": "test", "html_url": "https://github.com/ada/owl-post", **done}]
 
     def state(self):
         return {"issues": self.issues, "pulls": self.pulls, "comments": self.comments}

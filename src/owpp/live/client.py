@@ -51,7 +51,9 @@ class Aimock:
 
     def requests(self, path: str = "/v1/chat/completions") -> list[dict]:
         """Every request aimock was sent at `path`, from its journal: what Open-WebUI sent
-        the model, after every filter ran."""
+        the model, after every filter ran. Requests over 64 KB are left out: aimock's journal
+        keeps only a marker in place of their body."""
         address = f"{aimock_url()}/__aimock/journal?path={path}"
         with urllib.request.urlopen(address, timeout=10) as response:
-            return [entry["body"] for entry in json.loads(response.read()) if entry.get("body")]
+            bodies = [entry.get("body") for entry in json.loads(response.read())]
+        return [body for body in bodies if body and not body.get("__aimock_truncated")]

@@ -72,7 +72,7 @@ def owpp_live_args(args: argparse.Namespace) -> list[str]:
 
 def fetch_gh() -> None:
     """The GitHub CLI for the machine (compose.yaml), which has Linux and the processor of Docker."""
-    sys.path.insert(0, str(ROOT / "examples/plugins/repo_board/tests"))
+    sys.path.insert(0, str(ROOT / "examples/plugins/banjo/tests"))
     from fake_github import architecture, download_gh
 
     asked = ["docker", "version", "--format", "{{.Server.Arch}}"]

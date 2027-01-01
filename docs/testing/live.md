@@ -77,7 +77,7 @@ Give each test the same docstring as every owpp test, with its **By hand** steps
 | Fixture | Is |
 | --- | --- |
 | `api`, `user_api` | Open-WebUI's HTTP API as the admin, or as a user who is not an admin. `api("GET", path)` and `api("POST", path, body)` return `(status, body)`, also for an error. Put the body in the assertion message: Open-WebUI gives the cause in `detail`. |
-| `aimock` | `aimock.requests()` returns every chat request that Open-WebUI sent to the model, from aimock's journal, newest last. The messages in them are the messages after all filters ran. |
+| `aimock` | `aimock.requests()` returns every chat request that Open-WebUI sent to the model, from aimock's journal, newest last. The messages in them are the messages after all filters ran. It leaves out a request larger than 64 KB, because aimock does not keep the body of one. |
 | `admin`, `user`, `signed_out` | A [Playwright](https://playwright.dev/python/) page, signed in as the admin or the user, or with no session. |
 | `admin_account`, `user_account` | The accounts: `name`, `email`, `password`, `token`. |
 
@@ -183,7 +183,7 @@ uv run python tools/screenshots/run.py --live
 To run only the tests of some examples, give their ids:
 
 ```sh
-uv run python tools/screenshots/run.py --live -- --examples "vision_router repo_board"
+uv run python tools/screenshots/run.py --live -- --examples "vision_router banjo"
 ```
 
 The suite runs with Open-WebUI's tool sandbox off. To run the browser tests that call a tool with the sandbox on, set `OWPP_LIVE_TOOL_SANDBOX`:
@@ -207,13 +207,14 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_the_chat_page_runs_the_tool_the_model_calls_and_answers_with_its_result` | In the browser, the chat page runs the tool that the model calls. The Excalidraw function makes the drawing call, and the model answers with the real result. (The API returns the call to the caller.) |
 | `test_the_chat_page_makes_every_drawing_call_the_model_asks_for` | In the browser, one reply reads, changes, replaces and deletes in the drawing. The model reads the real result of each call before it asks for the next. |
 | `test_the_open_editor_shows_the_drawing_after_the_models_changes` | In the browser, the editor opens in the Artifacts panel. After the model's changes in a later reply, the editor's poll shows the new drawing. |
-| `test_the_chat_makes_the_board_with_its_diagram` | In the browser, `/repo-board` runs, and the model makes the board in the chat. The folder has its columns, cards, machine and canvas. |
-| `test_only_admins_have_the_tool_and_its_prompts` | A user who is not an admin does not get the tool and the prompts of `repo_board`. |
+| `test_the_chat_makes_the_board_with_its_diagram` | In the browser, `/banjo` runs, and the model makes the board in the chat. The folder has its columns, tasks, machine and canvas. |
+| `test_only_admins_have_the_tool_and_its_prompts` | A user who is not an admin does not get the tool and the prompts of `banjo`. |
+| `test_a_list_of_tasks_is_a_widget_on_home` | In the browser, a list of `banjo` shows the admin's tasks after they allow its tool, and its widget shows them on Home. |
 | `test_a_card_moved_with_the_mouse_changes_the_label` | In the browser, a drag on Open-WebUI's board reaches the plugin, which changes the label of the issue. |
-| `test_a_card_added_on_the_board_becomes_an_issue` | In the browser, the dialog for a new card offers **Needs triage**. The card becomes an issue, and its page shows the link. |
-| `test_comments_go_both_ways_in_the_browser` | A comment on the page of a card goes to the issue, and one on the issue comes to the open page. |
-| `test_an_answer_in_a_prepared_chat_starts_the_agent` | With `WORK_ISSUES` off, a ready issue gets a chat that waits. An answer in the chat page starts the coding agent, and the board opens the pull request. |
-| `test_the_schedule_works_an_issue_until_its_merge` | The schedule starts a coding agent on a machine in another container. The result is a pull request, and its merge cleans up. The chat page folds the text of the pull request and shows no raw tags. |
+| `test_a_card_added_on_the_board_becomes_an_issue` | In the browser, the dialog for a new task offers **Needs triage**. The task becomes an issue, and its page shows the link. |
+| `test_comments_go_both_ways_in_the_browser` | A comment on the page of a task goes to the issue, and one on the issue comes to the open page. |
+| `test_an_answer_in_a_prepared_chat_starts_the_agent` | With `WORK_ISSUES` off, a ready issue gets a chat that waits. The chat shows the ticket, and folds the instructions for the agent. An answer in the chat page starts the coding agent, and the board opens the pull request. |
+| `test_the_schedule_works_an_issue_until_its_merge` | The schedule starts a coding agent on a machine in another container. The result is a pull request, and its merge cleans up. The chat page shows the ticket, folds the instructions and the text of the pull request, and shows no raw tags. |
 
 The four `theme_designer_pro` tests and the three Excalidraw tests in the browser are skipped, because those plugins are [legacy examples](../examples/index.md). The Excalidraw tests are the only ones for the tool sandbox. So no job in CI runs the suite with the sandbox on.
 
@@ -249,9 +250,9 @@ The mock that the unit tests used then showed none of these:
 | `show_excalidraw` offered, and its result in the request | "Here is the diagram: ..." | [`excalidraw`](../examples/excalidraw.md): the answer after the tool runs. |
 | `show_excalidraw` offered | a call to it, with a fixed drawing | `excalidraw`: "draw something" gives the same drawing every time. |
 | `live_echo` offered, and the message `tool-offer-check-2d5c` | a call to it, with the text "Tool offer check" | `live_tool`, a plugin in `tools/live/plugins/` that only this suite uses: a deployed tool is offered to the model, which calls it. |
-| `find_repos` offered, and "Set up a Repo Board for the repository" | a call to it, then what it would set up | [`repo_board`](../examples/repo_board.md): the first half of the setup. |
-| `create_repo_board` offered, and "Yes, make the board" | a call to it, then "The board is ready, ..." | `repo_board`: the second half. |
-| `create_theme` offered, and its result in the request | "Here is Teal Lagoon: ..." | [`theme_designer_pro`](../examples/theme_designer_pro.md): the answer under the Launcher's card. |
+| `find_repos` offered, and "Set up Banjo for the repository" | a call to it, then what it would set up | [`banjo`](../examples/banjo.md): the first half of the setup. |
+| `create_board` offered, and "Yes, make the board" | a call to it, then "The board is ready, ..." | `banjo`: the second half. |
+| `create_theme` offered, and its result in the request | "Here is Teal Lagoon: ..." | [`theme_designer_pro`](../examples/theme_designer_pro.md): the answer under the Launcher's task. |
 | `create_theme` offered | a call to it: Teal Lagoon, hue 195 | `theme_designer_pro`: the same theme card every time. |
 | all other requests for `screenshot-model` | "Hello! I am the screenshot model: ..." | all other chats |
 
@@ -268,7 +269,7 @@ The examples also call services that are not models. One `nginx` server answers 
 
 ### A machine: Open Terminal
 
-[`repo_board`](../examples/repo_board.md) works on a machine with a checkout and a coding agent. The `machine` service in `tools/screenshots/compose.yaml` is a real Open Terminal with real git and the real GitHub CLI. The folder `tools/screenshots/machine/` has the rest:
+[`banjo`](../examples/banjo.md) works on a machine with a checkout and a coding agent. The `machine` service in `tools/screenshots/compose.yaml` is a real Open Terminal with real git and the real GitHub CLI. The folder `tools/screenshots/machine/` has the rest:
 
 | File | Is |
 | --- | --- |
@@ -277,7 +278,7 @@ The examples also call services that are not models. One `nginx` server answers 
 | `agent.py` | A stand-in for the coding agent. It speaks the Agent Client Protocol, and commits a fixed change for each issue. |
 | `sample/` | The repository and its issues. |
 
-`Stage` in `tools/screenshots/repo_board.py` connects the machine, and turns on Tasks and comments. At its end, it puts all of these back. Thus the other tests do not see the machine.
+`Stage` in `tools/screenshots/banjo.py` connects the machine, and turns on Tasks and comments. At its end, it puts all of these back. Thus the other tests do not see the machine.
 
 ### Models and fixed files stay in step
 

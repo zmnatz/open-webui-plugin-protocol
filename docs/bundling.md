@@ -73,7 +73,7 @@ The bundler also refuses a file that uses a library name or a `shared.py` name w
 
 ## Code in folders
 
-A large plugin can split its code into two folders. [Repo Board](../examples/plugins/repo_board/README.md) is an example.
+A large plugin can split its code into two folders. [Banjo](../examples/plugins/banjo/README.md) is an example.
 
 The folders are:
 

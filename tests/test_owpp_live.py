@@ -8,7 +8,9 @@ import json
 import os
 import subprocess
 import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 
 import pytest
 from conftest import FILTER, write_tree
@@ -16,6 +18,7 @@ from fake_open_webui import FakeOpenWebUI
 
 from owpp.cli import build_parser, main, parse_command, plugins_dir
 from owpp.errors import OwppError
+from owpp.live import Aimock
 from owpp.live import command as live_command
 from owpp.live.stack import COMPOSE, DEFAULT_FIXTURES, Stack
 from owpp.openwebui import MANAGED_BY
@@ -362,3 +365,28 @@ def test_a_live_fixture_outside_owpp_live_says_to_start_it(tmp_path):
     result = run_pytest(tmp_path, PYTEST_PLUGINS="owpp.live.fixtures")
     assert result.returncode == 2, result.stdout + result.stderr
     assert "run `owpp live`" in result.stdout + result.stderr
+
+
+def test_a_request_too_large_for_aimocks_journal_is_left_out(monkeypatch):
+    """aimock keeps a marker in place of a body over 64 KB. It is no request: a test that reads
+    `messages` of each request must not fail because an earlier test had a long chat."""
+    chat = {"model": "m", "messages": [{"role": "user", "content": "Hi"}]}
+    marker = {"__aimock_truncated": True, "originalByteSize": 70_000, "note": "body truncated"}
+    journal = json.dumps([{"body": marker}, {"body": chat}, {"body": None}]).encode()
+
+    class Journal(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(journal)
+
+        def log_message(self, *_):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Journal) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setenv("OWPP_LIVE_AIMOCK_URL", f"http://127.0.0.1:{server.server_port}")
+        try:
+            assert Aimock().requests() == [chat]
+        finally:
+            server.shutdown()
