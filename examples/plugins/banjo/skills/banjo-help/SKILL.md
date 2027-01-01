@@ -25,7 +25,7 @@ Banjo is the Open-WebUI plugin `banjo`. It has a function (the schedule and the 
 
 ## Where the code is
 
-The code is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-protocol` on GitHub. Each version has the tag `examples/banjo/v<version>`. The user finds the version at the function **Banjo: Task Herder** in **Admin Panel > Functions**. Without it, use the branch `main`, which is the latest release, and say so. Read only the files that you need, with one of these:
+The code is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-protocol` on GitHub. Each version has the tag `examples/banjo/v<version>`. The user finds the version at the function Banjo in **Admin Panel > Functions**. Without it, use the branch `main`, which is the latest release, and say so. Read only the files that you need, with one of these:
 
 - a shell with `gh`: `gh api -H "Accept: application/vnd.github.raw" "repos/zmnatz/open-webui-plugin-protocol/contents/examples/plugins/banjo/<file>?ref=<tag or main>"`
 - `fetch_url`: `https://raw.githubusercontent.com/zmnatz/open-webui-plugin-protocol/<refs/tags/... or main>/examples/plugins/banjo/<file>`

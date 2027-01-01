@@ -113,7 +113,7 @@ Published at **https://zmnatz.github.io/open-webui-plugin-protocol/**, built fro
 - `function_updates` (scheduled event + admin page that checks git-backed functions for updates; **dangerous in production**, read [its warning](examples/plugins/function_updates/README.md) first)
 - `litellm_model_sync` (scheduled event that writes Open-WebUI's model configs from a LiteLLM gateway)
 - `mcpo_sync` (scheduled event)
-- `banjo` (Banjo: Task Herder. It shows a repository's issues as a board, and a coding agent works the ready ones and opens pull requests; an event function and a tool, with their code in folders)
+- `banjo` (Banjo shows a repository's issues as a board, and a coding agent works the ready ones and opens pull requests; an event function and a tool, with their code in folders)
 - `stale_data` (each user's own old data: a page to archive and delete it, and a tool with prompts)
 - `stale_data_artifact` (one artifact, installed by a function with no code of its own)
 - `tab_middle_close` (middle-click a tab to close it: one script in `assets/` and an `Event` class with nothing in it)
