@@ -69,7 +69,7 @@ async def make_offer(
         question=question["id"],
         worked=True,
         **dict.fromkeys(("error", "pull", "stop", "files", "turn", "look", "fix", "limited")),
-        **dict.fromkeys(("closed", "cleaned", "spent", "left")),
+        **dict.fromkeys(("closed", "cleaned", "spent", "left", "handoffs", "too_large")),
     )
     return chat
 

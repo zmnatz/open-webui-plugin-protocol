@@ -25,6 +25,7 @@ Go through these in this order:
 | It waits for another issue, but it is not in `blocked` | The site has no such link: GitLab needs a paid plan for it, and a repository on Forgejo or Gitea can have issue dependencies off. | Keep it out of `ready-for-agent` until the other one is done |
 | It stays in `in-progress` | Its agent works, waits for the user, or is one that the user started: `MAX_RUN_MINUTES` does not end that one | Look at `waiting_for_your_answer`, and open the chat |
 | The agent is finished in a chat that the user started or went on in, but there is no pull request | Its last answer does not have the text of the pull request, so Banjo does not take the work as finished. It can end with a question. | Answer the question, or ask the agent in the chat to finish. For finished work, call `submit_issue` with the number. |
+| It went from `in-progress` to `needs-info` | Its agent found it too large for one pull request. `stopped` has the smaller issues that it recommends. | Make the smaller issues, or answer in the chat or with a comment on the task what to build |
 | A task goes back | An agent works on it, another person than the owner moved it, or the site refused. Forgejo and Gitea do not close an issue that others block. | `stopped` has the reason. Stop the agent with `stop_issue`. |
 | The tag `needs-you` is missing, or does not go | An agent works on the task, the checks of the pull request run (`waiting_for_checks`), `WORK_ISSUES` is on for a ready issue, or the change was on the site or a deleted chat | Wait for the next sync, or call `sync_board` |
 | A changed title or text on the task is gone | The issue wins | Change it on the site, or write a comment |
@@ -55,6 +56,7 @@ The issue is in `ready-for-human`. When the user started the agent in a prepared
 | "The issue is part of more than one feature" | It has two labels that start with `part-of:` | Remove one, and move the issue back |
 | A question, with choices and a recommendation | The agent could not do the issue as it is written | Answer in the chat, or with a comment on the task. The same agent goes on, and the task moves by itself. The comment is public if the issue is. |
 | "Your comment did not reach the agent: …" | The machine or its agent did not answer. The comment is on the issue. | Turn on the machine, and answer in the chat |
+| "The work was not done after 6 chats. What is left: …" | The agent handed over again and again | Read the newest chat. Go on there, or make smaller issues. |
 | "The agent made no commits." | The agent did nothing, and did not say why in the section for a question | Read the chat, and answer there |
 | "The agent left changes that it did not commit." | The worktree has files that are not committed | Ask the agent in the chat to commit and finish |
 | "The agent left the issue's branch." | The worktree is on another branch | Ask the agent to go back to `agent/issue-<number>` |

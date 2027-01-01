@@ -10,7 +10,7 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 | `WORK_ANY_ISSUE` | off | On: works each ready issue, whoever has it. Off: only those of the board's owner, unless the board was made for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the task has no other assignee. Off: to nobody, unless the owner assigned the task to themselves. |
 | `MERGE_LOW_STAKES` | on | On: merges the pull request of an issue with the label `low-stakes` after CI passed. Off: Banjo never merges. |
-| `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work. Then the issue goes to `ready-for-human`. |
+| `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work in one chat. Then the issue goes to `ready-for-human`. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
 | `MAX_REPAIRS` | `1` | With `WORK_ISSUES` on: how many times in a row Banjo starts an agent on a pull request that needs a change. With `0`, the user always starts it. |
 | `REVIEW_PULL_REQUESTS` | on | On: makes a chat for each pull request of another person that the owner was asked to review, after all its checks passed. Off: makes none, and removes those without an answer. |
@@ -107,6 +107,7 @@ What does not work, or works in another way:
 
 - One agent at a time on each board, for runs that the board starts. The exception is an agent that waits.
 - At most five new prepared chats in one sync.
+- At most six chats, one after the other, work on one issue.
 - A triage can take 15 minutes. It does not count as the one agent of the board.
 - One review that Banjo starts at a time on each board. It does not count as the one agent of the board. It can take `MAX_RUN_MINUTES`.
 - A command on the machine can take five minutes.
