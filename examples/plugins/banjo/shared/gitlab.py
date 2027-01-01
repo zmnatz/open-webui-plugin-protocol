@@ -69,11 +69,11 @@ class GitLab(Forge):
     async def listed(self, rest: str, **query: Any) -> list[dict]:
         return await self.glab("GET", self.at(rest, per_page=100, **query), pages=True)
 
-    async def user(self) -> dict:
+    async def account(self) -> dict:
         return await self.glab("GET", "user")
 
     async def login(self) -> str:
-        return (await self.user())["username"]
+        return (await self.account())["username"]
 
     async def hosts(self) -> list[str]:
         # The code is not 0 when one of several sign-ins is wrong.
@@ -209,7 +209,7 @@ class GitLab(Forge):
 
     async def assign(self, number: Ticket, mine: bool) -> None:
         """Without a paid plan, an issue has one assignee: then another one stays."""
-        me = (await self.user())["id"]
+        me = (await self.account())["id"]
         raw = await self.glab("GET", self.at(f"issues/{number}"))
         ids = [person["id"] for person in raw["assignees"] if person["id"] != me]
         ids += [me] if mine else []
@@ -225,7 +225,7 @@ class GitLab(Forge):
     async def create(self, title: str, body: str, labels: list[str], mine: bool) -> int:
         form = {"title": title, "description": body, "labels": ",".join(labels)}
         if mine:
-            form["assignee_ids"] = [(await self.user())["id"]]
+            form["assignee_ids"] = [(await self.account())["id"]]
         made = await self.glab("POST", self.at("issues"), form)
         if not (made or {}).get("iid"):
             raise BoardError("GitLab did not say which issue it made.")

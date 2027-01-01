@@ -55,6 +55,11 @@ def module(board):
     return board.owui.tool("banjo").module
 
 
+def owner(board):
+    """The board's owner as Open-WebUI has them: `board.ada` is only the test's own record."""
+    return board.owui.run(banjo.owner(board))
+
+
 def test_the_issues_of_another_site_are_on_the_board(board, github, site):
     """Each issue is a task in the column of its label, from all pages of the list. One that waits for an
     open issue is in Blocked, until that one is closed.
@@ -315,6 +320,7 @@ def test_a_low_stakes_merge_that_needs_a_person(board, github, site, why):
 
     By hand: change the configuration of the CI in a low-stakes issue."""
     number, sha = banjo.low_stakes(board, github)
+    banjo.by_itself(board, work=False)  # with it on, the agent repairs the failed check
     result = "failure" if why == "fails" else "success"
     github.checks[sha] = [banjo.check_run(conclusion=result) | {"html_url": "https://ci.example/1"}]
     files = {"gitlab": "pipelines/main.yml", "forgejo": ".forgejo/workflows/test.yml"}
@@ -431,7 +437,7 @@ def test_the_origin_says_which_site_it_is(board, github, origin, expected):
 
     By hand: make a board for a checkout of each site, without saying which site it is."""
     banjo.git(board.checkout, "config", "remote.origin.url", origin)
-    found = module(board).place_of(board.ada, "box", str(board.checkout))
+    found = module(board).place_of(owner(board), "box", str(board.checkout))
     if expected:
         assert board.owui.run(found) == expected
     else:
@@ -447,7 +453,7 @@ def test_the_tools_say_which_site_it_is(board, github, site):
 
     By hand: make a board for a repository on a server of your own, without saying which site it is."""
     place = module(board).place_of
-    here = (board.ada, "box", str(board.checkout))
+    here = (owner(board), "box", str(board.checkout))
     banjo.git(board.checkout, "config", "remote.origin.url", "git@127.0.0.1:ada/owls.git")
     assert board.owui.run(place(*here)) == (site.key, site.url)
     # The user, or the documents of the repository, can say a part of it.
