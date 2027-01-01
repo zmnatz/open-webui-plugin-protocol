@@ -11,8 +11,10 @@ from typing import Any
 from owpp.lib import PLUGIN_ID, plugin_claim, plugin_stored_valves, plugin_unclaim
 
 from shared.agent import (
+    GO_ON,
     RESOLVE,
     finished_turn,
+    last_message,
     prompt_for,
     pull_text,
     set_directory,
@@ -39,7 +41,8 @@ from shared.cards import board_tasks, note, own_column, show_issue
 from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files, redraw
 from shared.github import Pulls
-from shared.homes import ask_again, home_of, work_at_home
+from shared.homes import agent_of, ask_again, home_of, model_in, work_at_home
+from shared.limits import UsageLimit, limit_in, pause, paused
 from shared.machine import Machine
 from shared.merge import merge_low_stakes
 from shared.offers import answered, make_offer, renew_offer, withdraw
@@ -81,6 +84,8 @@ async def wait_for_reply(
         reply = await Chats.get_message_by_id_and_message_id(chat_id, reply_id)
         if reply is None:
             raise BoardError("The chat was deleted.")
+        if (reply.get("error") or reply.get("done")) and (limit := limit_in(reply)):
+            raise UsageLimit(limit)
         if reply.get("error"):
             raise BoardError("The agent stopped with an error: see its chat.")
         if reply.get("done"):
@@ -101,7 +106,7 @@ async def hand_over(user, board: Board, issue: Issue, task: Any, why: str) -> No
     tracker = tracker_of(user, board)
     moved = await tracker.move(issue, "ready-for-human")
     # Only now: until the label moved, `recover` tries again.
-    task = await note(user, task.id, alive=None, spent=True)  # its caches can go
+    task = await note(user, task.id, alive=None, limited=None, spent=True)  # its caches can go
     await show_issue(user, board, moved, task)
     text = "The agent stopped before this was done. A person needs to look at it."
     try:
@@ -144,9 +149,13 @@ async def follow_pull(user, board: Board, task: Any) -> str:
 
 
 async def recover(user, board: Board, task: Any) -> str:
-    """A run without a sign of life died with its process. What it still had to do is done here: the
+    """A run that a usage limit stopped goes on when the window is open again.
+
+    A run without a sign of life died with its process. What it still had to do is done here: the
     label of an open pull request, the pull request of finished work, or a person takes over."""
     kept = task.data[DATA_KEY]
+    if kept.get("limited"):
+        return await go_on_after_limit(user, board, task)
     if not kept.get("alive") or is_alive(task):
         return ""
     issue = await tracker_of(user, board).issue(kept["issue"])
@@ -165,6 +174,50 @@ async def recover(user, board: Board, task: Any) -> str:
     return "ready-for-human"
 
 
+async def go_on_after_limit(user, board: Board, task: Any) -> str:
+    """Go on in the chat of a run that a usage limit stopped, if nothing pauses the agent any more.
+    When the user went on there themselves, the chat is theirs. Returns the column of the issue, if
+    something happened."""
+    from open_webui.models.tasks import Tasks
+
+    claim = f"go-on:{task.id}"
+    if not await plugin_claim(claim, 300):  # on another worker: two runs would work in one worktree
+        return ""
+    try:
+        task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
+        kept = task.data[DATA_KEY]
+        if not kept.get("limited"):
+            return ""
+        last = await last_message(kept.get("chat"))
+        issue = await tracker_of(user, board).issue(kept["issue"])
+        if issue.column != task.status:  # it moved: the next sync shows where
+            return ""
+        if last is None:
+            await hand_over(user, board, issue, task, "The chat was deleted.")
+            return "ready-for-human"
+        if last.get("role") != "assistant" or not (last.get("done") or last.get("error")):
+            return ""  # the user wrote there, and the agent works on it
+        if not limit_in(last):
+            await note(user, task.id, limited=None, error=None)
+            return ""
+        if await paused(user.id, await model_in(board, kept["chat"])):
+            return ""
+        going = {"alive": now(), **dict.fromkeys(("limited", "error", "stop", "spent"))}
+        task = await note(user, task.id, **going)
+    finally:
+        await plugin_unclaim(claim)
+    begun = ask_in_chat(user, board, issue, kept["chat"], GO_ON)
+    await keep_working(user, board, issue, task, begun, asked=kept["limited"]["asked"])
+    return "in-progress"
+
+
+async def keep_working(user, board: Board, issue: Issue, task: Any, begun, asked: int) -> None:
+    """A run in the background, in a chat that is there already."""
+    minutes = (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).MAX_RUN_MINUTES
+    started = asyncio.get_running_loop().create_future()  # nobody waits for this one
+    in_background(work(user, board, issue, task, minutes, started, begun, asked))
+
+
 async def finish(user, board: Board, task: Any) -> str:
     """The agent finished the work in a later turn of its chat: after a person answered it, or while
     the pull request is in review. Its commits go to the pull request, once for each turn. If they
@@ -180,14 +233,14 @@ async def finish(user, board: Board, task: Any) -> str:
         try:
             await submit(user, board, issue, task)
         except Conflicts as e:
+            if why := await paused(user.id, await model_in(board, kept["chat"])):
+                raise BoardError(f"{e} {why}") from e  # the schedule tries again
             if issue.column != "in-progress":
                 issue = await tracker_of(user, board).move(issue, "in-progress")
             going = {"turn": turn, "alive": now(), **dict.fromkeys(("error", "stop", "spent"))}
             task = await show_issue(user, board, issue, await note(user, task.id, **going))
-            minutes = (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).MAX_RUN_MINUTES
-            started = asyncio.get_running_loop().create_future()  # nobody waits for this one
             begun = ask_to_resolve(user, board, issue, kept["chat"], e)
-            in_background(work(user, board, issue, task, minutes, started, begun, asked=1))
+            await keep_working(user, board, issue, task, begun, asked=1)
             return "in-progress"
     except BoardError as e:
         # With the same work it fails again. After anything else, the next sync tries again.
@@ -292,7 +345,7 @@ async def review(user, board: Board, issue: Issue, task: Any) -> None:
     if issue.column != "in-review":
         issue = await tracker_of(user, board).move(issue, "in-review")
     # Only now: until the label moved, `recover` tries again.
-    done = {"alive": None, "error": None, "spent": True}  # its caches can go
+    done = {"alive": None, "error": None, "limited": None, "spent": True}  # its caches can go
     task = await note(user, task.id, ci_wait=True, **done)
     await show_issue(user, board, issue, task)
 
@@ -331,6 +384,13 @@ async def ask_to_resolve(
     """Let the agent resolve the conflicts with the base, in the chat of its work. Returns the ids of
     the chat and of the reply."""
     prompt = RESOLVE.format(base=board.base, why=conflict)
+    return await ask_in_chat(user, board, issue, chat_id, prompt)
+
+
+async def ask_in_chat(
+    user, board: Board, issue: Issue, chat_id: str, prompt: str
+) -> tuple[str, str]:
+    """Ask the agent for more where it worked. Returns the ids of the chat and of the reply."""
     return chat_id, await ask_again(user, board, issue, chat_id, prompt)
 
 
@@ -341,6 +401,7 @@ async def work(
     `started` is a future: it gets the chat's id, or why there is none. `asked` is how often the agent
     was asked to resolve conflicts already."""
     chat_id, problem = "", ""  # the chat, once the agent works in it
+    limit = ""  # what the agent said when its account had no usage left
     beat = asyncio.create_task(heartbeat(user, task.id))
     try:
         chat_id, reply_id = await begun
@@ -361,6 +422,8 @@ async def work(
                     raise
                 asked += 1
                 _, reply_id = await ask_to_resolve(user, board, issue, chat_id, e)
+    except UsageLimit as e:
+        limit = str(e)
     except Exception as e:
         problem = str(e) or type(e).__name__
         if not isinstance(e, BoardError):
@@ -374,6 +437,9 @@ async def work(
         kept = (await note(user, task.id)).data[DATA_KEY]
         if problem and kept.get("pull"):
             await review(user, board, issue, task)  # only the label was missing
+        elif limit:  # the issue stays in progress, and `recover` goes on with it
+            await pause(user.id, await model_in(board, chat_id), limit)
+            await note(user, task.id, alive=None, limited={"asked": asked}, error=limit)
         elif problem:
             await hand_over(user, board, issue, task, problem)
         else:
@@ -435,6 +501,9 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 if issue.column == "in-progress" and is_alive(task):
                     what = f"An agent works on {ref(issue.number)} already"
                     return {"not_started": f"{what}, and a board does one at a time."}
+                if issue.column == "in-progress" and task.data[DATA_KEY].get("limited"):
+                    what = f"{ref(issue.number)} goes on first: a usage limit stopped its agent."
+                    return {"not_started": f"{what} {await paused(user.id, board.model)}".strip()}
         only_mine = board.only_mine and not settings.WORK_ANY_ISSUE
         issues, why = await can_start(user, board, shown, number, only_mine)
         if not issues:
@@ -445,6 +514,9 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
             return await prepare(user, board, shown, issues, number is not None, homes)
         issue = here or issues[0]
         task, home = shown[issue.number][1], homes[issue.number]
+        model = (agent_of(home, board) if home else "") or board.model
+        if not here and (why := await paused(user.id, model)):  # in `here`, the user is at work
+            return {"not_started": why}
         if task.data[DATA_KEY].get("offer"):
             await withdraw(user, board, task, worktree=False)
         try:
@@ -460,7 +532,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 turn=None,
                 home=None,  # another try gets a chat of its own
                 worked=True,
-                **dict.fromkeys(("closed", "cleaned", "spent", "left")),
+                **dict.fromkeys(("closed", "cleaned", "spent", "left", "limited")),
             )
             issue = await tracker_of(user, board).move(issue, "in-progress")
         except Exception as e:  # nothing started: say why on the card

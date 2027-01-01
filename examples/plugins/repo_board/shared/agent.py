@@ -128,6 +128,11 @@ as before, also if nothing in it changed. It tells the board that the work is fi
 If you cannot resolve a conflict without a decision of your user, run `git rebase --abort`, say what \
 they must decide, and leave out the text of the pull request."""
 
+GO_ON = """\
+Your usage limit stopped you in the middle of this work, and you can go on now. Look at `git status` and \
+`git log` first, and do what is left of what you were asked. End your last message with the text of the \
+pull request, in the form that you were given: it tells the board that the work is finished."""
+
 COMMENT = """
 <details type="comment">
 <summary>Comment</summary>
@@ -217,14 +222,20 @@ def in_a_fold(text: str) -> str:
     return re.sub(r"<(?=/?details)", "&lt;", text) if depth else text
 
 
-async def finished_turn(chat_id: str | None) -> str:
-    """The id of the chat's last reply, if the agent finished the work with it: it wrote the text of
-    the pull request. That can be the board's run, or a later turn that the user asked for."""
+async def last_message(chat_id: str | None) -> dict | None:
+    """What the chat ends with. None when there is no such chat."""
     from open_webui.models.chats import Chats
 
     chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
     history = (chat.chat.get("history") or {}) if chat else {}
     last = (history.get("messages") or {}).get(history.get("currentId")) or {}
+    return last if chat else None
+
+
+async def finished_turn(chat_id: str | None) -> str:
+    """The id of the chat's last reply, if the agent finished the work with it: it wrote the text of
+    the pull request. That can be the board's run, or a later turn that the user asked for."""
+    last = await last_message(chat_id) or {}
     done = last.get("role") == "assistant" and last.get("done") and not last.get("error")
     return last["id"] if done and last_block(last.get("content") or "", "pull_request") else ""
 

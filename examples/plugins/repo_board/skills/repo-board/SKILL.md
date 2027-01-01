@@ -54,6 +54,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | an issue assigned to them, or not any more | `assign_issue`. Assigning the card by hand does the same. |
 | an agent on an issue now | `start_issue` |
 | to stop an agent | `stop_issue` |
+| the agents to go on before their usage limit resets | `resume_agents` |
 | a pull request from work that they finished by hand | `submit_issue` |
 | a merged pull request to finish its issue | `follow_pull_requests` |
 | changes on GitHub to show at once | `connect_webhook`. Ask first: it makes a webhook in the repository's settings, where its admins see the address of this Open-WebUI, and GitHub must reach that address from the internet. Then look at `webhook` in `repo_board_status`. |
@@ -68,5 +69,6 @@ The schedule does these steps by itself. Call them when the user does not want t
 - The user's own comments on a card are published on the issue. Tell them so before you help them write one.
 - `ready-for-agent` starts an agent on the user's machine. Set it only when the user asked for that. When the valve `WORK_ISSUES` is off, the issue gets a prepared chat instead, and the agent starts when the user answers there. Give the user the link, and do not answer for them.
 - When the valve `ASSIGN_NEW_ISSUES` is off, a new issue is assigned to nobody. Unless `WORK_ANY_ISSUE` is on, most boards leave it alone until they assign it: on its card, with `assign_issue`, or on GitHub.
+- When an agent reaches its usage limit, all boards that use it pause, and go on by themselves after the reset. `paused` in `repo_board_status` says until when. Call `resume_agents` only when the user asks for it: too early, the boards pause again.
 - If you work in the chat of an issue, commit your work, and end your last message with the pull request's text as the issue's message says. Without that text, the board does not push it.
 - Never merge a pull request of the board: the merge is the user's approval.

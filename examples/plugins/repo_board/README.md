@@ -175,6 +175,24 @@ These rules apply:
 - A pull request that is open is not rebased, because a person can have read its commits. New commits go on top.
 - The board replaces a branch on GitHub only if it has no open pull request, and only if the worktree had all of its commits. It never replaces commits that another person pushed.
 
+### Usage limits
+
+A coding agent can reach the usage limit of its account, such as the 5-hour window of Claude. Then the board pauses. It starts no agent until the window opens again.
+
+- The issue that the limit stopped stays in **In progress**. It gets no comment, and no other issue starts.
+- The pause is for the agent on its machine, and applies to all your boards that use it. Everything else goes on: cards, comments and pull requests.
+- The board reads the time in the message of the agent, such as `resets 11am (America/New_York)`. If the message has no time with a time zone, the board tries again after an hour.
+- After that time, the next turn of the schedule asks the agent to go on, in the same chat and worktree. Then the next issue can start.
+- If the limit is still there, the board pauses again.
+- With `WORK_ISSUES` off, you start the agents. If a limit stops one of those, go on in its chat yourself.
+
+To start the agents earlier, for example after you bought more usage, do one of these:
+
+- Write **go on** in the chat of the stopped card. This needs no other model. When the agent has finished an answer there, the pause ends.
+- In a chat with the **Repo Board** tool, ask to resume the agents. Use a model that still has usage for this chat.
+
+To give up on the stopped issue, ask for `stop_issue`. The status of your boards says until when the agents are paused, and why.
+
 ## Low stakes
 
 The label `low-stakes` says that nobody needs to review the change. The board then merges the pull request of the issue after CI passes on it.
@@ -337,10 +355,11 @@ Each step is a method of the **Repo Board** tool. The schedule calls the same me
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a card to yourself, or unassign it |
 | `sync_issue_comments` | Copies the new comments of one issue. | when you comment on a card |
 | `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. [Removes](#what-the-board-removes) what finished work left. | yes |
-| `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. | yes |
+| `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. Goes on with a run that a [usage limit](#usage-limits) stopped, after the window opens. | yes |
 | `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
 | `submit_issue` | [Rebases](#up-to-date-with-the-base) and pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a card |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
+| `resume_agents` | Ends the pause of a [usage limit](#usage-limits) now. | no |
 | `connect_webhook` | Makes the [webhook](#webhook) of a board, or removes it. | no |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
@@ -359,6 +378,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | No agent starts | With `WORK_ISSUES` off, open the chat of the card, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time. |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and run `gh auth login` there. |
+| `paused`, or "Agents are paused until" | The agent reached its [usage limit](#usage-limits). Wait, or start the agents again yourself. |
 | An issue is in **Ready for human** | Open the chat of its card, and read the last reply. Answer there, or write a comment on the card and move it back. |
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
 | "The work conflicts with the latest" base branch | The agent did not resolve [the conflicts](#up-to-date-with-the-base). Tell it in its chat what to keep. Or rebase in the worktree yourself, and ask for `submit_issue` with the issue's number. |
@@ -392,6 +412,7 @@ By hand, on a test repository:
 15. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the card is in **Done**.
 16. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
 17. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
+18. Label two issues, and let the agent reach its usage limit. The first card stays in **In progress**, and the second one waits. After the reset, the first one goes on in the same chat.
 
 ## Deploy
 

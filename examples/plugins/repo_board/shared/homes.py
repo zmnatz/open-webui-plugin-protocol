@@ -24,6 +24,14 @@ def agent_of(chat: Any, board: Board) -> str:
     return models[0] if ours else ""
 
 
+async def model_in(board: Board, chat_id: str | None) -> str:
+    """The model that the board's work in this chat uses."""
+    from open_webui.models.chats import Chats
+
+    chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
+    return (agent_of(chat, board) if chat else "") or board.model
+
+
 async def can_move(user, board: Board, chat_id: str) -> Any:
     """The chat, if it can become the chat of a new ticket: it is the user's, it belongs to no other
     card, and it does not run on another machine than the folder."""

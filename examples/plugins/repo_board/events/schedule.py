@@ -9,8 +9,9 @@ from owpp.lib import PluginScheduledSync, on
 
 from shared.boards import load_boards
 from shared.hooks import check
+from shared.limits import lift
 from shared.owner import owner_of
-from shared.steps import look_here, read_anew, told_by_github, walk
+from shared.steps import boards_of, look_here, read_anew, told_by_github, walk
 
 log = logging.getLogger(__name__)
 
@@ -25,17 +26,16 @@ class Schedule(PluginScheduledSync):
         self._schedule()
 
     async def sync(self):
-        from open_webui.models.folders import Folders
         from open_webui.models.users import Users
 
         for person in (await Users.get_users())["users"]:
-            boards = await load_boards(person.id)
-            user = await owner_of(person.id) if boards else None
+            user = await owner_of(person.id) if await load_boards(person.id) else None
             if user is None:
                 continue
-            for board in boards:
-                if not await Folders.get_folder_by_id_and_user_id(board.folder_id, user.id):
-                    continue  # the user deleted the folder, and the board with it
+            # The ready issues waited for the end of a usage limit, and no delivery tells about that.
+            if await lift(user.id, over=True):
+                read_anew()
+            for board in await boards_of(user):
                 try:
                     if await told_by_github(board):
                         await look_here(user, board)
