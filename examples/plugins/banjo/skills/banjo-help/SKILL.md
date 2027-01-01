@@ -21,7 +21,7 @@ Banjo is the Open-WebUI plugin `banjo`. It has a function (the schedule and the 
 
 - Keep what you read apart from what you suppose. If neither the pages nor the code say it, tell the user that you do not know.
 - A question is not an order. Do not move, start, stop, sync, submit or assign anything to find an answer. Offer it, and wait for a yes. The skill `banjo` says how to do it.
-- The board's valves are not in `board_status`. An admin sees them in **Admin Panel > Functions > Banjo**. If the answer depends on one, ask for its value, or answer for both.
+- The board's valves are not in `board_status`. An admin sees them in **Admin Panel > Functions > Banjo: Task Herder**. If the answer depends on one, ask for its value, or answer for both.
 
 ## Where the code is
 

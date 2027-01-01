@@ -1,6 +1,6 @@
-# Banjo
+# Banjo: Task Herder
 
-Banjo, the task herder, turns a GitHub repository's issues into a board in Open-WebUI, and gives the ready ones to your coding agent. You label an issue `ready-for-agent`. The agent does the work in a worktree of its own, and you get a pull request to review.
+Banjo turns a GitHub repository's issues into a board in Open-WebUI, and gives the ready ones to your coding agent. You label an issue `ready-for-agent`. The agent does the work in a worktree of its own, and you get a pull request to review.
 
 ![Banjo the Australian shepherd, beside three sheep that carry ticket numbers and walk to a gate with the sign "merged"](../../../docs/assets/banjo/banner.svg)
 
