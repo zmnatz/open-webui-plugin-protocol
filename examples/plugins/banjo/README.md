@@ -606,6 +606,15 @@ These rules apply:
 
 [Open WebUI Portal](https://github.com/open-webui/portal) shows pages on a tablet, a TV or another screen. Banjo can show a dashboard of a board there.
 
+The dashboard is a pasture under the sky of the time of day. Banjo the sheepdog stands beside it.
+
+- Each open task is a sheep with its number. It walks between the four zones as its column changes.
+- The number of each zone counts all its tasks, also tasks that have no sheep on the pasture.
+- Tasks that need you wear a red tag, and Banjo holds the number of the first one.
+- Blocked tasks sleep, and done tasks leave through the gate, which counts the done ones.
+
+Four lists under the pasture name the tasks:
+
 | List | It shows |
 | --- | --- |
 | **Needs you** | the tasks that [wait for you](#find-what-needs-you), the longest wait first |
