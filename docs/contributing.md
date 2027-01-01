@@ -156,6 +156,7 @@ The repository follows [gitflow](https://nvie.com/posts/a-successful-git-branchi
 | Branch | Starts from | Merges into | How |
 | --- | --- | --- | --- |
 | a change: `feat/…`, `fix/…`, `docs/…`, named after its type | `develop` | `develop` | squash |
+| a change that is part of a larger feature: its issue has the label `part-of:<branch>` | that branch | that branch | squash |
 | `release/<version>` | `develop` | `main`, then `main` into `develop` | merge commit |
 | `hotfix/<version>` | `main` | `main`, then `main` into `develop` | merge commit |
 

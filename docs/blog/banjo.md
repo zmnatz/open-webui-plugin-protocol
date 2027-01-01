@@ -33,6 +33,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **A bigger idea? Get grilled first.** Type `/banjo-plan` and your agent interviews you, using Matt Pocock's skills if you have them, until there's nothing left to decide. Then it breaks the plan into tickets and shows you the lot. Say yes and they're on the board. Tickets that build on each other wait their turn in **Blocked**, so you can queue up a whole plan and it moves along as you merge.
 
+**Building something bigger?** Give the feature a branch of its own, and put the label `part-of:feat/night` on its issues. Agents start from that branch, and their pull requests go into it, so your main branch stays clean until the whole thing is done. The task carries the same tag in Open-WebUI, so you can see what belongs together in both places. Forgot the label? If an issue clearly belongs to a feature, the agent asks before it builds on the wrong branch.
+
 **One look tells you what's yours.** Every task that's waiting for you gets the tag `needs-you`: an agent to start, a question, an approval, something that failed, a pull request to review. A pull request only counts once its checks have passed, so you're never called over to watch a spinner. Filter your tasks by it and you have your to-do list. Deal with one, and the tag goes away.
 
 **Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the task tells you which one and why. With `WORK_ISSUES` on, the agent goes back and fixes it on the same pull request. If one try doesn't do it, it calls you. With it off, the details are laid out in the agent's chat, and it waits for your "start".

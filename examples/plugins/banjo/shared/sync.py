@@ -24,9 +24,11 @@ from shared.boards import (
     by_age,
     change_board,
     claimed,
+    features_in,
     ref,
 )
 from shared.cards import board_tasks, new_cards, note, show_issue
+from shared.features import inherit, label_for
 from shared.machine import Machine
 from shared.tracker import tracker_of
 
@@ -40,7 +42,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
     async with claimed(f"sync:{board.folder_id}"):  # two at once would make a task twice
         await update_folder(user, board)
         await make_label(user, board)
-        issues = await tracker.open_issues()
+        issues = await inherit(user, board, await tracker.open_issues())
         for task in await new_cards(board.folder_id):
             try:
                 issues = await make_issue(user, board, task, issues)
@@ -71,6 +73,7 @@ async def assign_new() -> bool:
 
 async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list[Issue]:
     """The issue of a task that the owner added. Returns the open issues with it."""
+    from open_webui.models.tags import Tags
     from open_webui.models.tasks import Tasks
 
     tracker = tracker_of(user, board)
@@ -86,9 +89,11 @@ async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list
             same = [i for i in same if i.body.split() == body.split()]
         made = next(iter(same), None)
     if made is None:
+        tags = [tag.name for tag in await Tags.get_tags_by_resource("task", task.id)]
+        labels = tuple([await label_for(user, board, x) for x in features_in(tags)])
         await note(user, task.id, new="tried")
         column = task.status if task.status in NEW_IN else NEW_IN[0]
-        made = await tracker.create(task.title.strip(), body, column, mine)
+        made = await tracker.create(task.title.strip(), body, column, mine, labels)
     # The column that the task had then: a move in the meantime shows as a move by hand.
     await note(user, task.id, issue=made.number, column=task.status, new=None, error=None)
     now = await Tasks.get_task_by_id(task.id)

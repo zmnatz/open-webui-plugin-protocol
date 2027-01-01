@@ -39,6 +39,10 @@ ON_ITS_WAY = 60  # seconds that a task moved by hand stays before the sync puts 
 LOST_AFTER = 300  # a run with no sign of life for this many seconds died with its process
 # An issue with this label says that its pull request can be merged without a review, once CI passed.
 LOW_STAKES = "low-stakes"
+# A label that starts with this says which feature the issue is part of: part-of:feat/night. The rest is
+# the branch that the feature is built on. The task has a tag with the same name.
+PART_OF = "part-of:"
+BRANCH = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
 
 
 # An issue's number, or its key in a tracker that has keys, such as OWL-12.
@@ -56,6 +60,10 @@ class NotFinished(BoardError):
 
 class Conflicts(NotFinished):
     """The work changes the same lines as the latest base, so git cannot join them by itself."""
+
+    def __init__(self, text: str, target: str, command: str):
+        super().__init__(text)
+        self.target, self.command = target, command  # the branch, and the rebase that stopped
 
 
 class WorkSettings(BaseModel):
@@ -168,6 +176,8 @@ class Board(BaseModel):
     hook_secret: str = ""
     hook_works: bool = False
     labelled: bool = False  # the repository has the label `low-stakes`, or the board made it
+    # The branch of the feature that one issue is part of. Only on the copy that `within` makes.
+    feature: str = Field(default="", exclude=True)
 
     @field_validator("repo")
     @classmethod
@@ -179,7 +189,7 @@ class Board(BaseModel):
     @field_validator("base")
     @classmethod
     def _base(cls, value: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", value) or ".." in value:
+        if not is_branch(value):
             raise ValueError("not a branch name")
         return value
 
@@ -196,6 +206,24 @@ class Board(BaseModel):
         if not value.startswith("/") or value.rstrip("/") == "":
             raise ValueError("use the absolute path of the checkout")
         return value.rstrip("/")
+
+    def within(self, features: list[str] | None) -> Board:
+        """The board for an issue that is part of these features. An issue can go into one branch only."""
+        if not features:
+            return self
+        if len(features) > 1:
+            named = ", ".join(f"{PART_OF}{feature}" for feature in features)
+            raise BoardError(
+                f"The issue is part of more than one feature: {named}. Keep one label."
+            )
+        if not is_branch(features[0]):
+            raise BoardError(f"{features[0][:80]!r} in the label {PART_OF} is not a branch name.")
+        return self.model_copy(update={"feature": "" if features[0] == self.base else features[0]})
+
+    @property
+    def target(self) -> str:
+        """The branch that the work starts from, and that its pull request goes into."""
+        return self.feature or self.base
 
     def part_of(self, file: str) -> Part | None:
         """The part that names the file most closely."""
@@ -231,6 +259,15 @@ class Board(BaseModel):
         return hashlib.sha256(self.directory.encode()).hexdigest()[:8]
 
 
+def is_branch(name: str) -> bool:
+    return bool(re.fullmatch(BRANCH, name)) and ".." not in name
+
+
+def features_in(labels: list[str]) -> list[str]:
+    """The branches that labels or tags with PART_OF name. A label's name has no case on GitHub."""
+    return [x[len(PART_OF) :].strip() for x in labels if x.lower().startswith(PART_OF)]
+
+
 def ticket(value: Any) -> Ticket:
     """The issue that a person or a tracker means: 12, "12", "#12" or "OWL-12"."""
     text = str(value).strip().removeprefix("#")
@@ -261,6 +298,7 @@ class Issue(BaseModel):
     mine: bool = False  # it is assigned to the board's owner
     updated: str = ""  # also changes with a new comment
     blocked: int = 0  # how many open issues must be done first
+    parent: int | None = None  # the issue of the repository that it is a sub-issue of
     at: str = ""  # its column, from a tracker of the repository's own, which has no state labels
 
     @property
@@ -271,6 +309,11 @@ class Issue(BaseModel):
     def low_stakes(self) -> bool:
         """Whether it has the label. A label's name has no case on GitHub."""
         return LOW_STAKES in [label.lower() for label in self.labels]
+
+    @property
+    def features(self) -> list[str]:
+        """The branch of the feature that it is part of. More than one is a mistake of a person."""
+        return features_in(self.labels)
 
     @property
     def column(self) -> str:

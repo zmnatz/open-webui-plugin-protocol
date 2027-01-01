@@ -10,7 +10,17 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from shared.boards import STATE_LABELS, Board, BoardError, Issue, Ticket, ref, ticket
+from shared.boards import (
+    PART_OF,
+    STATE_LABELS,
+    Board,
+    BoardError,
+    Issue,
+    Ticket,
+    features_in,
+    ref,
+    ticket,
+)
 from shared.machine import Machine
 
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
@@ -84,7 +94,13 @@ class GitHubIssues(Tracker):
             mine=await self.me() in [person["login"].lower() for person in raw["assignees"]],
             updated=raw["updated_at"],
             blocked=(raw.get("issue_dependencies_summary") or {}).get("blocked_by") or 0,
+            parent=self._parent(raw.get("parent_issue_url") or ""),
         )
+
+    def _parent(self, url: str) -> int | None:
+        """The number of the parent, if that is an issue of this repository."""
+        found = re.search(rf"/{re.escape(self.path())}/(\d+)$", url, re.IGNORECASE)
+        return int(found[1]) if found else None
 
     async def open_issues(self) -> list[Issue]:
         found = await self.machine.read(self.path(), state="open", per_page=100)
@@ -123,6 +139,15 @@ class GitHubIssues(Tracker):
             change |= {"state": "open"}
         await self.machine.write("PATCH", self.path(f"/{issue.number}"), change)
         return issue.model_copy(update=change)
+
+    async def mark(self, number: Ticket, label: str) -> Issue:
+        """Give the issue this label for its feature, or none, in the place of the one that it has."""
+        issue = await self.issue(number)
+        labels = [name for name in issue.labels if not features_in([name])]
+        labels += [label] if label else []
+        if labels != issue.labels:
+            await self.machine.write("PATCH", self.path(f"/{number}"), {"labels": labels})
+        return issue.model_copy(update={"labels": labels})
 
     async def _assign(self, number: Ticket, mine: bool) -> None:
         """Leaves the other assignees as they are."""
@@ -228,6 +253,11 @@ class OwnTracker(Tracker):
             still = f"{ref(issue.number)} is still in {moved.own_column}, not in {column}."
             raise BoardError(still)
         return moved
+
+    async def mark(self, number: Ticket, label: str) -> Issue:
+        raise BoardError(
+            f"Set the label {label or PART_OF} in the tracker itself: the board cannot."
+        )
 
     async def _assign(self, number: Ticket, mine: bool) -> None:
         await self.ask("assign", str(number), mine=mine)

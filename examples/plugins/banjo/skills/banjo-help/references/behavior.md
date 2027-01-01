@@ -47,6 +47,18 @@ New chats in the board's folder start in the checkout. A sync sets the folder's 
 - A change of the title or the text on the task is overwritten. A person changes them on GitHub.
 - A new task becomes an issue only when the owner adds it in the board's folder. Without a chosen column, it goes to `needs-triage`, and so does one in a column of work that is under way or finished. A task of another person stays without an issue.
 
+## Features on a branch of their own
+
+The label `part-of:<branch>` on an issue, such as `part-of:feat/night`, says that it is part of a larger feature, which is built on that branch. The task has a tag with the same name, and its first line says it.
+
+- The work starts from that branch, and the pull request goes into it. Rebases, a triage and a `low-stakes` merge use it too. After that merge, the issue is `done`.
+- The label comes from a person on GitHub, from `set_feature`, from `feature` in `create_issue`, or from the tag on a new task. At a sync, a sub-issue without one gets the label of its open parent, if nobody works on it yet. To take it out, remove the link to the parent too.
+- A tag that somebody changes by hand on the task of an issue goes back. The label decides.
+- The agent of an issue without the label hears which features there are. If the issue clearly belongs to one, it stops with a question. The user adds the label, and moves the issue to `ready-for-agent` again.
+- A change of the label before the pull request opens moves the work to the new branch, without the commits of the old one. An open pull request keeps its base: a person changes that on GitHub.
+- No work starts with two such labels, or when the branch is not on GitHub.
+- Banjo does not make the branch of a feature, and does not open the pull request that brings a complete feature into the base branch. The user does.
+
 ## The triage
 
 Only a person starts it, with `triage_issue` in a chat, for one issue in `needs-triage`. The schedule never does.
@@ -72,7 +84,7 @@ The oldest issue starts first. Each board has its own turn: two boards can each 
 
 **With `WORK_ISSUES` on**, Banjo sets the label `in-progress`, and starts the agent.
 
-In both cases, the agent works in a worktree at `<checkout>-worktrees/issue-<number>`, on the branch `agent/issue-<number>`, from the latest commit of the board's base branch. The user's own checkout does not change. A ticket that was made in a chat with a coding agent on the board's machine is worked in that chat.
+In both cases, the agent works in a worktree at `<checkout>-worktrees/issue-<number>`, on the branch `agent/issue-<number>`, from the latest commit of the board's base branch, or of the branch of the issue's feature. The user's own checkout does not change. A ticket that was made in a chat with a coding agent on the board's machine is worked in that chat.
 
 ## What the agent gets
 
@@ -94,7 +106,7 @@ It has the tool permission mode that the owner has in Open-WebUI. Banjo does not
 1. The agent ends its answer with the text of the pull request. In a chat where the user started the agent, or went on with it, this text is the sign that the work is finished: without it, Banjo does nothing. A run that the board started is also finished without it, unless the agent ended with a question.
 2. Banjo checks the worktree: all files are committed, the branch is the right one, and it has at least one commit.
 3. It rebases the commits onto the latest base. If they conflict, it asks the agent in the same chat to resolve that, two times at most. After that, or when the agent asks something, a person gets the issue. An open pull request is not rebased.
-4. It pushes the branch, and opens a pull request into the base branch. It adds `Closes #<number>` if the text has no such words, and a line that says that an AI wrote it.
+4. It pushes the branch, and opens a pull request into the base branch, or into the branch of the issue's feature. It adds `Closes #<number>` if the text has no such words, and a line that says that an AI wrote it.
 5. It sets `in-review`. Later commits of a finished answer in the same chat go to the same pull request.
 6. It reads the checks and the reviews at each sync, and waits for the user (see below).
 7. After the merge, it closes the issue, also when the base branch is not the default one.
@@ -152,7 +164,7 @@ Each task that waits for the board's owner has the tag `needs-you`. `board_statu
 - An issue that a person put in `ready-for-human`, and that no agent worked, does not have it.
 - With `WORK_ISSUES` on, a ready issue waits for the board, so it does not have it.
 - The tag changes at once when the user acts in Open-WebUI. After a change on GitHub, or a deleted chat, it changes at the next sync.
-- Banjo sets and removes only this tag. A change of it by hand on an issue's task does not stay. Other tags stay. GitHub gets no label for it.
+- Banjo sets and removes only this tag and the one that starts with `part-of:`. A change of it by hand on an issue's task does not stay. Other tags stay. GitHub gets no label for it.
 
 For a `question`, an `approval` or a `failure`, Banjo also calls the user:
 
@@ -178,7 +190,7 @@ For a `question`, an `approval` or a `failure`, Banjo also calls the user:
 
 It is off until the user asks for `connect_webhook`. GitHub must reach Open-WebUI from the internet with `https`, and the user of `gh` must be an admin of the repository. Banjo accepts only requests with the signature of that board's secret. It takes no data from the request, and reads GitHub itself.
 
-The webhook reports issues, comments, **blocked by** links, pull requests, reviews and the end of checks. While a pull request waits for its checks or for a change, the schedule also reads GitHub at each turn. The hourly look adds events that an older webhook does not have.
+The webhook reports issues, comments, **blocked by** links, sub-issues, pull requests, reviews and the end of checks. While a pull request waits for its checks or for a change, the schedule also reads GitHub at each turn. The hourly look adds events that an older webhook does not have.
 
 If the hourly look finds that the last delivery failed, the schedule reads GitHub every `SYNC_INTERVAL_MINUTES` again, until a delivery arrives.
 

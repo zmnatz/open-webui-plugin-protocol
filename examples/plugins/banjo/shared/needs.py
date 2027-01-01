@@ -12,11 +12,13 @@ from owpp.lib import PLUGIN_ID, plugin_stored_valves
 from shared.agent import at_work, current_reply, last_block, open_request, stopped
 from shared.boards import (
     DATA_KEY,
+    PART_OF,
     Board,
     Ticket,
     WorkSettings,
     by_age,
     claimed,
+    features_in,
     load_boards,
     now,
 )
@@ -156,8 +158,9 @@ async def show_work(user, folder_id: str) -> None:
 
 
 async def tag_cards(user, board: Board) -> None:
-    """The tag is the board's own on the tasks of issues: one that a person sets or removes there does
-    not stay. Their other tags do."""
+    """The tag `needs-you`, and the one that says which feature an issue is part of. Both are the board's
+    own on the tasks of issues: one that a person sets or removes there does not stay. Their other tags
+    do."""
     from open_webui.models.tags import Tags, get_tag_id
 
     tasks = await board_tasks(board.folder_id)
@@ -177,12 +180,18 @@ async def tag_cards(user, board: Board) -> None:
             await call_owner(user, task, need)
         if task.data[DATA_KEY].get("needs") != need:
             task = await note(user, task.id, needs=need)
-        tagged = any(tag["id"] == get_tag_id(NEEDS_TAG) for tag in tags.get(task.id, []))
-        if tagged == bool(need):
-            continue
-        change = Tags.add_tag_to_resource if need else Tags.remove_tag_from_resource
-        await change("task", task.id, NEEDS_TAG, user.id)
-        await tell_browsers(user, task)
+        # By id, which has no case, with the name.
+        has = {tag["id"]: tag["name"] for tag in tags.get(task.id, [])}
+        ours = {i: n for i, n in has.items() if i == get_tag_id(NEEDS_TAG) or features_in([n])}
+        names = [f"{PART_OF}{feature}" for feature in task.data[DATA_KEY].get("features") or []]
+        names += [NEEDS_TAG] if need else []
+        wanted = {get_tag_id(name): name for name in names if len(name) <= 64}
+        for id in ours.keys() - wanted.keys():
+            await Tags.remove_tag_from_resource("task", task.id, ours[id], user.id)
+        for id in wanted.keys() - ours.keys():
+            await Tags.add_tag_to_resource("task", task.id, wanted[id], user.id)
+        if ours.keys() != wanted.keys():
+            await tell_browsers(user, task)
 
 
 async def watch(user, folder_id: str, chat_id: str) -> None:

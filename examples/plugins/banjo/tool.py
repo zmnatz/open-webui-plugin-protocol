@@ -19,6 +19,7 @@ from shared.boards import (
     Board,
     BoardError,
     Ticket,
+    features_in,
     load_boards,
     now,
     ref,
@@ -36,7 +37,8 @@ from shared.diagram import (
     show_map,
     tell_chats,
 )
-from shared.github import search_repos
+from shared.features import label_for
+from shared.github import Pulls, search_repos
 from shared.homes import can_move, move_in
 from shared.hooks import connect, disconnect
 from shared.machine import Machine
@@ -333,6 +335,7 @@ class Tools:
         column: str = "needs-triage",
         labels: list[str] | None = None,
         blocked_by: list[str] | None = None,
+        feature: str = "",
         this_chat: bool = True,
         confirmed: bool = False,
         repo: str = "",
@@ -352,6 +355,7 @@ class Tools:
         :param column: needs-triage, needs-info, ready-for-agent or ready-for-human. An agent starts on a ready-for-agent issue soon after, so use that only when the user asked for it.
         :param labels: The other labels, such as ["bug"], from those that the repository has. Not the column's own label.
         :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed: its task is in blocked, and then goes to its column. Make those issues first.
+        :param feature: The branch of the larger feature that the issue is part of, such as "feat/night". The issue gets the label part-of:<branch>, its work starts from that branch, and its pull request goes into it. The branch must be on GitHub. The labels that start with part-of: show the features that there are. Leave out for work that goes into the board's base branch.
         :param this_chat: Move this chat to the board's folder, on the ticket's task, so that the ticket is worked in it. False when the chat is about more than this ticket, or when it makes several tickets.
         :param confirmed: True only after the user said yes to this column, these labels, and the move of the chat. For several tickets, one yes to a list that shows them for each ticket is enough.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
@@ -373,6 +377,10 @@ class Tools:
                     f"The others are: {has}."
                 )
             chosen = tuple(names[label] for label in wanted)
+            if feature.strip():
+                whole = await label_for(user, board, feature, make=confirmed)
+                chosen = tuple(dict.fromkeys([*chosen, whole]))
+            into = board.within(features_in(list(chosen))).target
             moving = None
             if this_chat:
                 moving = await can_move(user, board, (__metadata__ or {}).get("chat_id") or "")
@@ -383,6 +391,7 @@ class Tools:
                         "column": column,
                         "labels": chosen,
                         "blocked_by": [ref(number) for number in others],
+                        "pull_request_goes_into": into,
                     },
                     "labels_to_choose_from": {name: there[name] for name in names.values()},
                     "next": "Show the user this and the text, and ask whether the column and the "
@@ -463,6 +472,41 @@ class Tools:
             await show_issue(user, board, assigned, task)
             await show_work(user, board.folder_id)
             return {"issue": number, "assigned_to_you": assigned.mine}
+
+        return await as_owner(__user__, repo, step)
+
+    async def set_feature(
+        self, issue: str, branch: str = "", repo: str = "", __user__: dict | None = None
+    ) -> str:
+        """
+        Say that an issue is part of a larger feature, which is built on a branch of its own, or that
+        it is not. The issue gets the label part-of:<branch> on GitHub, and its task the tag with the
+        same name. Its work then starts from that branch, and its pull request goes into it. Its
+        sub-issues get the label too, at the next sync. Everybody who can see the issue sees the label,
+        so ask the user first.
+
+        :param issue: The issue's number on GitHub.
+        :param branch: The branch of the feature, such as "feat/night". It must be on GitHub. Leave out to take the issue out of its feature: its work then goes into the board's base branch.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            number = ticket(issue)
+            task = await card_of(board, number)
+            if is_alive(task):
+                raise BoardError(f"An agent works on {ref(number)}: stop it first with stop_issue.")
+            label = await label_for(user, board, branch) if branch.strip() else ""
+            marked = await tracker_of(user, board).mark(number, label)
+            await show_issue(user, board, marked, task)
+            await show_work(user, board.folder_id)
+            into = board.within(marked.features).target
+            answer = {"issue": number, "pull_request_goes_into": into}
+            if pull := await Pulls(user, board).find(board.branch(number)):
+                answer["but"] = (
+                    f"The pull request #{pull} is open already, and stays as it is. To change where it "
+                    "goes, change its base on GitHub."
+                )
+            return answer
 
         return await as_owner(__user__, repo, step)
 
@@ -649,6 +693,13 @@ class Tools:
             ]
             shown = {"repo": board.repo, "columns": columns(tasks), "needs_you": needs}
             shown["stopped"] = stopped
+            features: dict[str, list] = {}
+            for number, task in tasks.items():
+                if task.status not in ("done", "wontfix"):
+                    for feature in task.data[DATA_KEY].get("features") or []:
+                        features.setdefault(feature, []).append(number)
+            if features:
+                shown["features"] = features
             if board.canvas_id and await Canvases.get_canvas_by_id(board.canvas_id):
                 shown["canvas"] = f"/canvases/{board.canvas_id}"
             else:

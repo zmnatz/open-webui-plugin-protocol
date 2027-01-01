@@ -37,6 +37,7 @@ from shared.boards import (
     ref,
 )
 from shared.cards import digest_of, note, own_column, show_issue, state_of, under_way
+from shared.features import open_features
 from shared.machine import Machine
 from shared.sync import sync_comments
 from shared.tracker import Remark, tracker_of
@@ -55,6 +56,8 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
         raise BoardError(f"{ref(number)} is in {issue.own_column}, not in needs-triage.")
     # What the user wrote on the task belongs to the issue, too.
     await sync_comments(user, board, number, task)
+    board = board.within(issue.features)
+    others = {} if board.feature else await open_features(user, board)
     comments = await tracker.comments(number)
     async with claimed(f"triage:{task.id}"):
         kept = (await note(user, task.id)).data[DATA_KEY].get("triage") or {}
@@ -73,7 +76,7 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
             board,
             issue,
             task,
-            triage_prompt(board, issue, comments, TRIAGE_MINUTES),
+            triage_prompt(board, issue, comments, TRIAGE_MINUTES, others),
             kept,
             started,
         )
@@ -83,9 +86,12 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
 
 
 def fingerprint(issue: Issue, comments: list[Remark]) -> str:
-    """What the agent reads of the issue. Its labels, and comments that no agent gets, are not in it."""
+    """What the agent reads of the issue, and the branch that it reads. Its other labels, and comments that no
+    agent gets, are not in it."""
     heard = [remark.body for remark in comments if remark.trusted]
-    return hashlib.sha256(json.dumps([digest_of(issue), heard]).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps([digest_of(issue), heard, *issue.features]).encode()
+    ).hexdigest()
 
 
 async def needs_permissions() -> None:

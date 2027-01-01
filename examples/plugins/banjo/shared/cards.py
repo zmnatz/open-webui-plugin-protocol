@@ -12,6 +12,7 @@ from shared.boards import (
     DATA_KEY,
     LOST_AFTER,
     ON_ITS_WAY,
+    PART_OF,
     TRIAGED_IN,
     Board,
     BoardError,
@@ -69,6 +70,7 @@ async def show_issue(
         "blocked": issue.blocked,
         "mine": issue.mine,
         "low_stakes": issue.low_stakes,
+        "features": issue.features,
     }
     if task is None:
         form = TaskForm(
@@ -86,7 +88,7 @@ async def show_issue(
             known["triage"] = {**triage, "outdated": triage["digest"] != digest_of(issue)}
             wanted["description"] = description_of(issue, known["triage"])
         changes: dict[str, Any] = {k: v for k, v in wanted.items() if getattr(task, k) != v}
-        news = {k: v for k, v in known.items() if (kept.get(k) or 0) != v}
+        news = {k: v for k, v in known.items() if (kept.get(k) or None) != (v or None)}
         if news:
             changes["data"] = {**task.data, DATA_KEY: {**kept, **news}}
         moving = not settled and moved_by_hand(task) and now() - task.status_at < ON_ITS_WAY
@@ -130,7 +132,9 @@ def state_of(kept: dict) -> dict:
 def description_of(issue: Issue, triage: dict) -> str:
     """The text of the issue. The answer of its triage is above it until a person decided. It stays in
     Open-WebUI: nothing sends the description of a task to its issue."""
-    text = f"{issue.url}\n\n{issue.body}".strip()
+    text = "\n\n".join(
+        x for x in (issue.url, feature_line(issue.features), issue.body) if x
+    ).strip()
     state = state_of(triage) if triage else {}
     if not state or state.get("under_way") or issue.own_column not in TRIAGED_IN:
         return text
@@ -145,6 +149,18 @@ def description_of(issue: Issue, triage: dict) -> str:
     if state.get("chat"):
         parts.append(f"[The chat of the triage]({state['chat']}). This is not on the issue.")
     return "\n\n".join([*parts, "---", text])
+
+
+def feature_line(features: list[str]) -> str:
+    if len(features) > 1:
+        named = " and ".join(f"`{PART_OF}{feature}`" for feature in features)
+        return (
+            f"**Part of more than one feature:** {named}. No work starts until one label is left."
+        )
+    if not features:
+        return ""
+    into = "The work starts from this branch, and the pull request goes into it."
+    return f"**Part of the feature on `{features[0]}`.** {into}"
 
 
 def moved_by_hand(task: Any) -> bool:
