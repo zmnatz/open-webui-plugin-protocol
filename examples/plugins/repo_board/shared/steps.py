@@ -11,8 +11,11 @@ from typing import Any
 
 from owpp.lib import PLUGIN_ID, plugin_app
 
+from shared.agent import last_message
 from shared.boards import DATA_KEY, Board, in_background, load_boards, now
 from shared.cards import board_tasks, new_cards, note, own_column
+from shared.homes import model_in
+from shared.limits import account, lift, limit_in, pause
 from shared.owner import call_tool, owner_of
 
 log = logging.getLogger(__name__)
@@ -130,6 +133,38 @@ async def told_by_github(board: Board) -> bool:
         if task.status == "in-review" and data.get("low_stakes") and data.get("ci_wait"):
             return False
     return not await new_cards(board.folder_id)  # a card whose issue GitHub did not take
+
+
+async def boards_of(user) -> list[Board]:
+    """The user's boards. Who deletes the folder of a board deletes the board with it."""
+    from open_webui.models.folders import Folders
+
+    return [
+        board
+        for board in await load_boards(user.id)
+        if await Folders.get_folder_by_id_and_user_id(board.folder_id, user.id)
+    ]
+
+
+async def resume(user, model: str = "") -> list[str] | None:
+    """End the pause of this model's agent, or all pauses, and let the boards go on at once. Returns
+    their repositories, or None when nothing was paused."""
+    if not await lift(user.id, model):
+        return None
+    boards = [b for b in await boards_of(user) if not model or account(b.model) == account(model)]
+    for board in boards:
+        wake(user, board)
+    return [board.repo for board in boards]
+
+
+async def heed_limit(user, board: Board, chat_id: str) -> None:
+    """What an answer in the chat of a card says about the usage limit: it is reached, or an agent
+    that is paused works again."""
+    last, model = await last_message(chat_id) or {}, await model_in(board, chat_id)
+    if limit := limit_in(last):
+        await pause(user.id, model, limit)
+    elif last.get("role") == "assistant" and last.get("done") and not last.get("error"):
+        await resume(user, model)
 
 
 def wake(user, board: Board) -> None:

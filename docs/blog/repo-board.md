@@ -37,6 +37,8 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **No waiting around.** Ask for the webhook in a chat, and a label you change on GitHub moves the card seconds later. The board still checks once an hour, in case a message got lost. Running Open-WebUI only at home? Skip it, and the board keeps looking every few minutes.
 
+**Hit your usage limit? It waits.** When your agent says "You've hit your 5-hour limit", the board pauses instead of throwing the next issue at the same wall. Once the limit resets, the agent picks up where it stopped, in the same chat. Bought more usage? Write "go on" in that chat, and you don't have to wait.
+
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow for in progress, purple for in review, red when it needs you. When the ticket is done, it disappears.
 
 **Not on GitHub issues?** If your repository says its issues live somewhere else, like Jira, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub.

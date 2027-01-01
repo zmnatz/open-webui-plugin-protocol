@@ -6,7 +6,7 @@ from __future__ import annotations
 from owpp.lib import PluginEvents, on
 
 from shared.boards import DATA_KEY, in_background
-from shared.steps import board_of, one_at_a_time, run_step
+from shared.steps import board_of, heed_limit, one_at_a_time, run_step
 
 
 class ChatTurns(PluginEvents):
@@ -16,13 +16,13 @@ class ChatTurns(PluginEvents):
         if data.get("role") == "user" and data.get("chat_id"):
             in_background(self.follow_chat(data["chat_id"]))
 
-    @on("chat.response_completed")
+    @on("chat.response_completed", "chat.response_failed")
     async def answer_finished(self, event):
-        in_background(self.follow_chat(event["subject"]["id"]))
+        in_background(self.follow_chat(event["subject"]["id"], answered=True))
 
-    async def follow_chat(self, chat_id: str) -> None:
+    async def follow_chat(self, chat_id: str, answered: bool = False) -> None:
         """The user started the agent in a prepared chat, or the agent finished the work: the card
-        moves, or the pull request opens."""
+        moves, or the pull request opens. An answer also shows whether the agent has usage left."""
         from open_webui.internal.db import get_async_db_context
         from open_webui.models.chats import Chat
         from sqlalchemy import select
@@ -32,5 +32,7 @@ class ChatTurns(PluginEvents):
         found = await board_of(task_id) if task_id else None
         if found and found[0].data[DATA_KEY].get("chat") == chat_id:
             _, board, user = found
+            if answered:
+                await heed_limit(user, board, chat_id)
             async with one_at_a_time(board):
                 await run_step(user, board, "submit_issue")

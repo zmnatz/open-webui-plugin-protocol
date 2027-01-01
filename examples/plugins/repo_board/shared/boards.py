@@ -277,12 +277,21 @@ async def load_boards(user_id: str) -> list[Board]:
 
 async def save_boards(user_id: str, change: Callable[[list[Board]], list[Board]]) -> None:
     """Change the boards as they are now: another step can have changed them."""
+
+    def change_boards(stored: dict[str, Any]) -> None:
+        boards = change([Board(**board) for board in stored.get("boards") or []])
+        stored["boards"] = [board.model_dump() for board in boards]
+
+    await change_stored(user_id, change_boards)
+
+
+async def change_stored(user_id: str, change: Callable[[dict[str, Any]], None]) -> None:
+    """Change what the plugin keeps for a user: the boards, and the pauses of shared/limits.py."""
     from open_webui.models.functions import Functions
 
     async with claimed(f"boards:{user_id}"):
         stored = await Functions.get_user_valves_by_id_and_user_id(PLUGIN_ID, user_id) or {}
-        boards = change([Board(**board) for board in stored.get("boards") or []])
-        stored["boards"] = [board.model_dump() for board in boards]
+        change(stored)
         await Functions.update_user_valves_by_id_and_user_id(PLUGIN_ID, user_id, stored)
 
 

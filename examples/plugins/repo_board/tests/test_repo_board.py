@@ -53,6 +53,15 @@ for line in sys.stdin:
     elif method == "session/prompt":
         text = "".join(p.get("text", "") for p in params["prompt"])
         resolve = "Your commits conflict with" in text
+        if ("LIMITED" in text or "Your usage limit stopped you" in text) and not os.path.exists(cwd + "/../../window"):
+            # Its account has no usage left, until Setup.open_window(). Some agents fail, and some say it.
+            with open(cwd + "/../../limited", "a") as log: log.write(text.replace("\n", " ") + "\n")
+            limit = open(cwd + "/../../limit").read()
+            if "TOLD" in text:
+                send({"method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "I read the code.\n\n" + limit}}}})
+                send({"id": m["id"], "result": {"stopReason": "end_turn"}})
+            else: send({"id": m["id"], "error": {"code": -32603, "message": limit}})
+            continue
         if "HANG" in text and not resolve: time.sleep(600)
         for _ in range(3000 if "SLOW" in text else 0):  # until Setup.go_on(), a minute at most
             if os.path.exists(cwd + "/../../go-on"): break
@@ -446,6 +455,16 @@ class Setup:
     def go_on(self):
         """The agent of a SLOW issue finishes its work. Until then it waits."""
         (self.checkout.parent / "go-on").touch()
+
+    def open_window(self):
+        """The account of a LIMITED agent has usage again."""
+        (self.checkout.parent / "window").touch()
+
+    @property
+    def refused(self) -> list[str]:
+        """What a LIMITED agent was asked, and did not do because of its usage limit."""
+        log = self.checkout.parent / "limited"
+        return log.read_text().splitlines() if log.exists() else []
 
     def until(self, number, *columns, seconds=45):
         """Let Open-WebUI run until the issue has one of these labels, and its card shows it."""
@@ -2953,6 +2972,212 @@ def test_an_agent_can_be_stopped(board, github):
     assert not board.owui.run(has_active_runs(None, kept["chat"]))
     assert len(github.said) == 1 and github.pulls == {}
     assert "No agent works on #1" in board.step("stop_issue", issue=1)["error"]
+
+
+LIMIT = "You've hit your 5-hour limit · resets 11am (America/New_York)"
+
+
+@pytest.fixture
+def limited(board):
+    """A board whose agent has no usage left for a LIMITED issue."""
+    (board.checkout.parent / "limit").write_text(LIMIT)
+    board.make()
+    return board
+
+
+def until_limited(board, number):
+    """Let the board run until the limit stopped the agent of this issue."""
+    deadline = time.monotonic() + 30
+    while not (card := board.cards()[number]).data["repo_board"].get("limited"):
+        assert time.monotonic() < deadline, card.data
+        board.owui.run(asyncio.sleep(0.05))
+    settle(board)
+    return board.cards()[number]
+
+
+def window(board, seconds=0) -> dict:
+    """The pauses that the plugin keeps for the owner. With `seconds`, as if they began earlier."""
+    from open_webui.models.functions import Functions
+
+    async def change():
+        valves = await Functions.get_user_valves_by_id_and_user_id("repo_board", board.ada.id)
+        for pause in valves.get("paused", {}).values():
+            pause["until"] -= seconds
+        if seconds:
+            await Functions.update_user_valves_by_id_and_user_id("repo_board", board.ada.id, valves)
+        return valves.get("paused", {})
+
+    return board.owui.run(change())
+
+
+@pytest.mark.parametrize("how", ["LIMITED", "LIMITED TOLD"])
+def test_a_usage_limit_pauses_the_board_until_it_resets(limited, github, how):
+    """The issue stays in progress, no other issue starts, and GitHub gets no comment. When the window
+    opens, the agent goes on in the same chat and worktree, and then the next issue starts.
+
+    By hand: label two issues, and let the agent reach its usage limit. The status of your boards says
+    until when the agents are paused. After that time, the first issue goes on."""
+    board = limited
+    github.add(1, f"{how} DESCRIBED", "ready-for-agent")
+    github.add(2, "Next", "ready-for-agent")
+    board.sync(work=True)
+    card = until_limited(board, 1)
+    assert card.status == "in-progress" and github.said == [] and github.pulls == {}
+    tick(board)
+    tick(board)
+    cards = board.cards()
+    assert [cards[n].status for n in (1, 2)] == ["in-progress", "ready-for-agent"]
+    assert "usage limit" in cards[2].data["repo_board"]["error"]
+    assert len(board.refused) == 1  # nobody asked the agent again
+    assert LIMIT in board.status()[0]["paused"] and LIMIT in board.status()[0]["stopped"]["1"]
+
+    board.open_window()
+    window(board, seconds=8 * 86400)
+    tick(board)
+    done = board.until(1, "in-review", "ready-for-human")
+    assert done.status == "in-review", done.data
+    assert done.data["repo_board"]["chat"] == card.data["repo_board"]["chat"]
+    assert "Your usage limit stopped you" in asked(board, 1)[-1]
+    assert "paused" not in board.status()[0] and window(board) == {}
+    tick(board)
+    assert board.until(2, "in-review", "ready-for-human").status == "in-review"
+
+
+def test_a_limit_that_is_still_there_pauses_again(limited, github):
+    """The user starts the agents again too early. The issue stays in progress, and the board pauses
+    again. With usage, the same step lets it go on at once.
+
+    By hand: after a usage limit, ask the tool to resume the agents, before the window opens."""
+    board = limited
+    github.add(1, "LIMITED DESCRIBED", "ready-for-agent")
+    assert "nothing" in board.step("resume_agents")
+    board.sync(work=True)
+    until_limited(board, 1)
+    assert board.step("resume_agents") == {"going_on": [REPO]}
+    deadline = time.monotonic() + 30
+    while len(board.refused) < 2:
+        assert time.monotonic() < deadline
+        board.owui.run(asyncio.sleep(0.05))
+    assert until_limited(board, 1).status == "in-progress" and github.said == []
+    assert window(board)
+    board.open_window()
+    assert board.step("resume_agents") == {"going_on": [REPO]}
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+
+
+def test_an_answer_in_the_chat_ends_the_pause(limited, github):
+    """The user goes on in the chat of the stopped card before the window opens. An answer that fails
+    with the limit changes nothing. One that works ends the pause, and its work is submitted.
+
+    By hand: after a usage limit, buy more usage, and write "go on" in the chat of the card."""
+    board = limited
+    github.add(1, "LIMITED DESCRIBED", "ready-for-agent")
+    github.add(2, "Next", "ready-for-agent")
+    board.sync(work=True)
+    until_limited(board, 1)
+    window(board, seconds=8 * 86400)  # over, but the schedule did not run yet
+    answer_in(board, 1, "LIMITED go on")
+    settle(board)
+    [pause] = window(board).values()
+    assert pause["until"] > time.time() and board.cards()[1].data["repo_board"]["limited"]
+    assert board.cards()[2].status == "ready-for-agent"
+
+    board.open_window()
+    event = {"subject": {"id": chat_of(board, 1).id}, "data": {}}
+    commit(board, 1, "the work")
+    later_turn(board, 1, FINISHED)
+    board.owui.run(board.plugin.instance.event(event, "chat.response_completed"))
+    settle(board)
+    assert window(board) == {}
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+    tick(board)
+    assert board.until(2, "in-review", "ready-for-human").status == "in-review"
+
+
+def test_an_agent_that_waits_for_its_limit_can_be_stopped(limited, github):
+    """The issue goes to a person, and does not go on when the window opens. To start another issue
+    while the board is paused is refused, and the answer says why.
+
+    By hand: after a usage limit, ask to stop the issue, and then to start another one."""
+    board = limited
+    github.add(1, "LIMITED", "ready-for-agent")
+    github.add(2, "Next", "ready-for-agent")
+    board.sync(work=True)
+    until_limited(board, 1)
+    assert "goes on first" in board.start(issue=2)["not_started"]
+    assert board.step("stop_issue", issue=1) == {"stopped": 1}
+    assert board.cards()[1].status == "ready-for-human"
+    assert "resume_agents" in board.start(issue=2)["not_started"]
+    board.step("recover_lost_runs")
+    assert board.cards()[1].status == "ready-for-human" and len(board.refused) == 1
+
+
+def test_a_conflict_waits_for_the_usage_limit(limited, github):
+    """The user finished work in the chat of a card, and it conflicts with the base. While the agent is
+    paused, nobody asks it. After that, it resolves the conflict.
+
+    By hand: none, it needs a conflict while the agents are paused."""
+    board = limited
+    github.add(1, "NOTHING yet", "ready-for-agent")
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    limits = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    board.owui.run(limits["pause"](board.ada.id, "agent:box:acp-scripted:scripted", LIMIT))
+    tree = board.checkout.parent / "owls-worktrees/issue-1"
+    (tree / "work.txt").write_text("mine")
+    git(tree, "add", ".")
+    commit(board, 1, "the work")
+    land(board, "work.txt")
+    later_turn(board, 1, FINISHED)
+    for _ in range(2):
+        assert "paused until" in board.step("submit_issue")["error"]
+    assert board.cards()[1].status == "ready-for-human" and len(asked(board, 1)) == 2
+    window(board, seconds=8 * 86400)
+    assert board.step("submit_issue") == {"moved": {"1": "in-progress"}}
+    assert board.until(1, "in-review", "ready-for-human").status == "in-review"
+
+
+AT = 1798732800  # 2026-12-31 16:00 UTC, which is 11:00 in New York
+
+
+@pytest.mark.parametrize(
+    ("said", "seconds"),
+    [
+        ("You've hit your 5-hour limit · resets 1:30pm (America/New_York)", 2.5 * 3600),
+        ("You've hit your session limit · resets 11am (America/New_York)", 0),
+        ("You've hit your limit · resets 10am (America/New_York)", 23 * 3600),
+        ("You've hit your weekly limit · resets Jan 2, 12pm (UTC)", 44 * 3600),
+        ("Claude AI usage limit reached|1798736400", 3600),
+        ("You've hit your usage limit. Try again in 1 day 2 hours 5 minutes.", 93900),
+        ("You've hit your usage limit. Try again at 3:05 PM.", 3600),  # no time zone
+        ("You've hit your limit · resets 11am (Mars/Base)", 3600),
+        ("You've hit your limit · resets Feb 20, 1am (UTC)", 8 * 86400),  # look again before that
+    ],
+)
+def test_when_the_window_opens(board, said, seconds):
+    """The board reads the time in the words of the agent, and looks again after an hour when they
+    have none.
+
+    By hand: reach the usage limit, and compare the status of your boards with the message."""
+    limits = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    assert limits["limit_in"]({"error": {"content": f"Internal error: {said}"}}) == said
+    assert limits["limit_in"]({"content": f"Done so far.\n\n{said}\n", "done": True}) == said
+    assert limits["opens_at"](said, AT) == AT + seconds + 60
+
+
+def test_a_talk_about_limits_is_no_limit(board):
+    """An agent can work on an issue that is about usage limits.
+
+    By hand: none, the text of the agent must fit."""
+    limits = type(board.owui.tool("repo_board").instance).start_issue.__globals__
+    for reply in (
+        {"content": f"{LIMIT}\n\nThat is what the page says now."},
+        {"content": f"The page says: {LIMIT}"},
+        {"content": LIMIT + FINISHED},
+        {"error": {"content": "Too many requests"}, "content": "Hm."},
+        {},
+    ):
+        assert limits["limit_in"](reply) == ""
 
 
 def test_work_that_a_person_finished_can_be_submitted(board, github):
