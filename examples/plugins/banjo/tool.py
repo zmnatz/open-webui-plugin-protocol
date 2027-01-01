@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from shared.boards import (
     COLUMNS,
     DATA_KEY,
+    FORGES,
     NEW_IN,
     STATE_LABELS,
     Board,
@@ -38,7 +39,7 @@ from shared.diagram import (
     tell_chats,
 )
 from shared.features import label_for
-from shared.github import Pulls, search_repos
+from shared.forges import forge_of, place_of, search_repos
 from shared.homes import can_move, move_in
 from shared.hooks import connect, disconnect
 from shared.limits import paused
@@ -58,17 +59,18 @@ from shared.work import STOPPED, each, follow_pull, go_on, hand_over, recover, s
 log = logging.getLogger(__name__)
 
 NO_DELIVERY = (
-    "GitHub made it, but no delivery arrived, or the last one failed. The board reads GitHub on its "
-    "schedule. See Settings > Webhooks > Recent Deliveries in the repository."
+    "The webhook is there, but no delivery arrived, or the last one failed. The board reads the issues "
+    "on its schedule. See Settings > Webhooks in the repository, and the recent deliveries there."
 )
 
 
 async def board_for(user, repo: str) -> Board:
     """The one board that `repo` means."""
     boards = await load_boards(user.id)
-    found = [b for b in boards if not repo or b.repo.lower() == repo.lower()]
+    found = [b for b in boards if repo.lower() in ("", b.repo.lower(), b.page.lower())]
     if len(found) != 1:
-        names = ", ".join(b.repo for b in boards) or "none"
+        # Two sites can have a repository with the same name.
+        names = ", ".join(b.page if len(found) > 1 and repo else b.repo for b in boards) or "none"
         raise BoardError(f"Say which board with repo. Your boards: {names}.")
     return found[0]
 
@@ -113,22 +115,32 @@ def agent_machine(model: dict | None) -> str:
     return unquote(agent[1]) if len(agent) == 4 and agent[0] == "agent" else ""
 
 
+def check_forge(forge: str) -> None:
+    if forge not in ("", *FORGES):
+        raise BoardError(f"forge must be one of {', '.join(FORGES)}.")
+
+
 class Tools:
     async def find_repos(
         self,
         query: str = "",
         everywhere: bool = False,
+        forge: str = "",
+        host: str = "",
         __user__: dict | None = None,
         __model__: dict | None = None,
         __metadata__: dict | None = None,
     ) -> str:
         """
-        Search GitHub for the repository to make a board for. It lists the user's own repositories,
-        with the default branch, and whether they have a board already. It uses the GitHub CLI of
-        this chat's machine.
+        Search for the repository to make a board for, on GitHub, GitLab and Forgejo. It lists the
+        user's own repositories, with the site, the default branch, and whether they have a board
+        already. It uses the command-line tools that are signed in on this chat's machine: gh, glab
+        and tea.
 
-        :param query: Words from the name or the description. GitHub's search qualifiers work, such as org:name. Leave out for the user's repositories that changed last.
-        :param everywhere: Search all of GitHub, for a repository of an organization or of somebody else.
+        :param query: Words from the name or the description. On GitHub, search qualifiers work, such as org:name. Leave out for the user's repositories that changed last.
+        :param everywhere: Search the whole site, for a repository of an organization or of somebody else.
+        :param forge: github, gitlab or forgejo, to search only there.
+        :param host: The server to search, such as git.example.com.
         """
         from open_webui.models.users import Users
 
@@ -141,10 +153,11 @@ class Tools:
                 machine = next((b.machine_id for b in await load_boards(user.id)), "")
             if not machine:
                 raise BoardError("choose a machine or a coding agent for this chat first")
-            found = await search_repos(user, machine, query, everywhere)
+            check_forge(forge)
+            found = await search_repos(user, machine, query, everywhere, forge, host)
             return json.dumps(found, ensure_ascii=False)
-        except Exception as e:  # `gh` is not signed in, or the search refused the query
-            return json.dumps({"error": f"GitHub could not be searched: {e}"})
+        except Exception as e:  # no tool is signed in, or the search refused the query
+            return json.dumps({"error": f"No repository could be searched: {e}"})
 
     async def create_board(
         self,
@@ -157,16 +170,18 @@ class Tools:
         only_assigned_to_me: bool = True,
         folder: str = "",
         tracker: str = "",
+        forge: str = "",
+        host: str = "",
         __user__: dict | None = None,
         __model__: dict | None = None,
     ) -> str:
         """
-        Make a board for a GitHub repository: a folder whose task columns are the issue labels, with
-        the repository's architecture diagram on a canvas in it. Read the code for the diagram first.
+        Make a board for a repository on GitHub, GitLab or Forgejo: a folder whose task columns are the
+        issue labels, with the repository's architecture diagram on a canvas in it. Read the code for the diagram first.
         From then on, an agent works each issue that the user labels ready-for-agent, on their
         machine, and opens a pull request. So confirm the arguments with the user first.
 
-        :param repo: The repository, as owner/name.
+        :param repo: The repository, as owner/name, and on GitLab also as group/subgroup/name.
         :param directory: The absolute path of the repository's checkout on the user's machine.
         :param base: The branch that work starts from and pull requests go into. The repository's own instructions can name another one than its default branch.
         :param parts: The diagram's 4 to 15 parts, each {"id": "engine", "name": "Game engine", "about": "Runs a round and keeps the score", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}, as in map_architecture.
@@ -174,7 +189,9 @@ class Tools:
         :param agent_model: The coding agent's model id, such as agent:<machine>:claude-code:<model>. Leave out in a chat with a coding agent, to use that one.
         :param only_assigned_to_me: Only work issues that are assigned to the user.
         :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its tasks move to the closest one.
-        :param tracker: Only when the repository's own instructions say that its issues are not on GitHub: the absolute path of the command that reaches them, which you wrote as the skill banjo says. Leave out for GitHub's issues.
+        :param tracker: Only when the repository's own instructions say that its issues are not on the site of the repository: the absolute path of the command that reaches them, which you wrote as the skill banjo says. Leave out for the site's own issues.
+        :param forge: github, gitlab or forgejo, if the repository's own instructions or the user say it. Leave out to find it out from the checkout's origin and the command-line tools on the machine. Gitea counts as forgejo.
+        :param host: The server, such as git.example.com, if it is not github.com, gitlab.com or codeberg.org. Leave out to take the one of the checkout's origin.
         """
         from open_webui.models.users import Users
 
@@ -186,8 +203,12 @@ class Tools:
         if not machine:
             return json.dumps({"error": "agent_model must be the id of a coding agent's model."})
         try:
+            check_forge(forge)
+            forge, host = await place_of(user, machine, directory, forge, host)
             wanted = Board(
                 repo=repo,
+                forge=forge,
+                host="" if host == FORGES[forge].home else host,
                 directory=directory,
                 base=base,
                 tracker=tracker,
@@ -203,7 +224,11 @@ class Tools:
             board = await create_board(user, wanted, folder, check)
         except ValidationError as e:
             return json.dumps(
-                {"error": "; ".join(f"{p['loc'][0]}: {p['msg']}" for p in e.errors())}
+                {
+                    "error": "; ".join(
+                        ": ".join([*map(str, p["loc"][:1]), p["msg"]]) for p in e.errors()
+                    )
+                }
             )
         except (BoardError, ValueError) as e:
             return json.dumps({"error": str(e)})
@@ -289,7 +314,7 @@ class Tools:
 
     async def sync_board(self, repo: str = "", __user__: dict | None = None) -> str:
         """
-        Read a board's issues from GitHub now, and put each task in the column of its label. One that
+        Read a board's issues now, and put each task in the column of its label. One that
         waits for an open issue goes to blocked, unless an agent or a review has it already. The
         schedule does this every few minutes. It also brings new comments from the issues to the
         tasks, and sends the user's new comments on the tasks to the issues.
@@ -324,14 +349,15 @@ class Tools:
         __user__: dict | None = None,
     ) -> str:
         """
-        Let GitHub tell a board about each change at once, instead of a look every few minutes. This
-        makes a webhook in the repository's settings, where its admins see the address of this
-        Open-WebUI. So ask the user first. GitHub must reach the address from the internet, and the
-        user of the GitHub CLI must be an admin of the repository. Calling it again replaces the
+        Let the repository's site tell a board about each change at once, instead of a look every few
+        minutes. This makes a webhook in the repository's settings, where its admins see the address
+        of this Open-WebUI. So ask the user first. The site must reach the address, github.com for
+        example from the internet, and the user of its command-line tool must be an admin of the
+        repository. Calling it again replaces the
         webhook, for example after a new address.
 
-        :param url: The address of this Open-WebUI on the internet, such as https://chat.example.com. Leave out for the one in Open-WebUI's settings.
-        :param remove: True to remove the board's webhook. The board then reads GitHub on its schedule again.
+        :param url: The address of this Open-WebUI that the site can reach, such as https://chat.example.com. Leave out for the one in Open-WebUI's settings.
+        :param remove: True to remove the board's webhook. The board then reads the issues on its schedule again.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
@@ -341,8 +367,8 @@ class Tools:
                 return {"webhook": "removed"}
             return {
                 "address": await connect(user, board, url),
-                "next": "GitHub sends a first delivery now. Look in a moment with board_status: "
-                "webhook says works when it arrived. Until then, the schedule goes on as before.",
+                "next": f"{board.site.title} sends a first delivery now. Look in a moment with "
+                "board_status: webhook says works when one arrived. Until then, the schedule goes on as before.",
             }
 
         return await as_owner(__user__, repo, step)
@@ -408,7 +434,7 @@ class Tools:
         :param column: needs-triage, needs-info, ready-for-agent or ready-for-human. An agent starts on a ready-for-agent issue soon after, so use that only when the user asked for it.
         :param labels: The other labels, such as ["bug"], from those that the repository has. Not the column's own label.
         :param blocked_by: The issues that must be done before this one, such as ["12", "13"]. No agent starts on it until they are closed: its task is in blocked, and then goes to its column. Make those issues first.
-        :param feature: The branch of the larger feature that the issue is part of, such as "feat/night". The issue gets the label part-of:<branch>, its work starts from that branch, and its pull request goes into it. The branch must be on GitHub. The labels that start with part-of: show the features that there are. Leave out for work that goes into the board's base branch.
+        :param feature: The branch of the larger feature that the issue is part of, such as "feat/night". The issue gets the label part-of:<branch>, its work starts from that branch, and its pull request goes into it. The branch must be on the remote. The labels that start with part-of: show the features that there are. Leave out for work that goes into the board's base branch.
         :param this_chat: Move this chat to the board's folder, on the ticket's task, so that the ticket is worked in it. False when the chat is about more than this ticket, or when it makes several tickets.
         :param confirmed: True only after the user said yes to this column, these labels, and the move of the chat. For several tickets, one yes to a list that shows them for each ticket is enough.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
@@ -478,12 +504,12 @@ class Tools:
         self, issue: str, column: str, repo: str = "", __user__: dict | None = None
     ) -> str:
         """
-        Move an issue to another column of its board, by changing its label on GitHub. Moving the
+        Move an issue to another column of its board, by changing its label. Moving the
         task by hand does the same. An agent works an issue in ready-for-agent soon after. done
         closes the issue as completed, and a column of open issues opens a closed one again. A task
         stays in blocked while an issue that blocks it is open, and then goes to this column.
 
-        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param issue: The issue's number, or its key in the board's own tracker.
         :param column: needs-triage, needs-info, ready-for-agent, ready-for-human, in-progress, in-review, done or wontfix.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
@@ -513,7 +539,7 @@ class Tools:
         boards work only the user's own issues, so an agent can start on a ready-for-agent issue soon
         after. Assigning the task by hand does the same.
 
-        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param issue: The issue's number, or its key in the board's own tracker.
         :param to_me: False to take the issue from the user.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
@@ -534,13 +560,13 @@ class Tools:
     ) -> str:
         """
         Say that an issue is part of a larger feature, which is built on a branch of its own, or that
-        it is not. The issue gets the label part-of:<branch> on GitHub, and its task the tag with the
+        it is not. The issue gets the label part-of:<branch>, and its task the tag with the
         same name. Its work then starts from that branch, and its pull request goes into it. Its
         sub-issues get the label too, at the next sync. Everybody who can see the issue sees the label,
         so ask the user first.
 
-        :param issue: The issue's number on GitHub.
-        :param branch: The branch of the feature, such as "feat/night". It must be on GitHub. Leave out to take the issue out of its feature: its work then goes into the board's base branch.
+        :param issue: The issue's number.
+        :param branch: The branch of the feature, such as "feat/night". It must be on the remote. Leave out to take the issue out of its feature: its work then goes into the board's base branch.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
@@ -559,12 +585,12 @@ class Tools:
             if not label and above and above.data[DATA_KEY].get("features"):
                 answer["but_first"] = (
                     f"It is a sub-issue of {ref(marked.parent)}, which is part of a feature. Remove that "
-                    "link on GitHub, or the next sync gives it the label again."
+                    "link between them, or the next sync gives it the label again."
                 )
-            if pull := await Pulls(user, board).find(board.branch(number)):
+            if pull := await forge_of(user, board).find_pull(board.branch(number)):
                 answer["but"] = (
                     f"The pull request #{pull} is open already, and stays as it is. To change where it "
-                    "goes, change its base on GitHub."
+                    "goes, change its base there."
                 )
             return answer
 
@@ -574,11 +600,11 @@ class Tools:
         self, issue: str, repo: str = "", __user__: dict | None = None
     ) -> str:
         """
-        Bring the comments of one issue and of its task together now: new comments from GitHub to
-        the task, and the user's own new comments on the task to GitHub, where everybody who can
+        Bring the comments of one issue and of its task together now: new comments of the issue to
+        the task, and the user's own new comments on the task to the issue, where everybody who can
         see the issue can read them. The sync does this too.
 
-        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param issue: The issue's number, or its key in the board's own tracker.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
@@ -598,7 +624,7 @@ class Tools:
         nothing: only the user decides that an issue is ready-for-agent. It is not on the issue either,
         so do not publish the questions there.
 
-        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param issue: The issue's number, or its key in the board's own tracker.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
@@ -619,11 +645,12 @@ class Tools:
         Start a coding agent on an issue of a board now, instead of at the next scheduled sync. The
         issue must be ready-for-agent. The agent works in a chat of its own and goes on after this
         returns. The answer has the link to that chat, or says why nothing started. When the valve
-        WORK_ISSUES is off, no agent starts: the answer has the links to prepared chats, in which the
+        WORK_ISSUES is off, or without a number when the author of an issue cannot merge into the
+        repository, no agent starts: the answer has the links to prepared chats, in which the
         user starts the agent with an answer. Give the user those links. A ticket that was made in this
         chat starts here all the same: call this only when the user said so, and then end the turn.
 
-        :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for the next one that is ready.
+        :param issue: The issue's number, or its key in the board's own tracker. Leave out for the next one that is ready.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
         chat = (__metadata__ or {}).get("chat_id") or ""
@@ -638,7 +665,7 @@ class Tools:
         Stop the agent that works an issue of a board. The issue goes to ready-for-human, and its
         worktree and chat stay. It also works for an agent that waits for its usage limit.
 
-        :param issue: The issue's number on GitHub, or its key in the board's own tracker.
+        :param issue: The issue's number, or its key in the board's own tracker.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
@@ -683,7 +710,7 @@ class Tools:
         user finished the work by hand.
         Everything must be committed.
 
-        :param issue: The issue's number on GitHub, or its key in the board's own tracker. Leave out for all issues that an agent finished in its chat.
+        :param issue: The issue's number, or its key in the board's own tracker. Leave out for all issues that an agent finished in its chat.
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
 
@@ -701,7 +728,7 @@ class Tools:
             pull = await submit(user, board, found, task)
             await note_files(user, board, number, task.id)
             await show_work(user, board.folder_id)
-            return {"pull_request": f"https://github.com/{board.repo}/pull/{pull}"}
+            return {"pull_request": board.pull_page(pull)}
 
         return await as_owner(__user__, repo, step)
 

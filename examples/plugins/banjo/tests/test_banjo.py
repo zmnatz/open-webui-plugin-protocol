@@ -585,7 +585,7 @@ def test_a_sync_does_not_undo_a_move_that_it_did_not_see(board, github, monkeypa
     github.add(1, "Work", "in-progress")
     github.add(2, "Other", "needs-info")
     board.make()
-    read = module.GitHubIssues.open_issues
+    read = module.ForgeIssues.open_issues
 
     async def overtaken(tracker):
         issues = await read(tracker)
@@ -595,7 +595,7 @@ def test_a_sync_does_not_undo_a_move_that_it_did_not_see(board, github, monkeypa
         await module.show_issue(tracker.machine.user, tracker.board, moved, card)
         return issues
 
-    monkeypatch.setattr(module.GitHubIssues, "open_issues", overtaken)
+    monkeypatch.setattr(module.ForgeIssues, "open_issues", overtaken)
     board.step("sync_board")
     assert github.issues[1]["labels"] == ["in-review"]
     assert {n: c.status for n, c in board.cards().items()} == {1: "in-review", 2: "needs-info"}
@@ -1381,6 +1381,37 @@ def test_a_prepared_chat_goes_when_nobody_needs_it(board, github):
     board.sync(work=True)
     board.until(3, "in-review")
     assert not there(3) and chat_of(board, 3) is not None
+
+
+def test_only_an_author_who_can_merge_starts_an_agent(board, github):
+    """With WORK_ISSUES on, an agent starts by itself only on the issue of a person who can merge into the
+    repository. A label and an assignee are not enough. Any other issue gets a prepared chat, needs the
+    owner, and does not hold up the next one. An answer there starts the agent.
+
+    By hand: turn WORK_ISSUES on. Let a person with the role Triage make an issue with the label
+    ready-for-agent, and assign it to you. After a sync, its task has a chat, and no agent works."""
+    github.permissions["bram"] = "write"
+    for number, login in enumerate(("mallory", "ghost", "bram"), start=1):
+        github.add(number, "DESCRIBED owls", "ready-for-agent", user={"login": login})
+    board.make()
+    board.sync(work=True)
+    board.until(3, "in-review")
+    board.owui.run(board.plugin.instance.sync())
+    cards = board.cards()
+    assert [cards[n].status for n in (1, 2)] == ["ready-for-agent"] * 2
+    assert [needs(board)[n][0] for n in (1, 2)] == ["start"] * 2
+    assert board.status()[0]["waiting_for_your_start"].keys() == {"1", "2"}
+    assert "cannot merge into the repository" in last_of(chat_of(board, 1))
+    assert "cannot merge" in board.start()["next"]
+
+    send_to(board, chat_of(board, 1), "start")
+    board.owui.run(board.plugin.instance.sync())
+    assert board.cards()[1].status == "in-review"
+
+    github.permissions["ghost"] = "write"  # the site still does not say it
+    assert board.start()["waiting_for_you"].keys() == {"2"}
+    board.start(issue="2")  # the owner named it
+    board.until(2, "in-review")
 
 
 async def folder_of(board) -> str:
@@ -4322,6 +4353,8 @@ def test_repositories_can_be_searched(board, github):
             "default_branch": "develop",
             "private": False,
             "open_issues": 3,
+            "forge": "github",
+            "host": "github.com",
             "has_board": True,
         },
         {
@@ -4330,6 +4363,8 @@ def test_repositories_can_be_searched(board, github):
             "default_branch": "",
             "private": True,
             "open_issues": 0,
+            "forge": "github",
+            "host": "github.com",
             "has_board": False,
         },
     ]
@@ -4341,7 +4376,7 @@ def test_repositories_can_be_searched(board, github):
         ("org:owls", ""),
     ]
     github.sign_out()
-    assert "GitHub could not be searched" in board.find(query="owls")["error"]
+    assert "No repository could be searched" in board.find(query="owls")["error"]
 
 
 def test_the_setup_prompt_is_installed(board):
@@ -4421,10 +4456,11 @@ def test_banjo_answers_questions_about_itself(board):
 
 def test_the_help_skill_knows_all_that_banjo_does(board):
     """The help is written by hand, so a new capability must not be forgotten there. The skill names each
-    method of the tool, each valve with its default, each column, each prompt, and each file of the
-    code. It names no file or method that is gone.
+    method of the tool, each valve with its default, each column, each prompt, each site with its
+    sign-in, and each file of the code. It names no file or method that is gone.
 
-    By hand: type /banjo-help, and ask what each valve does and what Banjo's tool can do."""
+    By hand: type /banjo-help, and ask what each valve does, what Banjo's tool can do, and how to sign in
+    to GitLab."""
     pages = sorted((PLUGIN / "skills/banjo-help").rglob("*.md"))
     text = "\n".join(page.read_text() for page in pages)
     methods = {spec["name"] for spec in board.owui.tool("banjo").specs}
@@ -4443,6 +4479,15 @@ def test_the_help_skill_knows_all_that_banjo_does(board):
     assert re.findall(r"^\| `([\w-]+)`", table, re.MULTILINE) == columns
     for prompt in (PLUGIN / "prompts").glob("*.md"):
         assert f"`/{prompt.stem}`" in text
+    table = text.split("## The sites")[1].split("\n## ")[0]
+    rows = dict(re.findall(r"^\| `(\w+)` \| (.+)$", table, re.MULTILINE))
+    kinds = board.owui.tool("banjo").module.KINDS
+    assert set(rows) == set(kinds)
+    for key, kind in kinds.items():
+        site = board.plugin.module.FORGES[key]
+        commands = re.findall(r"`[^`]+`", kind.sign_in) or ["**Git accounts**"]
+        for said in (site.title, f"`{site.cli}`", f"`{site.home}`", *commands):
+            assert said in rows[key], f"{key}: {said}"
     code = [PLUGIN / "function.py", PLUGIN / "tool.py"]
     code += [*(PLUGIN / "events").glob("*.py"), *(PLUGIN / "shared").glob("*.py")]
     table = text.split("## Where the code is")[1].split("\n## ")[0]
@@ -5878,6 +5923,23 @@ def test_the_board_repairs_a_failed_check(board, github, offered):
     board.step("follow_pull_requests")
     assert needs(board)[1][0] == "review"
     assert "Worked in" in messages(board, 1)[-1]["content"]  # the agent's own reply stays
+
+
+def test_the_board_repairs_nothing_for_an_author_who_cannot_merge(board, github):
+    """The owner started the agent on the issue of somebody else. With WORK_ISSUES on, a failed check
+    still starts no agent by itself: the owner answers start again.
+
+    By hand: as in test_only_an_author_who_can_merge_starts_an_agent, and let a check fail."""
+    number = in_review(board, github)
+    github.issues[1]["user"] = {"login": "mallory"}
+    github.issues[1]["updated_at"] = "later"
+    github.check(number, "test", "failure")
+    by_itself(board)
+    board.step("sync_board")
+    board.step("follow_pull_requests")
+    assert board.cards()[1].status == "in-review"
+    assert "author of the issue cannot merge" in messages(board, 1)[-1]["content"]
+    assert needs(board)[1][0] == "failure"
 
 
 def test_the_board_answers_a_review_by_itself(board, github):
@@ -7334,6 +7396,11 @@ def test_the_lists_find_the_tasks_of_the_one_who_looks(board, github):
     assert "NEEDS_YOU = 'needs-you'" in script
 
 
+PULL_REF = (
+    "refs/pull/{}/head"  # where the site of the repository keeps the commits of a pull request
+)
+
+
 def ask_review(board, github, number=50, body="Closes #1", association="COLLABORATOR") -> str:
     """Bram opens a pull request, and asks Ada to review it. Returns its commit."""
     other, branch = board.checkout.parent / "other", f"bram-{number}"
@@ -7361,7 +7428,7 @@ def ask_review(board, github, number=50, body="Closes #1", association="COLLABOR
 def push_review(board, github, number=50) -> str:
     """The commit of Bram's branch goes to GitHub, which also keeps it for the pull request."""
     other, branch = board.checkout.parent / "other", f"bram-{number}"
-    git(other, "push", "-f", "origin", branch, f"{branch}:refs/pull/{number}/head")
+    git(other, "push", "-f", "origin", branch, f"{branch}:{PULL_REF.format(number)}")
     return github.head(number)
 
 
@@ -7866,7 +7933,7 @@ def test_a_dashboard_shows_all_projects_together_and_each_one(board, github, por
 
 def test_all_projects_show_the_longest_wait_first(board, github):
     """What needs the owner is in the order of the wait, whichever project it is in. Two repositories with
-    the same name show their owners, too.
+    the same name show their owners, too. A repository in a subgroup shows its own name.
 
     By hand: none, it needs two repositories with the same name."""
     module = board.owui.tool("banjo").module
@@ -7884,12 +7951,20 @@ def test_all_projects_show_the_longest_wait_first(board, github):
             **lists,
         }
 
-    merged = module.together([shown("ada/owls", 3, 4), shown("bob/owls", 1), shown("ada/bats", 2)])
+    merged = module.together(
+        [
+            shown("ada/owls", 3, 4),
+            shown("bob/owls", 1),
+            shown("ada/bats", 2),
+            shown("birds/night/jays", 5),
+        ]
+    )
     assert [(row["title"], row["project"]) for row in merged["needs"]["rows"]] == [
         ("#1", "bob/owls"),
         ("#2", "bats"),
         ("#3", "ada/owls"),
         ("#4", "ada/owls"),
+        ("#5", "jays"),
     ]
 
 

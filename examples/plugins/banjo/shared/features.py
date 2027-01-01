@@ -16,13 +16,13 @@ from shared.boards import (
     is_branch,
     ref,
 )
-from shared.github import one_line
+from shared.forge import one_line
 from shared.machine import Machine
 from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
 
-LONGEST = 50  # characters of a label's name on GitHub
+LONGEST = 50  # characters of a label's name: GitHub takes no more, and the other sites do
 
 
 async def open_features(user, board: Board) -> dict[str, str]:
@@ -45,7 +45,7 @@ async def open_features(user, board: Board) -> dict[str, str]:
 
 async def label_for(user, board: Board, branch: str, make: bool = True) -> str:
     """The label of the feature on this branch. With `make`, the repository has it afterwards. Refuses a
-    branch that is not on GitHub: no work could start from it."""
+    branch that is not on the remote: no work could start from it."""
     branch = branch.strip()
     if board.tracker:
         raise BoardError(
@@ -61,20 +61,16 @@ async def label_for(user, board: Board, branch: str, make: bool = True) -> str:
         raise BoardError(
             f"{branch} is the base branch of the board. An issue needs no label for it."
         )
-    machine = Machine(user, board)
-    if not await machine.has_branch(branch):
+    tracker = tracker_of(user, board)
+    if not await Machine(user, board).has_branch(branch):
         raise BoardError(
-            f"There is no branch {branch} on GitHub. To start the feature, make it in the checkout: "
+            f"There is no branch {branch} on {board.site.title}. To start the feature, make it in the checkout: "
             f"`git fetch origin` and `git push origin origin/{board.base}:refs/heads/{branch}`."
         )
-    names = {name.lower(): name for name in await tracker_of(user, board).labels()}
+    names = {name.lower(): name for name in await tracker.labels()}
     if label.lower() not in names and make:
-        form = {
-            "name": label,
-            "color": "bfd4f2",
-            "description": f"Part of a feature: starts from {branch}, and merges into it"[:100],
-        }
-        await machine.write("POST", f"repos/{board.repo}/labels", form)
+        about = f"Part of a feature: starts from {branch}, and merges into it"[:100]
+        await tracker.make_label(label, "bfd4f2", about)
     return names.get(label.lower(), label)
 
 

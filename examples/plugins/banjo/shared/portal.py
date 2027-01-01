@@ -206,7 +206,7 @@ async def dashboard(board: Board) -> dict:
 
 def together(shown: list[dict]) -> dict:
     """All boards as one. Each row says its project, because two projects can have the same number."""
-    names = [board["repo"].split("/")[1] for board in shown]
+    names = [board["repo"].split("/")[-1] for board in shown]
     merged = {}
     for name in LISTS:
         rows = [
@@ -234,6 +234,11 @@ async def overview(user) -> dict:
     The Portal replaces a list as a whole, so a board that is gone does not stay in it."""
     boards = sorted(await boards_of(user), key=lambda board: board.repo.lower())
     shown = [await dashboard(board) for board in boards]
+    names = [board.repo.lower() for board in boards]
+    for board, view in zip(boards, shown, strict=True):
+        # Two sites can have a repository with the same name.
+        if names.count(board.repo.lower()) > 1:
+            view["repo"] = board.page.split("://")[-1]
     return {"updated": now(), "boards": [together(shown), *shown] if len(shown) > 1 else shown}
 
 

@@ -1,7 +1,7 @@
 # The owner as a reviewer. Somebody asks them to review a pull request, and its issue has a task on the
 # board. Once all checks passed, the task gets a chat in which an agent reads the change for them. It
-# writes nothing on GitHub. The pull requests of the board's own agents are in shared/reviews.py: GitHub
-# asks nobody to review their own.
+# writes nothing on the site. The pull requests of the board's own agents are in shared/reviews.py: nobody
+# is asked to review their own.
 #
 # Anybody can open a pull request, and a CODEOWNERS file then asks for the review by itself. So the agent
 # starts by itself only for an author who can write to the repository. The owner starts all others.
@@ -35,14 +35,15 @@ from shared.boards import (
     ref,
 )
 from shared.cards import board_tasks, note
-from shared.github import Pulls, one_line
+from shared.forge import Forge, Pull, one_line
+from shared.forges import forge_of
 from shared.limits import limit_in, pause, paused
 from shared.machine import Machine
 from shared.merge import NO_CI_AFTER
 from shared.needs import show_work
 from shared.offers import answered_in, drop_chat
 from shared.reviews import SETTLES
-from shared.tracker import TRUSTED, tracker_of
+from shared.tracker import tracker_of
 from shared.triage import read_alone
 
 log = logging.getLogger(__name__)
@@ -51,10 +52,13 @@ REVIEW_OFFER = """\
 **You were asked to review this pull request, and I have not started.** {why}Answer **start**, and I read \
 the change and tell you what matters. You can also tell me first what to look at.
 
-I write nothing on GitHub: the review is yours.
+I write nothing on {site}: the review is yours.
 
 *Banjo wrote this.*"""
-BY_A_STRANGER = "Its author cannot write to the repository, so look at the change first: I read it on your machine. "
+BY_A_STRANGER = (
+    "As far as I can see, its author cannot write to the repository, so look at the change first: I read "
+    "it on your machine. "
+)
 RUNS = "Its checks still run."
 NOT_SEEN = "No check ran yet."
 
@@ -72,7 +76,7 @@ def reviews_in(board: Board, tasks: dict[Ticket, Any]) -> dict[Ticket, list[dict
     for issue, task in tasks.items():
         for number, review in reviews_of(task).items():
             if review.get("asked") or review.get("waits"):
-                about = {"pull_request": f"https://github.com/{board.repo}/pull/{number}"}
+                about = {"pull_request": board.pull_page(number)}
                 about |= {"waits": review["waits"]} if review.get("waits") else {}
                 about |= {"chat": f"/c/{review['chat']}"} if review.get("chat") else {}
                 shown.setdefault(issue, []).append(about)
@@ -106,21 +110,15 @@ async def follow_requests(user, board: Board) -> str:
         places = {int(number): task for task in tasks.values() for number in reviews_of(task)}
         if not settings.REVIEW_PULL_REQUESTS and not places:
             return ""
-        pulls, asked = Pulls(user, board), set()
-        there = await pulls.all_open()
-        if settings.REVIEW_PULL_REQUESTS and any(pull["reviewers"] for pull in there.values()):
-            me = (await pulls.machine.login()).lower()
-            asked = {
-                number
-                for number, pull in there.items()
-                if me in [login.lower() for login in pull["reviewers"]]
-            }
-        failed = []
+        forge, failed = forge_of(user, board), []
+        there = {pull.number: pull for pull in await forge.open_pulls()}
+        on = settings.REVIEW_PULL_REQUESTS
+        asked = {number for number, pull in there.items() if on and pull.asked}
         for number in sorted(asked | places.keys()):
             task = places.get(number)
             try:
                 if task is None:
-                    task = tasks.get(ticket_of(board, await pulls.read(number), tasks))
+                    task = tasks.get(ticket_of(board, await forge.pull(number), tasks))
                 if task is None:  # without a task there is no place for the chat
                     log.info("Banjo: no task for pull request #%s of %s", number, board.repo)
                 elif number in asked:
@@ -142,16 +140,16 @@ async def follow_requests(user, board: Board) -> str:
         await plugin_unclaim(claim)
 
 
-def ticket_of(board: Board, pull: dict, tasks: dict[Ticket, Any]) -> Ticket | None:
+def ticket_of(board: Board, pull: Pull, tasks: dict[Ticket, Any]) -> Ticket | None:
     """The issue that the pull request is for, if it has a task. The branch of a board says it, or the
-    words that close an issue on GitHub. For another tracker, its key or the line that a board writes."""
-    branch, body = pull["head"]["ref"], pull.get("body") or ""
+    words that close an issue on its site. For another tracker, its key or the line that a board writes."""
+    branch, body = pull.branch, pull.body
     for number in tasks:
         if branch == board.branch(number):
             return number
     repo = re.escape(board.repo)
     if board.tracker:
-        text = f"{branch}\n{pull['title']}\n{body}"
+        text = f"{branch}\n{pull.title}\n{body}"
         for number in tasks:
             key = re.escape(str(number))
             named = (
@@ -162,10 +160,11 @@ def ticket_of(board: Board, pull: dict, tasks: dict[Ticket, Any]) -> Ticket | No
             if re.search(named, text, re.IGNORECASE | re.MULTILINE):
                 return number
         return None
-    closes = (
-        r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
-        rf"(?:(?:{repo})?#|https://github\.com/{repo}/issues/)(\d+)\b"
-    )
+    words, page = r"close[sd]?|fix(?:e[sd])?|resolve[sd]?", "issues"
+    if board.forge == "gitlab":
+        words += r"|(?:clos|fix|resolv|implement)ing|implement(?:s|ed)?"
+        page = "-/(?:issues|work_items)"
+    closes = rf"\b(?:{words}):?\s+(?:(?:{repo})?#|{re.escape(board.page)}/{page}/)(\d+)\b"
     named = (int(number) for number in re.findall(closes, body, re.IGNORECASE))
     return next((number for number in named if number in tasks), None)
 
@@ -198,10 +197,10 @@ async def is_busy(review: dict) -> bool:
     return bool(reply) and await at_work(review["chat"], reply)
 
 
-async def follow_request(user, board: Board, task: Any, pull: dict, settings: WorkSettings) -> None:
+async def follow_request(user, board: Board, task: Any, pull: Pull, settings: WorkSettings) -> None:
     """One chat for each request. Later commits start no other one: the owner asks for that in the chat,
     or gets a new request after their review."""
-    number, head = pull["number"], pull["head"]
+    number, head = pull.number, pull.sha
     review = dict(reviews_of(task).get(str(number)) or {})
     made = review.get("asked") and review.get("chat")
     if made and (review["head"] == head or not await drop_unused(user, review)):
@@ -211,8 +210,8 @@ async def follow_request(user, board: Board, task: Any, pull: dict, settings: Wo
     if not review.get("asked") or review.get("head") != head:
         review = {"head": head, "seen": now(), "tree": review.get("tree")}
     review = {**review, "asked": True, "chat": None, "offer": None}
-    alone = settings.WORK_ISSUES and pull["author_association"] in TRUSTED
-    waits, checked = await why_not_yet(Pulls(user, board), pull, now() - review["seen"])
+    alone = settings.WORK_ISSUES and pull.trusted
+    waits, checked = await why_not_yet(forge_of(user, board), pull, now() - review["seen"])
     if not waits and alone:
         waits = await paused(user.id, board.model)
         if not waits and await other_review(board):
@@ -223,17 +222,16 @@ async def follow_request(user, board: Board, task: Any, pull: dict, settings: Wo
         await begin_review(user, board, task, pull, review, checked, settings, alone)
 
 
-async def why_not_yet(pulls: Pulls, pull: dict, age: int) -> tuple[str, bool]:
+async def why_not_yet(forge: Forge, pull: Pull, age: int) -> tuple[str, bool]:
     """What the review waits for, or "", and whether a check passed. Without any check after some time,
     the repository has none."""
-    if pull["draft"]:
+    if pull.draft:
         return "It is a draft.", False
-    checks = await pulls.checks(pull["head"])
+    checks = await forge.checks(pull)
     if failed := [check["name"] for check in checks if check["state"] == "failed"]:
         return f"Not all checks passed: {', '.join(failed)[:500]}.", False
-    # A workflow that still runs can have jobs that do not show as checks yet.
     running = any(check["state"] == "running" for check in checks)
-    if running or (await pulls.ci(pull["head"]))[0] == "running":
+    if running or await forge.more_checks_come(pull):
         return RUNS, False
     if age < (SETTLES if checks else NO_CI_AFTER):  # not all checks show at once
         return (RUNS if checks else NOT_SEEN), False
@@ -253,16 +251,16 @@ async def begin_review(
     user,
     board: Board,
     task: Any,
-    listed: dict,
+    listed: Pull,
     review: dict,
     checked: bool,
     settings: WorkSettings,
     alone: bool,
 ) -> None:
     """Make the chat. The agent starts `alone`, or waits for the owner."""
-    number, machine = listed["number"], Machine(user, board)
-    pull = await Pulls(user, board).read(number)
-    if pull["state"] != "open" or pull["head"]["sha"] != listed["head"]:
+    number, machine = listed.number, Machine(user, board)
+    pull = await forge_of(user, board).pull(number)
+    if not pull.is_open or pull.sha != listed.sha:
         # It changed a moment ago. The schedule looks at the new commit.
         return await keep(user, task, number, {**review, "waits": RUNS})
     tracker = tracker_of(user, board)
@@ -270,23 +268,24 @@ async def begin_review(
     comments = await tracker.comments(issue.number)
     if left := await machine.remove_review(number, review.get("tree") or ""):
         raise BoardError(left)
-    review["tree"] = listed["head"]  # first: a restart after this must still know the worktree
+    review["tree"] = listed.sha  # first: a restart after this must still know the worktree
     await keep(user, task, number, review)
-    await machine.add_review(number, listed["head"], pull["base"]["ref"])
-    path, title = board.review_copy(number), one_line(pull["title"])
+    await machine.add_review(number, listed.sha, pull.base)
+    path = board.review_copy(number)
     offer = ""
     if not alone:
-        known = pull["author_association"] in TRUSTED
-        offer = REVIEW_OFFER.format(why="" if known else BY_A_STRANGER)
+        offer = REVIEW_OFFER.format(
+            why="" if listed.trusted else BY_A_STRANGER, site=board.site.title
+        )
     chat_id, question, reply = await make_chat(
         user,
         board,
         issue,
         task,
-        review_prompt(issue, comments, pull, title, checked),
+        review_prompt(issue, comments, pull, board, checked),
         offer,
         reading=path,
-        title=f"Review: {ref(number)} {title}",
+        title=f"Review: {ref(number)} {one_line(pull.title)}",
     )
     review |= {"chat": chat_id, "offer": reply if offer else None, "at": now()}
     await keep(user, task, number, review)

@@ -1,6 +1,6 @@
 # Banjo: Task Herder
 
-Banjo turns a GitHub repository's issues into a board in Open-WebUI, and gives the ready ones to your coding agent. You label an issue `ready-for-agent`. The agent does the work in a worktree of its own, and you get a pull request to review.
+Banjo turns a repository's issues on GitHub, GitLab, Forgejo or Gitea into a board in Open-WebUI, and gives the ready ones to your coding agent. You label an issue `ready-for-agent`. The agent does the work in a worktree of its own, and you get a pull request to review.
 
 ![Banjo the Australian shepherd, beside three sheep that carry ticket numbers and walk to a gate with the sign "merged"](../../../docs/assets/banjo/banner.svg)
 
@@ -11,7 +11,7 @@ A coding agent works well, but somebody must still start each chat, make the bra
 - **You do not have to watch the agents.** Each task that waits for you has a tag, and a question comes to your inbox.
 - **You see all the work in one place.** The board, the chats of the agents and a diagram of the system are in one folder of Open-WebUI.
 - **You keep the control.** No agent starts by itself until you turn that on. Only you merge, except for an issue that you label [`low-stakes`](#low-stakes).
-- **Your repository stays the source of truth.** The columns are the labels of your issues. Other people can go on with GitHub as before.
+- **Your repository stays the source of truth.** The columns are the labels of your issues. Other people can go on with the repository's site as before.
 
 To start, go to [Set it up](#set-it-up). To see what it can do for you, read the features here, or the [use cases](#use-cases).
 
@@ -26,7 +26,7 @@ To start, go to [Set it up](#set-it-up). To see what it can do for you, read the
 | Finish it | let the agent [repair a failed check or answer a review](#the-pull-request-needs-a-change), merge [low-stakes](#low-stakes) changes, and [clean up](#what-the-board-removes) |
 | Review for others | prepare [a review that somebody asks you for](#review-a-pull-request-of-another-person) |
 | Keep the overview | show the work on [an architecture diagram](#the-architecture-diagram), show all projects on a screen with [a dashboard](#a-dashboard-on-a-portal), and [explain what it did](#ask-banjo) |
-| Connect | follow GitHub at once with [a webhook](#webhook), and read issues from [another tracker](#another-tracker) |
+| Connect | follow the site at once with [a webhook](#webhook), and read issues from [another tracker](#another-tracker) |
 
 ## Set it up
 
@@ -34,7 +34,7 @@ The setup has four steps:
 
 1. Make sure that you have [what it needs](#what-it-needs).
 2. [Install the plugin](#install-the-plugin).
-3. [Sign in to GitHub](#sign-in-to-github) on the machine, if you are not signed in.
+3. [Sign in to the site](#sign-in-to-the-site) on the machine, if you are not signed in.
 4. [Make a board](#make-a-board), and [start the first agent](#start-the-first-agent).
 
 If you have this plugin under its older name, first follow the steps in the [changelog](CHANGELOG.md).
@@ -54,7 +54,7 @@ On a machine that Open-WebUI reaches, which is an Open Terminal machine or a com
 
 - A checkout of the repository, with git access to push.
 - A coding agent.
-- The [GitHub CLI](https://cli.github.com), and [a sign-in to GitHub](#sign-in-to-github) as a user who can change the repository's issues and open pull requests.
+- The command-line tool of your site: `gh` for GitHub, `glab` for GitLab, or `tea` for Forgejo and Gitea. It must have [a sign-in to the site](#sign-in-to-the-site) as a user who can change the repository's issues and open pull requests.
 
 Optional:
 
@@ -85,18 +85,37 @@ The function then installs these:
 - the skills `banjo` and `banjo-help`
 - [three lists for Home](#your-tasks-on-home)
 
-### Sign in to GitHub
+### Sign in to the site
 
-Banjo has no sign-in of its own. It uses the one that Open-WebUI keeps on the machine for its Git panel. If the Git panel shows the pull requests of the repository, you are signed in already.
+Banjo has no sign-in of its own. On each site, it uses the sign-in of that site's command-line tool on the machine.
 
-1. In Open-WebUI, open **Git accounts** in the settings of the machine. The Git panel of a chat on that machine also opens it.
-2. Select **Sign in with GitHub**, and approve the one-time code on GitHub.
+- **GitHub:** Banjo uses the sign-in that Open-WebUI keeps for its Git panel. If the Git panel shows the pull requests of the repository, you are signed in already. To sign in, open **Git accounts** in the settings of the machine. The Git panel of a chat on that machine also opens it. Select **Sign in with GitHub**, and approve the one-time code on GitHub. If you prefer a terminal, run `gh auth login` on the machine. The result is the same. Banjo works with `github.com` only, not with GitHub Enterprise.
+- **GitLab:** Run `glab auth login` on the machine, and select the server if it is not `gitlab.com`. `glab` must be new enough for `glab auth status --all --output json`. Read [the caution about GitLab](#compatibility-with-each-site) first.
+- **Forgejo and Gitea:** Run `tea login add` on the machine, and give the address of the server. Use `tea` for Gitea too, because Gitea counts as Forgejo. `fj` does not work: it has no raw API command.
 
-If you prefer a terminal, run `gh auth login` on the machine. The result is the same.
+The signed-in user can change the repository's issues and open pull requests. To make or remove the [webhook](#webhook), the user must be an admin of the repository.
+
+### How Banjo finds the site
+
+When you make a board, Banjo records the kind of site and its server. It finds them in this order:
+
+1. The repository's own instructions, or you, can give the site and the server.
+2. The address of the checkout's `origin` can name the site. `github.com` is GitHub, `gitlab.com` is GitLab, and `codeberg.org` is Forgejo. This includes subdomains, such as `ssh.github.com`. For a short SSH host name, Banjo asks `ssh` for the full name.
+3. If the site is not known, Banjo asks the tools for the servers that they are signed in to. When one tool is signed in to that server, it uses that tool.
+4. If the site is still not known, a word in the server name says it: `github`, `gitlab`, `forgejo` or `gitea`. If no word says it, Banjo uses the only one of `glab` and `tea` that is installed.
+
+If Banjo cannot tell, it asks whether the site is `github`, `gitlab` or `forgejo`, and asks for the server if it is a server of your own. Give `forge` and `host` to `find_repos` or `create_board` when you know them.
+
+These limits apply:
+
+- GitHub must be `github.com`. GitHub Enterprise does not work.
+- GitLab can be `gitlab.com` or a server of its own. A repository path can have subgroups, such as `group/subgroup/name`.
+- Forgejo can be `codeberg.org` or a server of its own. Gitea counts as Forgejo.
+- Two repositories with the same name on different sites can each have a board. The board keeps the site and server. In a chat, give the page address to choose between them.
 
 ### Make a board
 
-**Caution:** the agent works with your access to the repository. Protect the base branch on GitHub, because nothing else stops a push to it.
+**Caution:** the agent works with your access to the repository. Protect the base branch on the site, because nothing else stops a push to it.
 
 1. Start a chat with your coding agent, on the machine that has the checkout.
 2. Turn on the **Banjo** tool in the chat.
@@ -114,12 +133,12 @@ If you prefer a terminal, run `gh auth login` on the machine. The result is the 
 2. [Assign it](#assign-an-issue) to yourself.
 3. Drag its task to **Ready for agent**. After the next sync, the task has a chat.
 4. Open the chat, and answer **start**. The task goes to **In progress**.
-5. When the task is in **In review**, review the pull request on GitHub, and merge it. After the next sync, the task is in **Done**.
+5. When the task is in **In review**, review the pull request on the site, and merge it. After the next sync, the task is in **Done**.
 
 When you are satisfied with the result, you can do these:
 
 - To let agents start by themselves, turn on `WORK_ISSUES` in the function's [valves](#valves).
-- To let the board follow GitHub at once, connect the [webhook](#webhook).
+- To let the board follow the site at once, connect the [webhook](#webhook).
 - To see your tasks when you open Open-WebUI, [add a list to Home](#your-tasks-on-home).
 
 ### Use a folder that you have
@@ -135,6 +154,55 @@ The tasks that are in the folder already stay ordinary tasks, without an issue. 
 ### Where the chats of a board start
 
 New chats in the folder of a board start in the checkout of the repository. A sync sets this again if the folder has no directory, or one that only contains the checkout, such as your home folder. A directory inside the checkout or elsewhere stays, and so does another machine.
+
+## Compatibility with each site
+
+Banjo does the same work on GitHub, GitLab, Forgejo and Gitea. Gitea uses the Forgejo code and its tool, `tea`. Each row is a feature of the board, and the requests that Banjo sends with the tool of the site.
+
+**Caution: Banjo has not been tested on a real GitLab server yet.** Its tests run the real `glab` against a stand-in for GitLab. "Works on all sites" in the table means that these tests pass. Try Banjo on a test project first, and [report a problem](#ask-banjo) that you find.
+
+The commands use these names:
+
+- `OWNER/REPO` is a GitHub or Forgejo repository. `GROUP%2FPROJECT` is the URL-encoded path of a GitLab project, with its subgroups.
+- `HOST` is the server of a GitLab project. `glab` gets it from `GITLAB_HOST`.
+- `SERVER` is the name of a `tea` login. `tea api` adds `--login SERVER`, and `-i` for the status line.
+- `gh` adds `--jq` and `--paginate` to read an answer. `glab` adds `--paginate --output ndjson` for a list.
+- A write sends JSON. `gh` and `glab` read it from standard input with `--input -`. `tea` reads it with `-d @-`.
+
+| Feature | State and limits | GitHub (`gh`) | GitLab (`glab`) | Forgejo and Gitea (`tea`) |
+| --- | --- | --- | --- | --- |
+| Sign in (`login`) | Works on all sites. | `gh api user` | `GITLAB_HOST=HOST glab api user` | `tea api user` |
+| Signed-in servers (`hosts`) | GitHub works with `github.com` only. GitHub Enterprise does not work. | `gh api user` (then `github.com`) | `glab auth status --all --output json` | `tea login list --output json` |
+| Search repositories (`search`) | Works on all sites. Without `everywhere`, the search is limited to your repositories. GitHub search qualifiers work. | `gh api "search/repositories?q=QUERY+user:LOGIN+fork:true&page=1"` | `glab api "projects?search=QUERY&archived=false&membership=true&order_by=last_activity_at&per_page=30"` | `tea api "repos/search?q=QUERY&archived=false&sort=updated&order=desc&uid=USER_ID&limit=30"` |
+| List open issues (`open_issues`) | Works on all sites. Forgejo and Gitea read issue dependencies separately; they can be off. | `gh api "repos/OWNER/REPO/issues?state=open&per_page=100"` | `glab api "projects/GROUP%2FPROJECT/issues?state=opened&per_page=100"` (and GraphQL links; see Block issue) | `tea api "repos/OWNER/REPO/issues?state=open&type=issues&limit=50&page=1"` (and dependencies; see Block issue) |
+| Read one issue (`issue`) | Works on all sites. Forgejo and Gitea have no sub-issues. | `gh api repos/OWNER/REPO/issues/NUMBER` | `glab api projects/GROUP%2FPROJECT/issues/IID` (and GraphQL links) | `tea api repos/OWNER/REPO/issues/NUMBER` (and dependencies) |
+| Read a sub-issue parent (part of `issue`) | GitHub and GitLab have sub-issues. A child can get the feature label of its parent. Forgejo and Gitea have no sub-issues. | `gh api repos/OWNER/REPO/issues/NUMBER` (`parent_issue_url`) | `glab api -X POST graphql` (`WorkItemWidgetHierarchy`, `parent`) | None |
+| Read comments (`comments`) | Works on all sites. GitLab leaves out internal notes and system notes, and trusts members with Developer access or higher. Forgejo and Gitea trust comments of other people only when Banjo's user is a repository admin. | `gh api "repos/OWNER/REPO/issues/NUMBER/comments?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/issues/IID/notes?sort=asc&order_by=created_at&per_page=100"` | `tea api repos/OWNER/REPO/issues/NUMBER/comments` |
+| Move an issue (`change`) | Works on all sites. Forgejo and Gitea use two requests: one for labels and one for state. | `gh api -X PATCH repos/OWNER/REPO/issues/NUMBER` | `glab api -X PUT projects/GROUP%2FPROJECT/issues/IID` | `tea api -X PUT repos/OWNER/REPO/issues/NUMBER/labels`; `tea api -X PATCH repos/OWNER/REPO/issues/NUMBER` |
+| Assign an issue (`assign`) | Works on all sites. On GitLab's free plan an issue has one assignee; another assignee stays when you assign it to yourself. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/assignees`; `gh api -X DELETE repos/OWNER/REPO/issues/NUMBER/assignees` | `glab api -X PUT projects/GROUP%2FPROJECT/issues/IID` (`assignee_ids`; `[0]` clears) | `tea api -X PATCH repos/OWNER/REPO/issues/NUMBER` (`assignees`) |
+| Read repository labels (`labels`) | Works on all sites. Forgejo and Gitea also read organization labels. | `gh api "repos/OWNER/REPO/labels?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/labels?per_page=100"` | `tea api "repos/OWNER/REPO/labels?limit=50&page=1"`; `tea api "orgs/ORG/labels?limit=50"` |
+| Make a label (`make_label`) | Works on all sites. | `gh api -X POST repos/OWNER/REPO/labels` | `glab api -X POST projects/GROUP%2FPROJECT/labels` | `tea api -X POST repos/OWNER/REPO/labels` |
+| Make an issue (`create`) | Works on all sites. Forgejo and Gitea make missing labels first. | `gh api -X POST repos/OWNER/REPO/issues` | `glab api -X POST projects/GROUP%2FPROJECT/issues` | `tea api -X POST repos/OWNER/REPO/issues` |
+| Make an issue wait (`block`) | Works on all sites. GitLab needs a paid plan for blocking issues. Forgejo and Gitea need `internal_tracker.enable_issue_dependencies`. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies/blocked_by` (`issue_id`); `gh api repos/OWNER/REPO/issues/NUMBER` (`issue_dependencies_summary`) | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/links` (`target_project_id`, `target_issue_iid`, `link_type: is_blocked_by`); `glab api -X POST graphql` (`WorkItemWidgetLinkedItems`, `blockedByCount`) | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies` (`owner`, `repo`, `index`); `tea api repos/OWNER/REPO/issues/NUMBER/dependencies` |
+| Comment on an issue (`say`) | Works on all sites. On GitLab, a line such as `/close` is a quick action. Banjo puts a backslash before it in each comment, issue and merge request that it writes, so it does not run. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/comments` | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/notes` | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/comments` |
+| Find an open pull request (`find_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api "repos/OWNER/REPO/pulls?state=open&head=OWNER:BRANCH"` | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&source_branch=BRANCH&per_page=100"` | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` |
+| Open a pull request (`open_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api -X POST repos/OWNER/REPO/pulls` | `glab api -X POST projects/GROUP%2FPROJECT/merge_requests` | `tea api -X POST repos/OWNER/REPO/pulls` |
+| Read a pull request (`pull`) | Works on all sites. | `gh api repos/OWNER/REPO/pulls/NUMBER` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` | `tea api repos/OWNER/REPO/pulls/NUMBER` |
+| Find the pull requests that wait for your review (`open_pulls`) | Works on all sites. See [Review a pull request of another person](#review-a-pull-request-of-another-person). GitLab, Forgejo and Gitea keep you in the list of reviewers after your review, so Banjo also reads whether you gave it. | `gh api "repos/OWNER/REPO/pulls?state=open&per_page=100"` (`requested_reviewers`) | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&per_page=100"` (`reviewers`); `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/reviewers?per_page=100"` (`state`) | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` (`requested_reviewers`); `tea api "repos/OWNER/REPO/pulls/NUMBER/reviews?limit=50&page=1"` (`REQUEST_REVIEW`) |
+| Read checks (`checks`, `ci`) | Works on all sites. GitHub reads check runs, commit statuses and Actions runs. GitLab reads the merge request's pipeline and its jobs. Forgejo and Gitea read commit statuses, which Actions also reports. | `gh api "repos/OWNER/REPO/commits/SHA/check-runs?per_page=100"`; `gh api "repos/OWNER/REPO/commits/SHA/status?per_page=100"`; `gh api "repos/OWNER/REPO/actions/runs?head_sha=SHA&per_page=100"` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` (`head_pipeline`); `glab api projects/GROUP%2FPROJECT/repository/commits/SHA`; `glab api "projects/GROUP%2FPROJECT/pipelines/ID/jobs?scope[]=failed&per_page=100"` | `tea api "repos/OWNER/REPO/commits/SHA/status?limit=50&page=1"` |
+| Read reviews that ask for changes (`reviews`, `changes_requested`) | Works on all sites. GitLab does not say which commit a review was for, so Banjo works it out: a request made after the last push is about the last commit. On Forgejo and Gitea, Banjo trusts reviews of other people only when its user is a repository admin. | `gh api "repos/OWNER/REPO/pulls/NUMBER/reviews?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/reviewers?per_page=100"`; `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/notes?sort=asc&order_by=created_at&per_page=100"`; `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/versions?per_page=100"` | `tea api "repos/OWNER/REPO/pulls/NUMBER/reviews?limit=50&page=1"` |
+| Read comments on lines (`line_remarks`) | Works on all sites. GitLab reads unresolved notes after the last push. | `gh api "repos/OWNER/REPO/pulls/NUMBER/comments?per_page=100"` | Notes and versions of the merge request; see Reviews above. | `tea api repos/OWNER/REPO/pulls/NUMBER/reviews/REVIEW_ID/comments` |
+| Read changed files (`files`) | Works on all sites. | `gh api "repos/OWNER/REPO/pulls/NUMBER/files?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/diffs?per_page=100"` | `tea api "repos/OWNER/REPO/pulls/NUMBER/files?limit=50&page=1"` |
+| Check whether CI files changed (`changes_ci`) | Works on all sites. GitHub checks `.github/workflows/` and `.github/actions/`. GitLab checks `ci_config_path` and `.gitlab-ci.yml`, and any `.yml` or `.yaml` file with `gitlab-ci` in its name or under `.gitlab/`, `ci/` or `.ci/`. Forgejo and Gitea check `.forgejo/`, `.gitea/`, `.github/workflows/`, `.github/actions/` and `.woodpecker`. | Local list: `.github/workflows/`, `.github/actions/` | `glab api projects/GROUP%2FPROJECT` (`ci_config_path`), and the changed files | Local list: `.forgejo/`, `.gitea/`, `.github/workflows/`, `.github/actions/`, `.woodpecker` |
+| Merge a pull request (`merge`) | Works on all sites. All sites check the last commit's SHA. GitHub and Forgejo choose squash, merge or rebase from the repository settings. GitLab uses squash unless `squash_option` is `never`. | `gh api repos/OWNER/REPO`; `gh api -X PUT repos/OWNER/REPO/pulls/NUMBER/merge` (`sha`, `merge_method`) | `glab api projects/GROUP%2FPROJECT`; `glab api -X PUT projects/GROUP%2FPROJECT/merge_requests/IID/merge` (`sha`, `squash`) | `tea api repos/OWNER/REPO`; `tea api -X POST repos/OWNER/REPO/pulls/NUMBER/merge` (`Do`, `head_commit_id`) |
+| Read webhooks (`hooks`) | Works on all sites. GitHub reports the last delivery's status when it has one. GitLab reports a hook that is not executable. Forgejo and Gitea do not say whether the last webhook arrived: an active hook is unknown, and an inactive one is false. | `gh api "repos/OWNER/REPO/hooks?per_page=100"` (`active`, `last_response.code`) | `glab api "projects/GROUP%2FPROJECT/hooks?per_page=100"` (`alert_status`) | `tea api "repos/OWNER/REPO/hooks?limit=50&page=1"` (`active`) |
+| Add a webhook (`add_hook`) | Works on all sites. The user must be an admin of the repository. GitLab, Forgejo and Gitea also send a test delivery. | `gh api -X POST repos/OWNER/REPO/hooks` (`config.url`, `config.secret`, `events`) | `glab api -X POST projects/GROUP%2FPROJECT/hooks` (`url`, `token`, `events`); `glab api -X POST projects/GROUP%2FPROJECT/hooks/ID/test/push_events` | `tea api -X POST repos/OWNER/REPO/hooks` (`type: gitea`, `events`); `tea api -X POST repos/OWNER/REPO/hooks/ID/tests` |
+| Remove a webhook (`remove_hook`) | Works on all sites. The user must be an admin of the repository. | `gh api -X DELETE repos/OWNER/REPO/hooks/ID` | `glab api -X DELETE projects/GROUP%2FPROJECT/hooks/ID` | `tea api -X DELETE repos/OWNER/REPO/hooks/ID` |
+| Add events to a webhook (`renew_hook`) | GitHub and GitLab. On Forgejo and Gitea, a change of a webhook cannot add the events of Actions. Connect the webhook again there. | `gh api -X PATCH repos/OWNER/REPO/hooks/ID` (`events`) | `glab api -X PUT projects/GROUP%2FPROJECT/hooks/ID` (`url`, `EVENT_events`) | None |
+
+To decide whose comments and reviews to trust, Banjo reads `glab api "projects/GROUP%2FPROJECT/members/all?per_page=100"` on GitLab, and `tea api repos/OWNER/REPO/collaborators/LOGIN/permission` on Forgejo and Gitea. The tool for Forgejo is `tea`. Forgejo's own tool `fj` does not work, because it prints only text for people. On GitHub, Banjo uses the `author_association` field of comments and reviews.
+
+To decide [who can start an agent](#who-can-start-an-agent), it reads `gh api repos/OWNER/REPO/collaborators/LOGIN/permission` on GitHub. On GitLab, it reads the members as above, and `glab api projects/GROUP%2FPROJECT/repository/branches/BRANCH` (`protected`, `developers_can_merge`). On Forgejo and Gitea, it reads the permission as above.
 
 ## Use cases
 
@@ -155,7 +223,7 @@ New chats in the folder of a board start in the checkout of the repository. A sy
 | Get help with a review that a colleague asks you for | Open the new chat on the task of the issue. See [Review a pull request of another person](#review-a-pull-request-of-another-person). |
 | Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
-| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on GitHub can give it to the agent. See [Share the work](#share-the-work). |
+| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can merge into the repository can give the agent an issue. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
 | Know what an issue leaves open before an agent works it | Ask for its triage in a chat. See [Triage an issue](#triage-an-issue). |
 | Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
@@ -177,46 +245,53 @@ The board is Open-WebUI's own: a folder with its tasks. Each open issue is a tas
 
 ### Move an issue
 
-The labels are the source of truth. To move an issue, drag its task, or change the label on GitHub.
+The labels are the source of truth. To move an issue, drag its task, or change the label on the site.
 
-- Your move changes the label at once. A change on GitHub moves the task at the next sync, or at once with a [webhook](#webhook).
-- The task goes back if GitHub refuses the change, if an agent works on the issue, or if another person moved it.
+- Your move changes the label at once. A change on the site moves the task at the next sync, or at once with a [webhook](#webhook).
+- The task goes back if the site refuses the change, if an agent works on the issue, or if another person moved it.
 - A task that you drag to **Done** closes the issue.
 - To add something before the work starts, write a [comment](#comments) on the task. Then drag the task to **Ready for agent**. The agent reads the comment before it starts.
 - An agent starts at the next sync. To start it now, ask for `start_issue` in a chat.
 
 ### Blocked issues
 
-The board uses GitHub's **blocked by** links. An open issue that waits for another open issue is in **Blocked**, and no agent starts on it.
+The board uses the site's links between issues. An open issue that waits for another open issue is in **Blocked**, and no agent starts on it.
 
 - The issue keeps its label. When all issues that block it are closed, the next sync moves its task to the column of that label. A merge that the board finds also does this at once.
 - To choose where it goes later, drag its task to that column. The label changes, and the task goes back to **Blocked**.
-- You cannot drag a task into **Blocked**. Add the link on GitHub instead.
+- You cannot drag a task into **Blocked**. Add the link on the site instead.
 - An issue in **In progress** or **In review** stays there.
 - The board has no label for this column. It leaves a label `blocked` of your own alone.
 - The first sync adds the column to a board from an older version. If you delete the column, the next sync adds it again.
 
+Each site has its own limits for these links:
+
+- **GitHub:** Banjo reads the **blocked by** links and makes them with the issue dependencies API.
+- **GitLab:** Banjo reads **blocked by** links through GitLab's GraphQL API. It makes them through the links API of the issue. Blocking issues need a paid plan. On the free plan, no issue is in **Blocked**, and the board cannot make one issue wait for another.
+- **Forgejo and Gitea:** Banjo uses issue dependencies. They work when the repository turns on issue dependencies (`internal_tracker.enable_issue_dependencies`). When the repository turns them off, no issue is in **Blocked**.
+
 ### Assign an issue
 
-A board works only the issues that are assigned to you, unless `WORK_ANY_ISSUE` is on. To assign an issue, assign its task to yourself, or change it on GitHub.
+A board works only the issues that are assigned to you, unless `WORK_ANY_ISSUE` is on. To assign an issue, assign its task to yourself, or change it on the site.
 
-- Your change on the task goes to GitHub at once. A change on GitHub shows on the task at the next sync.
-- When you unassign your task, or give it to another person, the issue is not yours any more. The other assignees on GitHub stay.
-- The board does not know who the other users of Open-WebUI are on GitHub. So it assigns the issue only to you, and never to them.
+- Your change on the task goes to the site at once. A change on the site shows on the task at the next sync.
+- When you unassign your task, or give it to another person, the issue is not yours any more. The other assignees on the site stay.
+- The board does not know who the other users of Open-WebUI are on the site. So it assigns the issue only to you, and never to them.
 - Only you can do this. If another person assigns a task to you, or takes it from you, the task goes back.
-- The task also goes back if GitHub does not take the change. The status of your boards gives the reason.
+- The task also goes back if the site does not take the change. The status of your boards gives the reason.
+- On GitLab's free plan, an issue has one assignee. If another person has the issue, assigning it to you keeps it with that person.
 
 ### Comments
 
 New comments go both ways between an issue and its task.
 
-- **From GitHub:** every comment on an open issue shows on the task at the next sync, with the name of its author. An edit on GitHub shows there too.
-- **To GitHub:** your own comments on the task go to the issue at once, under your name. **Everybody who can see the issue can read them.**
+- **From the site:** each comment on an open issue shows on the task at the next sync, with the name of its author. An edit on the site shows there too. On GitLab, internal notes and notes about changes stay on GitLab.
+- **To the site:** your own comments on the task go to the issue at once, under your name. **Everybody who can see the issue can read them.**
 - If the agent of the task has an open question, your comment is also [the answer](#answer-with-a-comment).
-- Comments of other people on the task stay in Open-WebUI. On GitHub they would be yours, and agents trust your comments.
+- Comments of other people on the task stay in Open-WebUI. On the site they would be yours, and agents trust your comments.
 - Comments from before the board had this stay in Open-WebUI.
 - The comments with which [the board calls you](#the-board-calls-you) stay in Open-WebUI.
-- If you edit or delete a comment on the task, GitHub keeps it as it was.
+- If you edit or delete a comment on the task, the site keeps it as it was.
 
 Open-WebUI's comments are off by default. An admin turns them on in the settings, or with `ENABLE_COMMENTS=true`. Without them, nothing is copied.
 
@@ -240,10 +315,10 @@ You can ask for the issue in a chat outside the board's folder. After your yes, 
 ### What the board does with it
 
 - A task for which you choose no column goes to **Needs triage**. To start an agent on it, choose **Ready for agent**.
-- The dialog for a new task has no field for other labels, such as `bug`. Add those on GitHub, or make the issue in a chat. Only the tag of [a feature](#features-on-a-branch-of-their-own) becomes a label. With [another tracker](#another-tracker), the board sets only the column.
+- The dialog for a new task has no field for other labels, such as `bug`. Add those on the site, or make the issue in a chat. Only the tag of [a feature](#features-on-a-branch-of-their-own) becomes a label. With [another tracker](#another-tracker), the board sets only the column.
 - A new issue cannot start in a column of work that is in progress, in review or finished. Such a task goes to **Needs triage**.
-- After that, the issue is the source of truth. Change its title and its text on GitHub: a sync overwrites a change on the task. To add something, write a comment.
-- If GitHub does not take the issue, the task stays, and the next sync tries again. The status of your boards gives the reason.
+- After that, the issue is the source of truth. Change its title and its text on the site: a sync overwrites a change on the task. To add something, write a comment.
+- If the site does not take the issue, the task stays, and the next sync tries again. The status of your boards gives the reason.
 - Only new tasks of the board's owner become issues. A task of another person stays without an issue, and so does a task that you move to the folder.
 
 ## Plan tickets
@@ -267,13 +342,14 @@ An agent can read an issue in **Needs triage** before the work starts. It says "
 1. In a chat with the **Banjo** tool, ask for the triage of the issue, with its number. The answer has the link to a new chat on the task.
 2. Wait for the end of the run. It takes at most 15 minutes. You can stop it in its chat.
 3. Read the answer on the task, above the text of the issue. The status of your boards has it too.
-4. Answer the questions in the text of the issue on GitHub, or in a comment.
+4. Answer the questions in the text of the issue on the site, or in a comment.
 5. If the issue is ready, move it to **Ready for agent**. The triage never moves an issue.
 
 These rules apply:
 
-- The questions stay in Open-WebUI. The board does not send them to GitHub.
-- The agent reads the text of the issue, and the comments of the repository's owner, members and collaborators.
+- The questions stay in Open-WebUI. The board does not send them to the site.
+- The agent reads the text of the issue, and the comments of people who can write to the repository.
+- On Forgejo and Gitea, Banjo trusts comments of other people only when its user is an admin of the repository. Otherwise it trusts only your comments.
 - An issue is triaged once. If you ask again, you get the same answer. A new run starts only after a change of the title, the text or one of these comments, or after a run without an answer.
 - When the title or the text changes, the next sync says on the task that the triage is old. It does not say this for a new comment.
 - The task shows the answer while it is in **Needs triage** or **Needs info**.
@@ -294,7 +370,7 @@ For this reason, only a person can start a triage. The schedule never does, and 
 
 ## Features on a branch of their own
 
-A larger feature can have a branch of its own, which collects the work until the feature is complete. To say that an issue is part of it, use the name `part-of:<branch>`, for example `part-of:feat/night`. It is a label on GitHub, and a tag on the task in Open-WebUI.
+A larger feature can have a branch of its own, which collects the work until the feature is complete. To say that an issue is part of it, use the name `part-of:<branch>`, for example `part-of:feat/night`. It is a label on the site, and a tag on the task in Open-WebUI.
 
 For an issue with this label:
 
@@ -305,15 +381,15 @@ For an issue with this label:
 
 To start a feature:
 
-1. Push its branch to GitHub: `git push origin origin/<base>:refs/heads/<branch>`.
+1. Push its branch to the site: `git push origin origin/<base>:refs/heads/<branch>`.
 2. In a chat with the **Banjo** tool, ask to make an issue part of the feature. The board makes the label in the repository.
-3. On GitHub, change the description of the label to say what the feature is. The agents read it.
+3. On the site, change the description of the label to say what the feature is. The agents read it.
 
 To add more issues, do one of these:
 
-- Give the issue the label on GitHub, or ask for it in a chat.
+- Give the issue the label on the site, or ask for it in a chat.
 - Add a task with the tag `part-of:<branch>`. Its new issue gets the label.
-- Make the issue a sub-issue of an open issue that has the label. The next sync gives it the same label, if nobody works on it yet.
+- Make the issue a sub-issue of an open issue that has the label. The next sync gives it the same label, if nobody works on it yet. GitHub and GitLab have sub-issues. Forgejo and Gitea have none, so give the issue the label itself.
 
 To see all tasks of a feature, filter the tasks by the tag. The status of your boards lists them in `features`.
 
@@ -325,10 +401,10 @@ These rules apply:
 - The label decides. On the task of an issue, a tag that starts with `part-of:` and that you set or remove goes back at the next sync.
 - If you change the label before the pull request opens, the work moves to the new branch. The commits of the old branch do not come with it.
 - The board does not tell an agent that works already about a new label. It moves the work when the agent is done.
-- A pull request that is open keeps its base. Change that on GitHub.
-- No work starts on an issue with two such labels, or with a branch that is not on GitHub. The status gives the reason.
-- To take a sub-issue out of a feature, also remove the link to its parent. Otherwise the next sync adds the label again.
-- The name of the branch has at most 42 characters, because GitHub allows 50 in a label.
+- A pull request that is open keeps its base. Change that on the site.
+- No work starts on an issue with two such labels, or with a branch that is not on the site. The status gives the reason.
+- On GitHub and GitLab, to take a sub-issue out of a feature, also remove the link to its parent. Otherwise the next sync adds the label again.
+- The name of the branch has at most 42 characters, because Banjo keeps the label to 50 characters or fewer.
 - With [another tracker](#another-tracker), set the label there. The board only reads it.
 
 ## How an issue is worked
@@ -348,7 +424,7 @@ With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `r
 
 ### The board starts the agent
 
-With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` issue, one at a time:
+With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` issue whose [author can merge](#who-can-start-an-agent), one at a time:
 
 1. It sets the label `in-progress`.
 2. It fetches the base branch, or the branch of [the issue's feature](#features-on-a-branch-of-their-own), and makes a worktree at `<checkout>-worktrees/issue-<number>`.
@@ -359,13 +435,30 @@ With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` is
 7. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
 8. After the merge, it closes the issue and [cleans up](#what-the-board-removes). You merge, unless the issue is [low stakes](#low-stakes).
 
+#### Who can start an agent
+
+An agent starts by itself only on an issue of a person who can merge into the repository. The label and the assignee are not enough, because some sites let other people set them on a new issue. Banjo asks the site before each start:
+
+| Site | The author can merge when |
+| --- | --- |
+| GitHub | their permission for the repository is `write` or `admin`. This includes the role Maintain, and not Triage. |
+| GitLab | they are a Maintainer or Owner. A Developer counts when the branch that the work goes into is not protected, or lets developers merge. |
+| Forgejo and Gitea | they can write to the repository. Banjo sees this only when its user is an admin of the repository. |
+
+- Your own issues always count.
+- For any other author, and when the site does not say it, the issue gets [a chat in which you start the agent](#you-start-the-agent). Its task needs you. Read the issue before you answer **start**.
+- An imported issue on GitLab, Forgejo or Gitea also gets such a chat, because it can show the wrong author.
+- The same rule applies when a [pull request needs a change](#the-pull-request-needs-a-change).
+- If you ask for `start_issue` with the number of an issue, the agent starts, whoever the author is.
+- Banjo cannot see this in [another tracker](#another-tracker). There, each ready issue that the board can work starts an agent.
+
 When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the task's data, and the tool tells it to you.
 
 You can go on with the agent in the issue's chat, for example to answer its question. An issue in **Ready for human** goes to **In progress** at once when you write there. When the agent finishes the work there, the board opens the pull request. The same is true during the review: the agent's new commits go to the open pull request.
 
 To try an issue again, move it back to **Ready for agent**. The agent gets a new chat, and goes on from what is in the worktree.
 
-Everything runs as you, on your machine, with [your sign-in](#sign-in-to-github) there.
+Everything runs as you, on your machine, with [your sign-in](#sign-in-to-the-site) there.
 
 **Caution:** the agent runs commands on your machine, with your access. Your tool permission mode in Open-WebUI applies. In a mode that asks, a run waits for [your approval](#the-agent-asks-you).
 
@@ -383,7 +476,7 @@ A chat that gets too long loses what the agent knew at its start. So the agent f
 
 - The new chat starts with the handoff, and with links to the chats before it. It also has the issue and its comments.
 - All chats work in the same worktree and on the same branch, one after the other. The last one writes the text of the one pull request.
-- The issue stays one task, and GitHub shows nothing of the steps.
+- The issue stays one task, and the site shows nothing of the steps.
 - No other issue of the board starts between two chats that the board started.
 - The board starts the next chat by itself, also with `WORK_ISSUES` off. `MAX_RUN_MINUTES` applies to each chat that the board starts.
 - At most six chats work on an issue. If the work is not done then, the issue goes to **Ready for human**.
@@ -393,7 +486,7 @@ A chat that gets too long loses what the agent knew at its start. So the agent f
 **When the issue is too large**, the task shows what the agent recommends: the smaller issues, and what you must decide. The comment on the issue says only that it is too large. Then do one of these:
 
 - Make the smaller issues, for example with [`/banjo-plan`](#plan-tickets), and close this one.
-- Make the issue smaller on GitHub, and drag its task to **Ready for agent**. A new agent starts.
+- Make the issue smaller on the site, and drag its task to **Ready for agent**. A new agent starts.
 - Tell the same agent what to build, in its chat or [with a comment](#answer-with-a-comment). The task goes to **In progress**.
 
 An issue that has a pull request already goes to **Ready for human** instead.
@@ -441,7 +534,7 @@ These rules apply:
 - If the agent waits in its run, that run goes on. If the agent stopped, the comment is the next message in its chat.
 - If the agent asks several things at once, it gets the whole comment as the answer to each of them.
 - If the comment is the name of one of the choices, it selects that choice.
-- Only your comments on the task count. Comments of other people, and comments that you write on GitHub, are no answer.
+- Only your comments on the task count. Comments of other people, and comments that you write on the site, are no answer.
 - The first comment is the answer. If you write another one while the agent works, it goes only to the issue. To add something for the agent, write in the chat.
 - A comment does not approve a tool. It also does not start an agent that failed without a question.
 - A question during the review takes the task to **In progress** too. The pull request stays open. After an answer in the chat, the task stays in **In review**.
@@ -464,7 +557,7 @@ These rules apply:
 - `MAX_RUN_MINUTES` starts again each time that the board asks the agent. It applies here with `WORK_ISSUES` off, too.
 - When you call `submit_issue` for one issue, the board does not ask the agent. The answer names the files and the command to run.
 - A pull request that is open is not rebased, because a person can have read its commits. New commits go on top.
-- The board replaces a branch on GitHub only if it has no open pull request, and only if the worktree had all of its commits. It never replaces commits that another person pushed.
+- The board replaces a branch on the site only if it has no open pull request, and only if the worktree had all of its commits. It never replaces commits that another person pushed.
 
 ### The pull request needs a change
 
@@ -496,32 +589,33 @@ For a failed check or a requested change, the chat of the task gets a message fo
 These rules apply:
 
 - The message has the name and the link of each failed check. It does not have the output of the check, because anybody can have written text in it.
-- The message has the text of a review, and its comments on lines, only when their author is an owner, a member or a collaborator of the repository.
-- The board opens the pull request as you, and GitHub does not let you ask for changes on your own. Write what you want in the chat of the task.
+- The message has the text of a review, and its comments on lines, only when their author can write to the repository. On Forgejo and Gitea, Banjo trusts reviews of other people only when its user is an admin of the repository.
+- The board opens the pull request as you, and the site does not let you ask for changes on your own pull request. Write what you want in the chat of the task.
+- On GitLab, a review does not say which commit it was for. Banjo treats a request for changes as about the last commit when the reviewer made it after the last push.
 - When another person asks for changes, the pull request still waits for your review. The status gives the link to that review.
 - After new commits, a request for changes does not hold the pull request any more. The status names it, so that you can look again.
 - An offer in the chat changes while you do not answer: for example, when another check fails. When nothing is wrong any more, it says so.
 - The board adds no message while an agent works in the chat, or after a question of the agent that you did not answer.
 - A canceled check counts as failed, unless a newer run of it is there.
-- GitHub can show the checks some time after a push. So the board believes that there are no checks only one minute after it.
-- If `gh` is signed in with a token that cannot read the checks, the pull request waits for your review, and the status says why.
+- The site can show the checks some time after a push. So the board believes that there are no checks only one minute after it.
+- If the site's command-line tool is signed in with a token that cannot read the checks, the pull request waits for your review, and the status says why.
 
 ### Review a pull request of another person
 
-When somebody asks you on GitHub to review a pull request, the board makes a review chat on the task of its issue. An agent reads the change there and tells you what matters. You write the review on GitHub.
+When somebody asks you to review a pull request, the board makes a review chat on the task of its issue. An agent reads the change there and tells you what matters. You write the review on the site.
 
 The chat comes when all of these are true:
 
 - You are a reviewer of the pull request yourself. A request to a team does not count.
 - The pull request is open, and is not a draft.
 - All its checks passed. A commit without any check counts as passed after 15 minutes, because the repository then has no CI.
-- The pull request names an issue that has a task on the board, such as `Closes #12`.
+- The pull request names an issue that has a task on the board, such as `Closes #12`. On GitLab, `Implements #12` and the other closing words of GitLab count too.
 
 The first message starts with the links to the issue and the pull request, and the text of the pull request. The agent is told to look at the whole: what the issue asks, the design, your standards, the risks and the tests. It leaves out format, lint and other small remarks, because CI and the author take care of those.
 
 **With `WORK_ISSUES` off**, answer **start** in the chat.
 
-**With `WORK_ISSUES` on**, the agent starts by itself if the author is an owner, a member or a collaborator of the repository. One review runs at a time, also while another agent works on an issue. For any other author, you answer **start**.
+**With `WORK_ISSUES` on**, the agent starts by itself if the author can write to the repository. On GitHub, this is an owner, a member or a collaborator. On Forgejo and Gitea, Banjo sees this only when its user is an admin of the repository. One review runs at a time, also while another agent works on an issue. For any other author, you answer **start**.
 
 **Caution:** look at the pull request of a stranger before you answer **start**. The agent reads it on your machine, with your access.
 
@@ -530,7 +624,7 @@ These rules apply:
 - The agent works at `<checkout>-reviews/pull-<number>`, a worktree at the last commit of the pull request.
 - Its tool permission mode is **Ask**. In a review that the board starts, the board refuses each request for approval. As for [a triage](#the-limits-of-the-agent-that-reads), this is not a full guard.
 - When a usage limit, an error or a restart stops a review, you write **go on** in its chat. The review does not go on by itself.
-- The board writes nothing on GitHub for a review.
+- The board writes nothing on the site for a review.
 - The task has the tag [`needs-you`](#find-what-needs-you) until you give your review, or until nobody asks for it any more.
 - You get one chat for each request. If the author asks you again after your review, you get a new one. For new commits before that, ask in the chat.
 - A chat that you did not answer goes when the request goes. After new commits, a new one takes its place.
@@ -575,16 +669,16 @@ You can also ask for the status of your boards. Its list `needs_you` has the lon
 | `approval` | has an agent that needs your approval for a tool | approve or refuse it |
 | `failure` | has an agent that stopped before the work was done, or a pull request that [needs a change](#the-pull-request-needs-a-change) | write in its chat, or move the task |
 | `review` | is in **In review**, and [its checks passed](#the-pull-request-needs-a-change) | merge the pull request, or ask the agent for a change in the chat. If you close it without a merge, the task becomes a `failure`. |
-| `review` | has the pull request of another person that [you were asked to review](#review-a-pull-request-of-another-person) | give your review on GitHub |
+| `review` | has the pull request of another person that [you were asked to review](#review-a-pull-request-of-another-person) | give your review on the site |
 
 These rules apply:
 
 - While an agent works, its task does not have the tag. If the agent stops or asks something, the tag comes back.
 - An issue that a person put in **Ready for human**, and that no agent worked, does not have the tag.
-- With `WORK_ISSUES` on, a ready issue waits for the board and not for you. So it does not have the tag.
-- The tag changes at once when you act in Open-WebUI. After a change on GitHub, such as a merge, or after you delete a chat, it changes at the next sync.
+- With `WORK_ISSUES` on, a ready issue waits for the board and not for you. So it does not have the tag, unless [its author cannot merge](#who-can-start-an-agent).
+- The tag changes at once when you act in Open-WebUI. After a change on the site, such as a merge, or after you delete a chat, it changes at the next sync.
 - The board sets and removes only this tag and the tag of [a feature](#features-on-a-branch-of-their-own). Your other tags stay. If you set or remove `needs-you` on the task of an issue yourself, the next sync undoes that.
-- The tag is only in Open-WebUI. The issue on GitHub does not get a label.
+- The tag is only in Open-WebUI. The issue on the site does not get a label.
 
 ### The board calls you
 
@@ -625,7 +719,7 @@ To add one to Home:
 These rules apply:
 
 - Each person sees the tasks in the folders that they can open, from all boards. The list shows the tasks that are assigned to them or to nobody. It does not show the tasks of other people.
-- The board does not know who the other users of GitHub are. Thus an issue that is assigned to one of them shows as `unassigned`.
+- The board does not know who the other users of the site are. Thus an issue that is assigned to one of them shows as `unassigned`.
 - A list reads the tasks in Open-WebUI. It works when your machine is off, and it is as new as the last sync. An open list looks again each minute.
 - Open-WebUI does not let a page with a tool open links. Thus you cannot click a task. A click on the widget opens the list.
 - A `+` after the number means that there can be more tasks. Open-WebUI gives at most 50 for each search.
@@ -684,21 +778,21 @@ The label `low-stakes` says that nobody needs to review the change. The board th
 
 **Caution:** the board cannot tell what a check does. A check that runs no tests, such as a preview build, also counts. Use the label only in a repository whose CI tests each pull request.
 
-**Caution:** everybody who can label an issue on GitHub can add `low-stakes`. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
+**Caution:** everybody who can label an issue on the site can add `low-stakes`. On GitLab, a Guest can do this on a new issue. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
 
 1. Set up CI that tests each pull request.
 2. Add the label `low-stakes` to the issue, together with its state label. The board makes the label in the repository, but not for [another tracker](#another-tracker).
 
-The board's code does the merge, not the agent. It reads check runs, commit statuses and GitHub Actions runs. It merges when all these conditions are true:
+The board's code does the merge, not the agent. It reads the checks that the site reports: check runs, commit statuses and GitHub Actions runs on GitHub; the pipeline and its jobs on GitLab; commit statuses on Forgejo and Gitea. It merges when all these conditions are true:
 
 - The issue is in **In review**, and has the label.
 - At least one check passed, and no check failed or still runs.
 - The commit is at least five minutes old for the board.
 - The pull request has the same commit as the issue's worktree, and the worktree has no uncommitted files.
-- The pull request does not change `.github/workflows/` or `.github/actions/`.
+- The pull request does not change the CI configuration of the site. On GitHub, Banjo checks `.github/workflows/` and `.github/actions/`. On GitLab, it checks the project's CI configuration path and `.gitlab-ci.yml`. It also checks any `.yml` or `.yaml` file with `gitlab-ci` in its name or under `.gitlab/`, `ci/` or `.ci/`. On Forgejo and Gitea, it checks `.forgejo/`, `.gitea/`, `.github/workflows/`, `.github/actions/` and `.woodpecker`.
 - No review asks for changes.
 
-The board uses a squash merge. If the repository does not allow that, it uses a merge commit or a rebase.
+The board uses a squash merge. If the repository does not allow that, it uses another way that the repository allows, such as a merge commit or a rebase.
 
 **No CI:** if no check passes or fails within 15 minutes, the board ignores the label. It says so one time in a comment on the issue, and asks you to set up CI. A person merges the pull request.
 
@@ -706,19 +800,25 @@ The issue also gets a comment, one for each commit, in these cases:
 
 - CI failed.
 - The pull request changes the CI, or a review asks for changes.
-- GitHub refuses the merge.
+- The site refuses the merge.
 
 In all cases, the status of your boards says why a pull request is not merged. It stays in **In review**.
 
 ## Webhook
 
-The board reads GitHub every `SYNC_INTERVAL_MINUTES`. With a webhook, GitHub tells the board about a change, and the board syncs at once. The webhook reports changes of issues, comments, **blocked by** links, sub-issues and pull requests, reviews, and the end of checks.
+The board reads the site every `SYNC_INTERVAL_MINUTES`. With a webhook, the site tells the board about a change, and the board syncs at once. The webhook reports these events:
+
+| Site | Events | Address | Secret in the request |
+| --- | --- | --- | --- |
+| GitHub | issues, comments, issue dependencies, sub-issues, pull requests, reviews, checks | `/banjo/github/<folder>` | `X-Hub-Signature-256` |
+| GitLab | issues, confidential issues, notes, merge requests, pipelines | `/banjo/gitlab/<folder>` | `X-Gitlab-Token` |
+| Forgejo and Gitea | issues, comments, pull requests, reviews, action runs | `/banjo/forgejo/<folder>` | `X-Hub-Signature-256` |
 
 It needs these things:
 
-- an address of Open-WebUI that GitHub can reach from the internet, with `https`
-- a proxy or firewall that lets `POST` requests through to `/banjo/github/` without a sign-in
-- a GitHub user of `gh` who is an admin of the repository
+- an address of Open-WebUI that the site can reach from the internet, with `https`
+- a proxy or firewall that lets `POST` requests through to `/banjo/github/`, `/banjo/gitlab/` or `/banjo/forgejo/` without a sign-in
+- a user of the site's command-line tool who is an admin of the repository
 
 **Caution:** the admins of the repository see the address of your Open-WebUI in its settings.
 
@@ -729,28 +829,28 @@ To connect it:
 
 These rules apply:
 
-- When deliveries arrive, the schedule reads GitHub only once an hour. GitHub does not send a lost delivery again, and this finds what was lost.
-- While a pull request [waits for its checks or for a change](#the-pull-request-needs-a-change), the schedule also reads GitHub at each turn. GitHub does not report every kind of check.
-- After an update of the plugin, the hourly sync adds events that the webhook does not have yet.
-- After a step that failed, the schedule reads GitHub at its next turn, and tries again. It also reads GitHub when an agent has [waited](#the-agent-asks-you) for `WAIT_FOR_ANSWER_MINUTES`.
-- If the hourly sync finds that GitHub's last delivery failed, or that the webhook is gone, the board goes back to `SYNC_INTERVAL_MINUTES`. The next delivery that arrives ends this.
-- A delivery does not report CI. While a [low-stakes](#low-stakes) pull request waits for CI, the schedule reads GitHub at each turn.
+- When deliveries arrive, the schedule reads the site only once an hour. The site does not send a lost delivery again, and this finds what was lost.
+- While a pull request [waits for its checks or for a change](#the-pull-request-needs-a-change), the schedule also reads the site at each turn. No site reports every kind of check.
+- On GitHub and GitLab, after an update of the plugin, the hourly sync adds events that the webhook does not have yet. On Forgejo and Gitea, connect the webhook again to replace its events.
+- After a step that failed, the schedule reads the site at its next turn, and tries again. It also reads the site when an agent has [waited](#the-agent-asks-you) for `WAIT_FOR_ANSWER_MINUTES`.
+- On GitHub and GitLab, if the hourly sync finds that the last delivery failed, or that the webhook is gone, the board goes back to `SYNC_INTERVAL_MINUTES`. The next delivery that arrives ends this. On Forgejo and Gitea, Banjo can see when the webhook is gone or inactive, but not whether the last delivery arrived. It cannot go back to `SYNC_INTERVAL_MINUTES` after a failed delivery.
+- No delivery says that CI is done. While a [low-stakes](#low-stakes) pull request waits for CI, the schedule reads the site at each turn.
 - A board with [another tracker](#another-tracker) reads that tracker at each turn. Its webhook reports the pull requests.
-- The address is open to the internet. The board answers only requests that GitHub signed with the secret of this board. It gives all others the answer 404.
+- The address is open to the internet. The board answers only requests with the secret of this board. GitHub and Forgejo sign each request with HMAC-SHA256. GitLab sends the secret as a token. The board gives all other requests the answer 404.
 - With more than one worker or replica, restart Open-WebUI after you install or update the plugin. Without that, only one of them has the address.
 
-To remove the webhook, ask for that in the chat. Do this before you delete the folder of the board: GitHub keeps the webhook otherwise.
+To remove the webhook, ask for that in the chat. Do this before you delete the folder of the board: the site keeps the webhook otherwise.
 
 What you do in Open-WebUI needs no webhook. The board follows a move of a task, a comment, and an answer in the chat of a task at once.
 
 ## Another tracker
 
-Some repositories have their issues in another place, such as Jira. The setup reads the repository's own instructions (`AGENTS.md`, `CLAUDE.md`, and the pages that they link to). If they say nothing, the issues are on GitHub.
+Some repositories have their issues in another place, such as Jira. The setup reads the repository's own instructions (`AGENTS.md`, `CLAUDE.md`, and the pages that they link to). If they say nothing, the issues are on the repository's site.
 
-If they name another tracker, your agent writes a small command for it on your machine, with what the instructions use: a command-line tool, a web API, or an MCP server that you connected to Open-WebUI. The board runs that command in place of `gh` to read, move and comment on issues. The agent first shows you how the tracker's states match the columns. [The skill](skills/banjo/references/own-tracker.md) says what the command must do.
+If they name another tracker, your agent writes a small command for it on your machine, with what the instructions use: a command-line tool, a web API, or an MCP server that you connected to Open-WebUI. The board runs that command in place of the site's command-line tool to read, move and comment on issues. The agent first shows you how the tracker's states match the columns. [The skill](skills/banjo/references/own-tracker.md) says what the command must do.
 
 - Keys such as `OWL-12` work everywhere that a number does.
-- The repository and its pull requests must be on GitHub. The pull request names the issue. After the merge, the board moves the issue to **Done**.
+- The repository and its pull requests must be on GitHub, GitLab, Forgejo or Gitea. The pull request names the issue. After the merge, the board moves the issue to **Done**.
 - The board cannot use a tracker that only your coding agent can reach.
 
 **Caution:** the schedule runs the command every few minutes, with your access. Read it before you say yes.
@@ -807,7 +907,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 
 | Valve | Default | Effect |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | Starts an agent on each ready issue, and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
+| `WORK_ISSUES` | off | Starts an agent on each ready issue whose [author can merge](#who-can-start-an-agent), and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the task has no other assignee. Off, they are assigned to nobody, unless you assigned the task to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MERGE_LOW_STAKES` | on | Merges the pull request of an issue with the label `low-stakes` after CI passes. See [Low stakes](#low-stakes). Off, the board never merges. |
@@ -819,7 +919,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 
 ### Share the work
 
-With `WORK_ANY_ISSUE` on, everybody who can label an issue on GitHub can give it to your agent. The valve applies to all boards.
+With `WORK_ANY_ISSUE` on, the board also works issues that are not assigned to you. The agent starts by itself only if [the author can merge](#who-can-start-an-agent). The valve applies to all boards.
 
 - The agent runs on the machine of the board's owner, with their sign-in. The pull request is theirs, too.
 - Several people can each have a board for one repository. The label `in-progress` keeps the other boards away from an issue that one has started.
@@ -841,7 +941,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. For an open one, it finds out [whose turn it is](#the-pull-request-needs-a-change). [Removes](#what-the-board-removes) what finished work left. Makes the chat for [a review that somebody asks you for](#review-a-pull-request-of-another-person). | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. Goes on with a run that a [usage limit](#usage-limits) stopped, after the window opens. | yes |
 | `triage_issue` | Lets an agent read an issue, and say what it leaves open. See [Triage an issue](#triage-an-issue). | no |
-| `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
+| `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. Without a number, it does this too for an issue whose [author cannot merge](#who-can-start-an-agent). | yes |
 | `submit_issue` | [Rebases](#up-to-date-with-the-base) and pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a task |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
 | `resume_agents` | Ends the pause of a [usage limit](#usage-limits) now. | no |
@@ -863,10 +963,10 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 
 | You see | Do this |
 | --- | --- |
-| No agent starts | With `WORK_ISSUES` off, open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
+| No agent starts | With `WORK_ISSUES` off, or when [the author of the issue cannot merge](#who-can-start-an-agent), open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
 | An issue stays in **In progress**, and nothing happens | Its agent can wait for you. Look for the tag [`needs-you`](#find-what-needs-you). |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
-| "The GitHub CLI is not signed in" or "is not installed" | Install `gh` on the board's machine, and [sign in to GitHub](#sign-in-to-github). |
+| "The … CLI is not signed in" or "is not installed" | Install the site's tool (`gh`, `glab` or `tea`) on the board's machine, and [sign in to the site](#sign-in-to-the-site). |
 | `paused`, or "Agents are paused until" | The agent reached its [usage limit](#usage-limits). Wait, or start the agents again yourself. |
 | An issue went from **In progress** to **Needs info** | Its agent found it [too large](#large-issues). The comment on the task has the smaller issues that it recommends. |
 | An issue is in **Ready for human** | Open the chat of its task, and read the last reply. Answer there. If the agent asked something, you can [answer with a comment](#answer-with-a-comment). |
@@ -874,10 +974,10 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | "The agent made no commits" | The agent did not do the work, or it has a question. Its chat tells which. |
 | "A triage needs Open-WebUI's tool permissions" | Turn on tool permissions in the admin settings. |
 | "The work conflicts with the latest" base branch | The agent did not resolve [the conflicts](#up-to-date-with-the-base). Tell it in its chat what to keep. Or rebase in the worktree yourself, and ask for `submit_issue` with the issue's number. |
-| "There is no branch … on GitHub" | The label `part-of:` of the issue names a branch that is not there. Push the branch, or correct [the label](#features-on-a-branch-of-their-own). Then move the issue to **Ready for agent**. |
+| "There is no branch … on GitHub", "on GitLab" or "on Forgejo" | The label `part-of:` of the issue names a branch that is not there. Push the branch, or correct [the label](#features-on-a-branch-of-their-own). Then move the issue to **Ready for agent**. |
 | A new task has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
-| A task goes back after you move it | GitHub refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. A task that goes back to **Blocked** [waits for another issue](#blocked-issues). |
-| `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then **Recent Deliveries**. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. |
+| A task goes back after you move it | The site refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. A task that goes back to **Blocked** [waits for another issue](#blocked-issues). |
+| `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then the recent deliveries or events. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. On Forgejo and Gitea, Banjo cannot read the last delivery from the site: until a delivery arrives, the status says this too. |
 | "No Portal found" | Add the Portal [as an MCP server](#a-dashboard-on-a-portal). It must be on, and you must have access to it. |
 | The dashboard is old | Ask for the status of your boards. `portal` has the reason. |
 | Comments do not arrive | Turn on comments in the admin settings. |
@@ -891,7 +991,7 @@ Some questions that it answers:
 
 - Why does no agent start on issue 12?
 - What happens when I close the pull request?
-- Which of my comments go to GitHub?
+- Which of my comments go to the site?
 
 These rules apply:
 
@@ -904,14 +1004,14 @@ These rules apply:
 ## Test
 
 - `owpp check banjo --strict` bundles it as `owpp deploy` does and checks it.
-- `owpp test banjo` runs `tests/` against the real Open-WebUI in process, a real Open Terminal, real git repositories and the real GitHub CLI. GitHub, the other tracker and the coding agent are stand-ins. `gh` reaches only the stand-in. If you do not have the pinned version of `gh`, the tests download it.
-- `tools/live/test_banjo.py` runs in a browser, on a real Open-WebUI with a machine in a container of its own ([the live suite](../../../docs/testing/live.md#this-repositorys-live-suite)). GitHub and the coding agent are stand-ins there, too.
+- `owpp test banjo` runs `tests/` against the real Open-WebUI in process, a real Open Terminal, real git repositories and the real `gh`, `glab` and `tea` tools. GitHub, GitLab, Forgejo, the other tracker and the coding agent are stand-ins. The tools reach only the stand-ins. If you do not have the pinned versions of `gh`, `glab` or `tea`, the tests download them.
+- `tools/live/test_banjo.py` runs in a browser, on a real Open-WebUI with a machine in a container of its own ([the live suite](../../../docs/testing/live.md#this-repositorys-live-suite)). GitHub, GitLab, Forgejo and the coding agent are stand-ins there, too.
 
 By hand, on a test repository:
 
 1. Make a board with `/banjo`. The folder has a task for each open issue, and the canvas shows the architecture.
-2. Drag a task to another column. The label of its issue on GitHub changes, and its other labels stay.
-3. Unassign a task, and then assign it to yourself. The assignees of its issue on GitHub change in the same way.
+2. Drag a task to another column. The label of its issue on the site changes, and its other labels stay.
+3. Unassign a task, and then assign it to yourself. The assignees of its issue on the site change in the same way.
 4. Add a task with **New task**, without choosing a column. The repository has a new issue with the label `needs-triage`, and the task has its number.
 5. Write a comment on a task. It is on the issue. Write one on the issue. After a sync, it is on the task.
 6. Label an issue `ready-for-agent`, with `WORK_ISSUES` off. After a sync, its task has an unread chat, and no agent works. The chat starts with the closed section **Instructions for the agent**, and then shows the ticket. Answer **start**. After the agent has finished and the next sync, there is a pull request.
@@ -919,26 +1019,26 @@ By hand, on a test repository:
 8. Wait for the agent. The task is in **In review**, and the pull request has the agent's text. In the chat of the task, that text is a folded section, and no tags show.
 9. Merge the pull request. After a sync, the issue is closed, the task is in **Done**, and the worktree, the local branch and the folder `<checkout>-caches/issue-<number>` are gone.
 10. Give an agent an issue that contradicts itself, and tell it in the issue not to use its tool for questions. The task comes to **Ready for human**. The status shows the question, the choices and the recommendation. The comment on the issue does not. Answer in a comment on the task. The task goes to **In progress** without a drag, the chat has your comment as its next message, and the agent goes on. Do it again, and answer in the chat: the task moves in the same way.
-11. With `WORK_ISSUES` on, start an issue that leaves a decision open, and tell the agent in the issue to ask. The status shows the question, and the issue stays in **In progress**. The task has one comment with the question, and your inbox has one entry. After three syncs there is still one of each, and the issue on GitHub has none. Answer in the chat. The same agent goes on, and opens the pull request. Do it again, and answer with a comment on the task. The same agent goes on, and there is no new message in the chat.
+11. With `WORK_ISSUES` on, start an issue that leaves a decision open, and tell the agent in the issue to ask. The status shows the question, and the issue stays in **In progress**. The task has one comment with the question, and your inbox has one entry. After three syncs there is still one of each, and the issue on the site has none. Answer in the chat. The same agent goes on, and opens the pull request. Do it again, and answer with a comment on the task. The same agent goes on, and there is no new message in the chat.
 12. Do that again with two ready issues and `WAIT_FOR_ANSWER_MINUTES` at `1`, and do not answer. The second issue starts after the next sync. Ask to stop the first one. It goes to **Ready for human**.
-13. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and GitHub shows that the first one blocks the second one. With the label `ready-for-agent` on both, the second one is in **Blocked**. It starts only after the merge of the first one.
-14. On an Open-WebUI that GitHub can reach, ask for the webhook. The status says `works`. Change a label on GitHub. The task moves in a few seconds.
+13. Type `/banjo-plan` with an idea that needs two steps. After your yes, the repository has two issues, and the site shows that the first one blocks the second one. With the label `ready-for-agent` on both, the second one is in **Blocked**. It starts only after the merge of the first one. GitLab needs a paid plan for blocking issues. Forgejo and Gitea need `internal_tracker.enable_issue_dependencies` turned on.
+14. On an Open-WebUI that the site can reach, ask for the webhook. The status says `works`. Change a label on the site. The task moves in a few seconds.
 15. Remove the webhook. It is gone from the settings of the repository.
 16. As a user who is not an admin, look for the tool in a chat. It is not there.
 17. Type `/banjo-help`, and ask why no agent starts on an issue that is not assigned to you. The answer gives the reason and what to do, and nothing on the board changes. Say that this is a mistake of Banjo. The model shows you the text of an issue, and waits for your yes.
 18. Give a task a tag of your own, and drag it to **Ready for agent** with `WORK_ISSUES` off. After a sync, filter the tasks by `needs-you`: the task is there. Answer **start**. The tag `needs-you` goes, and your own tag stays. When the pull request is open and its checks passed, a sync brings the tag back, and the canvas shows ✋ on the parts of the issue. Merge, and sync. The tag is gone.
 19. With `WORK_ISSUES` off, let a check of a pull request fail. After a sync, the status gives the name and the link of the check, and the chat of the task is unread. No agent works. Answer **start**. The agent repairs it, the tag goes, and the pull request has a new commit. It comes back when the checks passed. Do it again with `WORK_ISSUES` on: the task goes to **In progress** without an answer, and comes back to **In review** with a new commit.
 20. As a collaborator, ask for changes on a pull request, with a comment on a line. After a sync, the chat of the task has both texts. Do the same from an account that cannot write to the repository. The status has only the link.
-21. Turn on tool permissions, and put an issue that leaves a decision open in **Needs triage**. Ask for its triage in a chat. The task shows the questions, and nothing changes on GitHub. Ask again: the same answer comes back, and there is no new chat. Change the text of the issue, sync, and ask again. A new chat starts. Drag the task to another column, and sync. The folder `<checkout>-triage/issue-<number>` is gone.
+21. Turn on tool permissions, and put an issue that leaves a decision open in **Needs triage**. Ask for its triage in a chat. The task shows the questions, and nothing changes on the site. Ask again: the same answer comes back, and there is no new chat. Change the text of the issue, sync, and ask again. A new chat starts. Drag the task to another column, and sync. The folder `<checkout>-triage/issue-<number>` is gone.
 22. In a repository with CI, label an issue `ready-for-agent` and `low-stakes`. After CI passes, the board merges the pull request, and the task is in **Done**.
 23. While an agent works, merge a pull request that changes another file. The commits of the agent's pull request are on top of that merge.
 24. While an agent works, merge a change of the same lines. In the chat of the issue, the board asks the agent about the conflict. After it, there is a pull request without conflicts.
-25. Push a branch `feat/night` with a commit of its own. Ask in a chat to make an issue part of it, and label the issue `ready-for-agent`. GitHub shows the label `part-of:feat/night`, and the task has the tag. The pull request goes into `feat/night`, and has only the commits of the agent. Then start an issue without the label that clearly belongs to the feature. The agent asks, and builds nothing.
+25. Push a branch `feat/night` with a commit of its own. Ask in a chat to make an issue part of it, and label the issue `ready-for-agent`. The site shows the label `part-of:feat/night`, and the task has the tag. The pull request goes into `feat/night`, and has only the commits of the agent. Then start an issue without the label that clearly belongs to the feature. The agent asks, and builds nothing.
 26. Label two issues, and let the agent reach its usage limit. The first task stays in **In progress** without the tag `needs-you`, and the second one waits. After the reset, the first one goes on in the same chat.
 27. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
-28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on GitHub, and sync. The tag `needs-you` is gone.
-29. With a Portal as an MCP server, ask for the dashboard. The answer lists the screens, and no screen changes. Choose one. It shows the lists. Change a label on GitHub, and sync. The screen changes without a reload. Show something else on the screen, and ask Banjo to remove the dashboard. The other page stays. Show the dashboard again, stop the Portal, and sync. The board goes on, and the status has the reason. Start the Portal, and sync. The dashboard is up to date. With two boards, the screen opens with **All projects**. Select one project in the list, and then **All projects** again. Delete the folder of one board. After the next turn of the schedule, the project is gone from the screen.
-30. Give an agent an issue with three large steps, and ask in the issue for a chat for each step. The task gets one chat after the other, and each new one starts with the handoff and the links. After the last one, there is one pull request with the commits of all. Then label an issue that asks for a whole new product. The task goes to **Needs info** with the tag `needs-you`, and its comment has the smaller issues. The comment on GitHub does not.
+28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on the site, and sync. Do this on each site that you use. The tag `needs-you` is gone.
+29. With a Portal as an MCP server, ask for the dashboard. The answer lists the screens, and no screen changes. Choose one. It shows the lists. Change a label on the site, and sync. The screen changes without a reload. Show something else on the screen, and ask Banjo to remove the dashboard. The other page stays. Show the dashboard again, stop the Portal, and sync. The board goes on, and the status has the reason. Start the Portal, and sync. The dashboard is up to date. With two boards, the screen opens with **All projects**. Select one project in the list, and then **All projects** again. Delete the folder of one board. After the next turn of the schedule, the project is gone from the screen.
+30. Give an agent an issue with three large steps, and ask in the issue for a chat for each step. The task gets one chat after the other, and each new one starts with the handoff and the links. After the last one, there is one pull request with the commits of all. Then label an issue that asks for a whole new product. The task goes to **Needs info** with the tag `needs-you`, and its comment has the smaller issues. The comment on the site does not.
 
 ## Deploy
 

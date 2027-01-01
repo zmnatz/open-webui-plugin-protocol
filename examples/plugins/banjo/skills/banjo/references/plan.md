@@ -6,7 +6,7 @@ The user decides what to build. An agent that never saw this chat builds it late
 
 Use the skills `grilling` and `domain-modeling`: together they are `grill-with-docs`, which only the user can call. If the chat started with that skill, the interview is under way already.
 
-If you do not have them, offer to install them on this machine with `gh skill install mattpocock/skills <skill> --scope user --agent <your agent>`. They are Matt Pocock's skills. Install nothing without a yes. If the user does not want them, do this:
+If you do not have them, offer to install them on this machine with `gh skill install mattpocock/skills <skill> --scope user --agent <your agent>`. They are Matt Pocock's skills, from `https://github.com/mattpocock/skills`. The command needs `gh`, also when the user's repository is on another site. Install nothing without a yes. If the user does not want them, do this:
 
 1. List the decisions that the idea needs, and which ones depend on others.
 2. Look up facts in the code, the documents and the issues yourself. Ask the user only for decisions.
@@ -25,6 +25,7 @@ After the interview, show the user what changed. After their yes, commit it, pus
 - One agent can finish it in one sitting, with the tests.
 - If one ticket is enough, make one.
 - A ticket waits for another one only when it cannot start without it. The board works one ticket at a time, the oldest first, and leaves one that waits.
+- The site keeps these links. On GitLab without a paid plan, and on Forgejo or Gitea with the repository's issue dependencies off, no ticket can wait for another one. Then give no `blocked_by`. Put only the first ticket in `ready-for-agent`, and the others in `needs-triage`. Tell the user to move each one when the one before it is merged.
 - Work that only a person can do, such as an account or a design choice, is a ticket for `ready-for-human`.
 
 Follow the repository's issue template. If there is none, write:

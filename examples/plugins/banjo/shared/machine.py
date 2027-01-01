@@ -1,14 +1,11 @@
-# Git and `gh` on the machine that has the repository's checkout.
+# Commands on the machine that has the repository's checkout, and git in it. The command-line tool of the
+# site that the repository is on is in shared/forge.py.
 
 from __future__ import annotations
 
-import json
 import re
 import shlex
-from base64 import b64decode
 from contextlib import suppress
-from typing import Any
-from urllib.parse import urlencode
 
 from shared.boards import Board, BoardError, Conflicts, NotFinished, Ticket
 from shared.owner import owner_request
@@ -24,15 +21,17 @@ DOCKER = (
     (("images", "-q"), ("image", "rm")),
 )
 
-# What `gh api` prints: a marked line for each item of the answer. `gh` can print hints too, and a
-# terminal has one output for all. In base64, a terminal changes nothing in the text of an issue.
-MARK = "banjo:"
-END = f"{MARK}end"  # after each page: without it, the answer is not all there
-LINES = f'(if type == "array" then .[] else . end | "{MARK}" + (tojson | @base64)), "{END}"'
+
+class Failed(BoardError):
+    """A command that ended with an error."""
+
+    def __init__(self, what: str, code: int, output: str):
+        super().__init__(f"{what} failed: {output[-1000:]}")
+        self.code = code
 
 
 class Shell:
-    """Commands on the owner's machine, and GitHub through its `gh`, with the sign-in that Open-WebUI
+    """Commands on the owner's machine, with the sign-ins that it has. The one of `gh` is what Open-WebUI
     shows under Git accounts.
 
     The Git panel has an API of its own on the machine (`/git/...`), which cannot do this work. Its
@@ -60,6 +59,9 @@ class Shell:
                     "GH_PAGER": "cat",
                     "GH_PROMPT_DISABLED": "1",
                     "GH_NO_UPDATE_NOTIFIER": "1",
+                    "GLAB_CHECK_UPDATE": "false",
+                    "GLAB_SEND_TELEMETRY": "false",
+                    "GLAB_NO_PROMPT": "1",
                     "NO_COLOR": "1",
                     **(env or {}),
                 },
@@ -69,48 +71,13 @@ class Shell:
             raise BoardError("The board's machine did not answer.")
         output = "".join(part.get("data", "") for part in result.get("output") or []).strip()
         code = result.get("exit_code")
-        if what.startswith("gh ") and code in (4, 127):
-            problem = "is not signed in" if code == 4 else "is not installed"
-            first = "Sign in" if code == 4 else "Install `gh` there, and sign in"
-            raise BoardError(
-                f"The GitHub CLI {problem} on the board's machine. {first} to GitHub under Git "
-                "accounts, in Open-WebUI's settings of that machine."
-            )
         if code is None:
             raise BoardError(f"{what} was not done after 5 minutes.")
         if code != 0:
-            raise BoardError(f"{what} failed: {output[-1000:]}")
+            raise Failed(what, code, output)
         if result.get("truncated"):
             raise BoardError(f"The answer of {what} is too long for the machine's log.")
         return output
-
-    async def read(self, path: str, pick: str = ".", **query: Any) -> list[dict]:
-        """What GitHub's REST API has at this path: the items of a list, from all of its pages, or the
-        one object. `pick` is a jq filter for each page."""
-        if query:
-            path += "?" + urlencode(query)
-        pages = ["--paginate"] if "per_page" in query else []
-        command = shlex.join(["gh", "api", *pages, path, "--jq", f"{pick} | {LINES}"])
-        output = await self.run(command, f"gh api {path}")
-        lines = [line.strip() for line in output.splitlines()]
-        if END not in lines:
-            raise BoardError(f"gh api {path} gave no full answer: {output[-200:]}")
-        items = [x for x in lines if x.startswith(MARK) and x != END]
-        return [json.loads(b64decode(x[len(MARK) :])) for x in items]
-
-    async def write(self, method: str, path: str, body: dict) -> str:
-        """One change. Returns the page of what it changed. The body goes in through the environment,
-        so that no text of an issue is ever part of a command."""
-        request = shlex.join(["gh", "api", "-X", method, path, "--input", "-", "--jq", ".html_url"])
-        return await self.run(
-            f'printf %s "$BANJO_BODY" | {request}',
-            f"gh api {method} {path}",
-            {"BANJO_BODY": json.dumps(body)},
-        )
-
-    async def login(self) -> str:
-        """Who `gh` is signed in as: the board acts as this GitHub user."""
-        return (await self.read("user"))[0]["login"]
 
 
 class Machine(Shell):
@@ -132,7 +99,12 @@ class Machine(Shell):
         """Refuses a directory that is not a checkout of the board's repository."""
         url = await self.git("remote", "get-url", "origin")
         path = re.sub(r"\.git$", "", url.splitlines()[-1].strip())
-        if not re.search(rf"[/:]{re.escape(self.board.repo)}$", path, re.IGNORECASE):
+        repo = re.escape(self.board.repo)
+        fits = re.search(rf"[/:]{repo}$", path, re.IGNORECASE)
+        server = re.match(r"(?:\w+://[^/]+/|[^/:]+:/?)", path)
+        if self.board.forge == "gitlab" and server:  # group/owner/name is not owner/name
+            fits = re.fullmatch(repo, path[server.end() :], re.IGNORECASE)
+        if not fits:
             raise BoardError(f"{self.board.directory} is not a checkout of {self.board.repo}.")
 
     async def add_worktree(self, issue: Ticket) -> bool:
@@ -160,14 +132,16 @@ class Machine(Shell):
         except BoardError:
             if await self.has_branch(self.board.target):
                 raise
-            raise BoardError(f"There is no branch {self.board.target} on GitHub.") from None
+            raise BoardError(
+                f"There is no branch {self.board.target} on {self.board.site.title}."
+            ) from None
 
     async def has_branch(self, name: str) -> bool:
-        """Whether GitHub has the branch now."""
+        """Whether the remote has the branch now."""
         return bool(await self.branches([name]))
 
     async def branches(self, names: list[str]) -> list[str]:
-        """Those of the branches that GitHub has now."""
+        """Those of the branches that the remote has now."""
         wanted = [f"refs/heads/{name}" for name in names]
         listed = re.findall(r"\srefs/heads/(\S+)", await self.git("ls-remote", "origin", *wanted))
         return [name for name in names if name in listed]
@@ -248,7 +222,7 @@ class Machine(Shell):
         repository can keep them in its own files, and a pull request can come from anybody."""
         path, no_hooks = self.board.review_copy(pull), ("-c", "core.hooksPath=/dev/null")
         await self.git("fetch", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
-        await self.git("fetch", "origin", f"refs/pull/{pull}/head")
+        await self.git("fetch", "origin", self.board.site.head.format(pull))
         await self.git(*no_hooks, "worktree", "add", "--detach", path, head)
 
     async def remove_review(self, pull: int, head: str) -> str:
@@ -345,7 +319,7 @@ class Machine(Shell):
             raise NotFinished(f"All that the agent changed is on {target} already.")
 
     async def push(self, issue: Ticket, replace: bool = False) -> None:
-        """With `replace`, the branch on GitHub can be from before a rebase. It is replaced only if this
+        """With `replace`, the branch on the remote can be from before a rebase. It is replaced only if this
         worktree had its last commit: what another person pushed there stays."""
         path, branch = self.board.worktree(issue), f"refs/heads/{self.board.branch(issue)}"
         lease = []
@@ -385,9 +359,9 @@ class Machine(Shell):
             if await self.git("status", "--porcelain", cwd=path):
                 return f"The worktree {path} stays: it has files that are not committed."
             await self.git("fetch", "--prune", "origin")
-            if pull:  # GitHub keeps the commits of a pull request, also without its branch
+            if pull:  # the site keeps the commits of a pull request, also without its branch
                 with suppress(BoardError):
-                    await self.git("fetch", "origin", f"refs/pull/{pull}/head")
+                    await self.git("fetch", "origin", self.board.site.head.format(pull))
             there = ["--remotes=origin", *([pull_head] if pull_head else [])]
             count = ("rev-list", "--count", "--ignore-missing", "HEAD", "--not", *there)
             if await self.git(*count, cwd=path) != "0":

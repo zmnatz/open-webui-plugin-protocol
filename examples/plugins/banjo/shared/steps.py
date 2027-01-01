@@ -28,7 +28,7 @@ from shared.owner import call_tool, owner_of
 
 log = logging.getLogger(__name__)
 
-READ_AGAIN = 3600  # seconds: GitHub does not send a delivery again that got lost
+READ_AGAIN = 3600  # seconds: no site sends a delivery again that got lost
 
 
 def memory() -> Any:
@@ -78,7 +78,7 @@ async def board_of(task_id: str, issue: bool = True):
 async def run_step(user, board: Board, name: str, **arguments: Any) -> dict[str, Any]:
     source = {"type": "tool", "tool_id": PLUGIN_ID, "name": name}
     try:
-        answer = await call_tool(user, source, repo=board.repo, **arguments)
+        answer = await call_tool(user, source, repo=board.page, **arguments)
     except Exception as e:  # this function installs the tool, so something is wrong
         log.exception(
             "Banjo: %s of %s did not run. The tool %r must be installed and on, the "
@@ -123,7 +123,7 @@ async def walk(user, board: Board) -> None:
 
 
 async def look_here(user, board: Board) -> None:
-    """The steps that need nothing from GitHub, as long as there is nothing to do."""
+    """The steps that need nothing from the repository's site, as long as there is nothing to do."""
     async with one_at_a_time(board):
         await run_step(user, board, "recover_lost_runs")
         await run_step(user, board, "submit_issue")
@@ -131,7 +131,7 @@ async def look_here(user, board: Board) -> None:
 
 async def next_may_start(board: Board, last: int) -> bool:
     """Whether an agent waits for so long that the next issue may start, and did not yet at the `last`
-    look at the board. Nothing on GitHub changes then, so no delivery tells it."""
+    look at the board. Nothing on the site changes then, so no delivery tells it."""
     settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
     if not settings.WORK_ISSUES:
         return False
@@ -153,15 +153,15 @@ async def review_waits(board: Board) -> bool:
     return any(review.get("waits") for review in reviews)
 
 
-async def told_by_github(board: Board) -> bool:
-    """Whether the schedule can leave GitHub alone: deliveries arrive, and the last look at all of
+async def told_by_webhook(board: Board) -> bool:
+    """Whether the schedule can leave the site alone: deliveries arrive, and the last look at all of
     the board was not long ago and left nothing to do."""
-    if not board.hook_works or board.tracker:  # its issues are not on GitHub
+    if not board.hook_works or board.tracker:  # its issues are not on the site
         return False
     last = memory().read.get(board.folder_id, 0)
     if now() - last >= READ_AGAIN or await next_may_start(board, last):
         return False
-    # GitHub does not report each kind of check, and not that there are none.
+    # No site reports each kind of check, and not that there are none.
     looks = [task.data[DATA_KEY].get("look") for task in await in_review(board)]
     if any(look and look["state"] != "ready" for look in looks):
         return False
@@ -171,7 +171,7 @@ async def told_by_github(board: Board) -> bool:
         data = task.data[DATA_KEY]  # no delivery says that CI is done
         if task.status == "in-review" and data.get("low_stakes") and data.get("ci_wait"):
             return False
-    return not await new_cards(board.folder_id)  # a task whose issue GitHub did not take
+    return not await new_cards(board.folder_id)  # a task whose issue the site did not take
 
 
 async def resume(user, model: str = "") -> list[str] | None:
@@ -208,6 +208,6 @@ async def wake_up(user, board: Board) -> None:
         await walk(user, board)
     except Exception:
         read_anew()
-        log.exception("Banjo: %s did not follow a change on GitHub", board.repo)
+        log.exception("Banjo: %s did not follow a change on its site", board.repo)
     finally:
         memory().waiting.discard(board.folder_id)

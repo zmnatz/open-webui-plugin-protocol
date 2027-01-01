@@ -1,6 +1,6 @@
 ---
 name: "Banjo: ask how it works"
-tags: [github, agents]
+tags: [issues, agents]
 ---
 
 Answer my question about Banjo: "{{question | textarea:placeholder="for example, why does no agent start on issue 12?"}}" with the skill `banjo-help`. If there is no question, ask me for it, and give me three examples.

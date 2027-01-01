@@ -53,17 +53,20 @@ from shared.cards import (
 from shared.cleanup import tidy
 from shared.diagram import architecture, map_work, note_files
 from shared.features import open_features
-from shared.github import Pulls
+from shared.forge import Forge
+from shared.forges import forge_of
 from shared.handoff import CHATS, TooLarge, hand_off, open_end, so_far, why_too_large
 from shared.homes import agent_of, ask_again, home_of, model_in, work_at_home
 from shared.limits import UsageLimit, limit_in, pause, paused
 from shared.machine import Machine
 from shared.merge import merge_low_stakes
 from shared.needs import show_work
-from shared.offers import answered, make_offer, renew_offer, withdraw
+from shared.offers import BY_ANOTHER, answered, make_offer, renew_offer, withdraw
+from shared.pulls import open_pull_request
 from shared.reviews import (
     GAVE_UP,
     NOT_ALLOWED,
+    NOT_TRUSTED,
     NOT_YOURS,
     ask_fix,
     can_ask,
@@ -164,7 +167,7 @@ async def hand_over(
 
 
 async def follow_pull(user, board: Board, task: Any) -> str:
-    """A merge finishes the issue, also when the base is not the default branch (GitHub closes an
+    """A merge finishes the issue, also when the base is not the default branch (a site closes an
     issue only for that one). The board merges a low-stakes one itself (shared/merge.py). A pull
     request closed without a merge goes back to a person. Returns the column that the issue moved
     to, or ""."""
@@ -172,11 +175,10 @@ async def follow_pull(user, board: Board, task: Any) -> str:
     submitting = task.status == "in-progress" and kept.get("alive")
     if not kept.get("pull") or submitting:
         return await tidy(user, board, task)
-    pull = await Pulls(user, board).read(kept["pull"])
-    head = pull.get("head") or {}
-    if head.get("ref") != board.branch(kept["issue"]):
+    pull = await forge_of(user, board).pull(kept["pull"])
+    if pull.branch != board.branch(kept["issue"]):
         return await tidy(user, board, task)
-    if (pull.get("state") or "") == "open":
+    if pull.is_open:
         if kept.get("closed"):  # somebody opened it again
             task = await note(user, task.id, closed=None)
         if not await merge_low_stakes(user, board, task, pull):
@@ -185,13 +187,13 @@ async def follow_pull(user, board: Board, task: Any) -> str:
                 return ""
             text = await follow_review(user, board, task, pull)
             return await repair(user, board, task, text) if text else ""
-        pull = await Pulls(user, board).read(kept["pull"])
-    if not pull.get("merged") and kept.get("closed") == kept["pull"]:  # it went to a person already
+        pull = await forge_of(user, board).pull(kept["pull"])
+    if not pull.merged and kept.get("closed") == kept["pull"]:  # it went to a person already
         return await tidy(user, board, task, pull)
     await withdraw_fix(user, task)
     tracker = tracker_of(user, board)
     issue = await tracker.issue(kept["issue"])
-    if not pull.get("merged"):
+    if not pull.merged:
         task = await note(
             user,
             task.id,
@@ -208,19 +210,25 @@ async def follow_pull(user, board: Board, task: Any) -> str:
 
 async def repair(user, board: Board, task: Any, text: str) -> str:
     """The open pull request needs a change, and `text` asks the agent for it. With WORK_ISSUES on, the
-    agent starts, or it waits for the one that works on the board. Otherwise the owner starts it in the
+    agent starts, or it waits for the one that works on the board. This is only for an issue of a person who
+    can merge. Otherwise the owner starts it in the
     chat. Returns the column that the issue moved to, or ""."""
     from open_webui.models.tasks import Tasks
 
     settings, kept = await plugin_stored_valves(WorkSettings, PLUGIN_ID), task.data[DATA_KEY]
     tries = kept.get("repairs") or 0
     not_yours = board.only_mine and not settings.WORK_ANY_ISSUE and not kept.get("mine")
-    if not settings.WORK_ISSUES or not_yours or tries >= settings.MAX_REPAIRS:
+    refused = not settings.WORK_ISSUES or not_yours or tries >= settings.MAX_REPAIRS
+    about = (kept.get("author") or "", kept.get("features") or [])
+    by_another = not refused and not await gives_work(forge_of(user, board), board, *about)
+    if refused or by_another:
         if kept.get("repair_waits"):
             await note(user, task.id, repair_waits=None)
         why = GAVE_UP if tries else NOT_ALLOWED
         if not settings.WORK_ISSUES or not_yours:
             why = NOT_YOURS if settings.WORK_ISSUES else ""
+        elif by_another:
+            why = NOT_TRUSTED
         await offer_fix(user, board, task, text, why)
         return ""
     claim = f"start:{board.folder_id}"
@@ -267,7 +275,7 @@ async def end_with_pull(user, board: Board, task: Any) -> str:
     """The pull request was merged or closed while the agent repaired it: nothing is left to submit.
     Returns the column that the issue moved to, or "" when the pull request is still open."""
     kept = task.data[DATA_KEY]
-    if (await Pulls(user, board).read(kept["pull"])).get("state") == "open":
+    if (await forge_of(user, board).pull(kept["pull"])).is_open:
         return ""
     turn = await finished_turn(kept.get("chat"))
     return await follow_pull(user, board, await note(user, task.id, **RUN_ENDED, turn=turn))
@@ -485,22 +493,24 @@ async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
     branch, chat = board.branch(issue.number), task.data[DATA_KEY].get("chat")
     turn = await finished_turn(chat)
     await Machine(user, board).finished_work(issue.number)
-    pull = await Pulls(user, board).find(branch)
+    pull = await forge_of(user, board).find_pull(branch)
     if not pull:  # an open one keeps its base, whatever its issue is part of now
         # As it is now: a person can have made it part of a feature while the agent worked.
         current = await tracker_of(user, board).issue(issue.number)
         board = board.within(current.features)
-    machine, pulls = Machine(user, board), Pulls(user, board)
+    machine = Machine(user, board)
     if not pull:
         await machine.rebase(issue.number)
     head = await machine.finished_work(issue.number)  # a rebase makes new commits
     await machine.push(issue.number, replace=not pull)
     await map_work(user, board, issue.number, task)
     try:
-        pull = pull or await pulls.open(issue, branch, *await pull_text(chat))
+        if not pull:
+            pull = await open_pull_request(user, board, issue, branch, *await pull_text(chat))
     except Exception as e:
         raise BoardError(
-            f"The commits are pushed to {branch}, but GitHub did not open a pull request: {e}"
+            f"The commits are pushed to {branch}, but {board.site.title} did not open a "
+            f"pull request: {e}"
         ) from e
     look = unlooked(head)  # before the task is in review: it does not need its owner yet
     task = await note(user, task.id, pull=pull, turn=turn, look=look, repairing=None)
@@ -524,7 +534,7 @@ async def brief(
     """What the agent is asked, in the `chat`-th chat of the issue."""
     # What the user wrote on the task belongs to the work, too.
     await sync_comments(user, board, issue.number, task)
-    current = next((b for b in await load_boards(user.id) if b.repo == board.repo), board)
+    current = next((b for b in await load_boards(user.id) if b.folder_id == board.folder_id), board)
     try:
         diagram = await architecture(current)
     except BoardError:
@@ -725,9 +735,42 @@ async def can_start(
     return free, ""
 
 
+async def gives_work(forge: Forge, board: Board, author: str, features: list[str]) -> bool:
+    """Whether an agent may start by itself on an issue of this author: only when they can merge into
+    the branch that the work goes to. Another tracker does not know who can merge, and the board cannot
+    ask it."""
+    if board.tracker:
+        return True
+    try:
+        branch = board.within(features).target
+    except BoardError:  # the start itself says what is wrong with the label
+        branch = board.base
+    try:
+        return await forge.may_give_work(author, branch)
+    except BoardError as e:
+        log.warning("Banjo: nobody knows whether %s may give work: %s", author, e)
+        return False
+
+
+async def split(user, board: Board, shown: dict, issues: list[Issue]) -> tuple[list, list]:
+    """The issues on which an agent may start by itself, and those that the user has to start. The
+    tasks of these say so."""
+    forge, known, alone, by_hand = forge_of(user, board), {}, [], []
+    for issue in issues:
+        who = issue.author.lower(), *issue.features
+        if who not in known:
+            known[who] = await gives_work(forge, board, issue.author, issue.features)
+        (alone if known[who] else by_hand).append(issue)
+        task = shown[issue.number][1]
+        if bool(task.data[DATA_KEY].get("by_hand")) == known[who]:
+            await note(user, task.id, by_hand=None if known[who] else True)
+    return alone, by_hand
+
+
 async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -> dict:
     """Start one issue, and answer when its chat is there. The run goes on without the caller. With
-    WORK_ISSUES off, prepare the chats, and leave the start to the user. They can do that in the chat
+    WORK_ISSUES off, prepare the chats, and leave the start to the user. The same is true for an issue of
+    a person who cannot merge, unless the user names it with `number`. They can do that in the chat
     that the ticket was made in: `asked_in` is the chat that this call comes from."""
     settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
     claim = f"start:{board.folder_id}"
@@ -748,7 +791,15 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
         homes = {i.number: await home_of(board, shown[i.number][1]) for i in issues}
         here = next((i for i in issues if (h := homes[i.number]) and h.id == asked_in), None)
         if not settings.WORK_ISSUES and not here:
-            return await prepare(user, board, shown, issues, number is not None, homes)
+            why = "WORK_ISSUES is off"
+            return await prepare(user, board, shown, issues, number is not None, homes, why)
+        if number is None and not here:
+            issues, others = await split(user, board, shown, issues)
+            if others:
+                why = "The authors of these issues cannot merge into the repository, as far as Banjo sees"
+                offered = await prepare(user, board, shown, others, False, homes, why, BY_ANOTHER)
+                if not issues:
+                    return offered
         issue = here or issues[0]
         task, home = shown[issue.number][1], homes[issue.number]
         model = (agent_of(home, board) if home else "") or board.model
@@ -771,6 +822,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
                 look=None,
                 fix=None,
                 **dict.fromkeys(("repairing", "repairs", "repair_waits", "handoffs", "too_large")),
+                by_hand=None,
                 home=None,  # another try gets a chat of its own
                 worked=True,
                 **dict.fromkeys(("closed", "cleaned", "spent", "left", "stopped_at", "limited")),
@@ -799,7 +851,14 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
 
 
 async def prepare(
-    user, board: Board, shown: dict, issues: list[Issue], asked: bool, homes: dict
+    user,
+    board: Board,
+    shown: dict,
+    issues: list[Issue],
+    asked: bool,
+    homes: dict,
+    why: str,
+    warning: str = "",
 ) -> dict:
     """A chat for each of the issues, in which the user can start the agent. One that the user
     deleted stays away, unless they `asked` for it by its number."""
@@ -822,7 +881,7 @@ async def prepare(
                     continue
                 new += 1
                 prompt = await brief(user, board, issue, task, True)
-                kept = {"chat": await make_offer(user, board, issue, task, prompt)}
+                kept = {"chat": await make_offer(user, board, issue, task, prompt, warning)}
             chats[str(issue.number)] = f"/c/{kept['chat']}"
         except Exception as e:  # the others still get theirs
             log.warning("Banjo: no chat for %s %s: %s", board.repo, ref(issue.number), e)
@@ -830,6 +889,6 @@ async def prepare(
     await show_work(user, board.folder_id)
     return {
         "waiting_for_you": chats,
-        "next": "WORK_ISSUES is off, so no agent started. Open a chat, and answer start in it.",
+        "next": f"{why}, so no agent started. Open a chat, and answer start in it.",
         **({"error": "; ".join(failed)} if failed else {}),
     }

@@ -1,4 +1,5 @@
-# With WORK_ISSUES off, no agent starts by itself. Each ready issue gets a chat with the work prepared,
+# With WORK_ISSUES off, no agent starts by itself. With it on, none starts by itself on an issue of a person
+# who cannot merge into the repository. Each such ready issue gets a chat with the work prepared,
 # and the user starts the agent with an answer in it. Open-WebUI gives the agent the whole chat then.
 
 from __future__ import annotations
@@ -14,12 +15,16 @@ from shared.machine import Machine
 log = logging.getLogger(__name__)
 
 OFFER = """\
-**{ref} is ready, and I have not started.** Answer **start**, and I do the work above in a worktree of \
+**{ref} is ready, and I have not started.** {why}Answer **start**, and I do the work above in a worktree of \
 its own. You can also tell me first what to do differently.
 
 When I am done, the board opens the pull request.
 
 *Banjo wrote this.*"""
+BY_ANOTHER = (
+    "As far as I can see, its author cannot merge into the repository, so read the issue first: I work on "
+    "your machine, with your access. "
+)
 
 
 async def answered(task: Any) -> bool | None:
@@ -46,11 +51,13 @@ async def drop_chat(user, chat_id: str) -> None:
     await sio.emit("events", event, room=f"user:{user.id}")
 
 
-async def make_offer(user, board: Board, issue: Issue, task: Any, prompt: str) -> str:
+async def make_offer(
+    user, board: Board, issue: Issue, task: Any, prompt: str, why: str = ""
+) -> str:
     """A chat that waits for the user. Returns its id."""
     await Machine(user, board.within(issue.features)).add_worktree(issue.number)
     chat, question, reply = await make_chat(
-        user, board, issue, task, prompt, OFFER.format(ref=ref(issue.number))
+        user, board, issue, task, prompt, OFFER.format(ref=ref(issue.number), why=why)
     )
     await set_directory(user, board, issue.number, chat)
     await note(

@@ -74,7 +74,7 @@ async def create_board(user, board: Board, folder_name: str = "", check=None) ->
         raise BoardError("You need the permission to use automations: a board works on its own.")
     boards = await load_boards(user.id)
     for other in boards:
-        if other.repo.lower() == board.repo.lower() and await Folders.get_folder_by_id_and_user_id(
+        if other.page.lower() == board.page.lower() and await Folders.get_folder_by_id_and_user_id(
             other.folder_id, user.id
         ):
             raise BoardError(f"You already have a board for {board.repo}.")
@@ -103,7 +103,7 @@ async def create_board(user, board: Board, folder_name: str = "", check=None) ->
     board = board.model_copy(update={"folder_id": folder.id, "comments_since": time.time_ns()})
     await save_boards(
         user.id,
-        lambda boards: [*(b for b in boards if b.repo.lower() != board.repo.lower()), board],
+        lambda boards: [*(b for b in boards if b.page.lower() != board.page.lower()), board],
     )
     await sync_board(user, board)
     return board

@@ -131,6 +131,7 @@ class FakeGitHub:
         self.first_pull = 1
         self.workflow_runs: dict[str, list[dict]] = {}  # by commit
         self.files: dict[int, list[str]] = {}  # of a pull request
+        self.permissions: dict[str, str] = {login: "admin" for login in [self.login]}
         # What the board did.
         self.moves, self.said, self.writes = [], [], []
         self.comment_reads, self.searches = [], []
@@ -155,6 +156,7 @@ class FakeGitHub:
             "html_url": f"https://github.com/{self.repo}/issues/{number}",
             "labels": list(labels),
             "assignees": [self.login],
+            "user": {"login": self.login},
             "updated_at": self.now,
             **fields,
         }
@@ -252,6 +254,10 @@ class FakeGitHub:
                 return {"total_count": len(found), "workflow_runs": found}
             case ["pulls", number, "files"]:
                 return [{"filename": name} for name in self.files.get(int(number), [])]
+            case ["collaborators", login, "permission"]:
+                if login == "ghost":
+                    raise Refused(404, "Not Found")
+                return {"permission": self.permissions.get(login, "read")}
             case ["hooks"] if not self.not_admin:
                 return list(self.hooks.values())
             case ["issues"]:

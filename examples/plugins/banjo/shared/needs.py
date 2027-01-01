@@ -81,7 +81,7 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
         return None  # the board starts the next chat
     if column == "in-review":
         if pull := kept.get("pull"):
-            page = f"https://github.com/{board.repo}/pull/{pull}"
+            page = board.pull_page(pull)
             # Without it, the task is from before the board looked at the checks.
             look = kept.get("look") or {"state": "ready", "why": ""}
             error = "" if went_on else error
@@ -127,7 +127,7 @@ async def review_need(board: Board, task: Any) -> dict | None:
     for number, review in (task.data[DATA_KEY].get("reviews") or {}).items():
         if not review.get("asked") or not review.get("chat"):
             continue
-        page = f"https://github.com/{board.repo}/pull/{number}"
+        page = board.pull_page(number)
         reply = await current_reply(review["chat"])
         if not reply:  # the owner deleted the chat
             then = ""
@@ -151,7 +151,8 @@ async def start_of(board: Board, task: Any, settings: WorkSettings) -> dict | No
     """The owner starts the agent, in the prepared chat or in the one that the ticket was made in."""
     kept = task.data[DATA_KEY]
     only_mine = board.only_mine and not settings.WORK_ANY_ISSUE
-    if settings.WORK_ISSUES or kept.get("blocked") or (only_mine and not kept.get("mine")):
+    alone = settings.WORK_ISSUES and not kept.get("by_hand")
+    if alone or kept.get("blocked") or (only_mine and not kept.get("mine")):
         return None
     if home := await home_of(board, task):
         chat = home.id
