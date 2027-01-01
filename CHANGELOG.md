@@ -11,6 +11,7 @@
 ### Fixes
 
 - **The workflow in the docs that opens a pull request for each upgrade hid some problems.** It now fails when `owpp pull` fails, commits a new `CHANGELOG.md`, and shows the result of `owpp check`. The page also names the GitHub setting that it needs. Copy the workflow again if you use it ([`owpp pull`](docs/commands/pull.md#a-pull-request-for-each-upgrade)).
+- **A live test could fail because the What's New dialog covered the page.** `owpp live` now turns the dialog off with `DEFAULT_INTERFACE_SETTINGS`. An admin's sign-in also no longer waits for it. If your own compose file sets `DEFAULT_INTERFACE_SETTINGS`, add `"showChangelog": false` to it ([#422](https://github.com/zmnatz/open-webui-plugin-protocol/issues/422)).
 - **A live test could fail with `KeyError: 'messages'` after an earlier test had a long chat.** aimock does not keep the body of a request larger than 64 KB, and `aimock.requests()` returned a marker in its place. It now leaves out these requests ([the fixtures](docs/testing/live.md#the-fixtures)).
 
 ### Changes
@@ -19,6 +20,8 @@
 - **CI takes no screenshots when `main` merges back into `develop`.** A release takes them on its own branch ([taking them](docs/screenshots.md#taking-them), [#346](https://github.com/zmnatz/open-webui-plugin-protocol/issues/346)).
 - **CI runs fewer tests for a change to one example, or only to the docs.** For an example, it tests only that one. For the docs, it runs only the tests that read them ([what to run before you push](docs/contributing.md#what-to-run-before-you-push), [#373](https://github.com/zmnatz/open-webui-plugin-protocol/issues/373)).
 - **Theme Gallery is now a legacy example.** [Theme Designer Pro](https://silentoplayz.github.io/theme-designer-pro-presets/) by silentoplayz has a Themes widget built in, so use that. Thank you for the amazing work! The example moved to `examples/legacy/`, and owpp does not test or update it. If you take the plugin from git, change its `path:` to `examples/legacy/theme_gallery` when you move its `ref:` ([Theme Gallery](examples/legacy/theme_gallery/README.md), [#396](https://github.com/zmnatz/open-webui-plugin-protocol/issues/396)).
+- **CI tests each example in a job of its own.** The tests of Banjo run in four parts, as they took up to 25 minutes in one job ([what to run before you push](docs/contributing.md#what-to-run-before-you-push), [#422](https://github.com/zmnatz/open-webui-plugin-protocol/issues/422)).
+- **The test harness loads a large plugin with less work.** Open-WebUI compiles a plugin's code each time it loads the plugin. The harness now keeps the result and uses it again for the same code ([#422](https://github.com/zmnatz/open-webui-plugin-protocol/issues/422)).
 
 ## 0.13.4 (2026-12-30)
 
