@@ -62,6 +62,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | a pull request from work that they finished by hand | `submit_issue` |
 | a merged pull request to finish its issue | `follow_pull_requests` |
 | changes on GitHub to show at once | `connect_webhook`. Ask first: it makes a webhook in the repository's settings, where its admins see the address of this Open-WebUI, and GitHub must reach that address from the internet. Then look at `webhook` in `board_status`. |
+| to see the board on a screen, a tablet or a TV, or on their Portal | `show_on_portal`. Without a screen, it lists the screens. Ask which one to use: the dashboard replaces what it shows. |
 | the diagram to show a change of the code | `update_architecture` |
 
 - The issue is the source of truth: its label on GitHub, or its state in the repository's own tracker. Move a task with `move_issue`, not with the task tools.
@@ -81,5 +82,6 @@ The schedule does these steps by itself. Call them when the user does not want t
 - A reason in `stopped` can be the question that an agent ended its work with. Give the user the whole question, with its choices and what the agent recommends. They answer in the chat of the task, or with a comment on the task, and the same agent goes on. Nobody drags the task. Tell them that a comment is published on the issue. Do not answer for them.
 - When the valve `ASSIGN_NEW_ISSUES` is off, a new issue is assigned to nobody. Unless `WORK_ANY_ISSUE` is on, most boards leave it alone until they assign it: on its task, with `assign_issue`, or on GitHub.
 - When an agent reaches its usage limit, all boards that use it pause, and go on by themselves after the reset. `paused` in `board_status` says until when. Call `resume_agents` only when the user asks for it: too early, the boards pause again.
+- The dashboard on a Portal follows the board by itself. Do not make a page for a board with the tools of the Portal, such as `set_portal`, and do not change the store of Banjo: the next update writes over it. If `portal` in `board_status` has a `problem`, give it to the user.
 - If you work in the chat of an issue, commit your work, and end your last message with the pull request's text as the issue's message says. Without that text, the board does not push it. If you cannot do the issue without an answer, end with the section for a question in its place.
 - Never merge a pull request of the board: the merge is the user's approval.

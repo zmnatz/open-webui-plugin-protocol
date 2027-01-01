@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- mark -->
+<title>Banjo</title>
+<style>
+  :root { color-scheme: dark; --soft: #a6adb7; --line: #262c36; }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    display: flex; flex-direction: column; gap: 2vmin; height: 100dvh; padding: 3vmin; overflow: hidden;
+    background: #0d1015; color: #f7f8fa; font: max(14px, 2.5vmin) / 1.35 system-ui, sans-serif;
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; }
+  h1 { font-size: 1.6em; overflow-wrap: anywhere; }
+  h2 { display: flex; justify-content: space-between; font-size: 1em; padding-bottom: .3em; }
+  #updated, .says, #columns, .none { color: var(--soft); }
+  #updated { white-space: nowrap; }
+  #updated.old { color: #ffb14a; }
+  #columns { display: flex; flex-wrap: wrap; gap: .2em 1.2em; }
+  #columns b { color: #f7f8fa; }
+  main { display: grid; flex: 1; grid-template: 1fr 1fr / 1fr 1fr; gap: 2vmin; min-height: 0; }
+  section { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: .6em .8em; border-radius: .6em; border-top: .2em solid var(--tone); background: #161a21; }
+  #needs { --tone: #ff6b6b; }
+  #work { --tone: #ffc53d; }
+  #incoming { --tone: #5b9dff; }
+  #reviews { --tone: #b18cff; }
+  ul { flex: 1; min-height: 0; padding: 0; overflow: auto; list-style: none; scrollbar-width: none; }
+  li { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; padding: .25em 0; border-top: 1px solid var(--line); }
+  .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .says { flex: none; font-size: .85em; }
+  @media (max-aspect-ratio: 1) {
+    body { font-size: max(14px, 2.9vw); }
+    main { grid-template: repeat(4, 1fr) / 1fr; }
+  }
+</style>
+</head>
+<body>
+<header><h1 id="repo">Banjo</h1><span id="updated" role="status">Loading…</span></header>
+<div id="columns"></div>
+<main>
+  <section id="needs"><h2>Needs you <span></span></h2><ul></ul></section>
+  <section id="work"><h2>In work <span></span></h2><ul></ul></section>
+  <section id="incoming"><h2>Incoming <span></span></h2><ul></ul></section>
+  <section id="reviews"><h2>Reviews asked of you <span></span></h2><ul></ul></section>
+</main>
+<script>
+  const OLD = 2 * 3600; // seconds: a board that is alive writes at each turn of its schedule
+  const find = (id) => document.getElementById(id);
+  // Titles are the text of other people: only ever textContent.
+  const make = (tag, className, ...inside) => {
+    const element = document.createElement(tag);
+    element.className = className;
+    element.append(...inside.map(String));
+    return element;
+  };
+  let updated = 0;
+
+  const tellTime = () => {
+    if (!updated) return;
+    const when = new Date(updated * 1000);
+    const today = when.toDateString() === new Date().toDateString();
+    const text = today ? when.toLocaleTimeString([], { timeStyle: 'short' }) : when.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+    find('updated').textContent = `Updated ${text}`;
+    find('updated').classList.toggle('old', Date.now() / 1000 - updated > OLD);
+  };
+
+  const show = (data) => {
+    updated = data.updated || 0;
+    find('repo').textContent = data.repo || 'Banjo';
+    if (updated) tellTime();
+    else find('updated').textContent = 'No board'; // the dashboard was removed
+    find('columns').replaceChildren(
+      ...(data.columns || []).filter((column) => column.count).map((column) => {
+        const item = make('span', '', `${column.name} `);
+        item.append(make('b', '', column.count));
+        return item;
+      })
+    );
+    for (const id of ['needs', 'work', 'incoming', 'reviews']) {
+      const { rows = [], count = 0 } = data[id] || {};
+      const section = find(id);
+      section.querySelector('h2 span').textContent = count;
+      section.querySelector('ul').replaceChildren(
+        ...(rows.length ? rows : [{ title: 'Nothing now', says: '', none: true }]).map((row) => {
+          const item = make('li', row.none ? 'none' : '');
+          item.append(make('span', 'title', row.title), make('span', 'says', row.says));
+          return item;
+        })
+      );
+    }
+  };
+
+  setInterval(tellTime, 60000);
+  portal.stores.board.onchange = show;
+</script>
+</body>
+</html>

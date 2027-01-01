@@ -61,6 +61,7 @@ The code is public: `examples/plugins/banjo/` in `zmnatz/open-webui-plugin-proto
 | What Banjo removes, and when | `shared/cleanup.py` |
 | Searching for repositories, opening pull requests, and reading their checks and reviews | `shared/github.py` |
 | GitHub's issues, or another tracker | `shared/tracker.py` |
+| The dashboard on a screen of Open WebUI Portal | `shared/portal.py`, and its page in `templates/` |
 | The architecture diagram, and the places on it | `shared/diagram.py`, `shared/layout.py`, `shared/routes.py` |
 | As whom Banjo acts, and the permission that it needs | `shared/owner.py` |
 
