@@ -543,6 +543,32 @@ def test_the_columns_are_the_issues_labels(board, github):
     assert github.moves == []  # showing the issues never changes them
 
 
+def test_a_sync_does_not_undo_a_move_that_it_did_not_see(board, github, monkeypatch):
+    """A sync reads the issues, and the run of an agent moves one before the sync shows them. The card
+    stays where the run put it: what the sync read is old by then.
+
+    By hand: none, the moment is too short."""
+    module = board.owui.tool("banjo").module
+    github.add(1, "Work", "in-progress")
+    github.add(2, "Other", "needs-info")
+    board.make()
+    read = module.GitHubIssues.open_issues
+
+    async def overtaken(tracker):
+        issues = await read(tracker)
+        issue = next(i for i in issues if i.number == 1)
+        card = (await module.board_tasks(tracker.board.folder_id))[1]
+        moved = await tracker.move(issue, "in-review")
+        await module.show_issue(tracker.machine.user, tracker.board, moved, card)
+        return issues
+
+    monkeypatch.setattr(module.GitHubIssues, "open_issues", overtaken)
+    board.step("sync_board")
+    assert github.issues[1]["labels"] == ["in-review"]
+    assert {n: c.status for n, c in board.cards().items()} == {1: "in-review", 2: "needs-info"}
+    assert board.cards()[1].data["banjo"]["column"] == "in-review"
+
+
 def test_the_folder_has_the_label_columns_and_the_machine(board, github):
     """The board's folder has one status for each label, and is on the checkout's machine.
 
@@ -6314,6 +6340,48 @@ def test_a_comment_answers_an_agent_that_waits(board, github):
     assert chat_of(board, 1).id == chat and len(messages(board, 1)) == 2
     assert len(github.pulls) == 1
     assert sorted(github.said) == [(1, " Snowy "), (1, "And be quick.")]
+
+
+def test_a_comment_after_the_agent_finished_starts_nothing(board, github, monkeypatch):
+    """The agent got its answer and finished, and its run did not look at the chat since: the card still
+    says that it waits. A second comment then only goes to the issue. It is no new message in the chat.
+
+    By hand: none, the moment is shorter than a second."""
+    sleep, looks, parked = asyncio.sleep, asyncio.Event(), []
+
+    def held(delay, result=None):
+        if sys._getframe(1).f_code.co_name == "wait_for_reply":
+            parked.append(delay)
+            return looks.wait()
+        return sleep(delay, result)
+
+    def wait_until(true, what):
+        deadline = time.monotonic() + 30
+        while not true():
+            assert time.monotonic() < deadline, what
+            board.owui.run(sleep(0.05))
+
+    def finished():
+        history = chat_of(board, 1).chat["history"]
+        return history["messages"][history["currentId"]].get("done")
+
+    github.add(1, "ASKS DESCRIBED", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    until_it_waits(board, 1)
+    monkeypatch.setattr(asyncio, "sleep", held)
+    wait_until(lambda: parked, "the run never looked again")
+    comment(board, 1, "Snowy", wait=False)
+    wait_until(finished, "the agent did not finish")
+    assert board.cards()[1].data["banjo"]["waiting"]  # the run did not see that yet
+    comment(board, 1, "And be quick.", wait=False)
+    wait_until(lambda: len(github.said) == 2, "a comment did not go to the issue")
+    assert len(messages(board, 1)) == 2
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    board.owui.loop.call_soon(looks.set)
+    board.until(1, "in-review")
+    settle(board)
+    assert len(messages(board, 1)) == 2 and len(github.pulls) == 1
 
 
 def test_two_quick_comments_start_one_run(board, github):

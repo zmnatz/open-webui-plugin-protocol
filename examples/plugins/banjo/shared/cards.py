@@ -52,11 +52,19 @@ async def new_cards(folder_id: str) -> list[Any]:
 
 
 async def show_issue(
-    user, board: Board, issue: Issue, task: Any = None, settled: bool = False
+    user,
+    board: Board,
+    issue: Issue,
+    task: Any = None,
+    settled: bool = False,
+    seen: Any = None,
 ) -> Any:
     """Make the task match the issue. The issue wins: a task that somebody moved by hand goes back,
     unless the move is still on its way to the issue. With `settled`, it has arrived. The task
-    keeps the column that the issue had, which is how a move by hand shows. It does the same for whether the issue is the owner's."""
+    keeps the column that the issue had, which is how a move by hand shows. It does the same for whether the issue is the owner's.
+
+    `seen` is the task from before the `issue` was read. When the board moved the issue since then, the
+    `issue` is old: this changes nothing and returns None."""
     from open_webui.models.tasks import TaskForm, Tasks
 
     wanted = {
@@ -83,6 +91,8 @@ async def show_issue(
     async with claimed(f"card:{task.id}"):
         task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
         kept = task.data[DATA_KEY]
+        if seen and seen.data[DATA_KEY].get("column") != kept.get("column"):
+            return None
         wanted["assignee_id"] = assignee(user, task, issue.mine)
         if triage := kept.get("triage"):
             known["triage"] = {**triage, "outdated": triage["digest"] != digest_of(issue)}

@@ -42,6 +42,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
     async with claimed(f"sync:{board.folder_id}"):  # two at once would make a task twice
         await update_folder(user, board)
         await make_label(user, board)
+        before = await board_tasks(board.folder_id)
         issues = await inherit(user, board, await tracker.open_issues())
         for task in await new_cards(board.folder_id):
             try:
@@ -51,8 +52,13 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
                 await note(user, task.id, error=f"The issue was not made: {e}")
         tasks = await board_tasks(board.folder_id)
         for issue in issues:
-            task = await show_issue(user, board, issue, tasks.pop(issue.number, None))
-            shown[issue.number] = issue, task
+            task = tasks.pop(issue.number, None)
+            seen = before.get(issue.number)
+            # An agent's run can move an issue while this reads and shows the others.
+            while (now := await show_issue(user, board, issue, task, seen=seen)) is None:
+                seen = (await board_tasks(board.folder_id)).get(issue.number)
+                issue = await tracker.issue(issue.number)
+            shown[issue.number] = issue, now
         # No longer open: ask what became of the ones that were.
         for number, task in tasks.items():
             if task.status in ("done", "wontfix"):

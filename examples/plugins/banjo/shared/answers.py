@@ -40,6 +40,8 @@ async def give_answer(user, board: Board, task_id: str, text: str) -> str:
             return ""
         chat_id = task.data[DATA_KEY]["chat"]
         reply = await current_reply(chat_id)
+        if reply.get("done") and task.data[DATA_KEY].get("alive"):
+            return ""  # it has its answer and finished: the board's run did not look since
         if not reply.get("done") and await at_work(chat_id, reply):
             if await answer_request(user, chat_id, reply, text):
                 await back_to_work(user, board, task_id, *ANSWERED_IN)
