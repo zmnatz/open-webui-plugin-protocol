@@ -31,4 +31,4 @@ Do not use `create_issue` for it: that makes an issue in the repository of the u
 
 5. **Take out what is private:** names of repositories, people and machines, the titles and texts of the user's issues, paths, addresses, tokens. Write `owner/repo`, `#12` and `<checkout>` in their place.
 6. **Show the whole text**, say that it is public and under the user's name, and wait for a yes.
-7. **Send it** after the yes. With a shell, write the text to a temporary file, run `gh issue create --repo zmnatz/open-webui-plugin-protocol --title "…" --body-file <file>`, and remove the file. Without `gh`, give the user `https://github.com/zmnatz/open-webui-plugin-protocol/issues/new` and the text to paste. Give them the link of the issue.
+7. **Send it** after the yes. With a shell, write the text to a temporary file, run `gh issue create --repo zmnatz/open-webui-plugin-protocol --title "…" --body-file <file>`, and remove the file. Without `gh`, or when it is not signed in to GitHub, give the user `https://github.com/zmnatz/open-webui-plugin-protocol/issues/new` and the text to paste. Give them the link of the issue.
