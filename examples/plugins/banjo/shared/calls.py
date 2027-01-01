@@ -15,6 +15,9 @@ from shared.cards import note
 log = logging.getLogger(__name__)
 
 NO_REASON = "It needs a person."
+# The account that the calls come from. Nobody can own an address that ends in `.invalid`.
+BANJO_ID = str(uuid5(NAMESPACE_URL, "banjo/account"))
+BANJO_EMAIL = "banjo@banjo.invalid"
 ITS_TURN = "The agent waits for you in its chat."
 LEADS = {
     "question": "",
@@ -76,7 +79,7 @@ def call_text(need: dict) -> str:
 
 
 async def write_comment(task: Any, id: str, text: str) -> bool:
-    """Whether the comment is there now. It has no author: one of the owner would go to the issue."""
+    """Whether the comment is there now. Banjo is its author: one of the owner would go to the issue."""
     from open_webui.internal.db import get_async_db_context
     from open_webui.models.comments import Comment
     from open_webui.models.config import Config
@@ -87,11 +90,13 @@ async def write_comment(task: Any, id: str, text: str) -> bool:
     async with get_async_db_context() as db:
         if await db.get(Comment, id):
             return True
+    await make_account()
+    async with get_async_db_context() as db:
         at = time.time_ns()
         db.add(
             Comment(
                 id=id,
-                user_id=None,
+                user_id=BANJO_ID,
                 resource_type="task",
                 resource_id=task.id,
                 content=text,
@@ -102,6 +107,36 @@ async def write_comment(task: Any, id: str, text: str) -> bool:
         await db.commit()
     await changed("task", task.id)
     return True
+
+
+async def make_account() -> None:
+    """Open-WebUI takes the name on a comment and on an entry only from an account. This one is archived
+    and has no password: nobody can sign in with it, and it is not among the active users."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.users import User
+    from sqlalchemy.exc import IntegrityError
+
+    async with get_async_db_context() as db:
+        if await db.get(User, BANJO_ID):
+            return
+        now = int(time.time())
+        db.add(
+            User(
+                id=BANJO_ID,
+                email=BANJO_EMAIL,
+                name="Banjo",
+                role="pending",
+                profile_image_url="/user.png",
+                archived_at=now,
+                last_active_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        try:
+            await db.commit()
+        except IntegrityError:  # another worker made it at the same moment
+            await db.rollback()
 
 
 async def add_to_inbox(user, task: Any, id: str) -> None:
@@ -121,6 +156,7 @@ async def add_to_inbox(user, task: Any, id: str) -> None:
             resource_id=task.id,
             object_type="comment",
             object_id=id,
+            actor_id=comment.user_id,
             db=db,
         )
         await db.commit()

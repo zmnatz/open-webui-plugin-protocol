@@ -181,7 +181,8 @@ Each task that waits for the board's owner has the tag `needs-you`. `board_statu
 For a `question`, an `approval` or a `failure`, Banjo also calls the user:
 
 - It writes one comment on the task, with the question or the reason and a link to the chat, and adds one entry to their inbox in Open-WebUI. More syncs do not repeat it. A deleted comment does not come back.
-- The comment has no author ("Unknown User"), and never goes to the issue. People who can open the folder can read it.
+- The comment and the entry are from "Banjo". The comment never goes to the issue. People who can open the folder can read it.
+- For that name, Banjo makes an account at its first call. It is archived and has no password, so nobody can sign in with it. In the list of users, an admin sees it with the other archived users. If an admin deletes it, its old comments show "Unknown User", and the next call makes it again. Comments from a version before this keep "Unknown User".
 - A reply of the user on the task is published on the issue. It answers a `question`, but approves nothing. The chat is the place for private details.
 - While the user talks with an agent in its chat, only the first reply without a section for its question brings a comment.
 - A failed check or a request for changes on the last commit is a `failure`, so it brings one. A talk in the chat about the same problem does not bring another one.
