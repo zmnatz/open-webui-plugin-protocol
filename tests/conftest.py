@@ -19,7 +19,6 @@ from owpp.sources import SHA40, Sources
 from owpp.unbundle import unbundle
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ROOT / "docs"
 
 FILTER = '''"""
 title: Demo Filter
@@ -31,6 +30,39 @@ class Filter:
 '''
 
 SKILL_MD = "---\nname: s\n---\nbody\n"
+
+
+INTEGRATION = ROOT / "tests" / "integration"
+EXAMPLES = ROOT / "examples" / "plugins"
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--examples", help="in tests/integration, check only these examples (ids, with spaces)"
+    )
+
+
+def examples_of(item) -> set[str]:
+    """The examples that the test's parameters name, by id or by a path in their folder."""
+    found = set()
+    for value in item.callspec.params.values() if hasattr(item, "callspec") else ():
+        if isinstance(value, Path) and value.is_relative_to(EXAMPLES):
+            found.add(value.relative_to(EXAMPLES).parts[0])
+        elif isinstance(value, str) and (EXAMPLES / value / "plugin.yaml").is_file():
+            found.add(value)
+    return found
+
+
+def pytest_collection_modifyitems(config, items):
+    """With `--examples "a b"`, a check of tests/integration that runs one time for each example
+    runs only for those. CI passes the examples that a change touches (tools/affected_tests.py).
+    A check that is not about one example, such as those of examples/gitops, always runs."""
+    if config.getoption("--examples") is None:
+        return
+    wanted = set(config.getoption("--examples").split())
+    of = {i: examples_of(i) if i.path.is_relative_to(INTEGRATION) else set() for i in items}
+    config.hook.pytest_deselected(items=[i for i in items if of[i] and not of[i] & wanted])
+    items[:] = [i for i in items if not of[i] or of[i] & wanted]
 
 
 @pytest.fixture(autouse=True)

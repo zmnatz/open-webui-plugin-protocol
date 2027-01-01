@@ -17,6 +17,7 @@
 
 - **The sync removes tools that somebody added by hand to a plugin's artifact in Open-WebUI.** It logs a warning, as for changed files. Name the tools in `plugin.yaml` to keep them ([tools of an artifact](docs/runtime.md#tools-of-an-artifact)).
 - **CI takes no screenshots when `main` merges back into `develop`.** A release takes them on its own branch ([taking them](docs/screenshots.md#taking-them), [#346](https://github.com/zmnatz/open-webui-plugin-protocol/issues/346)).
+- **CI runs fewer tests for a change to one example, or only to the docs.** For an example, it tests only that one. For the docs, it runs only the tests that read them ([what to run before you push](docs/contributing.md#what-to-run-before-you-push), [#373](https://github.com/zmnatz/open-webui-plugin-protocol/issues/373)).
 
 ## 0.13.4 (2026-12-30)
 
