@@ -57,6 +57,11 @@ EVERYTHING = {".github/workflows/ci.yml", "tools/affected_tests.py"}
 LIVE = re.compile(r"tools/(live|screenshots)/(?!shots_)|\.github/workflows/live\.yml$")
 # The live suite has this file of an example too (tools/screenshots/compose.yaml).
 LIVE_IN_EXAMPLES = {f"{EXAMPLES}/banjo/tests/fake_github.py"}
+# CI splits the tests of a large example between runners (tools/shard.py): one part for each
+# PART_SIZE test functions, and at most MOST_PARTS.
+PART_SIZE = 80
+MOST_PARTS = 4
+TEST = re.compile(r"^\s*(?:async )?def test_", re.M)
 # No test reads these files of an example. tests/integration/ does.
 PAGES = {"README.md", "CHANGELOG.md"}
 
@@ -97,16 +102,32 @@ class Plan:
             f"docs={' '.join(self.docs_tests())}",
             f"package={json.dumps(self.package)}",
             f"touched={' '.join(self.touched)}",
-            f"tests={' '.join(self.tests)}",
             f"check={' '.join(self.check)}",
             f"live={' '.join(self.live)}",
-            f"examples={json.dumps(bool(self.integration or self.tests or self.check))}",
+            f"checks={json.dumps(bool(self.integration or self.check))}",
         ]
 
 
 def example_ids(root: Path) -> list[str]:
     found = (path.parent.name for path in (root / EXAMPLES).glob("*/plugin.yaml"))
     return sorted(name for name in found if re.fullmatch(r"[a-z0-9_]+", name))
+
+
+def jobs(root: Path, ids: list[str]) -> list[dict[str, str]]:
+    """CI's jobs for the tests of these examples: one for each example that has tests, or one for
+    each part of them. The example with the most tests comes first, as it takes the longest."""
+    sizes = {}
+    for id in ids:
+        files = (root / EXAMPLES / id / "tests").rglob("*.py")
+        found = (TEST.findall(path.read_text(encoding="utf-8")) for path in files)
+        sizes[id] = sum(map(len, found))
+    out = []
+    for id in sorted((id for id in ids if sizes[id]), key=lambda id: -sizes[id]):
+        parts = min(MOST_PARTS, -(-sizes[id] // PART_SIZE))
+        for n in range(1, parts + 1):
+            part = f"{n}/{parts}"
+            out.append({"name": f"{id} {part}" if parts > 1 else id, "id": id, "part": part})
+    return out
 
 
 def with_live_tests(root: Path) -> set[str]:
@@ -202,7 +223,10 @@ def main(argv: list[str]) -> int:
         print(f"git has no commit {argv[-1]!r} to compare with: everything runs", file=sys.stderr)
         files = ["pyproject.toml"]
     chosen = plan(files, examples, with_live_tests(ROOT))
-    print("\n".join(chosen.outputs() if github else chosen.commands()))
+    lines = chosen.commands()
+    if github:
+        lines = [*chosen.outputs(), f"jobs={json.dumps(jobs(ROOT, chosen.tests))}"]
+    print("\n".join(lines))
     return 0
 
 

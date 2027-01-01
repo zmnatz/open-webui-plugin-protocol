@@ -73,6 +73,8 @@ It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as yo
 
 **Turn "we should really have dark mode" into work.** Run `/banjo-plan`, answer the awkward questions, and you've got four tickets in the right order instead of one vague one. Merge the first, and the second can start.
 
+**Get a head start on a review.** A colleague asks you to review their pull request. Once the checks are green, its task has a chat with the links and the description on top. An agent reads the change and tells you what matters: does it do what the issue asks, does the design fit, what could go wrong. It skips the lint. The review itself stays yours.
+
 **Park a thought.** You're deep in one thing and spot another that's broken. Ask for an issue right there in the chat, or add a task. It'll be in **Needs triage** when you're ready.
 
 **Unstick an agent from the sofa.** An agent is waiting because the issue didn't say which languages you need. Answer in its chat from any browser, and it gets going again. Your laptop bag stays shut, as long as the machine that does the work is on.
@@ -119,6 +121,7 @@ banjo/
 | `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. Time spent waiting for you doesn't count. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent can wait for your answer before the next issue starts. |
 | `MAX_REPAIRS` | `1` | How many times in a row an agent goes back to fix a pull request before it calls you. |
+| `REVIEW_PULL_REQUESTS` | on | Gives you a chat with an agent for each review somebody asks you for, once the checks pass. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues when there's no webhook. |
 
 ## Try it

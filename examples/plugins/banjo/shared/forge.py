@@ -56,6 +56,11 @@ class Pull(BaseModel):
     is_open: bool = True
     merged: bool = False
     draft: bool = False
+    # Only from GitHub, for the reviews of shared/reviewer.py.
+    title: str = ""
+    body: str = ""
+    trusted: bool = False  # its author can write to the repository
+    reviewers: list[str] = Field(default_factory=list)  # who was asked to review it: `open_pulls`
 
 
 class LineRemark(BaseModel):
@@ -228,6 +233,11 @@ class Forge(Shell):
 
     async def pull(self, number: int) -> Pull:
         raise NotImplementedError
+
+    async def open_pulls(self) -> list[Pull]:
+        """The open pull requests, without their texts, and who was asked to review each. Only GitHub
+        has this. On the other sites, the board does not help with the reviews of other people."""
+        return []
 
     async def checks(self, pull: Pull) -> list[dict[str, str]]:
         """The checks of the last commit: the name, the link, and whether it is `running`, `failed` or

@@ -16,8 +16,8 @@ DRAW = "Draw the API of the live suite and its database."
 CHAIN = (
     "Read the drawing, add one box, replace everything with two boxes, then delete the second box."
 )
-# Excalidraw is a legacy example: its browser tests stay as an example, and a run skips them.
-# Delete this marker, and the three uses of it, to run them.
+# Excalidraw and Theme Gallery are legacy examples: their browser tests stay as examples, and a run
+# skips them. Delete this marker, and the four uses of it, to run them.
 LEGACY = pytest.mark.skip(reason="legacy example: its live tests are not run")
 
 
@@ -220,7 +220,7 @@ def test_function_updates_check_and_force_update_in_browser(admin, api):
         api("POST", "/api/v1/functions/id/function_updates/valves/update", before)
 
 
-@pytest.mark.example("theme_gallery")
+@LEGACY
 def test_a_sandboxed_artifact_page_reaches_the_plugins_script_in_the_app(user, api):
     """theme_gallery: a click in the gallery's sandboxed page reaches assets/loader.js in
     Open-WebUI's page, which asks the plugin's route for the theme as the signed-in user, and the

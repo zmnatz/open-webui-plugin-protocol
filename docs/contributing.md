@@ -127,6 +127,12 @@ When a change has files of more than one row, CI runs the tests of each row. For
 
 CI builds and checks the wheel (the `package` job) only when it runs all of owpp's tests, or for a change to `examples/gitops/`.
 
+CI has one job for each example on each Python, such as `mcpo_sync (3.12)`. An example with more than 80 test functions has up to four jobs, such as `banjo 2/4 (3.12)`. Each of these jobs runs one part of the tests. `tools/shard.py` chooses the tests of a part. To run the tests of one part on your machine:
+
+```sh
+SHARD=2/4 PYTHONPATH=tools uv run owpp test --dir examples/plugins banjo -- -p shard -n auto
+```
+
 The script does not print the command for the live suite, because the suite needs Docker. CI runs it.
 
 If you add a file that only owpp's tests use, add it to the lists in the script. Until then, a change to it runs everything. If you add a test that reads the docs, add its file to `DOCS_TESTS` in the script.

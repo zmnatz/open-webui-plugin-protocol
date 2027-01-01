@@ -23,6 +23,10 @@ TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 PASSED = ("success", "neutral", "skipped")
 # Only these fields: what a check prints can be long, and can have text of anybody.
 CHECKS = """.check_runs | map({name, status, conclusion, id, url: .html_url, app: .app.id})"""
+OPEN = (
+    "map({number, draft, author_association, head: .head.sha, "
+    "reviewers: [.requested_reviewers[]?.login]})"
+)
 STATUSES = """.statuses | map({name: .context, state, url: .target_url})"""
 GITHUB_EVENTS = [
     "issues",
@@ -218,7 +222,23 @@ class GitHub(Forge):
             is_open=raw.get("state") == "open",
             merged=bool(raw.get("merged")),
             draft=bool(raw.get("draft")),
+            title=raw.get("title") or "",
+            body=raw.get("body") or "",
+            trusted=raw.get("author_association") in TRUSTED,
         )
+
+    async def open_pulls(self) -> list[Pull]:
+        found = await self.read(self.at("pulls"), OPEN, state="open", per_page=100)
+        return [
+            Pull(
+                number=raw["number"],
+                sha=raw["head"],
+                draft=bool(raw["draft"]),
+                trusted=raw["author_association"] in TRUSTED,
+                reviewers=raw["reviewers"],
+            )
+            for raw in found
+        ]
 
     async def checks(self, pull: Pull) -> list[dict[str, str]]:
         """The checks, and the older commit statuses."""

@@ -114,6 +114,8 @@ If a plugin calls a different service, add a stand-in in your repository's `live
 
 owpp's stack lets every user use every model, so the user account can chat immediately. To test a plugin that gives or needs model grants, set `BYPASS_MODEL_ACCESS_CONTROL: "false"` there, as on a real instance.
 
+owpp's stack turns off the What's New dialog, which can cover the page after an admin signs in. If you set `DEFAULT_INTERFACE_SETTINGS` there, your value replaces the one of owpp. Keep `"showChangelog": false` in it.
+
 ### Trying things out
 
 `owpp live --up` starts the same stack, deploys the plugins and does not stop the stack. You get a throwaway Open-WebUI where you can try a plugin by hand. It uses no real model and no API key, `OFFLINE_MODE` is on, and nothing is kept after it stops. The command prints the address and both accounts.
@@ -216,7 +218,7 @@ OWPP_LIVE_TOOL_SANDBOX=true uv run python tools/screenshots/run.py --live -- -k 
 | `test_an_answer_in_a_prepared_chat_starts_the_agent` | With `WORK_ISSUES` off, a ready issue gets a chat that waits. The chat shows the ticket, and folds the instructions for the agent. An answer in the chat page starts the coding agent, and the board opens the pull request. |
 | `test_the_schedule_works_an_issue_until_its_merge` | The schedule starts a coding agent on a machine in another container. The result is a pull request, and its merge cleans up. The chat page shows the ticket, folds the instructions and the text of the pull request, and shows no raw tags. |
 
-The four `theme_designer_pro` tests and the three Excalidraw tests in the browser are skipped, because those plugins are [legacy examples](../examples/index.md). The Excalidraw tests are the only ones for the tool sandbox. So no job in CI runs the suite with the sandbox on.
+The four `theme_designer_pro` tests are skipped. In the browser, the three Excalidraw tests and the Theme Gallery test are also skipped, because those plugins are [legacy examples](../examples/index.md). The Excalidraw tests are the only ones for the tool sandbox. So no job in CI runs the suite with the sandbox on.
 
 To add a test:
 

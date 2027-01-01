@@ -47,6 +47,7 @@ from shared.machine import Machine
 from shared.needs import needs_of, show_work
 from shared.offers import answered
 from shared.owner import owner_of
+from shared.reviewer import follow_requests, reviews_in
 from shared.setup import create_board
 from shared.steps import resume
 from shared.sync import make_ticket, sync_board, sync_comments
@@ -688,6 +689,8 @@ class Tools:
         change, the agent goes on in the chat of the task. When the valve WORK_ISSUES is off, the chat
         gets an offer instead, and the user starts the agent there. The schedule does this. It merges
         only the pull request of an issue labelled low-stakes, after CI passed on it.
+        For a pull request of another person that the user was asked to review, it makes a chat on the
+        issue's task once all checks passed, in which an agent helps the user with the review.
 
         :param repo: The board's repository, as owner/name. Needed only with more than one board.
         """
@@ -696,7 +699,11 @@ class Tools:
             steps = {column["id"]: tidy for column in COLUMNS}
             # One in progress has a pull request when its owner answered the agent during the review.
             steps |= dict.fromkeys(("in-review", "ready-for-human", "in-progress"), follow_pull)
-            return await each(user, board, steps)
+            problem = await follow_requests(user, board)
+            answer = await each(user, board, steps)
+            if problem:
+                answer["error"] = "; ".join(filter(None, (answer.get("error"), problem)))
+            return answer
 
         return await as_owner(__user__, repo, step)
 
@@ -782,6 +789,8 @@ class Tools:
                 shown["waiting_for_your_answer"] = waiting
             if read := triages(tasks):
                 shown["triage"] = read
+            if reviews := reviews_in(board, tasks):
+                shown["reviews_asked_of_you"] = reviews
             if running := [
                 number
                 for number, task in tasks.items()

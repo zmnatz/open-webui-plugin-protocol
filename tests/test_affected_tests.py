@@ -218,3 +218,19 @@ def test_a_test_file_that_the_live_suite_has_too_runs_its_live_tests():
     [file] = affected_tests.LIVE_IN_EXAMPLES
     assert (ROOT / file).is_file()
     assert affected_tests.plan([file], ["banjo"], {"banjo"}).live == ["banjo"]
+
+
+def test_ci_has_a_job_for_each_example(tmp_path):
+    """A large example has one for each part of its tests, and comes first: it takes the longest."""
+    for id, functions in {"none": 0, "small": 80, "two": 81, "large": 999}.items():
+        tests = tmp_path / affected_tests.EXAMPLES / id / "tests"
+        tests.mkdir(parents=True)
+        (tests / "test_owls.py").write_text("def test_owl(): pass\n" * functions)
+    jobs = affected_tests.jobs(tmp_path, ["large", "none", "small", "two", "without_tests"])
+    assert [job["name"] for job in jobs] == [
+        *(f"large {n}/4" for n in (1, 2, 3, 4)),
+        *("two 1/2", "two 2/2"),
+        "small",
+    ]
+    assert jobs[0] == {"name": "large 1/4", "id": "large", "part": "1/4"}
+    assert jobs[-1] == {"name": "small", "id": "small", "part": "1/1"}

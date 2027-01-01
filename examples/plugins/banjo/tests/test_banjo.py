@@ -7116,3 +7116,384 @@ def test_the_lists_find_the_tasks_of_the_one_who_looks(board, github):
     )
     assert names <= {column["name"] for column in columns}
     assert "NEEDS_YOU = 'needs-you'" in script
+
+
+def ask_review(board, github, number=50, body="Closes #1", association="COLLABORATOR") -> str:
+    """Bram opens a pull request, and asks Ada to review it. Returns its commit."""
+    other, branch = board.checkout.parent / "other", f"bram-{number}"
+    git(other, "checkout", "-B", branch, "origin/develop")
+    (other / "owl.txt").write_text("hoot")
+    git(other, "add", ".")
+    git(other, "commit", "-m", "feat: hoot")
+    github.pulls[number] = {
+        "number": number,
+        "title": "feat: hoot\nat <night>",
+        "body": body,
+        "state": "open",
+        "merged": False,
+        "draft": False,
+        "user": {"login": "bram"},
+        "author_association": association,
+        "requested_reviewers": [{"login": "Ada"}],  # a login has no case
+        "head": {"ref": branch, "sha": ""},
+        "base": {"ref": "develop"},
+        "html_url": f"https://github.com/{REPO}/pull/{number}",
+    }
+    return push_review(board, github, number)
+
+
+def push_review(board, github, number=50) -> str:
+    """The commit of Bram's branch goes to GitHub, which also keeps it for the pull request."""
+    other, branch = board.checkout.parent / "other", f"bram-{number}"
+    git(other, "push", "-f", "origin", branch, f"{branch}:refs/pull/{number}/head")
+    return github.head(number)
+
+
+def look_again(board, seconds=90) -> None:
+    """A later look at the pull requests: the commits are `seconds` older then."""
+    from open_webui.models.tasks import Tasks
+
+    for card in board.cards().values():
+        reviews = card.data["banjo"].get("reviews") or {}
+        aged = {n: {**r, "seen": r["seen"] - seconds} for n, r in reviews.items() if "seen" in r}
+        kept = {**card.data["banjo"], "reviews": {**reviews, **aged}}
+        data = {**card.data, "banjo": kept}
+        board.owui.run(Tasks.update_task(card.id, board.ada.id, {"data": data}, []))
+    answer = board.step("follow_pull_requests")
+    assert "error" not in answer, answer
+
+
+def review_chats(board, number=1) -> list:
+    """The chats of the card that are for a review."""
+    from open_webui.models.chats import Chats
+
+    chats = [board.owui.run(Chats.get_chat_by_id(id)) for id in triage_chats(board, number)]
+    return [chat for chat in chats if chat.chat["title"].startswith("Review: ")]
+
+
+def waits_for(board, issue=1) -> str:
+    """Why the status says that there is no review chat yet."""
+    return board.status()[0]["reviews_asked_of_you"][str(issue)][0].get("waits", "")
+
+
+def last_of(chat) -> str:
+    history = chat.chat["history"]
+    return history["messages"][history["currentId"]]["content"]
+
+
+@pytest.fixture
+def reviewing(board, github):
+    """A board with the issue #1, on which Bram works. No agent starts by itself."""
+    github.add(1, "Teach the owls", "in-review", mine=False, body="They must hoot.")
+    board.make()
+    return board
+
+
+def test_a_review_chat_comes_when_all_checks_passed(reviewing, github):
+    """Somebody asks the user to review a pull request. While a check runs or after one failed, there is no
+    chat. When all passed, the card of the issue gets one. It starts with the links to the issue and the pull
+    request, and the text of the pull request. The instructions ask for a review at a high level, without
+    lint. The user answers start, and the agent reads the commit in a worktree of its own. Nothing is
+    written on GitHub.
+
+    By hand: let another person ask you to review a pull request with "Closes #<issue>". Sync while its
+    checks run, and after they passed. Open the new chat on the card, and answer start."""
+    board = reviewing
+    sha = ask_review(board, github, body="Closes #1\n\n<details>\nOwls hoot.")
+    check = github.check(50, "test", None)
+    look_again(board)
+    look_again(board)
+    assert review_chats(board) == [] and waits_for(board) == "Its checks still run."
+    check |= {"status": "completed", "conclusion": "failure"}
+    look_again(board)
+    assert review_chats(board) == [] and "test" in waits_for(board)
+    assert needs(board) == {}
+
+    check["conclusion"] = "success"
+    writes = len(github.writes)
+    look_again(board)
+    [chat] = review_chats(board)
+    first = next(m for m in chat.chat["history"]["messages"].values() if m["role"] == "user")[
+        "content"
+    ]
+    lines = first.splitlines()
+    assert lines[0].startswith(
+        f"**Issue:** [#1](https://github.com/{REPO}/issues/1) Teach the owls"
+    )
+    assert (
+        lines[1]
+        == f"**Pull request:** [#50](https://github.com/{REPO}/pull/50) feat: hoot at night"
+    )
+    assert lines[3:6] == ["Closes #1", "", "\\<details>"]
+    assert first.index("They must hoot.") < first.index('<details type="instructions">')
+    assert "Review it at a high level" in first and "Leave out low-level remarks" in first
+    assert "I have not started" in last_of(chat)
+    assert needs(board)[1][0::2] == ("review", f"/c/{chat.id}")
+    assert "needs-you" in tags(board, 1)
+
+    tree = Path(f"{board.checkout}-reviews/pull-50")
+    assert git(tree, "rev-parse", "HEAD") == sha and not git(tree, "branch", "--show-current")
+    send_to(board, chat, "start")
+    [chat] = review_chats(board)
+    assert f"Worked in {tree}" in last_of(chat)
+    look_again(board)
+    assert len(review_chats(board)) == 1 and len(github.writes) == writes
+    assert board.cards()[1].status == "in-review"
+
+
+def send_to(board, chat, text) -> None:
+    """The user writes in this chat, and its agent finishes."""
+    from open_webui.models.chats import Chats
+
+    last, new = chat.chat["history"]["currentId"], str(uuid4())
+    form = {
+        "model": chat.chat["models"][0],
+        "messages": [{"role": "user", "content": text}],
+        "stream": True,
+        "chat_id": chat.id,
+        "id": new,
+        "parent_id": last,
+        "user_message": {"id": str(uuid4()), "parentId": last, "role": "user", "content": text},
+        "session_id": "a-browser",
+        "machine_id": "box",
+        "background_tasks": {},
+    }
+    board.owui.client(board.ada).post("/api/chat/completions", json=form).raise_for_status()
+    for _ in range(150):
+        board.owui.run(asyncio.sleep(0.2))
+        now = board.owui.run(Chats.get_chat_by_id(chat.id))
+        if (now.chat["history"]["messages"].get(new) or {}).get("done"):
+            return settle(board)
+    pytest.fail("The agent did not answer.")
+
+
+@pytest.mark.parametrize("association, starts", [("COLLABORATOR", True), ("CONTRIBUTOR", False)])
+def test_with_work_issues_the_review_starts_by_itself(reviewing, github, association, starts):
+    """With WORK_ISSUES on, the agent reads the change before the user looks. For an author who cannot
+    write to the repository, the user starts it, and the chat says why.
+
+    By hand: turn WORK_ISSUES on, and let a collaborator ask for your review. After the checks, the chat on
+    the card has the review. With the pull request of a stranger, the chat waits for your start."""
+    board = reviewing
+    board.sync(work=True)
+    ask_review(board, github, association=association)
+    github.check(50, "test")
+    look_again(board)
+    look_again(board)
+    settle(board)
+    [chat] = review_chats(board)
+    if starts:
+        assert "Worked in" in last_of(chat)
+        assert "An agent read it" in needs(board)[1][1]
+    else:
+        assert "cannot write to the repository" in last_of(chat)
+    assert "needs-you" in tags(board, 1)
+
+
+def test_one_review_chat_for_each_request(reviewing, github):
+    """After the review, GitHub does not list the user any more: the tag goes, and the chat stays. A new
+    request makes a new chat at the new commit. An offer that nobody answered follows new commits, and goes
+    with the request. The worktree goes when the pull request is closed.
+
+    By hand: review the pull request on GitHub, and sync. Let its author ask you again after a commit."""
+    board = reviewing
+    ask_review(board, github)
+    github.check(50, "test")
+    look_again(board)
+    look_again(board)
+    [first] = review_chats(board)
+
+    other, tree = board.checkout.parent / "other", Path(f"{board.checkout}-reviews/pull-50")
+    git(other, "commit", "--allow-empty", "-m", "more")
+    sha = push_review(board, github)
+    look_again(board)
+    assert review_chats(board) == []  # the new commit has no checks yet
+    github.check(50, "test")
+    look_again(board)
+    [second] = review_chats(board)
+    assert second.id != first.id and git(tree, "rev-parse", "HEAD") == sha
+    send_to(board, second, "start, and change NOTHING")
+
+    github.pulls[50]["requested_reviewers"] = []
+    look_again(board)
+    assert needs(board) == {} and tags(board, 1) == set() and tree.exists()
+    assert "reviews_asked_of_you" not in board.status()[0]
+    github.pulls[50]["requested_reviewers"] = [{"login": "ada"}]
+    look_again(board)
+    look_again(board)
+    assert len(review_chats(board)) == 2
+
+    github.pulls[50] |= {"state": "closed", "merged": True}
+    look_again(board)
+    assert [chat.id for chat in review_chats(board)] == [second.id]
+    assert not tree.exists() and needs(board) == {}
+
+
+def test_a_worktree_of_a_review_with_changes_stays(reviewing, github):
+    """Somebody changed a file where the agent read. The worktree stays, and the status says why, until
+    the change is gone.
+
+    By hand: change a file in the worktree of a review, and close the pull request. Sync."""
+    board = reviewing
+    ask_review(board, github)
+    github.check(50, "test")
+    look_again(board)
+    look_again(board)
+    tree = Path(f"{board.checkout}-reviews/pull-50")
+    (tree / "owl.txt").write_text("a try")
+    github.pulls[50]["state"] = "closed"
+    look_again(board)
+    assert tree.exists() and "not committed" in waits_for(board)
+    git(tree, "checkout", ".")
+    look_again(board)
+    assert not tree.exists() and "reviews_asked_of_you" not in board.status()[0]
+
+
+def test_what_starts_no_review(reviewing, github):
+    """No chat comes for a draft, for a pull request that names no issue of the board, for one that asks
+    somebody else, or with REVIEW_PULL_REQUESTS off.
+
+    By hand: ask for a review of a draft, and mark it as ready later."""
+    board = reviewing
+    ask_review(board, github, 50)
+    ask_review(board, github, 51, body="See #1, which fixes nothing.")
+    ask_review(board, github, 52)
+    github.pulls[50]["draft"] = True
+    github.pulls[52]["requested_reviewers"] = [{"login": "cleo"}]
+    for number in (50, 51, 52):
+        github.check(number, "test")
+    look_again(board)
+    look_again(board)
+    assert review_chats(board) == [] and waits_for(board) == "It is a draft."
+    board.owui.set_valves("banjo", REVIEW_PULL_REQUESTS=False)
+    github.pulls[50]["draft"] = False
+    look_again(board)
+    assert review_chats(board) == []
+    board.owui.set_valves("banjo", REVIEW_PULL_REQUESTS=True)
+    look_again(board)
+    look_again(board)
+    assert len(review_chats(board)) == 1
+
+
+def test_a_review_without_any_checks(reviewing, github):
+    """In a repository without CI, the chat comes after 15 minutes. Before that, checks can still come. A
+    workflow that runs holds it too, before its jobs show as checks.
+
+    By hand: ask for a review in a repository without CI."""
+    board = reviewing
+    sha = ask_review(board, github)
+    look_again(board)
+    look_again(board, 300)
+    assert review_chats(board) == [] and waits_for(board) == "No check ran yet."
+    run = {"id": 1, "workflow_id": 1, "event": "push", "name": "CI", "conclusion": None}
+    github.workflow_runs[sha] = [{**run, "status": "queued"}]
+    look_again(board, 900)
+    assert review_chats(board) == [] and waits_for(board) == "Its checks still run."
+    github.workflow_runs = {}
+    look_again(board)
+    [chat] = review_chats(board)
+    assert "This commit has no checks" in str(chat.chat["history"]["messages"])
+
+
+def test_a_hook_of_a_pull_request_does_not_run(reviewing, github):
+    """A repository can keep Git's hooks in its own files, and anybody can change those in a pull
+    request. Making the worktree of a review runs none.
+
+    By hand: none."""
+    board = reviewing
+    ask_review(board, github)
+    other, ran = board.checkout.parent / "other", board.checkout.parent / "ran"
+    (other / "hooks").mkdir()
+    (other / "hooks/post-checkout").write_text(f"#!/bin/sh\ntouch '{ran}'\n")
+    (other / "hooks/post-checkout").chmod(0o755)
+    git(other, "add", ".")
+    git(other, "commit", "-m", "hooks")
+    push_review(board, github)
+    git(board.checkout, "config", "core.hooksPath", "hooks")
+    github.check(50, "test")
+    look_again(board)
+    look_again(board)
+    assert len(review_chats(board)) == 1 and not ran.exists()
+
+
+def test_a_review_with_a_webhook(reviewing, github, reads):
+    """While a review waits for its checks, the schedule reads GitHub at each turn, and a report about the
+    end of the checks wakes the board.
+
+    By hand: connect the webhook, and ask for a review while the checks run."""
+    board = reviewing
+    hook = connect(board, github)
+    ask_review(board, github)
+    check = github.check(50, "test", None)
+    deliver(board, hook, "pull_request")
+    settle(board)
+    before = len(reads)
+    tick(board)
+    assert len(reads) > before
+    look_again(board)
+    check |= {"status": "completed", "conclusion": "success"}
+    deliver(board, hook, "check_suite")
+    settle(board)
+    assert len(review_chats(board)) == 1
+    before = len(reads)
+    tick(board)
+    assert len(reads) == before
+
+
+def test_a_review_finds_its_issue_in_the_own_tracker(board, github, own_tracker):
+    """With a tracker that is not GitHub's, the key of the issue in the pull request names the card.
+
+    By hand: with such a board, ask for the review of a pull request that has the key in its title."""
+    command, _ = own_tracker
+    board.create(tracker=command)
+    ask_review(board, github, body="Part of OWL-10.")
+    github.check(50, "test")
+    look_again(board)
+    look_again(board)
+    assert len(review_chats(board, "OWL-10")) == 1
+
+
+def test_reviews_start_one_after_the_other(board, github):
+    """With WORK_ISSUES on, one agent reads at a time. While it reads, its card does not need the user. The
+    next pull request waits for it.
+
+    By hand: turn WORK_ISSUES on, and let a collaborator ask for two reviews at the same time."""
+    github.add(1, "SLOW", "in-review", mine=False)
+    github.add(2, "Other", "in-review", mine=False)
+    board.make()
+    board.sync(work=True)
+    ask_review(board, github, 50)
+    ask_review(board, github, 51, body="Fixes ada/owls#2")
+    for number in (50, 51):
+        github.check(number, "test")
+    look_again(board)
+    look_again(board)
+    assert len(review_chats(board, 1)) == 1 and review_chats(board, 2) == []
+    assert "another pull request" in waits_for(board, 2) and needs(board) == {}
+    board.go_on()
+    settle(board)
+    look_again(board)
+    settle(board)
+    assert len(review_chats(board, 2)) == 1 and needs(board).keys() == {1, 2}
+
+
+def test_a_usage_limit_pauses_the_reviews(limited, github):
+    """An agent that reaches its usage limit in a review pauses the boards, and the next review waits.
+
+    By hand: none, a limit does not come when you want it."""
+    board = limited
+    github.add(1, "LIMITED", "in-review", mine=False)
+    github.add(2, "Other", "in-review", mine=False)
+    board.sync(work=True)
+    ask_review(board, github, 50)
+    github.check(50, "test")
+    look_again(board)
+    look_again(board)
+    settle(board)
+    assert "stopped before it was done" in needs(board)[1][1]
+    assert "usage limit" in board.status()[0]["paused"]
+    ask_review(board, github, 51, body="Fixes #2")
+    github.check(51, "test")
+    look_again(board)
+    look_again(board)
+    assert review_chats(board, 2) == [] and "paused until" in waits_for(board, 2)

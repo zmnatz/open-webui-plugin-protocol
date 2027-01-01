@@ -145,6 +145,14 @@ class WorkSettings(BaseModel):
             "With 0, you always start it."
         ),
     )
+    REVIEW_PULL_REQUESTS: bool = Field(
+        default=True,
+        description=(
+            "When you are asked on GitHub to review a pull request of an issue, and all its checks "
+            "passed, make a chat on the task in which an agent helps you with the review. With WORK_ISSUES on, the "
+            "agent starts by itself. Off, it starts when you answer there."
+        ),
+    )
 
 
 class Part(BaseModel):
@@ -301,6 +309,10 @@ class Board(BaseModel):
     def copy_for(self, issue: Ticket) -> str:
         """The code that a triage reads. It is no Git repository."""
         return f"{self.directory}-triage/issue-{issue}"
+
+    def review_copy(self, pull: int) -> str:
+        """The worktree in which an agent reads a pull request that the owner has to review."""
+        return f"{self.directory}-reviews/pull-{pull}"
 
     def temp(self, issue: Ticket) -> str:
         """Its temporary files. The path is short: a Unix socket's path has a low limit."""

@@ -8,7 +8,9 @@ But trying them on takes a few steps. You open the designer, find a theme, impor
 
 **You need Theme Designer Pro installed first.** Theme Gallery is an add-on for it, not a replacement. Without it you can still browse the themes, but clicking one just gives you an error.
 
-**Do you still need this one?** Maybe not! Since version 1.33.0, Theme Designer Pro comes with a Themes widget of its own, made after this one. If you just want its themes on your Home, use that. Theme Gallery is for when you want to choose where the themes come from: a commit you've looked at, your own repository, or a folder on your server. If you run both, turn off **Show Themes Widget** in Theme Designer Pro, or you'll see two artifacts called Themes.
+**Update: you probably don't need this one anymore.** Since version 1.33.0, [Theme Designer Pro](https://silentoplayz.github.io/theme-designer-pro-presets/) comes with a Themes widget of its own. Use that! All the credit goes to silentoplayz for the amazing work, on the designer and on the themes.
+
+Theme Gallery is now a legacy example. It's still here to read and learn from, but it doesn't get updates or tests anymore, so a new version of Open-WebUI or Theme Designer Pro can break it. The one thing it adds is a choice of where the themes come from: a commit you've looked at, your own repository, or a folder on your server. If you run both, turn off **Show Themes Widget** in Theme Designer Pro, or you'll see two artifacts called Themes.
 
 ## How it works
 
@@ -69,7 +71,7 @@ class Event(PluginScheduledSync):
 
 The page picks it up with `openwebui.watch("themes", show)`. No polling, and no API to write.
 
-There's one catch. An artifact runs in a sandbox, so it can't touch the page around it, and that's a good thing. The gallery gets by with asking: it posts the id of the theme you clicked, and nothing else. A small script in the Open-WebUI page checks that the message really came from this plugin's artifact, then does the rest. If you want to build something similar, [the source](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/theme_gallery) is short.
+There's one catch. An artifact runs in a sandbox, so it can't touch the page around it, and that's a good thing. The gallery gets by with asking: it posts the id of the theme you clicked, and nothing else. A small script in the Open-WebUI page checks that the message really came from this plugin's artifact, then does the rest. If you want to build something similar, [the source](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/legacy/theme_gallery) is short.
 
 ## The valves
 
@@ -104,7 +106,7 @@ Now open **Library > Artifacts > Themes**, and choose **Add to Home** in its men
 This is optional, but handy if you like your functions in git and updates that aren't copy and paste.
 
 1. In your plugin repo, [set your instance URL and API key](https://zmnatz.github.io/open-webui-plugin-protocol/environment-variables/#the-instance).
-2. Grab the plugin: `uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/theme_gallery`
+2. Grab the plugin: `uvx owpp import https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/legacy/theme_gallery`
 3. Do a dry run: `uvx owpp deploy --only theme_gallery --dry-run`
 4. Looks good? Run it again without `--dry-run`.
 
@@ -113,7 +115,7 @@ This is optional, but handy if you like your functions in git and updates that a
 - [GitHub repository](https://github.com/zmnatz/open-webui-plugin-protocol)
 - [Documentation](https://zmnatz.github.io/open-webui-plugin-protocol/)
 - [Theme Gallery documentation](https://zmnatz.github.io/open-webui-plugin-protocol/examples/theme_gallery/)
-- [Source code of the plugin](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/plugins/theme_gallery)
+- [Source code of the plugin](https://github.com/zmnatz/open-webui-plugin-protocol/tree/main/examples/legacy/theme_gallery)
 - [Theme Designer Pro](https://github.com/silentoplayz/theme-designer-pro-presets), which makes and applies the themes
 - [Get started with owpp](https://zmnatz.github.io/open-webui-plugin-protocol/getting-started/)
 - [Report a problem](https://github.com/zmnatz/open-webui-plugin-protocol/issues)

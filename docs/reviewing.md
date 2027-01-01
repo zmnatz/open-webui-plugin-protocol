@@ -26,7 +26,7 @@ The pull request's checks run `.github/workflows/ci.yml`, `docs.yml` and `live.y
 | `tools/build_docs.py` | This site builds. No link or heading that it points to is missing, and the menu lists every example. |
 | `tools/screenshots/run.py --live` | The [live suite](testing/live.md#this-repositorys-live-suite) passes on a real Open-WebUI. |
 
-`ci.yml` runs the tests and `owpp check` on Python 3.12, the Python of the pinned Open-WebUI, and on Python 3.13. It runs only [the tests that the change can break](contributing.md#what-to-run-before-you-push). So a skipped `test`, `examples` or `package` job is not an error.
+`ci.yml` runs the tests and `owpp check` on Python 3.12, the Python of the pinned Open-WebUI, and on Python 3.13. It runs only [the tests that the change can break](contributing.md#what-to-run-before-you-push). So a skipped `test`, `examples`, `checks` or `package` job is not an error.
 
 ## 3. Run it yourself
 

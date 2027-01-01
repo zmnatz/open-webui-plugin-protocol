@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from owpp.lib import PLUGIN_ID, PluginEvents, on, plugin_mount
 
 from shared.boards import change_board
-from shared.steps import board_in, in_review, read_anew, wake
+from shared.steps import board_in, in_review, read_anew, review_waits, wake
 
 LARGEST = 25 * 1024 * 1024  # bytes: no site sends more
 
@@ -56,8 +56,8 @@ async def delivered(forge: str, folder_id: str, request: Request) -> dict:
         raise HTTPException(status_code=404, detail="Not Found")
     if not board.hook_works:
         await change_board(user.id, folder_id, hook_works=True)
-    # Each push to the repository has checks. They concern only the tasks in review.
-    if not is_about_checks(request) or await in_review(board):
+    # Each push to the repository has checks. They concern only the pull requests that wait for them.
+    if not is_about_checks(request) or await in_review(board) or await review_waits(board):
         wake(user, board)
     return {"ok": True}
 

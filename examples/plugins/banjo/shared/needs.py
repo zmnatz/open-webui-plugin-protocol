@@ -27,7 +27,7 @@ from shared.cards import board_tasks, is_alive, note, own_column, tell_browsers
 from shared.diagram import redraw
 from shared.homes import home_of
 from shared.limits import limit_in
-from shared.offers import answered
+from shared.offers import answered, answered_in
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ async def needs_of(board: Board, tasks: dict[Ticket, Any]) -> dict[Ticket, dict]
     settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
     needs = {}
     for number, task in tasks.items():
-        if need := await need_of(board, task, settings):
+        if need := await need_of(board, task, settings) or await review_need(board, task):
             needs[number] = {**need, "since": since(task, need)}
     return dict(sorted(needs.items(), key=lambda item: (item[1]["since"], by_age(item[0]))))
 
@@ -115,6 +115,32 @@ async def need_of(board: Board, task: Any, settings: WorkSettings) -> dict | Non
     else:  # the board opens the pull request now
         return None
     return {"kind": "failure", "what": what, "link": link}
+
+
+async def review_need(board: Board, task: Any) -> dict | None:
+    """Another person's pull request that the owner was asked to review (shared/reviewer.py). Not while
+    its checks run, or while the agent reads it."""
+    for number, review in (task.data[DATA_KEY].get("reviews") or {}).items():
+        if not review.get("asked") or not review.get("chat"):
+            continue
+        page = board.pull_page(number)
+        reply = await current_reply(review["chat"])
+        if not reply:  # the owner deleted the chat
+            then = ""
+        elif await at_work(review["chat"], reply):
+            if not open_request(reply):
+                continue
+            then = "Its agent waits for you in the chat."
+        elif review.get("offer") and await answered_in(review["chat"], review["offer"]) is False:
+            then = "Answer start in its chat, and an agent reads it first."
+        elif reply.get("error") or not reply.get("done"):
+            then = "The agent stopped before it was done: see its chat."
+        else:
+            then = "An agent read it: see its chat."
+        what = f"You were asked to review pull request #{number}. {then}".strip()
+        link = f"/c/{review['chat']}" if reply else page
+        return {"kind": "review", "what": what, "link": link, "since": review["at"]}
+    return None
 
 
 async def start_of(board: Board, task: Any, settings: WorkSettings) -> dict | None:
