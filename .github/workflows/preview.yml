@@ -1,5 +1,5 @@
 name: preview
-# Puts the docs of develop, the next release, on the site at /kennel/, beside the latest release. Only contributing.md links
+# Puts the docs of develop, the next release, on the site at /develop/, beside the latest release. Only contributing.md links
 # to it, and search engines are asked to leave it out. It is not a secret: this repository is public.
 # GitHub Pages holds one site, so this publishes the latest release again with the preview in it. docs.yml publishes a
 # release without it, so this also runs after that.
@@ -46,12 +46,12 @@ jobs:
       - name: Build the preview
         working-directory: preview
         run: |
-          sed -i 's|^\(site_url = ".*/\)"$|\1kennel/"|' zensical.toml
-          grep -q '/kennel/"' zensical.toml
+          sed -i 's|^\(site_url = ".*/\)"$|\1develop/"|' zensical.toml
+          grep -q '/develop/"' zensical.toml
           uv sync --group docs
           uv run python tools/build_docs.py
           find site -name '*.html' -exec sed -i 's|<head>|<head><meta name="robots" content="noindex">|' {} +
-          cp -R site ../release/site/kennel
+          cp -R site ../release/site/develop
       - uses: actions/upload-pages-artifact@v5
         with:
           path: release/site
@@ -63,6 +63,6 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: https://zmnatz.github.io/open-webui-plugin-protocol/kennel/
+      url: https://zmnatz.github.io/open-webui-plugin-protocol/develop/
     steps:
       - uses: actions/deploy-pages@v5
