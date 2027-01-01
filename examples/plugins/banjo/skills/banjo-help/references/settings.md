@@ -6,7 +6,7 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 
 | Valve | Default | What it does |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | On: starts an agent on each ready issue and on each pull request that needs a change, one at a time. Off: prepares a chat for each, in which the user starts the agent. |
+| `WORK_ISSUES` | off | On: starts an agent on each ready issue and on each pull request that needs a change, one at a time, if the author of the issue can merge into the repository. For other authors, and when it is off: prepares a chat for each, in which the user starts the agent. |
 | `WORK_ANY_ISSUE` | off | On: works each ready issue, whoever has it. Off: only those of the board's owner, unless the board was made for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the task has no other assignee. Off: to nobody, unless the owner assigned the task to themselves. |
 | `MERGE_LOW_STAKES` | on | On: merges the pull request of an issue with the label `low-stakes` after CI passed. Off: Banjo never merges. |
@@ -35,13 +35,14 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `set_feature` | Makes an issue part of a larger feature, with the label `part-of:<branch>`, or takes it out of one | the issue, and the labels of the repository |
 | `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the task |
 | `triage_issue` | Lets an agent read one issue in `needs-triage` and the code, and say "ready" or ask its questions | the task, and a copy of the code on the machine |
-| `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. | the issue and the machine |
+| `start_issue` | Starts an agent on a ready issue. With `WORK_ISSUES` off, prepares the chats. Without a number, it also only prepares a chat when the author of the issue cannot merge. | the issue and the machine |
 | `stop_issue` | Stops an agent that the board started, also one that waits for its usage limit. The issue goes to `ready-for-human`. | the issue |
 | `resume_agents` | Ends the pause of a usage limit now, for all boards of the user | nothing |
 | `submit_issue` | Rebases committed work onto the latest base, pushes it, and opens the pull request. If it conflicts, the answer names the files. | the repository |
 | `follow_pull_requests` | Finishes merged issues, merges `low-stakes` ones after CI passed, reads the checks and the reviews of open pull requests, makes the chats for the reviews that the owner was asked for, and cleans up | the issues, the repository, the chats of the tasks and the machine |
 | `recover_lost_runs` | Finishes runs that died with Open-WebUI | the issues, and it can open pull requests |
 | `connect_webhook` | Makes the webhook on the repository's site, or removes it | the repository's settings |
+| `show_on_portal` | Lists the screens of the user's Portal, shows the dashboard of a board on one, or removes it. Without a screen, it changes nothing. | the screen, and a store on the Portal |
 | `map_architecture` | Draws the diagram anew | the canvas |
 | `update_architecture` | Changes some parts of the diagram | the canvas |
 
@@ -63,6 +64,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `low_stakes_not_merged` | For each `low-stakes` issue in review, why Banjo did not merge its pull request |
 | `tasks_without_an_issue` | New tasks whose issue is not made yet, and why |
 | `webhook` | `works`, or that no delivery arrived. Without the key, the board has no webhook. |
+| `portal` | The screens that got the dashboard, and the `problem` if its last update failed. Without the key, the board has no dashboard. |
 | `canvas`, `canvas_missing` | The diagram, or that there is none |
 | `not_on_the_canvas` | A change of the architecture that an agent gave and that Banjo could not draw |
 | `left_on_your_machine` | What the cleanup could not remove, and why |
@@ -86,6 +88,8 @@ What does not work, or works in another way:
     - Blocking issues need a paid plan. Without one, no issue is in `blocked`, and `create_issue` cannot make one wait.
     - Without a paid plan, an issue has one assignee. If somebody else has it, they keep it.
     - Internal notes do not come to the task.
+    - GitLab runs a line such as `/close` in a text as a quick action. Banjo puts a backslash before it in all that it writes there, so nothing runs. To use a quick action, the user writes it on GitLab.
+    - A member with the role Guest cannot change the labels of an issue, but can set them on a new one. No agent starts by itself on such an issue, because a Guest cannot merge.
     - A review does not say which commit it is about. A request for changes counts for the last commit when it was made after the last push.
     - A check is the pipeline of the merge request, and its failed jobs.
     - `glab` must be new enough for `glab auth status --all --output json`.
@@ -114,10 +118,12 @@ What does not work, or works in another way:
 - Open-WebUI's Tasks on, and its tool sandbox off. Canvases must be on for the diagram, comments for the comments, and both comments and notifications for the entries in the inbox.
 - A machine with a checkout of the repository, a coding agent, and the command-line tool of the repository's site, signed in (see [The sites](#the-sites)).
 - Tool permissions on in Open-WebUI, only for a triage.
+- Open WebUI Portal 0.7 or newer as an MCP server in Open-WebUI, only for a dashboard. The owner needs access to the connection, and the key of the Portal needs write access to all stores.
 - With more than one worker, Redis.
 
 ## What it does not do
 
+- Show a dashboard on a screen that the user did not choose.
 - Start a triage by itself. Open-WebUI cannot force an agent to only read, and anybody can write an issue.
 - Merge a pull request without the label `low-stakes`, or push to the base branch or to the branch of a feature. The agent has the user's own access, so a protected base branch is the only real guard.
 - Write, approve or send a review on the site. It only helps the user with theirs.

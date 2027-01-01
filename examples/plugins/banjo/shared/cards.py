@@ -77,6 +77,7 @@ async def show_issue(
         "own_column": issue.own_column,
         "blocked": issue.blocked,
         "mine": issue.mine,
+        "author": issue.author,
         "low_stakes": issue.low_stakes,
         "features": issue.features,
     }

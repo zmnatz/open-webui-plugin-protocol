@@ -52,7 +52,7 @@ async def origin_host(shell: Shell, directory: str) -> str:
     """The server of the checkout's origin. ssh can have a short name for it."""
     url = await shell.run(f"git -C {shlex.quote(directory)} remote get-url origin", "git remote")
     host = host_in(url.splitlines()[-1].strip() if url else "")
-    if host and "." not in server_name(host) and re.fullmatch(r"[A-Za-z0-9_-]+", host):
+    if host and "." not in server_name(host) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", host):
         said = await shell.run(f"ssh -G {host} 2>/dev/null || true", "ssh")
         found = re.search(r"^hostname (\S+)", said, re.M)
         host = found[1] if found else host

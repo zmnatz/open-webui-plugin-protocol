@@ -25,7 +25,7 @@ To start, go to [Set it up](#set-it-up). To see what it can do for you, read the
 | Ask you | [mark what needs you](#find-what-needs-you), [call you](#the-board-calls-you), take [a comment as the answer](#answer-with-a-comment), and [list your tasks on Home](#your-tasks-on-home) |
 | Finish it | let the agent [repair a failed check or answer a review](#the-pull-request-needs-a-change), merge [low-stakes](#low-stakes) changes, and [clean up](#what-the-board-removes) |
 | Review for others | prepare [a review that somebody asks you for](#review-a-pull-request-of-another-person) |
-| Keep the overview | show the work on [an architecture diagram](#the-architecture-diagram), and [explain what it did](#ask-banjo) |
+| Keep the overview | show the work on [an architecture diagram](#the-architecture-diagram), show it on a screen with [a dashboard](#a-dashboard-on-a-portal), and [explain what it did](#ask-banjo) |
 | Connect | follow the site at once with [a webhook](#webhook), and read issues from [another tracker](#another-tracker) |
 
 ## Set it up
@@ -60,6 +60,7 @@ Optional:
 
 - Comments and notifications on in Open-WebUI, for [comments](#comments) and for [the entries in your inbox](#the-board-calls-you).
 - **Tool permissions** on in Open-WebUI, for [the triage](#triage-an-issue). An admin turns them on in the admin settings, or with `ENABLE_TOOL_PERMISSIONS=true`.
+- [Open WebUI Portal](https://github.com/open-webui/portal), version 0.7 or newer, for [a dashboard on a screen](#a-dashboard-on-a-portal).
 - The skills `tdd`, `code-review` and `pr` for the work, and `grilling` and `domain-modeling` for [planning](#plan-tickets). The agent uses them if you have them. The plugin does not install these. They are in [mattpocock/skills](https://github.com/mattpocock/skills).
 
 ### Install the plugin
@@ -181,7 +182,7 @@ The commands use these names:
 | Make a label (`make_label`) | Works on all sites. | `gh api -X POST repos/OWNER/REPO/labels` | `glab api -X POST projects/GROUP%2FPROJECT/labels` | `tea api -X POST repos/OWNER/REPO/labels` |
 | Make an issue (`create`) | Works on all sites. Forgejo and Gitea make missing labels first. | `gh api -X POST repos/OWNER/REPO/issues` | `glab api -X POST projects/GROUP%2FPROJECT/issues` | `tea api -X POST repos/OWNER/REPO/issues` |
 | Make an issue wait (`block`) | Works on all sites. GitLab needs a paid plan for blocking issues. Forgejo and Gitea need `internal_tracker.enable_issue_dependencies`. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies/blocked_by` (`issue_id`); `gh api repos/OWNER/REPO/issues/NUMBER` (`issue_dependencies_summary`) | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/links` (`target_project_id`, `target_issue_iid`, `link_type: is_blocked_by`); `glab api -X POST graphql` (`WorkItemWidgetLinkedItems`, `blockedByCount`) | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies` (`owner`, `repo`, `index`); `tea api repos/OWNER/REPO/issues/NUMBER/dependencies` |
-| Comment on an issue (`say`) | Works on all sites. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/comments` | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/notes` | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/comments` |
+| Comment on an issue (`say`) | Works on all sites. On GitLab, a line such as `/close` is a quick action. Banjo puts a backslash before it in each comment, issue and merge request that it writes, so it does not run. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/comments` | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/notes` | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/comments` |
 | Find an open pull request (`find_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api "repos/OWNER/REPO/pulls?state=open&head=OWNER:BRANCH"` | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&source_branch=BRANCH&per_page=100"` | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` |
 | Open a pull request (`open_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api -X POST repos/OWNER/REPO/pulls` | `glab api -X POST projects/GROUP%2FPROJECT/merge_requests` | `tea api -X POST repos/OWNER/REPO/pulls` |
 | Read a pull request (`pull`) | Works on all sites. | `gh api repos/OWNER/REPO/pulls/NUMBER` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` | `tea api repos/OWNER/REPO/pulls/NUMBER` |
@@ -199,6 +200,8 @@ The commands use these names:
 
 To decide whose comments and reviews to trust, Banjo reads `glab api "projects/GROUP%2FPROJECT/members/all?per_page=100"` on GitLab, and `tea api repos/OWNER/REPO/collaborators/LOGIN/permission` on Forgejo and Gitea. The tool for Forgejo is `tea`. Forgejo's own tool `fj` does not work, because it prints only text for people. On GitHub, Banjo uses the `author_association` field of comments and reviews.
 
+To decide [who can start an agent](#who-can-start-an-agent), it reads `gh api repos/OWNER/REPO/collaborators/LOGIN/permission` on GitHub. On GitLab, it reads the members as above, and `glab api projects/GROUP%2FPROJECT/repository/branches/BRANCH` (`protected`, `developers_can_merge`). On Forgejo and Gitea, it reads the permission as above.
+
 ## Use cases
 
 | You want to | Do this |
@@ -212,11 +215,12 @@ To decide whose comments and reviews to trust, Banjo reads `glab api "projects/G
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
 | See your work when you open Open-WebUI | Add a list of tasks to Home. See [Your tasks on Home](#your-tasks-on-home). |
+| See the board on a tablet or a screen on the wall | Show it on a screen of your Portal. See [A dashboard on a Portal](#a-dashboard-on-a-portal). |
 | Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the task, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
 | Get help with a review that a colleague asks you for | Open the new chat on the task of the issue. See [Review a pull request of another person](#review-a-pull-request-of-another-person). |
 | Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
-| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can label an issue on the site can give it to the agent. See [Share the work](#share-the-work). |
+| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can merge into the repository can give the agent an issue. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
 | Know what an issue leaves open before an agent works it | Ask for its triage in a chat. See [Triage an issue](#triage-an-issue). |
 | Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
@@ -417,7 +421,7 @@ With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `r
 
 ### The board starts the agent
 
-With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` issue, one at a time:
+With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` issue whose [author can merge](#who-can-start-an-agent), one at a time:
 
 1. It sets the label `in-progress`.
 2. It fetches the base branch, or the branch of [the issue's feature](#features-on-a-branch-of-their-own), and makes a worktree at `<checkout>-worktrees/issue-<number>`.
@@ -427,6 +431,23 @@ With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` is
 6. It pushes the branch `agent/issue-<number>`.
 7. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
 8. After the merge, it closes the issue and [cleans up](#what-the-board-removes). You merge, unless the issue is [low stakes](#low-stakes).
+
+#### Who can start an agent
+
+An agent starts by itself only on an issue of a person who can merge into the repository. The label and the assignee are not enough, because some sites let other people set them on a new issue. Banjo asks the site before each start:
+
+| Site | The author can merge when |
+| --- | --- |
+| GitHub | their permission for the repository is `write` or `admin`. This includes the role Maintain, and not Triage. |
+| GitLab | they are a Maintainer or Owner. A Developer counts when the branch that the work goes into is not protected, or lets developers merge. |
+| Forgejo and Gitea | they can write to the repository. Banjo sees this only when its user is an admin of the repository. |
+
+- Your own issues always count.
+- For any other author, and when the site does not say it, the issue gets [a chat in which you start the agent](#you-start-the-agent). Its task needs you. Read the issue before you answer **start**.
+- An imported issue on GitLab, Forgejo or Gitea also gets such a chat, because it can show the wrong author.
+- The same rule applies when a [pull request needs a change](#the-pull-request-needs-a-change).
+- If you ask for `start_issue` with the number of an issue, the agent starts, whoever the author is.
+- Banjo cannot see this in [another tracker](#another-tracker). There, each ready issue that the board can work starts an agent.
 
 When a step fails, the issue gets `ready-for-human` and a short comment. The reason is in the task's data, and the tool tells it to you.
 
@@ -622,7 +643,7 @@ These rules apply:
 
 - While an agent works, its task does not have the tag. If the agent stops or asks something, the tag comes back.
 - An issue that a person put in **Ready for human**, and that no agent worked, does not have the tag.
-- With `WORK_ISSUES` on, a ready issue waits for the board and not for you. So it does not have the tag.
+- With `WORK_ISSUES` on, a ready issue waits for the board and not for you. So it does not have the tag, unless [its author cannot merge](#who-can-start-an-agent).
 - The tag changes at once when you act in Open-WebUI. After a change on the site, such as a merge, or after you delete a chat, it changes at the next sync.
 - The board sets and removes only this tag and the tag of [a feature](#features-on-a-branch-of-their-own). Your other tags stay. If you set or remove `needs-you` on the task of an issue yourself, the next sync undoes that.
 - The tag is only in Open-WebUI. The issue on the site does not get a label.
@@ -673,13 +694,55 @@ These rules apply:
 - **In progress** is also a column of ordinary folders. From that column, the list shows only the titles that start with an issue number, such as `#12` or `OWL-12`.
 - Only admins can open the lists, as with the tool. To give them to a group, use the valve [`ACCESS_GROUPS`](../../../docs/runtime.md#extra-grants-groups-and-admins). To remove them, turn off `INSTALL_ARTIFACTS`.
 
+### A dashboard on a Portal
+
+[Open WebUI Portal](https://github.com/open-webui/portal) shows pages on a tablet, a TV or another screen. Banjo can show a dashboard of a board there.
+
+The dashboard is a pasture under the sky of the time of day. Banjo the sheepdog stands beside it.
+
+- Each open task is a sheep with its number. It walks between the four zones as its column changes.
+- The number of each zone counts all its tasks, also tasks that have no sheep on the pasture.
+- Tasks that need you wear a red tag, and Banjo holds the number of the first one.
+- Blocked tasks sleep, and done tasks leave through the gate, which counts the done ones.
+
+Four lists under the pasture name the tasks:
+
+| List | It shows |
+| --- | --- |
+| **Needs you** | the tasks that [wait for you](#find-what-needs-you), the longest wait first |
+| **In work** | the tasks in **In progress** and **In review**, and whether an agent works |
+| **Incoming** | the tasks before **In progress** that do not wait for you, with their column, the newest first |
+| **Reviews asked of you** | the pull requests of other people that [you were asked to review](#review-a-pull-request-of-another-person) |
+
+**Caution:** the dashboard replaces what the screen shows. If you need that page again, first save it in the Portal.
+
+**Caution:** everybody near the screen can read the titles of the issues. So can everybody with a key of the Portal that reads all stores. The dashboard does not show the questions of the agents or the reasons of a failure.
+
+To show it:
+
+1. In the admin settings of Open-WebUI, add the Portal as an MCP server. Its address ends with `/mcp`. Give the owner of the board access to it.
+2. If the connection uses a key from the admin page of the Portal, give that key write access to all stores. The key of the server has it already.
+3. Open the Portal on the screen.
+4. Approve the screen on the admin page of the Portal.
+5. In a chat with the **Banjo** tool, ask for the dashboard. Banjo lists the screens that are on.
+6. Choose a screen.
+
+These rules apply:
+
+- Nothing shows on a screen until you choose it. You can choose more than one, one after the other. All screens of one board must be on the same Portal.
+- The dashboard follows each change that Banjo sees, without a reload. Its time is from the last update. The time turns orange after two hours without one.
+- Banjo changes only a store of the Portal, which the page reads. If you show something else on the screen, Banjo leaves that there. To get the dashboard back, ask for it again.
+- If the Portal does not answer, the board goes on. The status of your boards has the reason under `portal`, and the next sync tries again.
+- To remove the dashboard, ask for that in the chat. Banjo empties the store, and clears the screens that still show it. If the Portal does not answer, nothing is removed: ask again later. To delete the store, use the admin page of the Portal.
+- Remove the dashboard before you delete the folder of the board. Otherwise, the screen keeps the last data.
+
 ## Low stakes
 
 The label `low-stakes` says that nobody needs to review the change. The board then merges the pull request of the issue after CI passes on it.
 
 **Caution:** the board cannot tell what a check does. A check that runs no tests, such as a preview build, also counts. Use the label only in a repository whose CI tests each pull request.
 
-**Caution:** everybody who can label an issue on the site can add `low-stakes`. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
+**Caution:** everybody who can label an issue on the site can add `low-stakes`. On GitLab, a Guest can do this on a new issue. A merge needs no review from them or from you. To stop all merges, turn off `MERGE_LOW_STAKES` in the valves.
 
 1. Set up CI that tests each pull request.
 2. Add the label `low-stakes` to the issue, together with its state label. The board makes the label in the repository, but not for [another tracker](#another-tracker).
@@ -808,7 +871,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 
 | Valve | Default | Effect |
 | --- | --- | --- |
-| `WORK_ISSUES` | off | Starts an agent on each ready issue, and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
+| `WORK_ISSUES` | off | Starts an agent on each ready issue whose [author can merge](#who-can-start-an-agent), and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
 | `WORK_ANY_ISSUE` | off | Works every `ready-for-agent` issue of the repository, also one that is assigned to another person or to nobody. Off, a board works only its owner's issues, unless you made it for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the task has no other assignee. Off, they are assigned to nobody, unless you assigned the task to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
 | `MERGE_LOW_STAKES` | on | Merges the pull request of an issue with the label `low-stakes` after CI passes. See [Low stakes](#low-stakes). Off, the board never merges. |
@@ -820,7 +883,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 
 ### Share the work
 
-With `WORK_ANY_ISSUE` on, everybody who can label an issue on the site can give it to your agent. The valve applies to all boards.
+With `WORK_ANY_ISSUE` on, the board also works issues that are not assigned to you. The agent starts by itself only if [the author can merge](#who-can-start-an-agent). The valve applies to all boards.
 
 - The agent runs on the machine of the board's owner, with their sign-in. The pull request is theirs, too.
 - Several people can each have a board for one repository. The label `in-progress` keeps the other boards away from an issue that one has started.
@@ -842,11 +905,12 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `follow_pull_requests` | Finishes the issue of a merged pull request. Merges a [low-stakes](#low-stakes) one after CI passes. One that was closed without a merge sends its issue to `ready-for-human`. For an open one, it finds out [whose turn it is](#the-pull-request-needs-a-change). [Removes](#what-the-board-removes) what finished work left. Makes the chat for [a review that somebody asks you for](#review-a-pull-request-of-another-person). | yes |
 | `recover_lost_runs` | Finishes a run that died with Open-WebUI. If the agent was not done, the issue goes to `ready-for-human`. If it [waited for you](#the-agent-asks-you), the reason has its question. Goes on with a run that a [usage limit](#usage-limits) stopped, after the window opens. | yes |
 | `triage_issue` | Lets an agent read an issue, and say what it leaves open. See [Triage an issue](#triage-an-issue). | no |
-| `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. | yes |
+| `start_issue` | Starts an agent on the issue that you name, or on the next one that is ready. With `WORK_ISSUES` off, it prepares the chats. Without a number, it does this too for an issue whose [author cannot merge](#who-can-start-an-agent). | yes |
 | `submit_issue` | [Rebases](#up-to-date-with-the-base) and pushes the commits in the issue's worktree, and opens the pull request. Without an issue, it does this for all issues that an agent finished in its chat with you. Name the issue when you finished the work by hand. | yes, and when somebody writes or an agent finishes in the chat of a task |
 | `stop_issue` | Stops the agent. The issue goes to `ready-for-human`. | no |
 | `resume_agents` | Ends the pause of a [usage limit](#usage-limits) now. | no |
 | `connect_webhook` | Makes the [webhook](#webhook) of a board, or removes it. | no |
+| `show_on_portal` | Lists the screens of your Portal, shows [the dashboard](#a-dashboard-on-a-portal) on one, or removes it. | no. Each step that changes a task updates the dashboard. |
 | `map_architecture` | Draws the [architecture diagram](#the-architecture-diagram). | no |
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
 | `find_repos`, `create_board`, `board_status` | Find a repository, make its board, and show your boards. | no |
@@ -863,7 +927,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 
 | You see | Do this |
 | --- | --- |
-| No agent starts | With `WORK_ISSUES` off, open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
+| No agent starts | With `WORK_ISSUES` off, or when [the author of the issue cannot merge](#who-can-start-an-agent), open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
 | An issue stays in **In progress**, and nothing happens | Its agent can wait for you. Look for the tag [`needs-you`](#find-what-needs-you). |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The … CLI is not signed in" or "is not installed" | Install the site's tool (`gh`, `glab` or `tea`) on the board's machine, and [sign in to the site](#sign-in-to-the-site). |
@@ -877,6 +941,8 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 | A new task has no issue number | The issue was not made. The status gives the reason, and the next sync tries again. |
 | A task goes back after you move it | The site refused the change, or an agent works on the issue. Stop the agent with `stop_issue`. A task that goes back to **Blocked** [waits for another issue](#blocked-issues). |
 | `webhook` says that no delivery arrived | In the settings of the repository, open **Webhooks**, then the recent deliveries or events. A 404 can mean that another worker answered: restart Open-WebUI. A redirect or a 401 comes from a proxy that asks for a sign-in. On Forgejo and Gitea, Banjo cannot read the last delivery from the site: until a delivery arrives, the status says this too. |
+| "No Portal found" | Add the Portal [as an MCP server](#a-dashboard-on-a-portal). It must be on, and you must have access to it. |
+| The dashboard is old | Ask for the status of your boards. `portal` has the reason. |
 | Comments do not arrive | Turn on comments in the admin settings. |
 | Your inbox has no entry for a question | Turn on comments and notifications in the admin settings. |
 
@@ -934,6 +1000,7 @@ By hand, on a test repository:
 26. Label two issues, and let the agent reach its usage limit. The first task stays in **In progress** without the tag `needs-you`, and the second one waits. After the reset, the first one goes on in the same chat.
 27. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
 28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on the site, and sync. Do this on each site that you use. The tag `needs-you` is gone.
+29. With a Portal as an MCP server, ask for the dashboard of the board. The answer lists the screens, and no screen changes. Choose one. It shows the lists. Change a label on the site, and sync. The screen changes without a reload. Show something else on the screen, and ask Banjo to remove the dashboard. The other page stays. Show the dashboard again, stop the Portal, and sync. The board goes on, and the status has the reason. Start the Portal, and sync. The dashboard is up to date.
 
 ## Deploy
 

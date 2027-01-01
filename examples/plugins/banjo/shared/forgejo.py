@@ -175,6 +175,8 @@ class Forgejo(Forge):
             labels=[label["name"] for label in raw.get("labels") or []],
             mine=await self.me() in people,
             updated=raw["updated_at"],
+            # An imported issue has the person who imported it as its user.
+            author="" if raw.get("original_author") else (raw.get("user") or {}).get("login") or "",
         )
 
     async def _with_blockers(self, issues: list[Issue]) -> list[Issue]:
@@ -214,6 +216,9 @@ class Forgejo(Forge):
                 if (await self.tea("GET", path))["permission"] in WRITERS:
                     found.add(name)
         return found
+
+    async def can_merge(self, login: str, branch: str) -> bool:
+        return login.lower() in await self._can_write({login.lower()})
 
     async def comments(self, number: Ticket) -> list[Remark]:
         me = await self.me()

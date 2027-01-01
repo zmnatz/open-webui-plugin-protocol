@@ -17,6 +17,7 @@ from shared.boards import (
     BoardError,
     Part,
     Ticket,
+    board_now,
     by_age,
     change_board,
     load_boards,
@@ -493,8 +494,7 @@ async def redraw(user, folder_id: str) -> None:
     from open_webui.utils.canvases import read_canvas_data, write_canvas
 
     try:
-        # Loaded again: a run can be older than the diagram.
-        board = next((b for b in await load_boards(user.id) if b.folder_id == folder_id), None)
+        board = await board_now(user.id, folder_id)
         canvas = (
             await Canvases.get_canvas_by_id(board.canvas_id) if board and board.canvas_id else None
         )

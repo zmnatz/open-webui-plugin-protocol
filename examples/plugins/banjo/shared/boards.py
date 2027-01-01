@@ -91,9 +91,10 @@ class WorkSettings(BaseModel):
     WORK_ISSUES: bool = Field(
         default=False,
         description=(
-            "Start an agent on the issues labelled ready-for-agent. Off, each of them gets a chat "
-            "with the work prepared, and the agent starts when you answer there. The same is true for "
-            "a pull request that needs a change, such as one with a failed check."
+            "Start an agent on the issues labelled ready-for-agent, if their author can merge into the "
+            "repository. Off, or for another author, each of them gets a chat with the work prepared, "
+            "and the agent starts when you answer there. The same is true for a pull request that needs "
+            "a change, such as one with a failed check."
         ),
     )
     WORK_ANY_ISSUE: bool = Field(
@@ -205,6 +206,12 @@ class Board(BaseModel):
     hook_secret: str = ""
     hook_works: bool = False
     labelled: bool = False  # the repository has the label `low-stakes`, or the board made it
+    # The dashboard of shared/portal.py: the MCP server that is the Portal, the store that the page
+    # reads, the screens that got the page (names by id), and why the last update failed.
+    portal: str = ""
+    portal_store: str = ""
+    portal_screens: dict[str, str] = Field(default_factory=dict)
+    portal_problem: str = ""
     # The branch of the feature that one issue is part of. Only on the copy that `within` makes.
     feature: str = Field(default="", exclude=True)
 
@@ -369,6 +376,7 @@ class Issue(BaseModel):
     updated: str = ""  # also changes with a new comment
     blocked: int = 0  # how many open issues must be done first
     parent: int | None = None  # the issue of the repository that it is a sub-issue of
+    author: str = ""  # who made it, by their name on the site. "" when nobody can say it
     at: str = ""  # its column, from a tracker of the repository's own, which has no state labels
 
     @property
@@ -413,6 +421,11 @@ async def load_boards(user_id: str) -> list[Board]:
 
     stored = await Functions.get_user_valves_by_id_and_user_id(PLUGIN_ID, user_id) or {}
     return [Board(**board) for board in stored.get("boards") or []]
+
+
+async def board_now(user_id: str, folder_id: str) -> Board | None:
+    """The board as it is now: a run can be older than its diagram or its dashboard."""
+    return next((b for b in await load_boards(user_id) if b.folder_id == folder_id), None)
 
 
 async def save_boards(user_id: str, change: Callable[[list[Board]], list[Board]]) -> None:

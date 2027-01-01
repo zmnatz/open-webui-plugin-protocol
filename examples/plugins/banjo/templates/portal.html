@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- mark -->
+<title>Banjo</title>
+<style>
+  /* Each open issue is a sheep with its number. It walks from the left to the gate as its column changes. */
+  :root {
+    color-scheme: dark;
+    --u: min(1vw, 1.6vh); --ink: #f6f7fb; --soft: #b6bfd3; --dark: #1b2030;
+    --needs: #ff8077; --work: #ffc53d; --review: #b99bff; --incoming: #7fb2ff;
+    --sky-top: #0b1030; --sky-low: #4a4379;
+  }
+  :root.day { --sky-top: #0f3157; --sky-low: #3d7c94; }
+  :root.dusk { --sky-top: #1d1a47; --sky-low: #b05a5f; }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    position: relative; height: 100dvh; overflow: hidden; color: var(--ink);
+    background: linear-gradient(var(--sky-top), var(--sky-low) 48%);
+    font: 500 calc(var(--u) * 1.65) / 1.25 ui-rounded, 'SF Pro Rounded', Nunito, 'Segoe UI', system-ui, sans-serif;
+  }
+  #stars i { position: absolute; width: calc(var(--u) * .28); aspect-ratio: 1; border-radius: 50%; background: #fff; animation: twinkle 4s infinite alternate ease-in-out; }
+  .day #stars { display: none; }
+  #moon { position: absolute; top: 7vh; left: 63%; width: calc(var(--u) * 6.5); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fffbe8, #f5dfa4); box-shadow: 0 0 calc(var(--u) * 7) calc(var(--u) * 1.5) #f5dfa455; }
+  #hills { position: absolute; inset: 24vh 0 0; width: 100%; height: 76vh; }
+
+  header { position: absolute; top: 3vh; right: 3vw; text-align: right; }
+  #clock { font-size: 3.6em; font-weight: 700; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  #updated { margin-top: .4em; color: var(--ink); opacity: .85; font-size: .85em; }
+  #updated.old { color: #ffc27a; opacity: 1; font-weight: 700; }
+  #banjo { position: absolute; top: 4.5vh; left: 2.5vw; width: calc(var(--u) * 17); overflow: visible; filter: drop-shadow(0 .4em .6em #0006); animation: nod 5s infinite ease-in-out; transform-origin: 50% 100%; }
+  .eyes { animation: blink 6s infinite; transform-box: fill-box; transform-origin: center; }
+  #hello { position: absolute; top: 4.5vh; left: calc(2.5vw + var(--u) * 20); max-width: calc(var(--u) * 42); }
+  #repo { font-size: 1em; font-weight: 600; opacity: .85; overflow-wrap: anywhere; }
+  h1 { margin: .1em 0 .15em; font-size: 4em; font-weight: 800; line-height: 1; letter-spacing: -.035em; text-shadow: 0 .05em .3em #0005; }
+  #summary { font-size: 1.15em; }
+
+  #pasture { position: absolute; top: 33vh; left: 3vw; width: 82vw; height: 27.5vh; }
+  .zone { position: absolute; bottom: 0; display: flex; align-items: baseline; gap: .4em; width: 25%; font-weight: 700; text-shadow: 0 1px 3px #0009; }
+  .zone b { font-size: 1.7em; line-height: 1; }
+  .sheep { position: absolute; width: 11%; transform: translateX(-50%); transition: left 4s ease-in-out, top 4s ease-in-out, opacity 1.2s; }
+  .sheep svg { display: block; width: 100%; overflow: visible; animation: graze 3.4s infinite ease-in-out; animation-delay: inherit; filter: drop-shadow(0 .25em .15em #0005); }
+  .sheep.walks svg, .sheep.busy svg { animation: hop .7s infinite ease-in-out; }
+  .ticket { position: absolute; top: 31%; left: 41%; display: flex; align-items: center; gap: .25em; padding: .08em .45em; border: .12em solid var(--dark); border-radius: .4em; transform: translateX(-50%) rotate(-4deg); background: var(--tone); color: #151927; font-size: .95em; font-weight: 800; white-space: nowrap; }
+  .needs .ticket::after { content: '!'; }
+  .checks .ticket::after { content: ''; width: .65em; aspect-ratio: 1; border: .15em solid #151927; border-top-color: transparent; border-radius: 50%; animation: turn 1.1s infinite linear; }
+  .needs .ticket { animation: call 2s infinite; }
+  .asleep::after { content: 'z z'; position: absolute; top: -22%; right: 0; font-weight: 800; animation: dream 3s infinite ease-in-out; }
+  .asleep svg { animation: none; }
+  #gate { position: absolute; top: 34.5vh; right: 1.5vw; width: calc(var(--u) * 13); overflow: visible; }
+
+  main { position: absolute; inset: 63.5vh 2.2vw 3vh; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1.3vw; }
+  section { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: .8em 1em .5em; border-radius: 1.1em; background: #10172af2; box-shadow: inset 0 .28em var(--tone), 0 .5em 1.4em #0005; }
+  section[hidden] { display: none; }
+  h2 { display: flex; align-items: center; justify-content: space-between; margin: .1em 0 .35em; font-size: 1.15em; font-weight: 750; }
+  h2 span { font-size: 1.4em; line-height: 1; }
+  #needs { --tone: var(--needs); } #work { --tone: var(--work); } #incoming { --tone: var(--incoming); } #reviews { --tone: var(--review); }
+  ul { flex: 1; min-height: 0; padding: 0; overflow: hidden; list-style: none; scroll-behavior: smooth; }
+  li { padding: .32em 0; }
+  li + li { border-top: 1px solid #ffffff1c; }
+  .title, .says { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .says { color: var(--soft); font-size: .84em; }
+  .none { color: var(--soft); }
+
+  @keyframes twinkle { to { opacity: .25; } }
+  @keyframes nod { 50% { transform: rotate(2.5deg) translateY(-1.5%); } }
+  @keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(.08); } }
+  @keyframes graze { 50% { transform: translateY(2%) rotate(1.5deg); } }
+  @keyframes hop { 50% { transform: translateY(-9%) rotate(-2deg); } }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  @keyframes call { 0%, 70%, 100% { box-shadow: 0 0 0 0 #ff8077cc; } 35% { box-shadow: 0 0 0 .55em #ff807700; } }
+  @keyframes dream { 50% { transform: translate(.2em, -.3em); opacity: .5; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  @media (max-aspect-ratio: 1) {
+    :root { --u: min(1.75vw, 1vh); }
+    #hills { top: 20vh; height: 80vh; }
+    #moon { top: 15vh; left: 76%; }
+    #banjo { width: calc(var(--u) * 12); top: 8vh; }
+    #hello { top: 8vh; left: calc(2.5vw + var(--u) * 15); max-width: none; }
+    header { top: 2vh; display: flex; align-items: baseline; gap: 1em; }
+    #clock { font-size: 2em; }
+    #pasture { top: 27vh; height: 21vh; }
+    .ticket { font-size: .8em; }
+    .zone { display: block; font-size: .85em; } .zone b { display: block; }
+    #gate { top: 29vh; width: calc(var(--u) * 8); }
+    main { inset: 51vh 3vw 2vh; grid-auto-flow: row; grid-auto-columns: auto; grid-auto-rows: 1fr; gap: 1.2vh; }
+  }
+</style>
+</head>
+<body>
+<div id="stars" aria-hidden="true"></div>
+<div id="moon" aria-hidden="true"></div>
+<svg id="hills" viewBox="0 0 1000 760" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M0 150Q140 40 330 110T640 70T1000 120V760H0Z" fill="#2b4a63"/>
+  <path d="M0 170Q220 90 470 150T1000 110V760H0Z" fill="#28604f"/>
+  <path d="M0 225Q300 165 560 205T1000 180V760H0Z" fill="#337a50"/>
+  <path d="M0 420Q350 375 1000 410V760H0Z" fill="#225a42"/>
+</svg>
+<svg id="gate" viewBox="0 0 150 150" aria-hidden="true">
+  <g stroke="#3a2618" stroke-width="4" stroke-linejoin="round">
+    <path d="M14 30h12v110H14zM124 30h12v110h-12z" fill="#a8764a"/>
+    <path d="M26 74h98v11H26zM26 98h98v11H26zM26 122h98v11H26z" fill="#c8935c"/>
+    <path d="M4 8h142v36H4z" fill="#ffe2b0"/>
+  </g>
+  <text id="done" x="75" y="34" text-anchor="middle" font-size="23" font-weight="800" fill="#3a2618">done</text>
+</svg>
+<div id="pasture" aria-hidden="true"></div>
+<svg id="banjo" viewBox="-126 -114 252 232" aria-hidden="true"><g id="head" stroke-linejoin="round">
+  <clipPath id="coat"><path d="M0-104C44-105 78-84 90-44 96-26 97-14 99 0L112 16 99 22 107 42 91 46 93 66 75 67 70 85 52 83C38 98 20 106 0 106S-38 98-52 83L-70 85-75 67-93 66-91 46-107 42-99 22-112 16-99 0C-97-14-96-26-90-44-78-84-44-105 0-104Z"/></clipPath>
+  <g clip-path="url(#coat)"><rect x="-120" y="-110" width="240" height="220" fill="#93a1b5"/>
+    <path d="M-100-70C-80-108-40-112-22-98-30-84-24-72-36-64-50-56-48-38-62-34-76-30-74-14-92-14Z" fill="#3b4152"/>
+    <path d="M34-104C52-100 62-88 58-78 52-68 40-74 34-84 30-92 28-100 34-104Z" fill="#3b4152"/>
+    <path d="M100-52C84-58 74-46 78-34 70-26 74-10 86-10 92-4 100-4 104-10Z" fill="#3b4152"/>
+    <path d="M-116 10C-100 0-88 8-92 20-84 28-92 40-104 38Z" fill="#5d687c"/><path d="M116 24C102 20 92 28 96 38 90 46 96 54 108 50Z" fill="#3b4152"/>
+    <circle cx="30" cy="-58" r="6" fill="#5d687c"/><circle cx="66" cy="-62" r="5" fill="#5d687c"/><circle cx="-84" cy="0" r="5" fill="#3b4152"/><circle cx="24" cy="-84" r="4" fill="#5d687c"/>
+    <path d="M-50 10C-74 4-92 22-88 44L-80 50-82 64-66 66-60 82-40 90ZM50 10C74 4 92 22 88 44L80 50 82 64 66 66 60 82 40 90Z" fill="#c67c3f"/></g>
+  <path d="M0-104C13-104 17-72 18-40 20-8 60 6 60 44 60 82 32 106 0 106S-60 82-60 44C-60 6-20-8-18-40-17-72-13-104 0-104Z" fill="#fff"/>
+  <path d="M-32-93C-48-120-82-130-97-112-114-92-126-62-122-36-121-27-113-26-106-32L-74-58C-62-74-48-86-32-93Z" fill="#2b2d38"/><path d="M-97-112C-114-92-126-62-122-36-121-27-113-26-106-32L-92-43C-98-66-100-90-97-112Z" fill="#454b5e"/>
+  <path d="M32-93C48-120 82-130 97-112 114-92 126-62 122-36 121-27 113-26 106-32L74-58C62-74 48-86 32-93Z" fill="#5d687c"/><path d="M97-112C114-92 126-62 122-36 121-27 113-26 106-32L92-43C98-66 100-90 97-112Z" fill="#3b4152"/>
+  <ellipse cx="-44" cy="-39" rx="11" ry="7" fill="#d98d4c" transform="rotate(-14-44-39)"/>
+  <ellipse cx="44" cy="-39" rx="11" ry="7" fill="#c67c3f" transform="rotate(14 44-39)"/>
+  <g class="eyes"><circle cx="-42" cy="-12" r="15" fill="#fff"/><circle cx="42" cy="-12" r="15" fill="#fff"/>
+  <circle cx="-40" cy="-11" r="11" fill="#6b3d1e"/><circle cx="40" cy="-11" r="11" fill="#58b4ea"/>
+  <circle cx="-40" cy="-11" r="6" fill="#111"/><circle cx="40" cy="-11" r="6" fill="#111"/>
+  <circle cx="-36" cy="-16" r="4" fill="#fff"/><circle cx="44" cy="-16" r="4" fill="#fff"/></g>
+  <path d="M0 40V54Q-6 66-28 60M0 54Q6 66 28 60" fill="none" stroke="#17181f" stroke-width="5" stroke-linecap="round"/>
+  <g id="held" transform="translate(0 84) rotate(-5)"><path d="M-74-26H74V-10A10 10 0 0 0 74 10V26H-74V10A10 10 0 0 0-74-10Z" fill="#ff9c94" stroke="#2b2d38" stroke-width="4"/><text id="held-number" y="11" text-anchor="middle" font-size="31" font-weight="700" fill="#2b2d38"></text></g>
+  <path d="M-22 56Q0 70 22 56" fill="none" stroke="#17181f" stroke-width="5" stroke-linecap="round"/>
+  <path d="M-20 18Q0 8 20 18 22 34 0 42-22 34-20 18Z" fill="#17181f"/>
+  <ellipse cx="-6" cy="20" rx="6" ry="3" fill="#6a6d7d"/>
+</g></svg>
+<div id="hello"><div id="repo">Banjo</div><h1 id="headline">Hello</h1><div id="summary"></div></div>
+<header><div id="clock"></div><div id="updated" role="status">Loading…</div></header>
+<main>
+  <section id="needs"><h2>Needs you <span></span></h2><ul></ul></section>
+  <section id="work"><h2>In work <span></span></h2><ul></ul></section>
+  <section id="incoming"><h2>Incoming <span></span></h2><ul></ul></section>
+  <section id="reviews" hidden><h2>Reviews asked of you <span></span></h2><ul></ul></section>
+</main>
+<template id="a-sheep"><svg viewBox="0 0 120 92">
+  <g stroke="#1b2030" stroke-width="7" stroke-linecap="round"><path d="M34 66V86M50 70V88M70 70V88M84 64V86"/></g>
+  <path d="M22 62C6 62 4 44 16 38 10 22 28 12 40 20 48 6 68 8 74 18 90 12 102 26 96 40 106 52 94 68 80 64 72 76 56 76 50 68 42 76 26 74 22 62Z" fill="#fbf8ef" stroke="#1b2030" stroke-width="4"/>
+  <path d="M88 26C96 18 112 22 114 34 117 48 108 58 99 56 89 54 84 36 88 26Z" fill="#39415a" stroke="#1b2030" stroke-width="4"/>
+  <path d="M88 27Q76 22 74 33 82 39 90 34Z" fill="#39415a" stroke="#1b2030" stroke-width="3"/>
+  <path d="M84 20Q92 8 104 20 98 27 86 27Z" fill="#fbf8ef"/>
+  <circle cx="103" cy="36" r="4" fill="#fff"/><circle cx="104" cy="36" r="2" fill="#111"/>
+</svg></template>
+<script>
+  const OLD = 2 * 3600; // seconds: a board that is alive writes at each turn of its schedule
+  const IN_ZONE = 4; // sheep in a zone on the pasture: the number of the zone counts all
+  const ZONES = [
+    { name: 'Incoming', columns: ['needs-triage', 'needs-info', 'blocked'] },
+    { name: 'Ready', columns: ['ready-for-agent', 'ready-for-human'] },
+    { name: 'In progress', columns: ['in-progress'] },
+    { name: 'In review', columns: ['in-review'] },
+  ];
+  const TONES = ['incoming', 'incoming', 'work', 'review'];
+  const find = (id) => document.getElementById(id);
+  // Titles are the text of other people: only ever textContent.
+  const make = (tag, className, ...inside) => {
+    const element = document.createElement(tag);
+    element.className = className;
+    element.append(...inside.map((part) => (part instanceof Node ? part : String(part))));
+    return element;
+  };
+  const numberOf = (row) => row.title.split(' ')[0]; // #12, or OWL-12
+  const flock = new Map(); // the sheep by number, so that one walks when its column changes
+  let updated = 0;
+
+  for (let n = 0; n < 36; n++) {
+    const star = make('i', '');
+    star.style.left = `${(n * 61.8) % 100}%`;
+    star.style.top = `${(n * 37.3) % 31}%`;
+    star.style.animationDelay = `${-(n % 7)}s`;
+    find('stars').append(star);
+  }
+  const counts = ZONES.map((zone, place) => {
+    const count = make('b', '', 0);
+    const sign = make('div', 'zone', count, zone.name);
+    sign.style.left = `${place * 25}%`;
+    find('pasture').append(sign);
+    return count;
+  });
+
+  const tellTime = () => {
+    const now = new Date();
+    const hour = now.getHours();
+    const sky = hour >= 8 && hour < 17 ? 'day' : (hour >= 6 && hour < 8) || (hour >= 17 && hour < 20) ? 'dusk' : '';
+    document.documentElement.className = sky;
+    find('clock').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (!updated) return;
+    const when = new Date(updated * 1000);
+    const today = when.toDateString() === now.toDateString();
+    const text = today ? when.toLocaleTimeString([], { timeStyle: 'short' }) : when.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+    find('updated').textContent = `Updated ${text}`;
+    find('updated').classList.toggle('old', now / 1000 - updated > OLD);
+  };
+
+  const walk = (sheep, left, top) => {
+    if (sheep.style.left === left && sheep.style.top === top) return;
+    sheep.classList.add('walks');
+    clearTimeout(sheep.stops);
+    sheep.stops = setTimeout(() => sheep.classList.remove('walks'), 4000);
+    Object.assign(sheep.style, { left, top });
+  };
+
+  const herd = (data) => {
+    const rows = new Map();
+    for (const list of ['incoming', 'work', 'needs'])
+      for (const row of data[list]?.rows || [])
+        rows.set(numberOf(row), { ...rows.get(numberOf(row)), ...row, needs: list === 'needs' });
+    const places = ZONES.map(() => 0);
+    const there = new Set();
+    for (const [number, row] of rows) {
+      const zone = ZONES.findIndex((z) => z.columns.includes(row.column));
+      if (zone < 0 || places[zone] >= IN_ZONE) continue;
+      const place = places[zone]++;
+      let sheep = flock.get(number);
+      if (!sheep) {
+        sheep = make('div', '', find('a-sheep').content.cloneNode(true).firstChild, make('span', 'ticket', number));
+        sheep.style.left = '-12%';
+        sheep.style.top = '20%';
+        sheep.style.animationDelay = `${-flock.size * 0.7}s`;
+        find('pasture').append(sheep);
+        flock.set(number, sheep);
+        sheep.getBoundingClientRect(); // it starts outside, and walks in
+      }
+      const state = row.needs ? 'needs' : row.state || '';
+      const walks = sheep.classList.contains('walks') ? 'walks' : '';
+      sheep.className = `sheep ${state} ${row.column === 'blocked' ? 'asleep' : ''} ${walks}`;
+      sheep.style.setProperty('--tone', `var(--${row.needs ? 'needs' : TONES[zone]})`);
+      // Two in front and two behind them, so that every number tag is readable.
+      const back = place >= 2;
+      sheep.style.zIndex = back ? 1 : 2;
+      walk(sheep, `${zone * 25 + 6.5 + (place % 2) * 12}%`, back ? '0%' : '38%');
+      there.add(number);
+    }
+    for (const [number, sheep] of flock) {
+      if (there.has(number)) continue;
+      flock.delete(number);
+      if (rows.has(number)) sheep.style.opacity = 0; // no place in its zone
+      else walk(sheep, '112%', '25%'); // it is finished: through the gate
+      setTimeout(() => (sheep.style.opacity = 0), 3600);
+      setTimeout(() => sheep.remove(), 5000);
+    }
+  };
+
+  const show = (data) => {
+    updated = data.updated || 0;
+    find('repo').textContent = data.repo || 'Banjo';
+    tellTime();
+    if (!updated) find('updated').textContent = 'No board'; // the dashboard was removed
+    const columns = Object.fromEntries((data.columns || []).map((column) => [column.id, column.count]));
+    ZONES.forEach((zone, place) => {
+      counts[place].textContent = zone.columns.reduce((sum, id) => sum + (columns[id] || 0), 0);
+    });
+    find('done').textContent = columns.done ? `${columns.done} done` : 'done';
+    const number = (id) => data[id]?.count || 0;
+    const needs = number('needs');
+    find('headline').textContent = needs ? `${needs} need${needs === 1 ? 's' : ''} you` : updated ? 'All quiet' : 'Hello';
+    find('summary').textContent = updated ? `${number('work')} in work, ${number('incoming')} incoming` : '';
+    find('held').style.display = needs ? '' : 'none';
+    if (needs) {
+      const held = numberOf(data.needs.rows[0]);
+      find('held-number').textContent = held;
+      find('held-number').setAttribute('font-size', held.length > 6 ? 180 / held.length : 31);
+    }
+    herd(data);
+    for (const id of ['needs', 'work', 'incoming', 'reviews']) {
+      const rows = data[id]?.rows || [];
+      const section = find(id);
+      section.hidden = id === 'reviews' && !rows.length; // the others get its place
+      section.querySelector('h2 span').textContent = number(id);
+      section.querySelector('ul').replaceChildren(
+        ...(rows.length
+          ? rows.map((row) => make('li', '', make('div', 'title', row.title), make('div', 'says', row.says)))
+          : [make('li', 'none', 'Nothing now')])
+      );
+    }
+  };
+
+  // A list that is longer than its place turns its pages.
+  setInterval(() => {
+    for (const list of document.querySelectorAll('ul')) {
+      const end = list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
+      list.scrollTop = end ? 0 : list.scrollTop + list.clientHeight * 0.8;
+    }
+  }, 9000);
+  setInterval(tellTime, 5000);
+  tellTime();
+  const store = portal.stores && portal.stores.board;
+  if (store) {
+    store.onchange = show;
+    if (store.data) show(store.data);
+  }
+</script>
+</body>
+</html>

@@ -31,6 +31,7 @@ from fake_github import (  # noqa: E402
     gh_script,
     installed_gh,
 )
+from fake_portal import FakePortal  # noqa: E402
 
 OPEN_TERMINAL = "open-terminal==0.19.4"
 PLUGIN = Path(__file__).parent.parent
@@ -321,6 +322,34 @@ def github(github_server):
     return github_server
 
 
+# Runs a command until its own input closes. The system closes it when the test process ends, also
+# when something kills that process and no fixture can clean up.
+WHILE_WE_RUN = ["/bin/sh", "-c", '"$@" & read -r _; kill $!; wait $!', "sh"]
+
+
+def test_what_the_tests_start_ends_with_them(tmp_path):
+    """A test run that is killed leaves no server behind.
+
+    By hand: kill a run of these tests with `kill -9`, and look for `open-terminal` in `ps`."""
+    script = f"""
+import os, signal, subprocess, time
+subprocess.Popen({[*WHILE_WE_RUN, "sh", "-c", "echo $$ > pid; exec sleep 60"]!r}, stdin=subprocess.PIPE)
+while not (os.path.exists("pid") and open("pid").read().strip()): time.sleep(0.01)
+os.kill(os.getpid(), signal.SIGKILL)
+"""
+    subprocess.run([sys.executable, "-c", script], cwd=tmp_path, timeout=30)
+    pid = int((tmp_path / "pid").read_text())
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.02)
+    os.kill(pid, 9)
+    pytest.fail("the command still runs")
+
+
 @pytest.fixture(scope="session")
 def terminal(tmp_path_factory, github_server, docker_server):
     uvx = shutil.which("uvx")
@@ -350,16 +379,17 @@ def terminal(tmp_path_factory, github_server, docker_server):
     }
     log = (home / "log").open("w")
     process = subprocess.Popen(
-        [uvx, "--from", OPEN_TERMINAL, "open-terminal", "run", "--isolated"]
+        [*WHILE_WE_RUN, uvx, "--from", OPEN_TERMINAL, "open-terminal", "run", "--isolated"]
         + ["--host", "127.0.0.1", "--port", str(port), "--api-key", KEY, "--cwd", str(home)],
         env=env,
+        stdin=subprocess.PIPE,
         stdout=log,
         stderr=log,
     )
     url = f"http://127.0.0.1:{port}"
     wait_for(f"{url}/openapi.json")
     yield url
-    process.terminate()
+    process.stdin.close()
     process.wait(timeout=10)
 
 
@@ -1350,6 +1380,37 @@ def test_a_prepared_chat_goes_when_nobody_needs_it(board, github):
     assert not there(3) and chat_of(board, 3) is not None
 
 
+def test_only_an_author_who_can_merge_starts_an_agent(board, github):
+    """With WORK_ISSUES on, an agent starts by itself only on the issue of a person who can merge into the
+    repository. A label and an assignee are not enough. Any other issue gets a prepared chat, needs the
+    owner, and does not hold up the next one. An answer there starts the agent.
+
+    By hand: turn WORK_ISSUES on. Let a person with the role Triage make an issue with the label
+    ready-for-agent, and assign it to you. After a sync, its task has a chat, and no agent works."""
+    github.permissions["bram"] = "write"
+    for number, login in enumerate(("mallory", "ghost", "bram"), start=1):
+        github.add(number, "DESCRIBED owls", "ready-for-agent", user={"login": login})
+    board.make()
+    board.sync(work=True)
+    board.until(3, "in-review")
+    board.owui.run(board.plugin.instance.sync())
+    cards = board.cards()
+    assert [cards[n].status for n in (1, 2)] == ["ready-for-agent"] * 2
+    assert [needs(board)[n][0] for n in (1, 2)] == ["start"] * 2
+    assert board.status()[0]["waiting_for_your_start"].keys() == {"1", "2"}
+    assert "cannot merge into the repository" in last_of(chat_of(board, 1))
+    assert "cannot merge" in board.start()["next"]
+
+    send_to(board, chat_of(board, 1), "start")
+    board.owui.run(board.plugin.instance.sync())
+    assert board.cards()[1].status == "in-review"
+
+    github.permissions["ghost"] = "write"  # the site still does not say it
+    assert board.start()["waiting_for_you"].keys() == {"2"}
+    board.start(issue="2")  # the owner named it
+    board.until(2, "in-review")
+
+
 async def folder_of(board) -> str:
     from open_webui.models.folders import Folders
 
@@ -2281,6 +2342,34 @@ def test_a_look_at_the_files_does_not_lock_the_worktree(board, github):
     assert index.read_bytes() == before
     assert board.owui.run(look("finished_work")) == commit_of(board, 1)
     assert index.read_bytes() == before
+
+
+def test_a_file_that_changes_during_a_look_does_not_stop_the_run(board, github, monkeypatch):
+    """The agent writes a file while the board looks at the changed files. `git diff` then prints an
+    error between its lines, and still ends well. The board leaves that line out.
+
+    By hand: none, the moment is too short."""
+    github.add(1, "Work", "ready-for-agent")
+    board.make()
+    board.sync(work=True)
+    board.until(1, "in-review")
+    settle(board)
+    names = type(board.owui.tool("banjo").instance).start_issue.__globals__
+    real = names["Machine"].git
+
+    async def interrupted(machine, *arguments, **options):
+        said = await real(machine, *arguments, **options)
+        return (
+            f"error: short read while indexing a.txt\n{said}" if "--numstat" in arguments else said
+        )
+
+    monkeypatch.setattr(names["Machine"], "git", interrupted)
+
+    async def look():
+        [found] = await names["load_boards"](board.ada.id)
+        return await names["Machine"](await names["owner_of"](board.ada.id), found).changed_files(1)
+
+    assert board.owui.run(look()) == ["work.txt"]
 
 
 def test_the_agent_resolves_a_conflict_before_the_pull_request(board, github):
@@ -5676,6 +5765,23 @@ def test_the_board_repairs_a_failed_check(board, github, offered):
     assert "Worked in" in messages(board, 1)[-1]["content"]  # the agent's own reply stays
 
 
+def test_the_board_repairs_nothing_for_an_author_who_cannot_merge(board, github):
+    """The owner started the agent on the issue of somebody else. With WORK_ISSUES on, a failed check
+    still starts no agent by itself: the owner answers start again.
+
+    By hand: as in test_only_an_author_who_can_merge_starts_an_agent, and let a check fail."""
+    number = in_review(board, github)
+    github.issues[1]["user"] = {"login": "mallory"}
+    github.issues[1]["updated_at"] = "later"
+    github.check(number, "test", "failure")
+    by_itself(board)
+    board.step("sync_board")
+    board.step("follow_pull_requests")
+    assert board.cards()[1].status == "in-review"
+    assert "author of the issue cannot merge" in messages(board, 1)[-1]["content"]
+    assert needs(board)[1][0] == "failure"
+
+
 def test_the_board_answers_a_review_by_itself(board, github):
     """With WORK_ISSUES on, a trusted request for changes starts the agent too.
 
@@ -7512,3 +7618,291 @@ def test_a_usage_limit_pauses_the_reviews(limited, github):
     look_again(board)
     look_again(board)
     assert review_chats(board, 2) == [] and "paused until" in waits_for(board, 2)
+
+
+@pytest.fixture(scope="session")
+def portal_server():
+    port = free_port()
+    server = FakePortal(port)
+    wait_for(server.url)
+    yield server
+    server.server.should_exit = True
+
+
+@pytest.fixture
+def portal(portal_server, board):
+    """A Portal that Open-WebUI has as an MCP server, next to one that is something else."""
+    portal_server.reset()
+    add_mcp(board, "screens", portal_server.url)
+    return portal_server
+
+
+def add_mcp(board, id, url, grants=None):
+    everyone = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
+    connections = board.owui.config.get("tool_server.connections") or []
+    board.owui.config["tool_server.connections"] = [
+        *connections,
+        {
+            "type": "mcp",
+            "url": url,
+            "auth_type": "none",
+            "info": {"id": id, "name": id},
+            "config": {"enable": True, "access_grants": everyone if grants is None else grants},
+        },
+    ]
+
+
+def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
+    """The owner chooses a screen of their Portal, and it shows a dashboard of the board. To ask which
+    screens there are changes nothing. Later changes go to the store that the page reads, and the page
+    stays. The status says on which screens it is.
+
+    By hand: with a Portal as an MCP server in Open-WebUI, ask Banjo in a chat to show the board on a
+    screen. Change a label on GitHub, and sync. The screen shows it without a reload."""
+    github.add(1, "Hoot", "needs-triage")
+    github.add(2, "Fly", "ready-for-human")
+    github.add(3, "Nest", "in-progress")
+    github.add(4, "Sleep", "ready-for-agent")
+    github.blocked_by[4] = [1]
+    folder = board.make()
+    settle(board)
+    assert not portal.stores and "portal" not in board.status()[0]
+
+    listed = board.step("show_on_portal")
+    assert [screen["name"] for screen in listed["screens"]] == ["Office", "Hall"]
+    assert portal.named("Office")["content"] == "<h1>Dinner</h1>" and not portal.stores
+
+    assert board.step("show_on_portal", screen="office")["shown_on"] == "Office"
+    page, [store] = portal.named("Office"), portal.stores
+    assert folder in page["content"] and "portal.stores.board" in page["content"]
+    assert "Hoot" not in page["content"]  # what changes is only in the store
+    assert page["stores"] == {"board": {"id": store, "access": "read"}}
+    assert 'id="banjo"' in page["content"] and 'id="pasture"' in page["content"]
+    assert portal.named("Hall")["content"] is None
+    assert board.status()[0]["portal"] == {"screens": ["Office"]}
+    assert portal.data["repo"] == REPO
+    assert portal.rows("work") == [
+        {"title": "#3 Nest", "column": "in-progress", "says": "In progress"}
+    ]
+    incoming = [(row["title"], row["says"]) for row in portal.rows("incoming")]
+    assert incoming == [
+        ("#4 Sleep", "Blocked"),
+        ("#2 Fly", "Ready for human"),
+        ("#1 Hoot", "Needs triage"),
+    ]
+
+    shown = page["content"]
+    github.issues[1]["labels"] = ["in-review"]
+    board.step("sync_board")
+    settle(board)
+    assert [row["title"] for row in portal.rows("work")] == ["#1 Hoot", "#3 Nest"]
+    counts = {column["id"]: column["count"] for column in portal.data["columns"]}
+    assert counts["in-review"] == 1 and counts["needs-triage"] == 0
+    assert portal.named("Office")["content"] == shown
+
+    # A new issue from a chat does not wait for the next sync. The newest is the first one.
+    made = {"title": "Molt", "this_chat": False, "confirmed": True}
+    board.step("create_issue", **made)
+    settle(board)
+    assert portal.rows("incoming")[0] == {
+        "title": "#5 Molt",
+        "column": "needs-triage",
+        "says": "Needs triage",
+    }
+
+
+def test_a_dashboard_shows_what_needs_the_owner_and_not_the_question(board, github, portal):
+    """An agent that asks something, and a review, show on the dashboard with the title of the issue.
+    The text of the question does not: anybody near the screen can read it.
+
+    By hand: give an agent an issue that leaves a decision open, and look at the screen."""
+    github.add(1, "QUESTION", "ready-for-agent")
+    board.make()
+    board.step("show_on_portal", screen="Hall")
+    board.sync(work=True)
+    board.until(1, "ready-for-human")
+    settle(board)
+    assert portal.rows("needs") == [
+        {"title": "#1 QUESTION", "column": "ready-for-human", "says": "has a question"}
+    ]
+    assert portal.rows("incoming") == []  # it is in one list only
+    assert "barn" not in json.dumps(portal.data)
+
+
+def test_a_dashboard_shows_an_agent_at_work(board, github, portal):
+    """While an agent works, its issue says so, also when the owner started it in the prepared chat. After
+    it, the pull request waits for the owner, or for its checks.
+
+    By hand: answer start in the chat of a ready issue, and look at the screen."""
+    github.add(1, "SLOW DESCRIBED", "ready-for-agent")
+    board.make()
+    board.step("show_on_portal", screen="Hall")
+    board.step("start_issue")
+    reply = send_in(board, 1, "start")
+    at_work = [
+        {
+            "title": "#1 SLOW DESCRIBED",
+            "column": "in-progress",
+            "state": "busy",
+            "says": "Agent at work",
+        }
+    ]
+    deadline = time.monotonic() + 20
+    while portal.rows("work") != at_work and time.monotonic() < deadline:
+        board.owui.run(asyncio.sleep(0.1))
+    assert portal.rows("work") == at_work
+    board.go_on()
+    finish_answer(board, 1, reply)
+    settle(board)
+    module = board.owui.tool("banjo").module
+    for look, needs, says, state in (
+        ("running", None, "In review, checks run", "checks"),
+        ("ready", {"kind": "review", "since": 1}, "In review, needs you", None),
+    ):
+        card = board.cards()[1].id
+        board.owui.run(
+            module.note(board.ada, card, look={"state": look}, needs=needs, column="in-review")
+        )
+        shown = board.owui.run(module.dashboard(board_of_ada(board)))
+        assert shown["work"]["rows"][0]["says"] == says
+        assert shown["work"]["rows"][0]["column"] == "in-review"
+        assert shown["work"]["rows"][0].get("state") == state
+
+
+def board_of_ada(board):
+    [found] = board.owui.run(board.owui.tool("banjo").module.load_boards(board.ada.id))
+    return found
+
+
+def test_a_dashboard_shows_the_reviews_asked_of_the_owner(board, github, portal):
+    """A pull request of another person that the owner has to review is in a list of its own. It says
+    whether the owner can begin. Why not is in the status: it can be more than the checks.
+
+    By hand: let another person ask you to review a pull request of an issue, and look at the screen."""
+    github.add(1, "Hoot", "in-progress")
+    board.make()
+    module = board.owui.tool("banjo").module
+    for waits, says in (("It is a draft.", "not ready yet"), (None, "ready for you")):
+        review = {"asked": True, "chat": None, "waits": waits, "at": 1}
+        board.owui.run(module.note(board.ada, board.cards()[1].id, reviews={"50": review}))
+        shown = board.owui.run(module.dashboard(board_of_ada(board)))
+        assert shown["reviews"]["rows"] == [{"title": "Pull request #50 for #1 Hoot", "says": says}]
+
+
+def test_a_dashboard_counts_all_tasks_and_shows_the_first(board, github):
+    """A list has at most 30 entries, and the number over it counts all.
+
+    By hand: look at the dashboard of a repository with more than 30 open issues."""
+    for number in range(1, 34):
+        github.add(number, "Hoot", "needs-triage")
+    board.make()
+    shown = board.owui.run(board.owui.tool("banjo").module.dashboard(board_of_ada(board)))
+    assert shown["incoming"]["count"] == 33 and len(shown["incoming"]["rows"]) == 30
+    assert shown["incoming"]["rows"][0]["title"] == "#33 Hoot"
+
+
+def test_a_portal_that_is_down_stops_nothing(board, github, portal):
+    """The board goes on without its dashboard, and the status says why. The dashboard cannot be removed
+    then, so the board still knows it. The next sync after the Portal is back brings it up to date.
+
+    By hand: stop the Portal, sync, and ask for the status. Start it again, and sync."""
+    github.add(1, "Hoot", "needs-triage")
+    board.make()
+    board.step("show_on_portal", screen="Hall")
+    portal.down = True
+    github.issues[1]["labels"] = ["needs-info"]
+    assert "error" not in board.step("sync_board")
+    settle(board)
+    assert board.cards()[1].status == "needs-info"
+    assert "Portal is down" in board.status()[0]["portal"]["problem"]
+    assert portal.rows("incoming")[0]["says"] == "Needs triage"
+    assert "Portal is down" in board.step("show_on_portal", remove=True)["error"]
+    portal.down = False
+    board.step("sync_board")
+    settle(board)
+    assert portal.rows("incoming")[0]["says"] == "Needs info"
+    assert board.status()[0]["portal"] == {"screens": ["Hall"]}
+
+
+def test_a_dashboard_is_removed_only_where_it_still_shows(board, github, portal):
+    """To remove the dashboard clears its screens, and empties its store. A screen that shows something
+    else by now keeps that. The same store is used when the dashboard comes back.
+
+    By hand: show the dashboard on two screens, show something else on one of them, and ask Banjo to
+    remove the dashboard."""
+    board.make()
+    assert "no dashboard" in board.step("show_on_portal", remove=True)["error"]
+    for screen in ("Office", "Hall"):
+        board.step("show_on_portal", screen=screen)
+    assert len(portal.stores) == 1
+    portal.named("Office")["content"] = "<h1>Dinner</h1>"
+    assert board.step("show_on_portal", remove=True)["dashboard"] == "removed"
+    assert portal.named("Office")["content"] == "<h1>Dinner</h1>"
+    assert portal.named("Hall")["content"] is None
+    assert portal.data == {} and "portal" not in board.status()[0]
+    board.step("sync_board")
+    settle(board)
+    assert portal.data == {}
+    board.step("show_on_portal", screen="Hall")
+    assert len(portal.stores) == 1 and portal.data["repo"] == REPO
+
+
+def test_a_dashboard_can_be_removed_after_its_screen_or_portal_is_gone(board, github, portal):
+    """A screen, a store or a Portal that is no longer there does not hold the board to its dashboard. The
+    answer says what was not cleared.
+
+    By hand: remove the screen in the admin page of the Portal, then ask Banjo to remove the dashboard."""
+    board.make()
+    board.step("show_on_portal", screen="Hall")
+    hall = portal.screens.pop("b" * 24)
+    [why] = board.step("show_on_portal", remove=True)["not_cleared"]
+    assert why.startswith("Hall: ") and portal.data == {}
+    portal.screens["b" * 24] = hall
+    board.step("show_on_portal", screen="Hall")
+    portal.stores.clear()
+    assert "not_cleared" not in board.step("show_on_portal", remove=True)
+    board.step("show_on_portal", screen="Hall")
+    board.owui.config["tool_server.connections"] = []
+    assert "no longer" in board.step("show_on_portal", remove=True)["not_cleared"][0]
+    assert "portal" not in board.status()[0]
+
+
+def test_a_lost_answer_of_the_portal_does_not_lose_the_page(board, github, portal):
+    """The Portal shows the page, and its answer does not arrive. The board knows the dashboard all the
+    same. When the Portal refused the page, the board has no dashboard.
+
+    By hand: none, it is a matter of the connection."""
+    board.make()
+    portal.refuses = True
+    assert "refused" in board.step("show_on_portal", screen="Hall")["error"]
+    assert "portal" not in board.status()[0]
+    portal.refuses, portal.loses = False, True
+    assert board.step("show_on_portal", screen="Hall")["shown_on"] == "Hall"
+    assert board.status()[0]["portal"] == {"screens": ["Hall"]}
+
+
+def test_a_screen_that_cannot_be_used_is_refused(board, github, portal):
+    """Without a Portal, for a screen that is not on, and for a name that two screens have, Banjo says what
+    is wrong, and shows nothing. A Portal that is not shared with the user does not count, and neither
+    does another MCP server that does not answer.
+
+    By hand: ask for a screen with a name that there is not."""
+    board.make()
+    add_mcp(board, "broken", f"http://127.0.0.1:{free_port()}/mcp")
+    assert "Office (" in board.step("show_on_portal", screen="Kitchen")["error"]
+    assert "No screen Button" in board.step("show_on_portal", screen="Button")["error"]
+    portal.named("Hall")["name"] = "Office"
+    assert "Use an id" in board.step("show_on_portal", screen="Office")["error"]
+    assert board.step("show_on_portal", screen="b" * 24)["shown_on"] == "Office"
+    module = board.owui.tool("banjo").module
+    board.owui.run(module.change_board(board.ada.id, board_of_ada(board).folder_id, portal="other"))
+    assert "another Portal" in board.step("show_on_portal", screen="b" * 24)["error"]
+    portal.screens = {}
+    assert "No screen is on" in board.step("show_on_portal")["next"]
+    board.owui.config["tool_server.connections"] = []
+    add_mcp(board, "private", portal.url, grants=[])
+    bob = board.owui.add_user("Bob")  # Open-WebUI gives an admin all servers
+    with pytest.raises(module.BoardError, match="No Portal"):
+        board.owui.run(module.find_screens(bob, board_of_ada(board)))
+    board.owui.config["tool_server.connections"] = []
+    assert "No Portal" in board.step("show_on_portal")["error"]

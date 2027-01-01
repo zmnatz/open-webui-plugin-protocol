@@ -47,6 +47,7 @@ from shared.machine import Machine
 from shared.needs import needs_of, show_work
 from shared.offers import answered
 from shared.owner import owner_of
+from shared.portal import find_screens, refresh_dashboard, remove_from, show_on
 from shared.reviewer import follow_requests, reviews_in
 from shared.setup import create_board
 from shared.steps import resume
@@ -357,6 +358,39 @@ class Tools:
 
         return await as_owner(__user__, repo, step)
 
+    async def show_on_portal(
+        self,
+        screen: str = "",
+        remove: bool = False,
+        repo: str = "",
+        __user__: dict | None = None,
+    ) -> str:
+        """
+        Show a dashboard of a board on a screen of Open WebUI Portal, when the user has one as an MCP
+        server in Open-WebUI. It has what needs the user, the work, the new issues and the reviews, and
+        the board keeps it up to date. Without a screen, this changes nothing, and lists the screens that
+        are on. The dashboard replaces what the screen shows, and everybody near it can read the titles of
+        the issues. So let the user choose the screen first. Do not make a page for a board with the
+        Portal's own tools: nothing would keep it up to date.
+
+        :param screen: The name or the id of the screen that the user chose. Leave out to list them.
+        :param remove: True to take the dashboard off all screens that still show it.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            if remove:
+                return await remove_from(user, board)
+            if screen.strip():
+                return await show_on(user, board, screen)
+            screens = [{"id": s["id"], "name": s["name"]} for s in await find_screens(user, board)]
+            then = "Ask the user which screen to use. The dashboard replaces what it shows."
+            if not screens:
+                then = "No screen is on. The user opens the Portal on one, and then you ask again."
+            return {"screens": screens, "next": then}
+
+        return await as_owner(__user__, repo, step)
+
     async def create_issue(
         self,
         title: str,
@@ -445,6 +479,7 @@ class Tools:
             if moving:
                 task = await card_of(board, made.number)
                 answer["this_chat"] = await move_in(user, board, task, moving)
+            await refresh_dashboard(user, board.folder_id)
             return answer
 
         return await as_owner(__user__, repo, step)
@@ -594,7 +629,8 @@ class Tools:
         Start a coding agent on an issue of a board now, instead of at the next scheduled sync. The
         issue must be ready-for-agent. The agent works in a chat of its own and goes on after this
         returns. The answer has the link to that chat, or says why nothing started. When the valve
-        WORK_ISSUES is off, no agent starts: the answer has the links to prepared chats, in which the
+        WORK_ISSUES is off, or without a number when the author of an issue cannot merge into the
+        repository, no agent starts: the answer has the links to prepared chats, in which the
         user starts the agent with an answer. Give the user those links. A ticket that was made in this
         chat starts here all the same: call this only when the user said so, and then end the turn.
 
@@ -770,6 +806,10 @@ class Tools:
                 shown["canvas_missing"] = "Read the code, and draw it with map_architecture."
             if board.hook_secret:
                 shown["webhook"] = "works" if board.hook_works else NO_DELIVERY
+            if board.portal:
+                shown["portal"] = {"screens": [*board.portal_screens.values()]}
+                if board.portal_problem:
+                    shown["portal"]["problem"] = board.portal_problem
             if blocked := {
                 number: task.data[DATA_KEY]["blocked"]
                 for number, task in tasks.items()

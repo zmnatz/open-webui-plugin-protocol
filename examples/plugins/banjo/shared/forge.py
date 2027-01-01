@@ -192,6 +192,17 @@ class Forge(Shell):
     async def issue(self, number: Ticket) -> Issue:
         raise NotImplementedError
 
+    async def can_merge(self, login: str, branch: str) -> bool:
+        """Whether the site lets this person merge into the branch. False when it does not say it."""
+        raise NotImplementedError
+
+    async def may_give_work(self, login: str, branch: str) -> bool:
+        """Whether an agent may start by itself on an issue of this author. It can label its own issue
+        on some sites, so the label does not say it. The board's owner always may."""
+        return bool(login) and (
+            login.lower() == await self.me() or await self.can_merge(login, branch)
+        )
+
     async def comments(self, number: Ticket) -> list[Remark]:
         """The oldest first."""
         raise NotImplementedError

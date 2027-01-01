@@ -13,7 +13,7 @@ tool:
   title: Banjo
   description: Find a repository, create a board for it, sync it, start an agent on an issue, map the architecture, and see what is in work.
   access: private # admins only: it runs commands on machines
-  include: [core, jobs]
+  include: [core, jobs, templates]
 artifacts: # for admins, as the tool. Each page finds the tasks of the person who looks at it
   needs_you: {tools: [builtin.search_tasks]}
   in_work: {tools: [builtin.search_tasks]}
