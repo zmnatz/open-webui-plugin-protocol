@@ -185,7 +185,7 @@ The commands use these names:
 | Find an open pull request (`find_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api "repos/OWNER/REPO/pulls?state=open&head=OWNER:BRANCH"` | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&source_branch=BRANCH&per_page=100"` | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` |
 | Open a pull request (`open_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api -X POST repos/OWNER/REPO/pulls` | `glab api -X POST projects/GROUP%2FPROJECT/merge_requests` | `tea api -X POST repos/OWNER/REPO/pulls` |
 | Read a pull request (`pull`) | Works on all sites. | `gh api repos/OWNER/REPO/pulls/NUMBER` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` | `tea api repos/OWNER/REPO/pulls/NUMBER` |
-| Find the pull requests that wait for your review (`open_pulls`) | GitHub only. See [Review a pull request of another person](#review-a-pull-request-of-another-person). | `gh api "repos/OWNER/REPO/pulls?state=open&per_page=100"` (`requested_reviewers`) | None | None |
+| Find the pull requests that wait for your review (`open_pulls`) | Works on all sites. See [Review a pull request of another person](#review-a-pull-request-of-another-person). GitLab, Forgejo and Gitea keep you in the list of reviewers after your review, so Banjo also reads whether you gave it. | `gh api "repos/OWNER/REPO/pulls?state=open&per_page=100"` (`requested_reviewers`) | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&per_page=100"` (`reviewers`); `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/reviewers?per_page=100"` (`state`) | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` (`requested_reviewers`); `tea api "repos/OWNER/REPO/pulls/NUMBER/reviews?limit=50&page=1"` (`REQUEST_REVIEW`) |
 | Read checks (`checks`, `ci`) | Works on all sites. GitHub reads check runs, commit statuses and Actions runs. GitLab reads the merge request's pipeline and its jobs. Forgejo and Gitea read commit statuses, which Actions also reports. | `gh api "repos/OWNER/REPO/commits/SHA/check-runs?per_page=100"`; `gh api "repos/OWNER/REPO/commits/SHA/status?per_page=100"`; `gh api "repos/OWNER/REPO/actions/runs?head_sha=SHA&per_page=100"` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` (`head_pipeline`); `glab api projects/GROUP%2FPROJECT/repository/commits/SHA`; `glab api "projects/GROUP%2FPROJECT/pipelines/ID/jobs?scope[]=failed&per_page=100"` | `tea api "repos/OWNER/REPO/commits/SHA/status?limit=50&page=1"` |
 | Read reviews that ask for changes (`reviews`, `changes_requested`) | Works on all sites. GitLab does not say which commit a review was for, so Banjo works it out: a request made after the last push is about the last commit. On Forgejo and Gitea, Banjo trusts reviews of other people only when its user is a repository admin. | `gh api "repos/OWNER/REPO/pulls/NUMBER/reviews?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/reviewers?per_page=100"`; `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/notes?sort=asc&order_by=created_at&per_page=100"`; `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/versions?per_page=100"` | `tea api "repos/OWNER/REPO/pulls/NUMBER/reviews?limit=50&page=1"` |
 | Read comments on lines (`line_remarks`) | Works on all sites. GitLab reads unresolved notes after the last push. | `gh api "repos/OWNER/REPO/pulls/NUMBER/comments?per_page=100"` | Notes and versions of the merge request; see Reviews above. | `tea api repos/OWNER/REPO/pulls/NUMBER/reviews/REVIEW_ID/comments` |
@@ -195,7 +195,7 @@ The commands use these names:
 | Read webhooks (`hooks`) | Works on all sites. GitHub reports the last delivery's status when it has one. GitLab reports a hook that is not executable. Forgejo and Gitea do not say whether the last webhook arrived: an active hook is unknown, and an inactive one is false. | `gh api "repos/OWNER/REPO/hooks?per_page=100"` (`active`, `last_response.code`) | `glab api "projects/GROUP%2FPROJECT/hooks?per_page=100"` (`alert_status`) | `tea api "repos/OWNER/REPO/hooks?limit=50&page=1"` (`active`) |
 | Add a webhook (`add_hook`) | Works on all sites. The user must be an admin of the repository. GitLab, Forgejo and Gitea also send a test delivery. | `gh api -X POST repos/OWNER/REPO/hooks` (`config.url`, `config.secret`, `events`) | `glab api -X POST projects/GROUP%2FPROJECT/hooks` (`url`, `token`, `events`); `glab api -X POST projects/GROUP%2FPROJECT/hooks/ID/test/push_events` | `tea api -X POST repos/OWNER/REPO/hooks` (`type: gitea`, `events`); `tea api -X POST repos/OWNER/REPO/hooks/ID/tests` |
 | Remove a webhook (`remove_hook`) | Works on all sites. The user must be an admin of the repository. | `gh api -X DELETE repos/OWNER/REPO/hooks/ID` | `glab api -X DELETE projects/GROUP%2FPROJECT/hooks/ID` | `tea api -X DELETE repos/OWNER/REPO/hooks/ID` |
-| Add events to a webhook (`renew_hook`) | GitHub only. On GitLab, Forgejo and Gitea, connect the webhook again to replace its events. | `gh api -X PATCH repos/OWNER/REPO/hooks/ID` (`events`) | None | None |
+| Add events to a webhook (`renew_hook`) | GitHub and GitLab. On Forgejo and Gitea, a change of a webhook cannot add the events of Actions. Connect the webhook again there. | `gh api -X PATCH repos/OWNER/REPO/hooks/ID` (`events`) | `glab api -X PUT projects/GROUP%2FPROJECT/hooks/ID` (`url`, `EVENT_events`) | None |
 
 To decide whose comments and reviews to trust, Banjo reads `glab api "projects/GROUP%2FPROJECT/members/all?per_page=100"` on GitLab, and `tea api repos/OWNER/REPO/collaborators/LOGIN/permission` on Forgejo and Gitea. The tool for Forgejo is `tea`. Forgejo's own tool `fj` does not work, because it prints only text for people. On GitHub, Banjo uses the `author_association` field of comments and reviews.
 
@@ -549,20 +549,20 @@ These rules apply:
 
 ### Review a pull request of another person
 
-When somebody asks you on GitHub to review a pull request, the board makes a review chat on the task of its issue. An agent reads the change there and tells you what matters. You write the review on GitHub. Boards on GitLab, Forgejo and Gitea do not have this.
+When somebody asks you to review a pull request, the board makes a review chat on the task of its issue. An agent reads the change there and tells you what matters. You write the review on the site.
 
 The chat comes when all of these are true:
 
 - You are a reviewer of the pull request yourself. A request to a team does not count.
 - The pull request is open, and is not a draft.
 - All its checks passed. A commit without any check counts as passed after 15 minutes, because the repository then has no CI.
-- The pull request names an issue that has a task on the board, such as `Closes #12`.
+- The pull request names an issue that has a task on the board, such as `Closes #12`. On GitLab, `Implements #12` and the other closing words of GitLab count too.
 
 The first message starts with the links to the issue and the pull request, and the text of the pull request. The agent is told to look at the whole: what the issue asks, the design, your standards, the risks and the tests. It leaves out format, lint and other small remarks, because CI and the author take care of those.
 
 **With `WORK_ISSUES` off**, answer **start** in the chat.
 
-**With `WORK_ISSUES` on**, the agent starts by itself if the author is an owner, a member or a collaborator of the repository. One review runs at a time, also while another agent works on an issue. For any other author, you answer **start**.
+**With `WORK_ISSUES` on**, the agent starts by itself if the author can write to the repository. On GitHub, this is an owner, a member or a collaborator. On Forgejo and Gitea, Banjo sees this only when its user is an admin of the repository. One review runs at a time, also while another agent works on an issue. For any other author, you answer **start**.
 
 **Caution:** look at the pull request of a stranger before you answer **start**. The agent reads it on your machine, with your access.
 
@@ -571,7 +571,7 @@ These rules apply:
 - The agent works at `<checkout>-reviews/pull-<number>`, a worktree at the last commit of the pull request.
 - Its tool permission mode is **Ask**. In a review that the board starts, the board refuses each request for approval. As for [a triage](#the-limits-of-the-agent-that-reads), this is not a full guard.
 - When a usage limit, an error or a restart stops a review, you write **go on** in its chat. The review does not go on by itself.
-- The board writes nothing on GitHub for a review.
+- The board writes nothing on the site for a review.
 - The task has the tag [`needs-you`](#find-what-needs-you) until you give your review, or until nobody asks for it any more.
 - You get one chat for each request. If the author asks you again after your review, you get a new one. For new commits before that, ask in the chat.
 - A chat that you did not answer goes when the request goes. After new commits, a new one takes its place.
@@ -616,7 +616,7 @@ You can also ask for the status of your boards. Its list `needs_you` has the lon
 | `approval` | has an agent that needs your approval for a tool | approve or refuse it |
 | `failure` | has an agent that stopped before the work was done, or a pull request that [needs a change](#the-pull-request-needs-a-change) | write in its chat, or move the task |
 | `review` | is in **In review**, and [its checks passed](#the-pull-request-needs-a-change) | merge the pull request, or ask the agent for a change in the chat. If you close it without a merge, the task becomes a `failure`. |
-| `review` | has the pull request of another person that [you were asked to review](#review-a-pull-request-of-another-person) | give your review on GitHub |
+| `review` | has the pull request of another person that [you were asked to review](#review-a-pull-request-of-another-person) | give your review on the site |
 
 These rules apply:
 
@@ -732,7 +732,7 @@ These rules apply:
 
 - When deliveries arrive, the schedule reads the site only once an hour. The site does not send a lost delivery again, and this finds what was lost.
 - While a pull request [waits for its checks or for a change](#the-pull-request-needs-a-change), the schedule also reads the site at each turn. No site reports every kind of check.
-- On GitHub, after an update of the plugin, the hourly sync adds events that the webhook does not have yet. On GitLab, Forgejo and Gitea, connect the webhook again to replace its events.
+- On GitHub and GitLab, after an update of the plugin, the hourly sync adds events that the webhook does not have yet. On Forgejo and Gitea, connect the webhook again to replace its events.
 - After a step that failed, the schedule reads the site at its next turn, and tries again. It also reads the site when an agent has [waited](#the-agent-asks-you) for `WAIT_FOR_ANSWER_MINUTES`.
 - On GitHub and GitLab, if the hourly sync finds that the last delivery failed, or that the webhook is gone, the board goes back to `SYNC_INTERVAL_MINUTES`. The next delivery that arrives ends this. On Forgejo and Gitea, Banjo can see when the webhook is gone or inactive, but not whether the last delivery arrived. It cannot go back to `SYNC_INTERVAL_MINUTES` after a failed delivery.
 - No delivery says that CI is done. While a [low-stakes](#low-stakes) pull request waits for CI, the schedule reads the site at each turn.
@@ -933,7 +933,7 @@ By hand, on a test repository:
 25. Push a branch `feat/night` with a commit of its own. Ask in a chat to make an issue part of it, and label the issue `ready-for-agent`. The site shows the label `part-of:feat/night`, and the task has the tag. The pull request goes into `feat/night`, and has only the commits of the agent. Then start an issue without the label that clearly belongs to the feature. The agent asks, and builds nothing.
 26. Label two issues, and let the agent reach its usage limit. The first task stays in **In progress** without the tag `needs-you`, and the second one waits. After the reset, the first one goes on in the same chat.
 27. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
-28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on GitHub, and sync. The tag `needs-you` is gone.
+28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on the site, and sync. Do this on each site that you use. The tag `needs-you` is gone.
 
 ## Deploy
 

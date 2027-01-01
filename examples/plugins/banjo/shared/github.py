@@ -224,21 +224,26 @@ class GitHub(Forge):
             draft=bool(raw.get("draft")),
             title=raw.get("title") or "",
             body=raw.get("body") or "",
-            trusted=raw.get("author_association") in TRUSTED,
         )
 
     async def open_pulls(self) -> list[Pull]:
+        """A reviewer is in the list until they gave their review. Nobody can review their own."""
         found = await self.read(self.at("pulls"), OPEN, state="open", per_page=100)
+        me = await self.me() if any(raw["reviewers"] for raw in found) else ""
         return [
             Pull(
                 number=raw["number"],
                 sha=raw["head"],
                 draft=bool(raw["draft"]),
                 trusted=raw["author_association"] in TRUSTED,
-                reviewers=raw["reviewers"],
+                asked=me in [login.lower() for login in raw["reviewers"]],
             )
             for raw in found
         ]
+
+    async def more_checks_come(self, pull: Pull) -> bool:
+        """A workflow that runs can have jobs that do not show as checks yet."""
+        return (await self.ci(pull))[0] == "running"
 
     async def checks(self, pull: Pull) -> list[dict[str, str]]:
         """The checks, and the older commit statuses."""

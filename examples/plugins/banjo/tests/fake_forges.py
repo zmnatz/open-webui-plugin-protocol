@@ -66,7 +66,7 @@ def installed(tool: str) -> Path:
     return path
 
 
-PEOPLE = ["ada", "bram", "mallory", "ghost"]  # the id of a person is the place here, from 1
+PEOPLE = ["ada", "bram", "mallory", "ghost", "cleo"]  # the id of a person is the place here, from 1
 
 
 def person(login: str) -> dict:
@@ -108,7 +108,20 @@ class Site:
             x for some in (self.hub.comments, self.hub.reviews) for y in some.values() for x in y
         ]
         trusted = [x for x in said if x["author_association"] != "NONE"]
+        authors = [p for p in self.hub.pulls.values() if "author_association" in p]
+        trusted += [pull for pull in authors if pull["author_association"] == "COLLABORATOR"]
         return {self.hub.login} | {x["user"]["login"] for x in trusted}
+
+    def waiting(self, pull: dict) -> list[str]:
+        """Who was asked to review it and did not yet, as the test said it for GitHub."""
+        return [who["login"].lower() for who in pull.get("requested_reviewers") or []]
+
+    def author(self, pull: dict) -> str:
+        return (pull.get("user") or {"login": self.hub.login})["login"]
+
+    def reviewed(self, number: int) -> dict[str, str]:
+        """The last review of each person."""
+        return {r["user"]["login"]: r["state"] for r in self.hub.reviews.get(number, [])}
 
     def issue_of(self, number: str) -> dict:
         if int(number) not in self.hub.issues:
@@ -153,6 +166,7 @@ class Site:
 
 class FakeGitLab(Site):
     key = "gitlab"
+    passed = "success"  # what a pipeline is when its jobs are done
     START = datetime(2026, 12, 27, 15, 0, tzinfo=UTC)
 
     def configure(self, folder: Path) -> str:
@@ -251,6 +265,10 @@ class FakeGitLab(Site):
         state = "merged" if pull["merged"] else "opened" if pull["state"] == "open" else "closed"
         return {
             "iid": number,
+            "title": pull["title"],
+            "description": pull["body"],
+            "author": person(self.author(pull)),
+            "reviewers": [person(x) for x in {**self.reviewed(number), **self.states(number)}],
             "state": state,
             "draft": pull.get("draft", False),
             "source_branch": pull["head"]["ref"],
@@ -261,13 +279,19 @@ class FakeGitLab(Site):
             "head_pipeline": self.pipeline(pull["head"]["sha"]),
         }
 
+    def states(self, number: int) -> dict[str, str]:
+        """A reviewer stays one after the review, with another state."""
+        names = {"CHANGES_REQUESTED": "requested_changes", "APPROVED": "approved"}
+        found = {who: names.get(x, "reviewed") for who, x in self.reviewed(number).items()}
+        return found | dict.fromkeys(self.waiting(self.hub.pulls[number]), "unreviewed")
+
     def pipeline(self, commit: str) -> dict | None:
         runs = self.hub.checks_of(commit)
         if not runs:
             return None
         failed = any(run["conclusion"] == "failure" for run in runs)
         running = any(run["status"] != "completed" for run in runs)
-        status = "running" if running else "failed" if failed else "success"
+        status = "running" if running else "failed" if failed else self.passed
         page = f"{self.url}/{self.hub.repo}/-/pipelines/77"
         return {"id": 77, "sha": commit, "status": status, "web_url": page, "commit": commit}
 
@@ -303,10 +327,11 @@ class FakeGitLab(Site):
                 return list(self.hooks.values())
             case ["merge_requests"]:
                 found = [self.merge_request(n) for n in hub.pulls]
+                found = [x for x in found if x["state"] == query["state"]]
+                if "source_branch" not in query:
+                    return found
                 fork = {"iid": 999, "source_project_id": 2, "target_project_id": 1}
-                branch = query["source_branch"]
-                own = [x for x in found if (x["state"], x["source_branch"]) == ("opened", branch)]
-                return [fork, *own]
+                return [fork, *(x for x in found if x["source_branch"] == query["source_branch"])]
             case ["merge_requests", number]:
                 return self.merge_request(int(number))
             case ["merge_requests", number, "diffs"]:
@@ -318,9 +343,8 @@ class FakeGitLab(Site):
                     for i, sha in reversed(list(enumerate(self.pushes(int(number)))))
                 ]
             case ["merge_requests", number, "reviewers"]:
-                last = {r["user"]["login"]: r["state"] for r in hub.reviews.get(int(number), [])}
-                states = {"CHANGES_REQUESTED": "requested_changes", "APPROVED": "approved"}
-                return [{"user": person(x), "state": states[state]} for x, state in last.items()]
+                found = self.states(int(number)).items()
+                return [{"user": person(x), "state": state} for x, state in found]
             case ["merge_requests", number, "notes"]:
                 return self.review_notes(int(number))
             case ["pipelines", "77", "jobs"]:
@@ -399,6 +423,10 @@ class FakeGitLab(Site):
                 id = len(self.hooks) + 1
                 self.hooks[id] = {"id": id, "alert_status": "executable", **body}
                 return self.hooks[id]
+            case "PUT", ["hooks", id]:
+                assert body["url"] == self.hooks[int(id)]["url"]  # else the token would go
+                self.hooks[int(id)] |= body
+                return self.hooks[int(id)]
             case "POST", ["hooks", id, "test", "push_events"]:
                 self.tests_of_hooks.append(int(id))
                 return {"message": "201 Created"}
@@ -483,8 +511,13 @@ class FakeForgejo(Site):
 
     def pull(self, number: int) -> dict:
         pull = self.pull_of(str(number))
+        verdicts = ("APPROVED", "CHANGES_REQUESTED")
+        gave = [who for who, state in self.reviewed(number).items() if state in verdicts]
         return {
             **pull,
+            "user": person(self.author(pull)),
+            # Also those who gave a verdict, as a real server has it.
+            "requested_reviewers": [person(x) for x in {*gave, *self.waiting(pull)}],
             "head": {**pull["head"], "repo_id": 1},
             "base": {**pull["base"], "repo_id": 1},
         }
@@ -526,7 +559,7 @@ class FakeForgejo(Site):
                 ]
             case ["pulls"]:
                 fork = {"number": 999, "state": "open", "base": {"ref": "develop", "repo_id": 1}}
-                fork["head"] = {"ref": "agent/issue-1", "repo_id": 2}
+                fork["head"] = {"ref": "agent/issue-1", "repo_id": 2, "sha": "0" * 40}
                 return [
                     fork,
                     *(p for p in map(self.pull, hub.pulls) if p["state"] == query["state"]),
@@ -537,10 +570,11 @@ class FakeForgejo(Site):
                 return [{"filename": name} for name in hub.files.get(int(number), [])]
             case ["pulls", number, "reviews"]:
                 states = {"CHANGES_REQUESTED": "REQUEST_CHANGES"}
+                waiting = self.waiting(hub.pulls[int(number)])
                 return tuple(  # all at once
                     {**r, "state": states.get(r["state"], r["state"]), "dismissed": False}
                     for r in hub.reviews.get(int(number), [])
-                )
+                ) + tuple({"user": person(x), "state": "REQUEST_REVIEW"} for x in waiting)
             case ["pulls", number, "reviews", id, "comments"]:
                 lines = hub.review_comments.get(int(number), [])
                 return [

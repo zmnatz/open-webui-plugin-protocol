@@ -636,3 +636,150 @@ def test_boards_on_two_sites_can_have_the_same_name(board, github, site):
 def all_cards(board) -> list[dict]:
     found = board.owui.client(board.ada).get("/api/v1/tasks/")
     return found.raise_for_status().json()["tasks"]
+
+
+@pytest.fixture
+def asked(board, github, site, monkeypatch):
+    """A board on another site, with the issue #1 on which Bram works, and his pull request, which Ada has
+    to review. Its check passed."""
+    if site.key == "gitlab":
+        monkeypatch.setattr(banjo, "PULL_REF", "refs/merge-requests/{}/head")
+    github.add(1, "Teach the owls", "in-review", mine=False, body="They must hoot.")
+    board.make()
+
+    def ask(**more):
+        sha = banjo.ask_review(board, github, **more)
+        github.check(50, "test")
+        banjo.look_again(board)
+        banjo.look_again(board)
+        return sha
+
+    board.ask = ask
+    return board
+
+
+def test_a_review_that_somebody_asks_for_on_another_site(asked, github, site):
+    """The task of the issue gets a chat for the review, as on GitHub. It has the links and the name of the
+    site, and the agent reads the last commit. After the review the task does not need the user, although
+    both sites still list them as a reviewer. A new request makes a new chat.
+
+    By hand: on GitLab or Forgejo, let another person ask you to review a pull request with "Closes
+    #<issue>". Open the new chat, and answer start. Then approve the pull request, and sync."""
+    board = asked
+    sha = board.ask()
+    [chat] = banjo.review_chats(board)
+    later = {"gitlab": "-/merge_requests", "forgejo": "pulls"}[site.key]
+    title = {"gitlab": "GitLab", "forgejo": "Forgejo"}[site.key]
+    messages = [m["content"] for m in chat.chat["history"]["messages"].values()]
+    first = next(text for text in messages if text.startswith("**Issue:**"))
+    assert f"[#50]({site.url}/ada/owls/{later}/50) feat: hoot at night" in first
+    assert f"write the review on {title}" in first and "GitHub" not in "".join(messages)
+    assert f"nothing on {title}" in banjo.last_of(chat)
+    assert "cannot write" not in banjo.last_of(chat)
+    tree = Path(f"{board.checkout}-reviews/pull-50")
+    assert banjo.git(tree, "rev-parse", "HEAD") == sha
+    assert banjo.needs(board)[1][0] == "review"
+    banjo.send_to(board, chat, "start, and change NOTHING")
+
+    for state in ("APPROVED", "CHANGES_REQUESTED", "COMMENTED"):
+        github.pulls[50]["requested_reviewers"] = []
+        github.review(50, state, "Seen.", "ada")
+        banjo.look_again(board)
+        assert banjo.needs(board) == {}, state
+        github.pulls[50]["requested_reviewers"] = [{"login": "ada"}]
+        before = len(banjo.review_chats(board))
+        banjo.look_again(board)
+        banjo.look_again(board)
+        assert banjo.needs(board)[1][0] == "review", state
+        # An offer that nobody answered goes with its request.
+        assert len(banjo.review_chats(board)) == before + 1, state
+
+    github.pulls[50] |= {"state": "closed", "merged": True}
+    banjo.look_again(board)
+    assert not tree.exists() and banjo.needs(board) == {}
+
+
+@pytest.mark.parametrize("who", ["a writer", "a stranger", "nobody knows"])
+def test_whose_review_starts_by_itself_on_another_site(asked, github, site, who):
+    """With WORK_ISSUES on, the agent starts by itself only for an author who can write to the repository.
+    When the site does not tell that, the user starts it.
+
+    By hand: turn WORK_ISSUES on, and ask for a review as a member and as a stranger. On Forgejo, do it
+    too with a repository where you are no admin."""
+    board = asked
+    site.hide_people = who == "nobody knows"
+    board.sync(work=True)
+    board.ask(association="NONE" if who == "a stranger" else "COLLABORATOR")
+    banjo.settle(board)
+    [chat] = banjo.review_chats(board)
+    if who == "a writer":
+        assert "Worked in" in banjo.last_of(chat)
+    else:
+        assert "cannot write to the repository" in banjo.last_of(chat)
+
+
+def test_what_starts_no_review_on_another_site(asked, github, site):
+    """No chat comes when somebody else is asked, or for a pull request of the user's own: on GitLab, its
+    author can be a reviewer, too.
+
+    By hand: make yourself a reviewer of your own merge request on GitLab, and sync."""
+    board = asked
+    board.ask()
+    github.pulls[50]["requested_reviewers"] = [{"login": "cleo"}]
+    banjo.look_again(board)
+    assert banjo.review_chats(board) == [] and banjo.needs(board) == {}
+    if site.key == "gitlab":
+        github.pulls[50] |= {"user": {"login": "ada"}, "requested_reviewers": [{"login": "ada"}]}
+        banjo.look_again(board)
+        banjo.look_again(board)
+        assert banjo.review_chats(board) == []
+
+
+@pytest.mark.parametrize("site", [FakeGitLab], ids=["gitlab"], indirect=True)
+def test_a_manual_job_on_gitlab_does_not_hold_a_review(asked, github, site):
+    """A pipeline whose next job a person starts runs no more by itself. The review does not wait for it.
+
+    By hand: ask for a review of a merge request whose pipeline has only a manual job left."""
+    site.passed = "manual"
+    asked.ask()
+    assert len(banjo.review_chats(asked)) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("Closes #1", ("gitlab", "forgejo")),
+        ("fixes ada/owls#1", ("gitlab", "forgejo")),
+        ("Resolves {page}/-/issues/1", ("gitlab",)),
+        ("Implements {page}/-/work_items/1", ("gitlab",)),
+        ("Closing #1", ("gitlab",)),
+        ("Resolves {page}/issues/1", ("forgejo",)),
+        ("Closes https://github.com/ada/owls/issues/1", ()),
+        ("See #1", ()),
+    ],
+)
+def test_the_words_that_name_an_issue_on_another_site(asked, github, site, text, found):
+    """Each site has its own words and links that close an issue, and the review finds its task by them.
+
+    By hand: write "Implements #<issue>" in a merge request on GitLab, and ask for a review."""
+    pull = module(asked).Pull(number=50, branch="x", body=text.format(page=f"{site.url}/ada/owls"))
+    tasks = {1: None}
+    [stored] = asked.owui.run(module(asked).load_boards(asked.ada.id))
+    assert (module(asked).ticket_of(stored, pull, tasks) == 1) == (site.key in found)
+
+
+@pytest.mark.parametrize("site", [FakeGitLab], ids=["gitlab"], indirect=True)
+def test_an_older_webhook_on_gitlab_gets_the_new_events(board, github, site):
+    """An update of Banjo can follow more events. The hourly look adds them to the webhook, which keeps its
+    address and its token.
+
+    By hand: turn off "Pipeline events" of the webhook on GitLab. Sync an hour later."""
+    board.make()
+    board.step("connect_webhook", url=ADDRESS)
+    [hook] = site.hooks.values()
+    token = hook["token"]
+    hook["pipeline_events"] = False
+    [stored] = board.owui.run(module(board).load_boards(board.ada.id))
+    stored.hook_works = True
+    board.owui.run(module(board).check(owner(board), stored))
+    assert hook["pipeline_events"] and hook["token"] == token

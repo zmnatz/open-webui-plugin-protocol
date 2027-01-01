@@ -155,21 +155,21 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 
 ### A review that the owner was asked for
 
-Only a board for a repository on GitHub has this, and not one on GitLab, Forgejo or Gitea. It is for a pull request of another person: GitHub asks nobody to review their own. With `REVIEW_PULL_REQUESTS` on, Banjo makes a review chat on the task of the issue when all of these are true:
+This is for a pull request of another person, on each site. On GitLab, the author can be a reviewer too, and that does not count. With `REVIEW_PULL_REQUESTS` on, Banjo makes a review chat on the task of the issue when all of these are true:
 
-- The owner of the board is a requested reviewer. A request to a team does not count.
+- The owner of the board is a requested reviewer, and did not give the review yet. GitLab, Forgejo and Gitea list a reviewer also after the review: Banjo reads there whether the request is still open. A request to a team does not count.
 - The pull request is open and not a draft.
 - No check failed or still runs, and Banjo has known the commit for a minute. Without any check, it waits 15 minutes, and then takes it that the repository has no CI.
-- The pull request is for an issue with a task on the board: its branch is `agent/issue-<number>`, or its text has words such as `Closes #12`. With another tracker, its branch, title or text has the key.
+- The pull request is for an issue with a task on the board: its branch is `agent/issue-<number>`, or its text has words that close an issue on its site, such as `Closes #12`, and on GitLab also `Implements #12`. With another tracker, its branch, title or text has the key.
 
 What happens then:
 
 - The chat starts with the links to the issue and the pull request, and the text of the pull request. Then come the issue and the instructions, which ask for a review at a high level: the issue, the design, the standards, the risks, the tests. They leave out format, lint and other small remarks.
-- With `WORK_ISSUES` off, the user answers **start**. With it on, the agent starts by itself, but only when the author of the pull request is an owner, a member or a collaborator of the repository. For others the user starts it, because the agent reads their text and code on the user's machine.
+- With `WORK_ISSUES` off, the user answers **start**. With it on, the agent starts by itself, but only when the author of the pull request is one of the trusted people (see "What the agent gets"). For others the user starts it, because the agent reads their text and code on the user's machine.
 - A review that Banjo starts waits for the end of a usage limit, and for another review. It does not wait for an agent that works on an issue.
 - The agent reads in a worktree at `<checkout>-reviews/pull-<number>`, with the permission mode Ask. In a run that Banjo started, each request for approval is refused. This is not a full guard.
 - When a usage limit, an error or a restart stops a review, the user writes **go on** in its chat. The review does not go on by itself.
-- Nothing goes to GitHub, and the issue does not move. The user writes the review on GitHub. After that, or when nobody asks for it any more, the task does not need them for it.
+- Nothing goes to the site, and the issue does not move. The user writes the review on the site. After that, or when nobody asks for it any more, the task does not need them for it.
 - There is one chat for each request. New commits start no other one, but a chat without an answer is replaced. A new request after a review makes a new chat.
 
 ### Low stakes
@@ -198,7 +198,7 @@ Each task that waits for the board's owner has the tag `needs-you`. `board_statu
 | `approval` | has an agent that needs approval for a tool | approves or refuses it |
 | `failure` | has an agent that stopped before the work was done, or a pull request with a failed check or a request for changes | writes in its chat, or moves the task |
 | `review` | is in `in-review`, and its checks passed or it has none | merges the pull request, or asks the agent for a change. A close without a merge makes it a `failure`. |
-| `review` | has a pull request of another person that the owner was asked to review, and its review chat is there | gives the review on GitHub. The tag goes at the next sync. |
+| `review` | has a pull request of another person that the owner was asked to review, and its review chat is there | gives the review on the site. The tag goes at the next sync. |
 
 - A task does not have the tag while its agent works, or while the checks of its pull request run.
 - An issue that a person put in `ready-for-human`, and that no agent worked, does not have it.
@@ -247,7 +247,7 @@ It is off until the user asks for `connect_webhook`. The site must reach Open-We
 | GitLab | issues, comments, merge requests and pipelines |
 | Forgejo and Gitea | issues, comments, pull requests, reviews and the end of Actions runs, as far as the server knows these events |
 
-What the webhook does not report shows after the hourly look. While a pull request waits for its checks or for a change, or a review that the owner was asked for waits, the schedule also reads the site at each turn. On GitHub, the hourly look adds events that an older webhook does not have. On the other sites, the user asks for `connect_webhook` again.
+What the webhook does not report shows after the hourly look. While a pull request waits for its checks or for a change, or a review that the owner was asked for waits, the schedule also reads the site at each turn. On GitHub and GitLab, the hourly look adds events that an older webhook does not have. On Forgejo and Gitea, the user asks for `connect_webhook` again.
 
 If the hourly look finds that the last delivery failed, or that the webhook is gone, the schedule reads the site every `SYNC_INTERVAL_MINUTES` again, until a delivery arrives. GitLab says it only after it turned the webhook off for failures. Forgejo and Gitea do not say whether a delivery arrived: there, only a webhook that is gone or not active counts.
 

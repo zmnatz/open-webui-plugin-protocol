@@ -13,7 +13,7 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 | `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work. Then the issue goes to `ready-for-human`. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
 | `MAX_REPAIRS` | `1` | With `WORK_ISSUES` on: how many times in a row Banjo starts an agent on a pull request that needs a change. With `0`, the user always starts it. |
-| `REVIEW_PULL_REQUESTS` | on | Only for a repository on GitHub. On: makes a chat for each pull request of another person that the owner was asked to review, after all its checks passed. Off: makes none, and removes those without an answer. |
+| `REVIEW_PULL_REQUESTS` | on | On: makes a chat for each pull request of another person that the owner was asked to review, after all its checks passed. Off: makes none, and removes those without an answer. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often the schedule reads the issues. `0`: only at the start, when the function is turned on, and when the valves are saved. The environment variable `BANJO_SYNC_MINUTES` changes the default. |
 
 The other valves there come from owpp, which builds the plugin. `INSTALL_TOOLS`, `INSTALL_SKILLS`, `INSTALL_ARTIFACTS` and `INSTALL_PROMPTS` switch off what the function installs: without the tool, no board works. `SHARE_WITH_ADMINS` and `ACCESS_GROUPS` share the tool, the skills and the prompts with the other admins or with groups.
@@ -93,12 +93,10 @@ What does not work, or works in another way:
     - There are no sub-issues, so no issue gets the label of a feature from a parent.
     - A repository can have issue dependencies off. Then no issue is in `blocked`.
     - The server does not let an issue close while others block it.
-    - Only an admin of the repository can see who can write to it. If the user of `tea` is not one, Banjo trusts only the owner's own comments and reviews: an agent does not get those of other people.
+    - Only an admin of the repository can see who can write to it. If the user of `tea` is not one, Banjo trusts only the owner's own comments and reviews: an agent does not get those of other people. An agent also does not start by itself on a review that somebody else asks for.
     - The site does not say whether the last delivery of a webhook arrived.
-    - `fj`, Forgejo's own tool, does not work, because it prints only text for people.
-- **GitLab, Forgejo and Gitea:**
     - After an update of Banjo, an old webhook does not get new events. `connect_webhook` makes it again.
-    - Banjo makes no chat for a review that somebody asks the user for. `REVIEW_PULL_REQUESTS` does nothing there.
+    - `fj`, Forgejo's own tool, does not work, because it prints only text for people.
 
 ## Limits that are not valves
 

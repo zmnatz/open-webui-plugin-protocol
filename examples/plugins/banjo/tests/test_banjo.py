@@ -7128,6 +7128,11 @@ def test_the_lists_find_the_tasks_of_the_one_who_looks(board, github):
     assert "NEEDS_YOU = 'needs-you'" in script
 
 
+PULL_REF = (
+    "refs/pull/{}/head"  # where the site of the repository keeps the commits of a pull request
+)
+
+
 def ask_review(board, github, number=50, body="Closes #1", association="COLLABORATOR") -> str:
     """Bram opens a pull request, and asks Ada to review it. Returns its commit."""
     other, branch = board.checkout.parent / "other", f"bram-{number}"
@@ -7155,7 +7160,7 @@ def ask_review(board, github, number=50, body="Closes #1", association="COLLABOR
 def push_review(board, github, number=50) -> str:
     """The commit of Bram's branch goes to GitHub, which also keeps it for the pull request."""
     other, branch = board.checkout.parent / "other", f"bram-{number}"
-    git(other, "push", "-f", "origin", branch, f"{branch}:refs/pull/{number}/head")
+    git(other, "push", "-f", "origin", branch, f"{branch}:{PULL_REF.format(number)}")
     return github.head(number)
 
 
