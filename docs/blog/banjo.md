@@ -27,7 +27,7 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 ## What you get
 
-**Every agent has a chat you can open.** The ticket is right at the top, so you can see what it's about. Watch it work, or read back later why it did what it did. Does it have a question? It waits for you: answer in the chat, and it carries on where it was. Did it stop altogether? Ask for the status of your boards, and you'll see what it wants to know, with the choices and its own pick. Reply in its chat, or just write a comment on the task. The same agent picks it up, and the task moves back to **In progress** on its own. No dragging.
+### Getting work onto the board
 
 **Got an idea? Add a task.** It turns into an issue on GitHub, assigned to you. New tasks land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the task and does the work, so you don't have to explain it all again.
 
@@ -35,25 +35,31 @@ It uses the `git` and `gh` you already have on your machine, signed in as you. T
 
 **Building something bigger?** Give the feature a branch of its own, and put the label `part-of:feat/night` on its issues. Agents start from that branch, and their pull requests go into it, so your main branch stays clean until the whole thing is done. The task carries the same tag in Open-WebUI, so you can see what belongs together in both places. Forgot the label? If an issue clearly belongs to a feature, the agent asks before it builds on the wrong branch.
 
-**One look tells you what's yours.** Every task that's waiting for you gets the tag `needs-you`: an agent to start, a question, an approval, something that failed, a pull request to review. A pull request only counts once its checks have passed, so you're never called over to watch a spinner. Filter your tasks by it and you have your to-do list. Deal with one, and the tag goes away.
-
-**It's on your Home screen, too.** Banjo comes with three small widgets: what needs you, what's in work, and what's waiting for triage. Add the ones you like to Home, and your day starts with the list instead of a search for it. Everybody sees their own tasks, from all their boards.
-
-**Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the task tells you which one and why. With `WORK_ISSUES` on, the agent goes back and fixes it on the same pull request. If one try doesn't do it, it calls you. With it off, the details are laid out in the agent's chat, and it waits for your "start".
-
-**It calls you, so you don't have to check.** When an agent has a question, needs your approval or gives up, there's a new entry in your Open-WebUI inbox. The task has a comment with the question or the reason, and a link straight to the chat. That comment stays in Open-WebUI. Got a question there? Reply right on the task, and the agent carries on with your answer. Your reply does go to the issue too, so keep private answers in the chat.
-
 **Comments go both ways.** Yours on the task end up on the issue, and the issue's comments show up on the task.
 
 **No waiting around.** Ask for the webhook in a chat, and a label you change on GitHub moves the task seconds later. The board still checks once an hour, in case a message got lost. Running Open-WebUI only at home? Skip it, and the board keeps looking every few minutes.
 
+**Not on GitHub issues?** If your repository says its issues live somewhere else, like Jira, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub.
+
+### While the agents work
+
+**Every agent has a chat you can open.** The ticket is right at the top, so you can see what it's about. Watch it work, or read back later why it did what it did. Does it have a question? It waits for you: answer in the chat, and it carries on where it was. Did it stop altogether? Ask for the status of your boards, and you'll see what it wants to know, with the choices and its own pick. Reply in its chat, or just write a comment on the task. The same agent picks it up, and the task moves back to **In progress** on its own. No dragging.
+
+**Red checks don't become your homework.** When a check fails, or a teammate asks for changes, the task tells you which one and why. With `WORK_ISSUES` on, the agent goes back and fixes it on the same pull request. If one try doesn't do it, it calls you. With it off, the details are laid out in the agent's chat, and it waits for your "start".
+
 **Hit your usage limit? It waits.** When your agent says "You've hit your 5-hour limit", the board pauses instead of throwing the next issue at the same wall. Once the limit resets, the agent picks up where it stopped, in the same chat. Bought more usage? Write "go on" in that chat, and you don't have to wait.
+
+### Knowing what's yours
+
+**One look tells you what's yours.** Every task that's waiting for you gets the tag `needs-you`: an agent to start, a question, an approval, something that failed, a pull request to review. A pull request only counts once its checks have passed, so you're never called over to watch a spinner. Filter your tasks by it and you have your to-do list. Deal with one, and the tag goes away.
+
+**It calls you, so you don't have to check.** When an agent has a question, needs your approval or gives up, there's a new entry in your Open-WebUI inbox. The task has a comment with the question or the reason, and a link straight to the chat. That comment stays in Open-WebUI. Got a question there? Reply right on the task, and the agent carries on with your answer. Your reply does go to the issue too, so keep private answers in the chat.
+
+**It's on your Home screen, too.** Banjo comes with three small widgets: what needs you, what's in work, and what's waiting for triage. Add the ones you like to Home, and your day starts with the list instead of a search for it. Everybody sees their own tasks, from all their boards.
 
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow while an agent works, red when it needs you, whether that's a question or a review. When the ticket is done, it disappears.
 
 **Wondering what it's up to? Ask.** A lot happens while you're not looking. Type `/banjo-help` and ask "why hasn't anything started on issue 12?" It checks your board and tells you, and it won't touch anything. Found a bug in Banjo itself? It'll help you write that up too.
-
-**Not on GitHub issues?** If your repository says its issues live somewhere else, like Jira, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub.
 
 ## A few ways to use it
 
@@ -117,8 +123,8 @@ banjo/
 You'll need:
 
 - Open-WebUI 0.14.3 or newer, and an admin account.
-- **Tasks** turned on in the admin settings (they're off by default), and Canvas (on by default).
-- A machine connected to Open-WebUI that has a checkout of your repository, a coding agent, and the [GitHub CLI](https://cli.github.com), signed in.
+- **Tasks** turned on in the admin settings (they're off by default), Canvas on (it is by default), and the tool sandbox off.
+- A machine connected to Open-WebUI that has a checkout of your repository, a coding agent, and the [GitHub CLI](https://cli.github.com). Sign in to GitHub under **Git accounts** in Open-WebUI's settings of that machine. If its Git panel already shows your pull requests, you're done.
 
 You **don't need owpp** to use this. It's a regular Open-WebUI function once it's built:
 
@@ -127,7 +133,7 @@ You **don't need owpp** to use this. It's a regular Open-WebUI function once it'
 3. Turn it on.
 4. Start a chat with your coding agent, turn on the **Banjo** tool, and type `/banjo`. It looks around, shows you the plan, and waits for your yes.
 5. Open the new folder's **Tasks**, and pick **Board** under **Display options**.
-6. Drag a task to **Ready for agent**. In a few minutes it has a chat. Open it and answer "start".
+6. Pick a small issue that's assigned to you, and drag its task to **Ready for agent**. In a few minutes it has a chat. Open it and answer "start".
 7. Happy with what you see? Turn on `WORK_ISSUES` in the function's valves, and agents start by themselves.
 
 Start with a repository where a silly pull request does no harm.
