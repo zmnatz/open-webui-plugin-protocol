@@ -25,7 +25,7 @@ To start, go to [Set it up](#set-it-up). To see what it can do for you, read the
 | Ask you | [mark what needs you](#find-what-needs-you), [call you](#the-board-calls-you), take [a comment as the answer](#answer-with-a-comment), and [list your tasks on Home](#your-tasks-on-home) |
 | Finish it | let the agent [repair a failed check or answer a review](#the-pull-request-needs-a-change), merge [low-stakes](#low-stakes) changes, and [clean up](#what-the-board-removes) |
 | Review for others | prepare [a review that somebody asks you for](#review-a-pull-request-of-another-person) |
-| Keep the overview | show the work on [an architecture diagram](#the-architecture-diagram), show it on a screen with [a dashboard](#a-dashboard-on-a-portal), and [explain what it did](#ask-banjo) |
+| Keep the overview | show the work on [an architecture diagram](#the-architecture-diagram), show all projects on a screen with [a dashboard](#a-dashboard-on-a-portal), and [explain what it did](#ask-banjo) |
 | Connect | follow GitHub at once with [a webhook](#webhook), and read issues from [another tracker](#another-tracker) |
 
 ## Set it up
@@ -149,7 +149,7 @@ New chats in the folder of a board start in the checkout of the repository. A sy
 | Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
 | See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
 | See your work when you open Open-WebUI | Add a list of tasks to Home. See [Your tasks on Home](#your-tasks-on-home). |
-| See the board on a tablet or a screen on the wall | Show it on a screen of your Portal. See [A dashboard on a Portal](#a-dashboard-on-a-portal). |
+| See all your projects on a tablet or a screen on the wall | Show the dashboard on a screen of your Portal. See [A dashboard on a Portal](#a-dashboard-on-a-portal). |
 | Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the task, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
 | Get help with a review that a colleague asks you for | Open the new chat on the task of the issue. See [Review a pull request of another person](#review-a-pull-request-of-another-person). |
 | Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
@@ -604,7 +604,9 @@ These rules apply:
 
 ### A dashboard on a Portal
 
-[Open WebUI Portal](https://github.com/open-webui/portal) shows pages on a tablet, a TV or another screen. Banjo can show a dashboard of a board there.
+[Open WebUI Portal](https://github.com/open-webui/portal) shows pages on a tablet, a TV or another screen. Banjo can show one dashboard of all your boards there.
+
+With more than one board, the dashboard opens with **All projects**. Select a project in the list at the top to see only that one. In **All projects**, each task and each sheep has the name of its project.
 
 The dashboard is a pasture under the sky of the time of day. Banjo the sheepdog stands beside it.
 
@@ -619,16 +621,16 @@ Four lists under the pasture name the tasks:
 | --- | --- |
 | **Needs you** | the tasks that [wait for you](#find-what-needs-you), the longest wait first |
 | **In work** | the tasks in **In progress** and **In review**, and whether an agent works |
-| **Incoming** | the tasks before **In progress** that do not wait for you, with their column, the newest first |
+| **Incoming** | the tasks before **In progress** that do not wait for you, with their column, the newest of each project first |
 | **Reviews asked of you** | the pull requests of other people that [you were asked to review](#review-a-pull-request-of-another-person) |
 
 **Caution:** the dashboard replaces what the screen shows. If you need that page again, first save it in the Portal.
 
-**Caution:** everybody near the screen can read the titles of the issues. So can everybody with a key of the Portal that reads all stores. The dashboard does not show the questions of the agents or the reasons of a failure.
+**Caution:** everybody near the screen can read the titles of the issues of all your boards, also of private repositories and of boards that you make later. So can everybody with a key of the Portal that reads all stores. The dashboard does not show the questions of the agents or the reasons of a failure.
 
 To show it:
 
-1. In the admin settings of Open-WebUI, add the Portal as an MCP server. Its address ends with `/mcp`. Give the owner of the board access to it.
+1. In the admin settings of Open-WebUI, add the Portal as an MCP server. Its address ends with `/mcp`. Give the owner of the boards access to it.
 2. If the connection uses a key from the admin page of the Portal, give that key write access to all stores. The key of the server has it already.
 3. Open the Portal on the screen.
 4. Approve the screen on the admin page of the Portal.
@@ -637,12 +639,14 @@ To show it:
 
 These rules apply:
 
-- Nothing shows on a screen until you choose it. You can choose more than one, one after the other. All screens of one board must be on the same Portal.
-- The dashboard follows each change that Banjo sees, without a reload. Its time is from the last update. The time turns orange after two hours without one.
+- Nothing shows on a screen until you choose it. You can choose more than one, one after the other. All your screens must be on the same Portal.
+- To open a screen with one project, name the project when you ask for the dashboard. This is useful for a screen without touch. The other projects stay in the list.
+- The list changes only its own screen. After a reload, the screen opens with its first project again.
+- The dashboard follows each change that Banjo sees, without a reload. Its time is from the last update of any board. The time turns orange after two hours without one.
 - Banjo changes only a store of the Portal, which the page reads. If you show something else on the screen, Banjo leaves that there. To get the dashboard back, ask for it again.
-- If the Portal does not answer, the board goes on. The status of your boards has the reason under `portal`, and the next sync tries again.
-- To remove the dashboard, ask for that in the chat. Banjo empties the store, and clears the screens that still show it. If the Portal does not answer, nothing is removed: ask again later. To delete the store, use the admin page of the Portal.
-- Remove the dashboard before you delete the folder of the board. Otherwise, the screen keeps the last data.
+- If the Portal does not answer, your boards go on. The status of your boards has the reason under `portal`, and the next sync tries again.
+- To remove the dashboard, ask for that in the chat. You cannot remove only one project. Banjo empties the store, and clears the screens that still show it. If the Portal does not answer, nothing is removed: ask again later. To delete the store, use the admin page of the Portal.
+- When you delete the folder of a board, the project leaves the dashboard at the next turn of the schedule.
 
 ## Low stakes
 
@@ -902,7 +906,7 @@ By hand, on a test repository:
 26. Label two issues, and let the agent reach its usage limit. The first task stays in **In progress** without the tag `needs-you`, and the second one waits. After the reset, the first one goes on in the same chat.
 27. Add the three lists to Home, as in [Your tasks on Home](#your-tasks-on-home). Each widget shows your tasks. Drag a task from **Needs triage** to **Needs info**. In a minute, the widget shows the new column. Look as another admin who cannot open the folder: the lists are empty.
 28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on GitHub, and sync. The tag `needs-you` is gone.
-29. With a Portal as an MCP server, ask for the dashboard of the board. The answer lists the screens, and no screen changes. Choose one. It shows the lists. Change a label on GitHub, and sync. The screen changes without a reload. Show something else on the screen, and ask Banjo to remove the dashboard. The other page stays. Show the dashboard again, stop the Portal, and sync. The board goes on, and the status has the reason. Start the Portal, and sync. The dashboard is up to date.
+29. With a Portal as an MCP server, ask for the dashboard. The answer lists the screens, and no screen changes. Choose one. It shows the lists. Change a label on GitHub, and sync. The screen changes without a reload. Show something else on the screen, and ask Banjo to remove the dashboard. The other page stays. Show the dashboard again, stop the Portal, and sync. The board goes on, and the status has the reason. Start the Portal, and sync. The dashboard is up to date. With two boards, the screen opens with **All projects**. Select one project in the list, and then **All projects** again. Delete the folder of one board. After the next turn of the schedule, the project is gone from the screen.
 
 ## Deploy
 

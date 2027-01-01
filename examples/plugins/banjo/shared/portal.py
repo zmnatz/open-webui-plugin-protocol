@@ -1,14 +1,18 @@
-# The dashboard of a board on a screen of Open WebUI Portal (https://github.com/open-webui/portal), which
-# Open-WebUI reaches as an MCP server. The page on the screen stays the same. It reads a store of the
-# Portal, and the board only changes that store. So a screen that shows something else by now keeps it.
+# The dashboard of all boards of a user on a screen of Open WebUI Portal
+# (https://github.com/open-webui/portal), which Open-WebUI reaches as an MCP server. The page on the screen
+# stays the same. It reads a store of the Portal, and Banjo only changes that store. So a screen that shows
+# something else by now keeps it.
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from itertools import zip_longest
 from typing import Any
 
-from owpp.lib import plugin_app, plugin_template_text
+from pydantic import BaseModel, Field
+
+from owpp.lib import PLUGIN_ID, plugin_app, plugin_template_text
 
 from shared.agent import at_work, current_reply
 from shared.boards import (
@@ -17,9 +21,9 @@ from shared.boards import (
     NEW_IN,
     Board,
     BoardError,
-    board_now,
+    boards_of,
     by_age,
-    change_board,
+    change_stored,
     claimed,
     in_background,
     now,
@@ -33,6 +37,7 @@ DASHBOARD_PAGE = "portal.html"
 PORTAL_TOOLS = {"get_portal", "set_portal", "list_stores", "create_store", "update_store"}
 PORTAL_PATIENCE = 30  # seconds for one answer: Open-WebUI itself sets no limit
 ROWS_AT_MOST = 30  # entries of one list: a screen shows fewer
+LISTS = ("needs", "work", "incoming", "reviews")
 NEED_SAYS = {
     "start": "start its agent",
     "question": "has a question",
@@ -40,6 +45,29 @@ NEED_SAYS = {
     "failure": "stopped",
     "review": "needs your review",
 }
+
+
+class Dashboard(BaseModel):
+    """Where a user has the dashboard, kept in their own user valves. They have one, for all their boards."""
+
+    server: str = ""  # the MCP server that is the Portal. Empty: there is no dashboard.
+    store: str = ""  # what the page reads
+    screens: dict[str, str] = Field(default_factory=dict)  # those that got the page: names by id
+    problem: str = ""  # why the last update failed
+
+
+async def dashboard_of(user_id: str) -> Dashboard:
+    from open_webui.models.functions import Functions
+
+    stored = await Functions.get_user_valves_by_id_and_user_id(PLUGIN_ID, user_id) or {}
+    return Dashboard(**(stored.get("portal") or {}))
+
+
+async def keep_dashboard(user_id: str, kept: Dashboard) -> None:
+    def change(stored: dict[str, Any]) -> None:
+        stored["portal"] = kept.model_dump()
+
+    await change_stored(user_id, change)
 
 
 async def ask_portal(user, server: str, tool: str, **arguments: Any) -> Any:
@@ -84,7 +112,7 @@ async def is_portal(user, server: str) -> bool:
         return False
 
 
-async def find_screens(user, board: Board) -> list[dict]:
+async def find_screens(user) -> list[dict]:
     """The screens that are on now, of every Portal of the user. Its tools tell a Portal, not its name."""
     ids = await mcp_servers(user)
     found = await asyncio.gather(*(is_portal(user, id) for id in ids))
@@ -94,7 +122,8 @@ async def find_screens(user, board: Board) -> list[dict]:
             "No Portal found. An admin adds it to Open-WebUI as an MCP server, and it must be on, "
             "reachable, and shared with you."
         )
-    portals.sort(key=lambda id: id != board.portal)  # two connections can lead to one Portal
+    shown_on = (await dashboard_of(user.id)).server
+    portals.sort(key=lambda id: id != shown_on)  # two connections can lead to one Portal
     answers = await asyncio.gather(
         *(ask_portal(user, server, "get_portal") for server in portals), return_exceptions=True
     )
@@ -112,14 +141,14 @@ async def find_screens(user, board: Board) -> list[dict]:
     return list(screens.values())
 
 
-def page_mark(board: Board) -> str:
-    """What tells the page of this board from everything else that a screen can show."""
-    return f'<meta name="banjo" content="{board.folder_id}">'
+def page_mark(user) -> str:
+    """What tells the page of this user from everything else that a screen can show."""
+    return f'<meta name="banjo" content="{user.id}">'
 
 
-async def shows_page(user, board: Board, server: str, screen: str) -> bool:
+async def shows_page(user, server: str, screen: str) -> bool:
     shown = await ask_portal(user, server, "get_portal", device=screen)
-    return page_mark(board) in (shown.get("content") or "")
+    return page_mark(user) in (shown.get("content") or "")
 
 
 async def works_in(chat_id: str | None) -> bool:
@@ -129,7 +158,7 @@ async def works_in(chat_id: str | None) -> bool:
 
 
 async def dashboard(board: Board) -> dict:
-    """What the page shows. Anybody near the screen can read it, so it has the titles, and not the
+    """What the page shows of one board. Anybody near the screen can read it, so it has the titles, and not the
     questions of the agents or the reasons of a failure. Without null: the Portal takes that as a removal."""
     tasks = await board_tasks(board.folder_id)
     names = {column["id"]: column["name"] for column in COLUMNS}
@@ -148,7 +177,7 @@ async def dashboard(board: Board) -> dict:
                 reviews.append({"title": f"Pull request #{pull} for {task.title}", "says": says})
         if need:
             says = NEED_SAYS.get(need["kind"], need["kind"])
-            needs.append((need["since"], {**row, "says": says}))
+            needs.append({**row, "says": says, "since": need["since"]})
         if column in ("in-progress", "in-review"):
             says = names[column]
             if need:
@@ -160,24 +189,52 @@ async def dashboard(board: Board) -> dict:
             work.append({**row, "says": says})
         elif not need and task.status in (*NEW_IN, "blocked"):
             incoming.append({**row, "says": names[task.status]})
-    needs.sort(key=lambda item: item[0])  # the longest wait first, as in the status
+    needs.sort(key=lambda row: row["since"])  # the longest wait first, as in the status
     incoming.reverse()  # the newest first: that is the one to notice
     statuses = [task.status for task in tasks.values()]
-    lists = {
-        "needs": [row for _, row in needs],
-        "work": work,
-        "incoming": incoming,
-        "reviews": reviews,
-    }
+    lists = zip(LISTS, (needs, work, incoming, reviews), strict=True)
     return {
+        "id": board.folder_id,
         "repo": board.repo,
-        "updated": now(),
         "columns": [
             {"id": column["id"], "name": column["name"], "count": statuses.count(column["id"])}
             for column in COLUMNS
         ],
-        **{name: {"count": len(rows), "rows": rows[:ROWS_AT_MOST]} for name, rows in lists.items()},
+        **{name: {"count": len(rows), "rows": rows[:ROWS_AT_MOST]} for name, rows in lists},
     }
+
+
+def together(shown: list[dict]) -> dict:
+    """All boards as one. Each row says its project, because two projects can have the same number."""
+    names = [board["repo"].split("/")[1] for board in shown]
+    merged = {}
+    for name in LISTS:
+        rows = [
+            [
+                {**row, "project": short if names.count(short) == 1 else board["repo"]}
+                for row in board[name]["rows"]
+            ]
+            for board, short in zip(shown, names, strict=True)
+        ]
+        # In turns, so that a project with many tasks does not hide the others.
+        mixed = [row for turn in zip_longest(*rows) for row in turn if row]
+        if name == "needs":
+            mixed.sort(key=lambda row: row["since"])
+        count = sum(board[name]["count"] for board in shown)
+        merged[name] = {"count": count, "rows": mixed[:ROWS_AT_MOST]}
+    columns = [
+        {**same[0], "count": sum(column["count"] for column in same)}
+        for same in zip(*(board["columns"] for board in shown), strict=True)
+    ]
+    return {"id": "all", "repo": "All projects", "columns": columns, **merged}
+
+
+async def overview(user) -> dict:
+    """What the store has: each board, and before them all of them together, if there is more than one.
+    The Portal replaces a list as a whole, so a board that is gone does not stay in it."""
+    boards = sorted(await boards_of(user), key=lambda board: board.repo.lower())
+    shown = [await dashboard(board) for board in boards]
+    return {"updated": now(), "boards": [together(shown), *shown] if len(shown) > 1 else shown}
 
 
 async def stores_of(user, server: str) -> list[dict]:
@@ -185,12 +242,12 @@ async def stores_of(user, server: str) -> list[dict]:
     return (found.get("result") if isinstance(found, dict) else found) or []
 
 
-async def fill_store(user, board: Board, server: str, data: dict) -> str:
-    """The board's store on this Portal, with the data in it. One that is there already, such as after the
+async def fill_store(user, kept: Dashboard, server: str, data: dict) -> str:
+    """The user's store on this Portal, with the data in it. One that is there already, such as after the
     dashboard was removed, is used again: a name can be taken only once."""
-    name = f"Banjo: {board.repo[:45]} {board.folder_id[:8]}"  # at most 64 characters
+    name = f"Banjo: all projects {user.id[:8]}"  # at most 64 characters
     stores = await stores_of(user, server)
-    found = next((s for s in stores if s["id"] == board.portal_store), None) or next(
+    found = next((s for s in stores if s["id"] == kept.store), None) or next(
         (s for s in stores if s["name"].lower() == name.lower()), None
     )
     if found:
@@ -199,64 +256,68 @@ async def fill_store(user, board: Board, server: str, data: dict) -> str:
     return (await ask_portal(user, server, "create_store", name=name, data=data))["id"]
 
 
-async def show_on(user, board: Board, wanted: str) -> dict:
-    """Put the dashboard on a screen, in place of what it shows."""
-    screens = await find_screens(user, board)
+async def show_on(user, wanted: str, first: Board | None = None) -> dict:
+    """Put the dashboard on a screen, in place of what it shows. It opens with the board `first`, or with
+    all boards."""
+    screens = await find_screens(user)
     found = [s for s in screens if wanted.strip().lower() in (s["id"], s["name"].lower())]
     if len(found) != 1:
         problem = "Several screens have that name. Use an id" if found else f"No screen {wanted}"
         names = ", ".join(f"{s['name']} ({s['id']})" for s in screens) or "none"
         raise BoardError(f"{problem}. The screens that are on: {names}.")
     [screen] = found
-    async with claimed(f"portal:{board.folder_id}"):
-        board = await board_now(user.id, board.folder_id) or board
-        if board.portal and board.portal != screen["portal"]:
+    async with claimed(f"portal:{user.id}"):
+        kept = await dashboard_of(user.id)
+        if kept.server and kept.server != screen["portal"]:
             raise BoardError("The dashboard is on another Portal. Remove it there first.")
-        store = await fill_store(user, board, screen["portal"], await dashboard(board))
-        page = plugin_template_text(DASHBOARD_PAGE).replace("<!-- mark -->", page_mark(board))
+        data = await overview(user)
+        if not data["boards"]:
+            raise BoardError("You have no board yet. Make one first.")
+        store = await fill_store(user, kept, screen["portal"], data)
+        mark = page_mark(user)
+        if first:
+            mark += f'<meta name="banjo-first" content="{first.folder_id}">'
+        page = plugin_template_text(DASHBOARD_PAGE).replace("<!-- mark -->", mark)
         where = {"device": screen["id"], "stores": {"board": {"id": store, "access": "read"}}}
         try:
             await ask_portal(user, screen["portal"], "set_portal", content=page, **where)
         except BoardError:  # only the answer can be lost: a page that nobody knows of would stay
-            if not await shows_page(user, board, screen["portal"], screen["id"]):
+            if not await shows_page(user, screen["portal"], screen["id"]):
                 raise
-        names = {**board.portal_screens, screen["id"]: screen["name"]}
-        await change_board(
-            user.id,
-            board.folder_id,
-            portal=screen["portal"],
-            portal_store=store,
-            portal_screens=names,
-            portal_problem="",
+        names = {**kept.screens, screen["id"]: screen["name"]}
+        await keep_dashboard(
+            user.id, Dashboard(server=screen["portal"], store=store, screens=names)
         )
-    return {"shown_on": screen["name"], "next": "It follows the board by itself from now on."}
+    return {
+        "shown_on": screen["name"],
+        "opens_with": first.repo if first else "all projects",
+        "next": "It follows all boards of the user by itself from now on, also new ones. With more than "
+        "one board, a list on the screen changes the project.",
+    }
 
 
-async def remove_from(user, board: Board) -> dict:
+async def remove_from(user) -> dict:
     """Empty the store, and clear the screens that still show the dashboard. When the store cannot be
-    emptied, the board keeps the dashboard, so that the owner can try again: the titles are still there.
+    emptied, Banjo keeps the dashboard, so that the owner can try again: the titles are still there.
     Only an admin of the Portal can delete a store."""
-    async with claimed(f"portal:{board.folder_id}"):
-        board = await board_now(user.id, board.folder_id) or board
-        if not board.portal:
-            raise BoardError("The board has no dashboard on a Portal.")
+    async with claimed(f"portal:{user.id}"):
+        kept = await dashboard_of(user.id)
+        if not kept.server:
+            raise BoardError("You have no dashboard on a Portal.")
         left = []
-        if board.portal in await mcp_servers(user):
-            if any(s["id"] == board.portal_store for s in await stores_of(user, board.portal)):
-                empty = dict.fromkeys(await dashboard(board))
-                await ask_portal(
-                    user, board.portal, "update_store", store=board.portal_store, data=empty
-                )
-            for id, name in board.portal_screens.items():
+        if kept.server in await mcp_servers(user):
+            if any(s["id"] == kept.store for s in await stores_of(user, kept.server)):
+                empty = {"updated": None, "boards": None}
+                await ask_portal(user, kept.server, "update_store", store=kept.store, data=empty)
+            for id, name in kept.screens.items():
                 try:
-                    if await shows_page(user, board, board.portal, id):
-                        await ask_portal(user, board.portal, "set_portal", device=id, content=None)
+                    if await shows_page(user, kept.server, id):
+                        await ask_portal(user, kept.server, "set_portal", device=id, content=None)
                 except BoardError as e:  # such as a screen that is gone. The page there is empty.
                     left.append(f"{name}: {e}")
         else:
             left.append("The Portal is no longer in Open-WebUI, so nothing was changed there.")
-        gone = {"portal": "", "portal_store": "", "portal_screens": {}, "portal_problem": ""}
-        await change_board(user.id, board.folder_id, **gone)
+        await keep_dashboard(user.id, Dashboard())
     answer = {
         "dashboard": "removed",
         "next": "Its store stays on the Portal. Delete it there in Admin > Stores.",
@@ -265,40 +326,36 @@ async def remove_from(user, board: Board) -> dict:
 
 
 def queued_dashboards() -> set[str]:
-    """The boards, by folder, whose update did not start yet. The server keeps it: a deploy replaces
-    this module."""
+    """The users whose update did not start yet. The server keeps it: a deploy replaces this module."""
     state = plugin_app().state
     if not hasattr(state, "banjo_portal"):
         state.banjo_portal = set()
     return state.banjo_portal
 
 
-async def refresh_dashboard(user, folder_id: str) -> None:
+async def refresh_dashboard(user) -> None:
     """Bring the dashboard up to date, in the background: no step of a board waits for a screen. Many
     changes in a row make one or two updates."""
-    board = await board_now(user.id, folder_id)
-    if board and board.portal and folder_id not in queued_dashboards():
-        queued_dashboards().add(folder_id)
-        in_background(send_dashboard(user, folder_id))
+    if user.id not in queued_dashboards() and (await dashboard_of(user.id)).server:
+        queued_dashboards().add(user.id)
+        in_background(send_dashboard(user))
 
 
-async def send_dashboard(user, folder_id: str) -> None:
+async def send_dashboard(user) -> None:
     try:
-        async with claimed(f"portal:{folder_id}"):  # the last one to look is the last to write
-            queued_dashboards().discard(folder_id)  # what changes from here on needs another look
-            board = await board_now(user.id, folder_id)
-            if board is None or not board.portal:
+        async with claimed(f"portal:{user.id}"):  # the last one to look is the last to write
+            queued_dashboards().discard(user.id)  # what changes from here on needs another look
+            kept = await dashboard_of(user.id)
+            if not kept.server:
                 return
-            problem, data = "", await dashboard(board)
+            problem, data = "", await overview(user)
             try:
-                await ask_portal(
-                    user, board.portal, "update_store", store=board.portal_store, data=data
-                )
+                await ask_portal(user, kept.server, "update_store", store=kept.store, data=data)
             except BoardError as e:  # the next change or sync tries again
                 problem = str(e)
-                log.warning("Banjo: the dashboard of %s: %s", board.repo, e)
-            if problem != board.portal_problem:
-                await change_board(user.id, folder_id, portal_problem=problem)
+                log.warning("Banjo: the dashboard: %s", e)
+            if problem != kept.problem:
+                await keep_dashboard(user.id, kept.model_copy(update={"problem": problem}))
     except Exception:
-        queued_dashboards().discard(folder_id)
+        queued_dashboards().discard(user.id)
         log.warning("Banjo: the dashboard was not updated", exc_info=True)

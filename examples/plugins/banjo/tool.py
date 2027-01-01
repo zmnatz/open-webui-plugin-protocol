@@ -46,7 +46,7 @@ from shared.machine import Machine
 from shared.needs import needs_of, show_work
 from shared.offers import answered
 from shared.owner import owner_of
-from shared.portal import find_screens, refresh_dashboard, remove_from, show_on
+from shared.portal import dashboard_of, find_screens, refresh_dashboard, remove_from, show_on
 from shared.reviewer import follow_requests, reviews_in
 from shared.setup import create_board
 from shared.steps import resume
@@ -63,21 +63,35 @@ NO_DELIVERY = (
 )
 
 
-async def as_owner(__user__: dict | None, repo: str, step) -> str:
-    """The answer of `step(user, board)`, for the one board that `repo` means."""
-    user = await owner_of(__user__["id"]) if __user__ else None
-    if user is None:
-        return json.dumps({"error": "You need the permission to use automations."})
+async def board_for(user, repo: str) -> Board:
+    """The one board that `repo` means."""
     boards = await load_boards(user.id)
     found = [b for b in boards if not repo or b.repo.lower() == repo.lower()]
     if len(found) != 1:
         names = ", ".join(b.repo for b in boards) or "none"
-        return json.dumps({"error": f"Say which board with repo. Your boards: {names}."})
+        raise BoardError(f"Say which board with repo. Your boards: {names}.")
+    return found[0]
+
+
+async def as_owner(__user__: dict | None, repo: str, step) -> str:
+    """The answer of `step(user, board)`, for the one board that `repo` means."""
+
+    async def with_board(user):
+        return await step(user, await board_for(user, repo))
+
+    return await as_user(__user__, with_board)
+
+
+async def as_user(__user__: dict | None, step) -> str:
+    """The answer of `step(user)`, or the error that it raised."""
+    user = await owner_of(__user__["id"]) if __user__ else None
+    if user is None:
+        return json.dumps({"error": "You need the permission to use automations."})
     try:
-        return json.dumps(await step(user, found[0]), ensure_ascii=False)
+        return json.dumps(await step(user), ensure_ascii=False)
     except Exception as e:
         if not isinstance(e, BoardError):
-            log.exception("Banjo: a step of %s failed", found[0].repo)
+            log.exception("Banjo: a step failed")
         return json.dumps({"error": str(e) or type(e).__name__}, ensure_ascii=False)
 
 
@@ -193,6 +207,7 @@ class Tools:
             )
         except (BoardError, ValueError) as e:
             return json.dumps({"error": str(e)})
+        await refresh_dashboard(user)  # it shows all boards
         made = {
             "folder": f"/folders/{board.folder_id}",
             "next": "Open the folder's Tasks, and choose Board under Display options.",
@@ -340,30 +355,31 @@ class Tools:
         __user__: dict | None = None,
     ) -> str:
         """
-        Show a dashboard of a board on a screen of Open WebUI Portal, when the user has one as an MCP
-        server in Open-WebUI. It has what needs the user, the work, the new issues and the reviews, and
-        the board keeps it up to date. Without a screen, this changes nothing, and lists the screens that
-        are on. The dashboard replaces what the screen shows, and everybody near it can read the titles of
-        the issues. So let the user choose the screen first. Do not make a page for a board with the
-        Portal's own tools: nothing would keep it up to date.
+        Show the dashboard of all boards of the user on a screen of Open WebUI Portal, when the user has
+        one as an MCP server in Open-WebUI. It has what needs the user, the work, the new issues and the
+        reviews, and Banjo keeps it up to date. A list on the screen goes to one project and back. Without
+        a screen, this changes nothing, and lists the screens that are on. The dashboard replaces what the
+        screen shows, and everybody near it can read the titles of the issues of all boards, also of the
+        boards that the user makes later. So let the user choose the screen first. Do not make a page for
+        a board with the Portal's own tools: nothing would keep it up to date.
 
         :param screen: The name or the id of the screen that the user chose. Leave out to list them.
         :param remove: True to take the dashboard off all screens that still show it.
-        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        :param repo: The repository, as owner/name, of the project that the screen opens with. The other projects stay in its list. Leave out to open with all projects.
         """
 
-        async def step(user, board):
+        async def step(user):
             if remove:
-                return await remove_from(user, board)
+                return await remove_from(user)
             if screen.strip():
-                return await show_on(user, board, screen)
-            screens = [{"id": s["id"], "name": s["name"]} for s in await find_screens(user, board)]
+                return await show_on(user, screen, await board_for(user, repo) if repo else None)
+            screens = [{"id": s["id"], "name": s["name"]} for s in await find_screens(user)]
             then = "Ask the user which screen to use. The dashboard replaces what it shows."
             if not screens:
                 then = "No screen is on. The user opens the Portal on one, and then you ask again."
             return {"screens": screens, "next": then}
 
-        return await as_owner(__user__, repo, step)
+        return await as_user(__user__, step)
 
     async def create_issue(
         self,
@@ -453,7 +469,7 @@ class Tools:
             if moving:
                 task = await card_of(board, made.number)
                 answer["this_chat"] = await move_in(user, board, task, moving)
-            await refresh_dashboard(user, board.folder_id)
+            await refresh_dashboard(user)
             return answer
 
         return await as_owner(__user__, repo, step)
@@ -745,6 +761,7 @@ class Tools:
         if user is None:
             return json.dumps({"error": "No user."})
         result = []
+        portal = await dashboard_of(user.id)
         for board in await load_boards(user.id):
             tasks = await board_tasks(board.folder_id)
             stopped = {
@@ -779,10 +796,10 @@ class Tools:
                 shown["canvas_missing"] = "Read the code, and draw it with map_architecture."
             if board.hook_secret:
                 shown["webhook"] = "works" if board.hook_works else NO_DELIVERY
-            if board.portal:
-                shown["portal"] = {"screens": [*board.portal_screens.values()]}
-                if board.portal_problem:
-                    shown["portal"]["problem"] = board.portal_problem
+            if portal.server:  # one dashboard for all boards
+                shown["portal"] = {"screens": [*portal.screens.values()]}
+                if portal.problem:
+                    shown["portal"]["problem"] = portal.problem
             if blocked := {
                 number: task.data[DATA_KEY]["blocked"]
                 for number, task in tasks.items()

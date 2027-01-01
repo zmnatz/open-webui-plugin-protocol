@@ -12,7 +12,15 @@ from typing import Any
 from owpp.lib import PLUGIN_ID, plugin_app, plugin_stored_valves
 
 from shared.agent import last_message
-from shared.boards import DATA_KEY, Board, WorkSettings, in_background, load_boards, now
+from shared.boards import (
+    DATA_KEY,
+    Board,
+    WorkSettings,
+    boards_of,
+    in_background,
+    load_boards,
+    now,
+)
 from shared.cards import board_tasks, new_cards, note, own_column, waits_until
 from shared.homes import model_in
 from shared.limits import account, lift, limit_in, pause
@@ -164,17 +172,6 @@ async def told_by_github(board: Board) -> bool:
         if task.status == "in-review" and data.get("low_stakes") and data.get("ci_wait"):
             return False
     return not await new_cards(board.folder_id)  # a task whose issue GitHub did not take
-
-
-async def boards_of(user) -> list[Board]:
-    """The user's boards. Who deletes the folder of a board deletes the board with it."""
-    from open_webui.models.folders import Folders
-
-    return [
-        board
-        for board in await load_boards(user.id)
-        if await Folders.get_folder_by_id_and_user_id(board.folder_id, user.id)
-    ]
 
 
 async def resume(user, model: str = "") -> list[str] | None:
