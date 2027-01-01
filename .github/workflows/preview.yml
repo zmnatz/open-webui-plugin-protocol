@@ -1,22 +1,27 @@
 name: preview
-# Puts the docs of the branch feat/banjo on the site, at /kennel/, beside the latest release. No page links to it, and
-# search engines are asked to leave it out. It is not a secret: this repository is public.
-# GitHub Pages holds one site, so this publishes the latest release again with the preview in it. The next release
-# publishes without it.
-# Once: Settings > Environments > github-pages must allow the branch feat/banjo.
-# Delete this file before the branch merges.
+# Puts the docs of develop, the next release, on the site at /kennel/, beside the latest release. Only contributing.md links
+# to it, and search engines are asked to leave it out. It is not a secret: this repository is public.
+# GitHub Pages holds one site, so this publishes the latest release again with the preview in it. docs.yml publishes a
+# release without it, so this also runs after that.
+# Once: Settings > Environments > github-pages must allow the branch develop (docs/contributing.md#this-site).
 on:
   push:
-    branches: [feat/banjo]
+    branches: [develop]
+  workflow_run: # GitHub runs this on the default branch, develop
+    workflows: [docs]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: pages-preview
+  # The docs build of a pull request starts this too, and does nothing: it must not cancel a real one.
+  group: pages-preview${{ github.event.workflow_run.event == 'pull_request' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
   site:
-    if: github.ref == 'refs/heads/feat/banjo'
+    if: >-
+      github.ref == 'refs/heads/develop' && (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -58,6 +63,6 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: https://zmnatz.github.io/open-webui-plugin-protocol/kennel/examples/banjo/
+      url: https://zmnatz.github.io/open-webui-plugin-protocol/kennel/
     steps:
       - uses: actions/deploy-pages@v5

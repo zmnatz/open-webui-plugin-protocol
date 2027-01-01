@@ -307,9 +307,11 @@ The script rewrites links written for GitHub (`../SECURITY.md`, a plugin's `conf
 
 `.github/workflows/docs.yml` builds the site on every pull request. It publishes the site to GitHub Pages from each `v*` tag, so the site matches the latest release. To publish it again, run **Actions > docs > Run workflow** on the latest tag.
 
+The docs of the next release are at [`/kennel/`](https://zmnatz.github.io/open-webui-plugin-protocol/kennel/). `.github/workflows/preview.yml` builds them from `develop` after each push to it, and after each release. Only this page links to them, and search engines are asked to leave them out. But they are public.
+
 The published site also gets Google Analytics, from [the shared `google-analytics` action](https://github.com/zmnatz/github-workflows#google-analytics). The action takes the `G-` measurement ID from the `GA_ID` Actions secret, and publishing fails without it.
 
 Set up GitHub Pages once per repository:
 
 1. Set **Settings > Pages > Source** to **GitHub Actions**.
-2. In **Settings > Environments**, make the `github-pages` environment allow `v*` tags.
+2. In **Settings > Environments**, make the `github-pages` environment allow `v*` tags and the branch `develop`.
