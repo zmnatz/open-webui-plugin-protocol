@@ -11,7 +11,7 @@ import json
 import re
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -175,8 +175,3 @@ class Stack:
             "OWPP_LIVE_USER": json.dumps(user),
             "OWPP_LIVE_FAILURES": str(failures),
         }
-
-
-def shell_exports(env: Mapping[str, str], names: Sequence[str]) -> str:
-    """`export NAME='value'` lines, for a shell to run the tests against a stack left up."""
-    return "\n".join(f"export {n}='{env[n]}'" for n in names)

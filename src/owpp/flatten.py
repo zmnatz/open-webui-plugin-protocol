@@ -93,6 +93,16 @@ def bound_name(alias: ast.alias, from_import: bool) -> str:
     return alias.name if from_import else alias.name.split(".")[0]
 
 
+def futures(tree: ast.Module) -> set[str]:
+    """The features of the module's `from __future__` lines."""
+    return {
+        alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "__future__"
+        for alias in node.names
+    }
+
+
 def bindings(tree: ast.Module) -> list[tuple[str, int, str | None]]:
     """Every binding of a module-level name, in order: (name, line, module) where module is
     what an import binds it from (None for any other binding). Covers assignments, defs and

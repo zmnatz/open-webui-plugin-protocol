@@ -57,16 +57,10 @@ def kind_in(ls_remote: str, name: str) -> str | None:
     return None
 
 
-def resolve_ref(git: str, ref: str) -> str | None:
-    """The full commit SHA a branch or tag of `git` points at, looked up with `git ls-remote`
-    (`HEAD`: the default branch), or None when it cannot be found. A SHA is returned as it is."""
-    if SHA40.fullmatch(ref):
-        return ref
-    if not GIT_URL.fullmatch(git) or not (ref == "HEAD" or TRACK.fullmatch(ref)):
-        return None
+def _ls_remote(git: str, *patterns: str) -> str | None:
+    """What `git ls-remote` lists for `patterns`, or None when there is no git or no answer."""
     if not shutil.which("git"):
         return None
-    patterns = ["HEAD"] if ref == "HEAD" else [ref, f"{ref}^{{}}"]
     try:
         done = subprocess.run(
             ["git", "ls-remote", "--", git, *patterns],
@@ -77,25 +71,28 @@ def resolve_ref(git: str, ref: str) -> str | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return pick_sha(done.stdout, ref) if done.returncode == 0 else None
+    return done.stdout if done.returncode == 0 else None
+
+
+def resolve_ref(git: str, ref: str) -> str | None:
+    """The full commit SHA a branch or tag of `git` points at, looked up with `git ls-remote`
+    (`HEAD`: the default branch), or None when it cannot be found. A SHA is returned as it is."""
+    if SHA40.fullmatch(ref):
+        return ref
+    if not GIT_URL.fullmatch(git) or not (ref == "HEAD" or TRACK.fullmatch(ref)):
+        return None
+    patterns = ["HEAD"] if ref == "HEAD" else [ref, f"{ref}^{{}}"]
+    listing = _ls_remote(git, *patterns)
+    return None if listing is None else pick_sha(listing, ref)
 
 
 def ref_kind(git: str, name: str) -> str | None:
     """Whether `name` is a "tag" or a "branch" of `git`, asked with `git ls-remote`; None when
     it is neither, or the repository cannot be reached."""
-    if not GIT_URL.fullmatch(git) or not TRACK.fullmatch(name) or not shutil.which("git"):
+    if not GIT_URL.fullmatch(git) or not TRACK.fullmatch(name):
         return None
-    try:
-        done = subprocess.run(
-            ["git", "ls-remote", "--", git, f"refs/heads/{name}", f"refs/tags/{name}"],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            env={**os.environ, "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0"},
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return kind_in(done.stdout, name) if done.returncode == 0 else None
+    listing = _ls_remote(git, f"refs/heads/{name}", f"refs/tags/{name}")
+    return None if listing is None else kind_in(listing, name)
 
 
 def git_fetcher(
