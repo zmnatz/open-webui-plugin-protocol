@@ -293,9 +293,11 @@ We will review this if Open-WebUI gives artifacts a way to get a scoped credenti
 
 ## jobs
 
-- `await plugin_claim(key, ttl_seconds) -> bool`: returns true to exactly one caller across all workers during the ttl. It uses Redis `SET NX EX` through `app.state.redis` when present, else a map in the process. The ttl is at least 1 second, and also works as a cooldown.
+- `await plugin_claim(key, ttl_seconds) -> bool`: returns true to exactly one caller across all workers during the ttl. It uses Redis `SET NX EX` through `app.state.redis` when present, else a map in the process. The ttl is at least 1 second, and also works as a cooldown. A plugin's function and its tool share their claims.
 - `await plugin_unclaim(key)`: cancels a claim whose work never ran.
+- `async with plugin_claimed(key, ttl_seconds, wait=0) as mine`: holds a claim for a block of code. See [one at a time](#one-at-a-time).
 - `plugin_spawn(name, factory, on_skip=None)`: runs an async `factory()` in the background. Each process runs one job at a time per function. If a job is already running, it skips the new one and calls `on_skip`.
+- `plugin_background(job)`: runs the coroutine `job` in the background, beside any other jobs. See [many jobs in the background](#many-jobs-in-the-background).
 - `plugin_every(name, seconds, factory, first_after=None, every_replica=False)`: repeats a job on one worker per period (a claim). With `every_replica=True`, each process that has the loop runs the job. It stops when the function is disabled or deleted, which it checks each period. A second call with the same name **replaces** the earlier loop, so you can call it on every load. It needs a running event loop.
 - `plugin_stop_jobs()`: cancels this function's repeating jobs.
 - `class PluginScheduledSync`: a base class for an Event function that repeats one job, `class Event(PluginScheduledSync)`. See [scheduled sync](#scheduled-sync).
@@ -304,6 +306,38 @@ We will review this if Open-WebUI gives artifacts a way to get a scoped credenti
 Open-WebUI reloads functions. A new load replaces the old load's loops and does not double them, because the state is in a `sys.modules` entry.
 
 **Multiple workers.** The guarantee of one worker per period depends on `app.state.redis`. Without Redis, each worker process runs its own loop.
+
+### One at a time
+
+Use `plugin_claimed` for work that two callers must not do at the same time, on any worker:
+
+```python
+async with plugin_claimed(f"merge:{task_id}", 300) as mine:
+    if not mine:
+        return  # another caller does it now
+    await merge(task_id)
+```
+
+- The block runs also when another caller has the claim. So look at `mine` first.
+- At the end of the block, the claim ends too, also after an error.
+- With `wait=60`, a caller tries for 60 seconds to get its turn. After that, `mine` is false.
+- Choose a ttl that is longer than the work. When the ttl ends first, another caller can get the claim.
+
+### Many jobs in the background
+
+`plugin_background` needs a running event loop. It returns the task:
+
+```python
+@on("task.created")
+async def task_created(self, event):
+    plugin_background(self.follow(event["subject"]["id"]))
+```
+
+- The jobs run at the same time. To run one at a time, use [`plugin_claimed`](#one-at-a-time) in the job.
+- A job continues when Open-WebUI loads the plugin again, and when the function is disabled. It ends when the process stops.
+- If a job raises an error, owpp logs it.
+
+In a test, [`owui.settle()`](testing/harness.md#calling-the-plugin) waits for these jobs.
 
 ### Scheduled sync
 

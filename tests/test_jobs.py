@@ -1,8 +1,10 @@
-"""The sync mixin supplies its own valves, and the default interval is declared in plugin.yaml."""
+"""The jobs library: claims, work in the background, and the sync mixin with its valves and its
+interval from plugin.yaml."""
 
 from __future__ import annotations
 
 import asyncio
+import gc
 import sys
 import types
 
@@ -16,10 +18,21 @@ from owpp.layout import without_guide
 HEX = "0" * 32
 
 
-def load(tmp_path, code, manifest="function:\n  title: T\njobs: {}\n", name="demo"):
+@pytest.fixture(autouse=True)
+def _forget_jobs():
+    """The library keeps its state in sys.modules, so that it survives a reload."""
+    yield
+    for name in [name for name in sys.modules if name.startswith("_plugin_")]:
+        del sys.modules[name]
+
+
+def load(
+    tmp_path, code, manifest="function:\n  title: T\njobs: {}\n", name="demo", kind="function"
+):
+    """The names of a bundle, loaded as Open-WebUI loads a function or a tool."""
     folder = tmp_path / name
     write_plugin(folder, {"plugin.yaml": manifest, "function.py": code})
-    module = types.ModuleType(f"function_{name}_{HEX}")
+    module = types.ModuleType(f"{kind}_{name}_{HEX}")
     sys.modules[module.__name__] = module  # pydantic resolves annotations through it
     try:
         exec(compile(bundle_function(folder), f"{name}.py", "exec"), module.__dict__)
@@ -223,3 +236,150 @@ def test_a_replica_without_the_claim_runs_only_an_every_replica_job(tmp_path, ev
     library["plugin_is_active"] = active
     asyncio.run(main())
     assert bool(ran) is runs
+
+
+class FakeRedis:
+    """The two commands that claims use."""
+
+    def __init__(self):
+        self.keys = {}
+
+    async def set(self, key, value, nx, ex):
+        if key in self.keys:
+            return None
+        self.keys[key] = ex
+        return True
+
+    async def delete(self, key):
+        self.keys.pop(key, None)
+
+
+@pytest.fixture(params=["in this process", "in Redis"])
+def jobs(request, tmp_path):
+    """Loads the library as a part of a plugin. All of them see one Redis, or none."""
+    redis = FakeRedis() if request.param == "in Redis" else None
+    app = types.SimpleNamespace(state=types.SimpleNamespace(redis=redis))
+
+    def loaded(kind="function", name="demo"):
+        names = load(tmp_path, SIMPLE, name=name, kind=kind)
+        names["plugin_app"] = lambda: app
+        return names
+
+    return loaded
+
+
+class TestClaimed:
+    def test_one_caller_has_the_claim_until_its_block_ends(self, jobs):
+        claimed = jobs()["plugin_claimed"]
+
+        async def main():
+            async with claimed("k", 60) as first, claimed("k", 60) as second:
+                assert (first, second) == (True, False)
+            # The one without the claim did not end it for the other, and an error does.
+            with pytest.raises(KeyError):
+                async with claimed("k", 60) as mine:
+                    assert mine
+                    async with claimed("k", 60) as other:
+                        assert not other
+                    async with claimed("k", 60) as other:
+                        assert not other
+                    raise KeyError
+            async with claimed("k", 60) as mine:
+                assert mine
+
+        asyncio.run(main())
+
+    def test_with_wait_each_caller_gets_its_turn(self, jobs):
+        claimed, log = jobs()["plugin_claimed"], []
+
+        async def work(name):
+            async with claimed("k", 60, wait=30) as mine:
+                log.append((name, mine))
+                await asyncio.sleep(0.01)
+                log.append(name)
+
+        async def main():
+            await asyncio.gather(work("a"), work("b"))
+
+        asyncio.run(main())
+        assert log == [("a", True), "a", ("b", True), "b"]
+
+    def test_it_gives_up_after_the_wait(self, jobs):
+        claimed = jobs()["plugin_claimed"]
+
+        async def main():
+            async with claimed("k", 60), claimed("k", 60, wait=0.01) as mine:
+                assert mine is False
+
+        asyncio.run(main())
+
+    def test_work_that_outlasts_its_claim_does_not_end_the_next_one(self, tmp_path):
+        names, now = load(tmp_path, SIMPLE), [1000.0]
+        names["_time"] = types.SimpleNamespace(time=lambda: now[0], monotonic=lambda: now[0])
+
+        async def main():
+            async with names["plugin_claimed"]("k", 5):
+                now[0] += 6
+                assert await names["plugin_claim"]("k", 5)
+            assert not await names["plugin_claim"]("k", 5)
+
+        asyncio.run(main())
+
+    def test_a_plugins_function_and_tool_share_claims_and_other_plugins_do_not(self, jobs):
+        function, tool, other = jobs(), jobs("tool"), jobs("tool", "other")
+
+        async def main():
+            assert await function["plugin_claim"]("k", 60)
+            assert not await tool["plugin_claim"]("k", 60)
+            assert await other["plugin_claim"]("k", 60)
+
+        asyncio.run(main())
+
+
+class TestInTheBackground:
+    def test_many_run_at_the_same_time_and_outlive_a_reload(self, tmp_path):
+        names, done = load(tmp_path, SIMPLE), []
+
+        async def main():
+            gate = asyncio.Event()
+
+            async def job(name):
+                await gate.wait()
+                done.append(name)
+
+            for name in ("a", "b"):
+                names["plugin_background"](job(name))
+            await asyncio.sleep(0)
+            names.clear()  # Open-WebUI replaces the module, and nobody else holds the runs
+            again = load(tmp_path, SIMPLE)
+            gc.collect()
+            runs = set(again["_jobs_state"]().tasks)
+            assert len(runs) == 2
+            gate.set()
+            await asyncio.wait(runs)
+            await asyncio.sleep(0)
+            assert not again["_jobs_state"]().tasks
+
+        asyncio.run(main())
+        assert sorted(done) == ["a", "b"]
+
+    def test_it_returns_the_task_and_logs_a_failure(self, tmp_path, caplog):
+        names = load(tmp_path, SIMPLE)
+
+        async def answer():
+            return 42
+
+        async def breaks():
+            raise RuntimeError("boom")
+
+        async def main():
+            assert await names["plugin_background"](answer()) == 42
+            stopped = names["plugin_background"](asyncio.sleep(60))
+            failed = names["plugin_background"](breaks())
+            stopped.cancel()
+            await asyncio.wait([stopped, failed])
+            await asyncio.sleep(0)
+
+        asyncio.run(main())
+        (record,) = caplog.records  # a job that was stopped is no failure
+        assert "breaks" in record.getMessage() and "boom" in str(record.exc_info[1])

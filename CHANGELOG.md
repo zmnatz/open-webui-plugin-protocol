@@ -8,8 +8,12 @@
 
 - **An artifact can show each person their own data.** Name the built-in tools of Open-WebUI that its page can call, for example `tools: [builtin.search_tasks]`, under `artifacts:` in `plugin.yaml`. The tool runs as the person who opens the page. The guide at the top of a bundle lists these tools ([tools of an artifact](docs/runtime.md#tools-of-an-artifact), [#399](https://github.com/zmnatz/open-webui-plugin-protocol/issues/399)).
 
+- **Two new helpers in the `jobs` library.** `plugin_claimed` holds a claim for a block of code, and can wait for its turn. `plugin_background` runs many jobs at the same time, and they go on when Open-WebUI loads the plugin again ([jobs](docs/libraries.md#one-at-a-time), [#442](https://github.com/zmnatz/open-webui-plugin-protocol/issues/442)).
+- **A plugin test can wait for work in the background.** `owui.settle()` waits for the background jobs of the plugins, and `owui.until(check)` runs Open-WebUI until `check()` is true ([calling the plugin](docs/testing/harness.md#calling-the-plugin), [#442](https://github.com/zmnatz/open-webui-plugin-protocol/issues/442)).
+
 ### Fixes
 
+- **A tool's claims did not know which plugin they belong to.** With Redis, `plugin_claim` in the tools of two plugins could block each other. A plugin's function and tool also did not see each other's claims. Now they share them, and no other plugin does ([jobs](docs/libraries.md#jobs), [#442](https://github.com/zmnatz/open-webui-plugin-protocol/issues/442)).
 - **The workflow in the docs that opens a pull request for each upgrade hid some problems.** It now fails when `owpp pull` fails, commits a new `CHANGELOG.md`, and shows the result of `owpp check`. The page also names the GitHub setting that it needs. Copy the workflow again if you use it ([`owpp pull`](docs/commands/pull.md#a-pull-request-for-each-upgrade)).
 - **A live test could fail because the What's New dialog covered the page.** `owpp live` now turns the dialog off with `DEFAULT_INTERFACE_SETTINGS`. An admin's sign-in also no longer waits for it. If your own compose file sets `DEFAULT_INTERFACE_SETTINGS`, add `"showChangelog": false` to it ([#422](https://github.com/zmnatz/open-webui-plugin-protocol/issues/422)).
 - **A live test could fail with `KeyError: 'messages'` after an earlier test had a long chat.** aimock does not keep the body of a request larger than 64 KB, and `aimock.requests()` returned a marker in its place. It now leaves out these requests ([the fixtures](docs/testing/live.md#the-fixtures)).

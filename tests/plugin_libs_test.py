@@ -219,7 +219,7 @@ class JobsLib(unittest.TestCase):
                 sys.modules.pop(k, None)
             else:
                 sys.modules[k] = v
-        for k in [k for k in sys.modules if k.startswith("_plugin_jobs_")]:
+        for k in [k for k in sys.modules if k.startswith(("_plugin_jobs_", "_plugin_claims_"))]:
             del sys.modules[k]
 
     def test_claim_is_granted_once_per_ttl_and_can_be_undone(self):
@@ -270,7 +270,7 @@ class JobsLib(unittest.TestCase):
             await asyncio.sleep(0.05)
             self.assertEqual(len(self.lib._jobs_state().loops), 1)  # not doubled
             replaced.cancel()
-            self.lib._jobs_state().claims.clear()
+            self.lib._jobs_claims().clear()
             self.active["on"] = False
             task = self.lib.plugin_every("tick", 0.05, job, first_after=0.01)
             await asyncio.wait_for(task, 1)  # ends by itself: the function is disabled

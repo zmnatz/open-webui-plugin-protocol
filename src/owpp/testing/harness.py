@@ -37,8 +37,9 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import uuid
-from collections.abc import MutableMapping
+from collections.abc import Callable, MutableMapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -769,6 +770,35 @@ class Harness:
         """Run a coroutine on Open-WebUI's loop, then let the background tasks it started run
         until they finish or wait."""
         return self._rt.run(awaitable)
+
+    def until(self, true: Callable[[], Any], seconds: float = 30) -> Any:
+        """Let Open-WebUI run until `true()` gives something true, and return that."""
+        end = time.monotonic() + seconds
+        while not (found := true()):
+            if time.monotonic() > end:
+                raise AssertionError(f"it did not happen in {seconds} seconds")
+            self.run(asyncio.sleep(0.05))
+        return found
+
+    @property
+    def jobs(self) -> set[asyncio.Task]:
+        """The jobs of `plugin_background` and `plugin_spawn` that are not done, of all plugins."""
+        states = [m for name, m in sys.modules.items() if name.startswith("_plugin_jobs_")]
+        return {task for state in states for task in state.tasks if not task.done()}
+
+    def settle(self, seconds: float = 30) -> None:
+        """Let Open-WebUI run until no plugin has a job in the background (`jobs`), also when a
+        job starts another one."""
+
+        async def quiet():
+            end = self.loop.time() + seconds
+            while jobs := self.jobs:
+                if (left := end - self.loop.time()) <= 0:
+                    named = ", ".join(sorted(j.get_coro().__qualname__ for j in jobs))
+                    raise TimeoutError(f"after {seconds} seconds, these jobs still run: {named}")
+                await asyncio.wait(jobs, timeout=left)
+
+        self.run(quiet())
 
     # ---- HTTP ----------------------------------------------------------------------------
 
