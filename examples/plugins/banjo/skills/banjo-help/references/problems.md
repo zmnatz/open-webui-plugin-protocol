@@ -142,7 +142,10 @@ In these messages, … is often the name of the site or its tool. A message abou
 | "Jira does not accept the sign-in of the board's machine." | `~/.netrc` on the machine has no line for the site, or the token is wrong or too old. The message has the line. The user writes it, not you. |
 | "The workflow in Jira has no step that takes … to …" | The workflow of the project does not allow this move. The user moves the issue in Jira in the steps that it allows, or an admin of the project adds the step. |
 | "Ask the user which columns these statuses … stand for" | The table leaves out a status of the project. Ask, and give the whole table. |
-| "Jira refused (400): The value … does not exist for the field 'status'" | Somebody renamed or removed a status in Jira. Call `map_jira_stages` with a new table. |
+| "Jira refused (400): The value … does not exist for the field 'status'" | Somebody renamed or removed a status in Jira. Call `update_jira` with a new table. |
+| "… or the query of the board does not find it in Jira." | The JQL query of the board leaves out the issue. Change the issue in Jira, such as its label, or the query with `update_jira`. |
+| An issue of Jira has no task | The same, or the last sync was before the change |
+| "Your board of … has the same query in … already." | Two boards would work the same issues. Give each one its own query. |
 | An issue is in `needs-triage`, but not in Jira | Its status is not in the table, or it has no state label and its status stands for several columns. Move the task, or change the table. |
 | "… is assigned to …, and an issue in Jira has one assignee" | Change the assignee in Jira |
 

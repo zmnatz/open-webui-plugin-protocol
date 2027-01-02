@@ -81,6 +81,8 @@ async def show_issue(
         "low_stakes": issue.low_stakes,
         "features": issue.features,
     }
+    if issue.outside is not None:
+        known["outside"] = issue.outside
     if task is None:
         form = TaskForm(
             folder_id=board.folder_id,

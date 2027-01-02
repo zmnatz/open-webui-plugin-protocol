@@ -28,12 +28,12 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `board_status` | The boards as of the last sync: columns, reasons, agents that wait, what is left on the machine | nothing |
 | `find_repos` | Searches for repositories on each site that a tool on the machine is signed in to, or only on the given `forge` and `host` | nothing |
 | `read_architecture` | The parts and the connections of the diagram | nothing |
-| `read_jira_stages` | The projects of a site of Jira, or the statuses of one project | nothing |
+| `read_jira_stages` | The projects of a site of Jira, or the statuses of one project, and what a JQL query finds there | nothing |
 | `create_board` | Makes a board, in a new folder or in one that the user has | Open-WebUI, and it can start agents |
 | `sync_board` | Reads the issues and the comments now | tasks, and issues for new tasks |
 | `create_issue` | Makes an issue. The first call only shows what it would make. | the issues |
 | `move_issue` | Changes the state label. Refused while an agent works on the issue. | the issue |
-| `map_jira_stages` | Changes which columns the statuses of Jira stand for, on one board | the tasks |
+| `update_jira` | Changes what one board takes from Jira: the JQL query, the columns that the statuses stand for, or the labels of new issues | the tasks, and agents can start |
 | `assign_issue` | Assigns the issue to the owner, or takes it from them | the issue |
 | `set_feature` | Makes an issue part of a larger feature, with the label `part-of:<branch>`, or takes it out of one | the issue, and the labels of the repository |
 | `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the task |
@@ -56,7 +56,8 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `columns` | How many tasks each column has |
 | `needs_you` | All that waits for the user, the longest wait first: the tasks with the tag `needs-you` |
 | `stopped` | For each issue, why its work stopped, did not start, or why a change of its task failed |
-| `jira` | The site, the project and the table of the statuses, for a board whose issues are in Jira |
+| `jira` | The site, the project, the JQL query, the labels of new issues and the table of the statuses, for a board whose issues are in Jira |
+| `outside_the_query` | Open issues with a task that the JQL query of the board does not find. No agent starts on them. |
 | `features` | For each branch of a feature, its issues that are not finished |
 | `wait_for_this_many_open_issues` | Issues that others block |
 | `waiting_for_your_answer` | Agents that asked something or need an approval, with the chat |
@@ -109,8 +110,10 @@ What does not work, or works in another way:
 
 ## Jira
 
-With the valve `JIRA_ISSUES` on, a board can have its issues in a project in Jira Cloud. Branches, pull requests, checks and reviews stay on the repository's site. Banjo uses the REST API with `curl` on the board's machine, as the user whose line is in `~/.netrc` there: `machine owls.atlassian.net login <email> password <API token>`. The token has no scopes, and Banjo does not read the file itself.
+With the valve `JIRA_ISSUES` on, a board can have its issues in a project in Jira Cloud. It has only those that its JQL query finds. Branches, pull requests, checks and reviews stay on the repository's site. Banjo uses the REST API with `curl` on the board's machine, as the user whose line is in `~/.netrc` there: `machine owls.atlassian.net login <email> password <API token>`. The token has no scopes, and Banjo does not read the file itself.
 
+- **The query** is a part of the board. Each sync asks Jira for the keys of the open issues that it finds, and then reads those issues. Each one becomes a task, whoever has it. When an issue leaves the query, its task stays in its column, and no agent starts on it. An agent that works on it goes on.
+- **New issues** from the board get the labels that the user chose for that. If the query does not find a new issue, `create_issue` says so.
 - **The columns are the statuses of the project**, as the user chose in the setup. When columns share a status, the state label of the issue in Jira tells them apart. The status wins over the label. Without a label, an issue is never in `ready-for-agent` when that shares its status with other columns.
 - A move of the board changes the status with a step of the project's workflow, and then the labels. When the workflow has no such step, the move fails, and the task goes back.
 - A new issue has the type Task, if the project has it.
@@ -119,9 +122,9 @@ With the valve `JIRA_ISSUES` on, a board can have its issues in a project in Jir
 - Jira does not say who can merge. So each ready issue of a user of the Jira site counts, and the comments of those users go to the agent. Issues of customers of a service desk and of apps get a prepared chat, and their comments do not go to the agent.
 - Comments that only a role or a group can see, and internal notes, do not come to the task.
 - Texts change between Markdown and the markup of Jira. Tables and pictures can look different there.
-- A status that is new in the project is `needs-triage`, or `done` if Jira counts it as done, until `map_jira_stages` gives it a column.
+- A status that is new in the project is `needs-triage`, or `done` if Jira counts it as done, until `update_jira` gives it a column.
 - The webhook of the repository does not report Jira: the board reads it on its schedule.
-- One project can be on one board of a user.
+- Several boards can share a project, but not with the same query. Banjo cannot see that two queries overlap.
 - Banjo has been tested only against a stand-in for Jira, not on a real site. Tell the user this when they ask about Jira, and recommend a test project first.
 
 ## Limits that are not valves

@@ -217,6 +217,9 @@ class JiraProject(BaseModel):
 
     site: str  # its server, such as owls.atlassian.net
     key: str  # such as OWL
+    # Which issues of the project the board has. A project can have those of many repositories.
+    jql: str
+    labels: list[str] = Field(default_factory=list)  # for a new issue, so that the query finds it
     # What the user chose in the setup. A column can be in more than one: the board moves an issue to
     # the first.
     stages: list[Stage]
@@ -240,6 +243,35 @@ class JiraProject(BaseModel):
         if not re.fullmatch(r"[A-Z][A-Z0-9_]+", value):
             raise ValueError("use the key of the project in Jira, such as OWL")
         return value
+
+    @field_validator("jql")
+    @classmethod
+    def _jql(cls, value: str) -> str:
+        """It goes between parentheses, and must not end them."""
+        value = " ".join(value.split())
+        bare = re.sub(r"""\"(?:\\.|[^"\\])*\"|'(?:\\.|[^'\\])*'""", "x", value)
+        if not bare:
+            raise ValueError("say with a JQL query which issues of the project the board has")
+        if re.search(r"\border\s+by\b", bare, re.IGNORECASE):
+            raise ValueError("leave out ORDER BY: the board has an order of its own")
+        depth = 0
+        for sign in bare:
+            depth += (sign == "(") - (sign == ")")
+            if depth < 0:
+                break
+        if depth or '"' in bare or "'" in bare:
+            raise ValueError("a parenthesis or a quote in the query has no partner")
+        return value
+
+    @field_validator("labels")
+    @classmethod
+    def _labels(cls, value: list[str]) -> list[str]:
+        if strange := [x for x in value if not re.fullmatch(r"\S{1,255}", x) or x in STATE_LABELS]:
+            raise ValueError(
+                f"{', '.join(map(repr, strange))} cannot be a label of each new issue. Jira takes no "
+                "spaces, and the state labels are the board's own"
+            )
+        return list(dict.fromkeys(value))
 
     @field_validator("stages")
     @classmethod
@@ -472,6 +504,8 @@ class Issue(BaseModel):
     blocked: int = 0  # how many open issues must be done first
     parent: Ticket | None = None  # the issue of the repository that it is a sub-issue of
     author: str = ""  # who made it, by their name on the site. "" when nobody can say it
+    # Whether the query of the board leaves it out: no agent starts on it. None: nobody looked.
+    outside: bool | None = None
     at: str = ""  # its column, when a tracker of the repository's own or a status of Jira says it
 
     @property

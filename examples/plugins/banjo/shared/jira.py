@@ -25,6 +25,7 @@ JIRA_FIELDS = (
     "issuelinks",
     "parent",
 )
+RECONCILED = 50  # the most issues that one search can look at anew
 ISSUES_AT_ONCE = 100  # the most issues that Jira gives with their fields in one answer
 # What a resolution is called, for a workflow that wants one at the end.
 RESOLUTIONS = {
@@ -131,22 +132,36 @@ class Jira(Asking):
     async def issue(self, key: str) -> dict:
         return await self.call("GET", f"issue/{quote(key)}", fields=",".join(JIRA_FIELDS))
 
-    async def search(self, jql: str) -> list[dict]:
-        """The issues, the oldest first. The search can be some seconds old, and the issues cannot: an
-        agent would start again on one that the board moved a moment ago. So they are read by key."""
-        await self.me()
-        keys, page = [], {"nextPageToken": ""}
-        while (token := page.get("nextPageToken")) is not None:
-            more = {"nextPageToken": token} if token else {}
-            page = await self.call(
-                "GET", "search/jql", jql=jql, fields="key", maxResults=1000, **more
-            )
-            keys += [issue["key"] for issue in page["issues"]]
+    async def read(self, keys: list[str]) -> list[dict]:
         found = []
         for at in range(0, len(keys), ISSUES_AT_ONCE):
             form = {"issueIdsOrKeys": keys[at : at + ISSUES_AT_ONCE], "fields": [*JIRA_FIELDS]}
             found += (await self.call("POST", "issue/bulkfetch", form))["issues"]
         return found
+
+    async def search(self, jql: str, ids: list[int] | None = None) -> list[str]:
+        """The keys of the issues. The search can be some seconds old, except for the issues with these
+        ids, at most RECONCILED. So read the issues themselves by key: an agent would start again on one
+        that the board moved a moment ago."""
+        await self.me()
+        form = {"jql": jql, "fields": ["key"], "maxResults": 1000}
+        form |= {"reconcileIssues": ids} if ids else {}
+        keys, token = [], ""
+        while token is not None:
+            more = {"nextPageToken": token} if token else {}
+            page = await self.call("POST", "search/jql", form | more)
+            keys += [issue["key"] for issue in page["issues"]]
+            token = page.get("nextPageToken")
+        return keys
+
+    async def sample(self, jql: str) -> dict[str, Any]:
+        """About how many issues a query finds, and some of them."""
+        await self.me()
+        count = await self.call("POST", "search/approximate-count", {"jql": jql})
+        form = {"jql": jql, "fields": ["summary"], "maxResults": 5}
+        page = await self.call("POST", "search/jql", form)
+        shown = [f"{x['key']} {x['fields']['summary']}" for x in page["issues"][:5]]
+        return {"open_issues": count["count"], "some_of_them": shown}
 
     async def comments(self, key: str) -> list[dict]:
         found: list[dict] = []

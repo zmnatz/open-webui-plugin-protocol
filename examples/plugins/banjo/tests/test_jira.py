@@ -39,6 +39,7 @@ def jira(jira_server, netrc, board):
 
 def create(board, jira, stages=STAGES, **arguments):
     wanted = {"jira_site": jira.site, "jira_project": "owl", "jira_stages": stages}
+    wanted["jira_jql"] = "project = OWL"
     return board.create(**wanted | arguments)
 
 
@@ -283,6 +284,86 @@ def test_a_table_that_does_not_fit_makes_no_board(board, jira):
     assert "folder" in create(board, jira, [*STAGES, qa])
 
 
+def test_the_board_has_only_the_issues_of_its_query(board, jira):
+    """A project can have the issues of many repositories. The setup shows what a query finds, and only
+    those issues become tasks. Each new issue gets the labels that the query needs."""
+    jira.add(1, "Ours", "ready-for-agent", "web")
+    jira.add(2, "Theirs", "ready-for-agent")
+    jira.add(3, "Old", "web", status="Done")
+    made = create(board, jira, jira_jql="labels = web", jira_labels=["web"])
+    assert "folder" in made, made
+    tried = board.step("read_jira_stages", site=jira.site, project="OWL", jql="labels = web")
+    assert tried["query"] == {"open_issues": 1, "some_of_them": ["OWL-1 Ours"]}
+    assert board.cards().keys() == {"OWL-1"}
+    board.add_card("Hoot")
+    asked = {"title": "Next", "confirmed": True}
+    new = board.step("create_issue", **asked)
+    assert "but" not in new and "web" in jira.issues[new["issue"]]["labels"]
+    assert len(board.cards()) == 3 and "outside_the_query" not in board.status()[0]
+
+
+def test_no_agent_starts_outside_the_query(board, jira):
+    """An issue that leaves the query keeps its task, with all that is on it, but no agent starts. The
+    same is true for a new issue that the query does not find."""
+    key = jira.add(1, "Owl", "ready-for-agent", "web")
+    create(board, jira, jira_jql="labels = web")
+    jira.issues[key]["labels"].remove("web")
+    board.sync(work=True)
+    board.step("sync_board")
+    assert board.cards()[key].status == "ready-for-agent"
+    assert board.status()[0]["outside_the_query"] == [key]
+    assert "query of the board" in board.start(issue=key)["not_started"]
+    new = board.step("create_issue", title="Hoot", column="ready-for-agent", confirmed=True)
+    assert "does not find this issue" in new["but"]
+    board.step("sync_board")
+    assert sorted(board.status()[0]["outside_the_query"]) == sorted([key, new["issue"]])
+    assert all(issue["status"] == "To Do" for issue in jira.issues.values())
+    board.step("update_jira", jql="project = OWL")
+    assert "outside_the_query" not in board.status()[0]
+
+
+def test_a_new_issue_can_start_before_the_search_knows_it(board, jira):
+    """The search of Jira can miss an issue that is some seconds old. The board asks for it by its id."""
+    create(board, jira)
+    jira.index = {}
+    new = board.step("create_issue", title="Hoot", column="ready-for-agent", confirmed=True)
+    assert "but" not in new
+    board.step("sync_board")
+    assert "outside_the_query" not in board.status()[0]
+    assert "chats" in board.start(issue=new["issue"]) or board.chat_of(new["issue"])
+
+
+def test_a_query_that_cannot_work_is_refused(board, jira):
+    """The query is a part of a larger one, and must not change that. Jira says what else is wrong."""
+    for jql, says in (
+        ("", "say with a JQL query"),
+        ("labels = web ORDER BY rank", "leave out ORDER BY"),
+        ("labels = a) OR (project = BATS", "no partner"),
+        ('labels = "a', "no partner"),
+        ("nest = 1", "Error in the JQL Query"),
+    ):
+        assert says in create(board, jira, jira_jql=jql)["error"], jql
+    assert "cannot be a label" in create(board, jira, jira_labels=["two words"])["error"]
+    project = board.plugin.module.JiraProject
+    assert project._jql('summary ~ "order by :)"') == 'summary ~ "order by :)"'
+    assert "folder" in create(board, jira, jira_jql="labels = web")
+    assert "Error in the JQL" in board.step("update_jira", jql="nest = 1")["error"]
+    assert board.status()[0]["jira"]["jql"] == "labels = web"
+    assert "Say what changes" in board.step("update_jira")["error"]
+
+
+def test_two_boards_share_a_project_with_two_queries(board, jira):
+    """Each repository has its part of the project. The same query twice would work each issue twice."""
+    module = board.owui.tool("banjo").module
+    create(board, jira, jira_jql="labels = web")
+    [kept] = board.owui.run(module.load_boards(board.ada.id))
+    user = board.owui.run(module.owner_of(board.ada.id))
+    with pytest.raises(module.BoardError, match="same query"):
+        board.owui.run(module.refuse_same_query(user, kept.jira, "another"))
+    other = kept.jira.model_copy(update={"jql": "labels = app"})
+    board.owui.run(module.refuse_same_query(user, other, "another"))
+
+
 def test_the_table_can_change_later(board, jira):
     """A status that is new in Jira is no guess: it needs triage until the user chose its column."""
     jira.add(1, status="In Review")
@@ -292,15 +373,15 @@ def test_the_table_can_change_later(board, jira):
     board.step("sync_board")
     assert board.cards()["OWL-1"].status == "needs-triage"
     stages = [*STAGES, {"status": "QA", "columns": ["in-review"]}]
-    assert board.step("map_jira_stages", stages=stages) == {"columns": {"in-review": 1}}
+    assert board.step("update_jira", stages=stages) == {"columns": {"in-review": 1}}
     assert len(board.status()[0]["jira"]["stages"]) == 5
-    assert "no status stands for" in board.step("map_jira_stages", stages=stages[1:])["error"]
+    assert "no status stands for" in board.step("update_jira", stages=stages[1:])["error"]
 
 
 def test_only_a_board_with_jira_has_a_table(board):
     """A board with the issues of the repository's site has no statuses to change, and says so."""
     board.make()
-    answer = board.step("map_jira_stages", stages=STAGES)
+    answer = board.step("update_jira", stages=STAGES)
     assert "does not have its issues in Jira" in answer["error"]
 
 

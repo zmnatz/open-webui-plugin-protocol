@@ -82,7 +82,7 @@ Banjo does the routine steps. Where a feature needs judgement, such as a plan, a
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
 | Know what an issue leaves open before an agent works it | Ask for its triage in a chat. See [Triage an issue](#triage-an-issue). |
 | Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
-| Use a repository whose issues are in Jira | Turn on `JIRA_ISSUES`, and make the board as usual. The setup asks which column each status stands for. See [Issues in Jira](#issues-in-jira). |
+| Use a repository whose issues are in Jira | Turn on `JIRA_ISSUES`, and make the board as usual. The setup asks which issues are for the repository, and which column each status stands for. See [Issues in Jira](#issues-in-jira). |
 
 Do not use it for an issue that nobody has decided on yet: an agent builds what the text says. Plan it first, [ask for its triage](#triage-an-issue), or leave it in **Needs info**.
 
@@ -827,7 +827,7 @@ What you do in Open-WebUI needs no webhook. The board follows a move of a task, 
 
 ## Issues in Jira
 
-A board can have its issues in a project in Jira Cloud. The pull requests stay on GitHub, GitLab, Forgejo or Gitea.
+A board can have its issues in a project in Jira Cloud. A JQL query says which issues of the project it has. The pull requests stay on GitHub, GitLab, Forgejo or Gitea.
 
 **Caution:** Banjo has been tested only against a stand-in for Jira, not on a real site yet. Try it on a test project first, and [report a problem](#ask-banjo) that you find.
 
@@ -838,7 +838,8 @@ To set it up:
 3. Add this line to the file `~/.netrc` on the board's machine: `machine owls.atlassian.net login you@example.com password <your API token>`.
 4. Run `chmod 600 ~/.netrc` there. The file has the token as plain text, and your coding agent can read it too.
 5. Type `/banjo`. If the repository's instructions do not name the project in Jira, say it in the chat.
-6. The agent shows you the statuses of the project, and proposes the columns for each one. Correct the table, and say yes.
+6. Say which issues of the project are for the repository. The agent writes the JQL query, and shows you what it finds.
+7. The agent shows you the statuses of the project, and proposes the columns for each one. Correct the table, and say yes.
 
 For example:
 
@@ -851,6 +852,9 @@ For example:
 
 Each status needs a column, and each column needs a status. **Blocked** is not in the table, because the "is blocked by" links in Jira fill it.
 
+- **The query decides which issues the board has.** For example, `labels = web` takes only the issues with this label. Each open issue that the query finds becomes a task, whoever has it. For all issues of the project, use `project = OWL`.
+- **A new issue must fit the query.** You can give labels that each new issue from the board gets. If the query does not find the issue, the agent tells you, and no agent starts on it.
+- **An issue can leave the query.** Its task stays, but no agent starts on it. The status of the board lists it in `outside_the_query`.
 - **The labels stay.** Each issue in Jira gets the label of its column, such as `ready-for-agent`. When columns share a status, this label says which column it is. An issue without it goes to **Needs triage**, if its status stands for that column. It never goes to a shared **Ready for agent**.
 - **The status wins.** If you move an issue in Jira to a status with one column, the task goes to that column. If that column is **Ready for agent**, an agent can start on the issue.
 - **The board obeys the workflow.** If the workflow of the project has no step to a status, the task goes back, and the status of the board says why.
@@ -858,8 +862,10 @@ Each status needs a column, and each column needs a status. **Blocked** is not i
 - An issue in Jira has one assignee. The board does not take an issue from another person.
 - Jira does not say who can merge into the repository. An agent can start by itself on a ready issue of each user of the Jira site. An issue of a customer of a service desk gets [a chat in which you start the agent](#you-start-the-agent).
 - The agent reads the comments of the users of the site. Comments with limited visibility do not come to the board.
-- When the project gets a new status, ask for it in the chat. The board changes the table. Until then, its issues are in **Needs triage**, or in **Done** if Jira counts the status as done.
-- One project in Jira can be on one of your boards.
+- When the project gets a new status, ask for it in the chat. The same is true for another query. Until then, its issues are in **Needs triage**, or in **Done** if Jira counts the status as done.
+- Several boards can share a project in Jira, each with its own query.
+
+**Caution:** if an issue is in the queries of two boards, two agents can work it. Banjo refuses only the same query.
 
 For Jira Data Center, use the command of [another tracker](#another-tracker).
 
@@ -1005,7 +1011,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `sync_board` | Reads the issues, and puts each task in its column. Copies new [comments](#comments). | yes |
 | `create_issue` | Makes [an issue](#make-an-issue) and its task. The issue can [wait for others](#plan-tickets). | no. For a task that you add, `sync_board` makes the issue. |
 | `move_issue` | Moves an issue to another column: it changes the label. | when you drag a task |
-| `read_jira_stages`, `map_jira_stages` | Read the statuses of a project in [Jira](#issues-in-jira), and change the columns that they stand for. | no |
+| `read_jira_stages`, `update_jira` | Read a project in [Jira](#issues-in-jira), and change the query and the columns of a board. | no |
 | `set_feature` | Makes an issue part of [a feature](#features-on-a-branch-of-their-own), or takes it out of one. | no |
 | `assign_issue` | [Assigns an issue](#assign-an-issue) to you, or takes it from you. | when you assign a task to yourself, or unassign it |
 | `sync_issue_comments` | Copies the new comments of one issue. It does not [answer an agent](#answer-with-a-comment). | when you comment on a task |
@@ -1106,7 +1112,7 @@ Each file in `tests/` tests one part of Banjo:
 | `test_dashboard.py` | The lists for Home and the dashboard | Each list shows your tasks. The dashboard on a Portal follows the boards, and a Portal that is down stops nothing. |
 | `test_forges.py` | GitLab, Forgejo and Gitea | What these sites do in their own way. The other files test the same rules with GitHub. |
 | `test_own_tracker.py` | Another tracker | Issues, moves, comments and assignees go through the command of the repository's own tracker. |
-| `test_jira.py` | Issues in Jira | The status and the label in Jira agree with the column. The user chooses each column of a status. No agent starts because of a guess or an old answer. |
+| `test_jira.py` | Issues in Jira | The status and the label in Jira agree with the column. The user chooses each column of a status. The board has only the issues of its query. No agent starts because of a guess or an old answer. |
 
 The other files help the tests:
 
@@ -1149,7 +1155,7 @@ On a test repository:
 28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on the site, and sync. Do this on each site that you use. The tag `needs-you` is gone.
 29. With a Portal as an MCP server, ask for the dashboard. The answer lists the screens, and no screen changes. Choose one. It shows the lists. Change a label on the site, and sync. The screen changes without a reload. Show something else on the screen, and ask Banjo to remove the dashboard. The other page stays. Show the dashboard again, stop the Portal, and sync. The board goes on, and the status has the reason. Start the Portal, and sync. The dashboard is up to date. With two boards, the screen opens with **All projects**. Select one project in the list, and then **All projects** again. Delete the folder of one board. After the next turn of the schedule, the project is gone from the screen.
 30. Give an agent an issue with three large steps, and ask in the issue for a chat for each step. The task gets one chat after the other, and each new one starts with the handoff and the links. After the last one, there is one pull request with the commits of all. Then label an issue that asks for a whole new product. The task goes to **Needs info** with the tag `needs-you`, and its comment has the smaller issues. The comment on the site does not.
-31. With a test project in Jira Cloud, turn on `JIRA_ISSUES`, and type `/banjo`. The agent shows a table of the statuses, and waits for your yes. Drag a task to each column. The status and the label in Jira follow. Make an issue that waits for another one. Jira shows **is blocked by** on the new issue. Move an issue to **Ready for agent**. The pull request is on the repository's site, and names the key. Merge it, and sync. The issue in Jira is done.
+31. With a test project in Jira Cloud, turn on `JIRA_ISSUES`, and type `/banjo`. The agent shows what the JQL query finds and a table of the statuses, and waits for your yes. Drag a task to each column. The status and the label in Jira follow. Make an issue that waits for another one. Jira shows **is blocked by** on the new issue. Move an issue to **Ready for agent**. The pull request is on the repository's site, and names the key. Merge it, and sync. The issue in Jira is done.
 
 ## Deploy
 

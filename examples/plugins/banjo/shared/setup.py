@@ -5,7 +5,15 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from shared.boards import COLUMNS, Board, BoardError, JiraProject, load_boards, save_boards
+from shared.boards import (
+    COLUMNS,
+    Board,
+    BoardError,
+    JiraProject,
+    boards_of,
+    load_boards,
+    save_boards,
+)
 from shared.machine import Machine
 from shared.owner import owner_of, owner_request
 from shared.sync import in_checkout, sync_board
@@ -30,8 +38,23 @@ async def own_folder(user, wanted: str) -> Any:
     return found[0]
 
 
-def where(project: JiraProject) -> tuple[str, str]:
-    return project.site, project.key
+async def refuse_same_query(user, project: JiraProject, folder_id: str) -> None:
+    """Two boards with the same issues would work them twice. Queries that only overlap are for the user
+    to see: nothing can compare them."""
+
+    def same(other: JiraProject) -> bool:
+        return (other.site, other.key, other.jql.lower()) == (
+            project.site,
+            project.key,
+            project.jql.lower(),
+        )
+
+    for other in await boards_of(user):
+        if other.folder_id != folder_id and other.jira and same(other.jira):
+            raise BoardError(
+                f"Your board of {other.repo} has the same query in {project.key} already. Two boards "
+                "would work the same issues."
+            )
 
 
 async def adopt_folder(user, folder: Any, board: Board) -> None:
@@ -82,18 +105,13 @@ async def create_board(user, board: Board, folder_name: str = "", check=None) ->
             other.folder_id, user.id
         ):
             raise BoardError(f"You already have a board for {board.repo}.")
-        same = board.jira and other.jira and where(board.jira) == where(other.jira)
-        if same and await Folders.get_folder_by_id_and_user_id(other.folder_id, user.id):
-            raise BoardError(
-                f"The project {board.jira.key} in Jira is on your board of {other.repo} already. Two "
-                "boards would work the same issues."
-            )
     await check_folders_permission(await owner_request(user), user)
     folder = await own_folder(user, folder_name) if folder_name.strip() else None
     if folder and (taken := next((b.repo for b in boards if b.folder_id == folder.id), None)):
         raise BoardError(f"The folder {folder.name} is the board of {taken} already.")
     await Machine(user, board).check()
     if board.jira:
+        await refuse_same_query(user, board.jira, "")
         await check_stages(user, board.machine_id, board.jira)
     # Read first, so that a repository it cannot read leaves no folder behind, or a changed one.
     await tracker_of(user, board).open_issues()

@@ -99,7 +99,7 @@ class FakeJira:
         ]
         fields |= {"status": self.status(issue["status"]), "issuelinks": links}
         fields["parent"] = {"key": issue["parent"]} if issue["parent"] else None
-        return {"key": key, "fields": fields}
+        return {"key": key, "id": key.removeprefix("OWL-"), "fields": fields}
 
     def linked(self, key) -> dict:
         return {"key": key, "fields": {"status": self.status(self.issues[key]["status"])}}
@@ -133,12 +133,18 @@ class FakeJira:
                 raise PermissionError
             return ADA
         if path == "search/jql":  # somebody unknown gets an empty answer, and no error
-            keys = self.search(query["jql"]) if known else []
-            start = int(query.get("nextPageToken") or 0)  # two on a page
+            keys = self.search(body["jql"], body.get("reconcileIssues")) if known else []
+            start = int(body.get("nextPageToken") or 0)  # two on a page
             more = {"nextPageToken": str(start + 2)} if len(keys) > start + 2 else {}
-            return {"issues": [{"key": key} for key in keys[start : start + 2]], **more}
+            shown = [
+                {"key": key, "fields": {"summary": self.issues[key]["summary"]}}
+                for key in keys[start : start + 2]
+            ]
+            return {"issues": shown, **more}
         if not known:
             raise KeyError(path)
+        if path == "search/approximate-count":
+            return {"count": len(self.search(body["jql"]))}
         if path == "issue/bulkfetch":
             assert len(body["issueIdsOrKeys"]) <= 100
             return {"issues": [self.show(k) for k in body["issueIdsOrKeys"] if k in self.issues]}
@@ -205,21 +211,36 @@ class FakeJira:
         wants = self.resolution and name == "Done"
         return {"id": f"to {name}", "to": self.status(name), "fields": fields if wants else {}}
 
-    def search(self, jql) -> list[str]:
-        """Understands the one search of the board, and refuses a status that is not there, as Jira does."""
-        found = re.fullmatch(
-            r'project = "OWL" AND \(status in \((.+?)\) OR \(status not in \((.+?)\) AND '
-            r"statusCategory != Done\)\) ORDER BY created ASC",
-            jql,
+    def search(self, jql, ids=None) -> list[str]:
+        """Understands the searches of the board with the query `project = OWL` or `labels = …`, and
+        refuses what is not there, as Jira does. Issues that an old index misses are found by `ids`."""
+        rest, keys = jql.removesuffix(" ORDER BY created ASC"), None
+        if found := re.match(r"key in \((.+?)\) AND ", rest):
+            keys, rest = found[1].split(", "), rest[found.end() :]
+            assert ids and len(ids) <= 50
+        found = re.match(r'project = "OWL" AND \((?:project = OWL|labels = ([\w-]+))\)', rest)
+        if not found:
+            raise Refused("Error in the JQL Query")
+        label, rest = found[1], rest[found.end() :]
+        now = {key: issue["status"] for key, issue in self.issues.items()}
+        known = now if self.index is None else dict(self.index)
+        known |= {key: now[key] for key in now if int(key.removeprefix("OWL-")) in (ids or [])}
+        known = {
+            key: status
+            for key, status in known.items()
+            if (keys is None or key in keys) and (not label or label in self.issues[key]["labels"])
+        }
+        if rest in ("", " AND statusCategory != Done"):
+            return [k for k, status in known.items() if not rest or self.statuses[status] != "done"]
+        parts = re.fullmatch(
+            r" AND \(status in \((.+?)\) OR \(status not in \((.+?)\) AND statusCategory != Done\)\)",
+            rest,
         )
-        still, every = (json.loads(f"[{part}]") for part in found.groups())
+        still, every = (json.loads(f"[{part}]") for part in parts.groups())
         if strange := {*still, *every} - self.statuses.keys():
             raise Refused(f"The value {strange} does not exist for the field 'status'.")
 
         def fits(status):
             return status in still or (status not in every and self.statuses[status] != "done")
 
-        now = {key: issue["status"] for key, issue in self.issues.items()}
-        return [
-            k for k, status in (now if self.index is None else self.index).items() if fits(status)
-        ]
+        return [key for key, status in known.items() if fits(status)]

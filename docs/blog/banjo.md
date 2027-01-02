@@ -50,7 +50,7 @@ It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as yo
 
 **No waiting around.** Ask for the webhook in a chat, and a label you change on the site moves the task seconds later. The board still checks once an hour, in case a message got lost. Running Open-WebUI only at home? Skip it, and the board keeps looking every few minutes.
 
-**Issues live somewhere else?** Turn on `JIRA_ISSUES`, and a board can follow a project in Jira Cloud: the setup asks which column each status stands for. For any other tracker that your repository names, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub, GitLab, Forgejo or Gitea.
+**Issues live somewhere else?** Turn on `JIRA_ISSUES`, and a board can follow a project in Jira Cloud. A JQL query picks the issues that belong to this repository, and the setup asks which column each status stands for. For any other tracker that your repository names, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub, GitLab, Forgejo or Gitea.
 
 ### While the agents work
 

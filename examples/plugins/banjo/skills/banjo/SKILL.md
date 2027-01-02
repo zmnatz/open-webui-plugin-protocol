@@ -17,7 +17,7 @@ The prompt `/banjo` has all steps. If the user did not use it, do the same:
 
 1. Find the repository with `find_repos`, its checkout on this chat's machine, and the branch that pull requests go into.
 2. Find the site: what the repository's instructions say, then the checkout's `origin`, then the tools that are signed in on the machine. If that does not settle it, ask the user. Give `forge` (`github`, `gitlab`, or `forgejo`, also for Gitea) and `host` to `find_repos` and `create_board`. Check the sign-in with the tool of that site: `gh`, `glab` or `tea`.
-3. Read in the repository's instructions where its issues are. If they are in Jira Cloud, ask the user which column each status stands for: [references/jira.md](references/jira.md). For another place than the repository's own site, write the command that reaches them: [references/own-tracker.md](references/own-tracker.md).
+3. Read in the repository's instructions where its issues are. If they are in Jira Cloud, ask the user which issues of the project are for the repository, as a JQL query, and which column each status stands for: [references/jira.md](references/jira.md). For another place than the repository's own site, write the command that reaches them: [references/own-tracker.md](references/own-tracker.md).
 4. Map the repository (below). A board always has its diagram.
 5. Show the user what you found, with the site, the issues that would start at once, and the parts. Wait for a yes.
 6. Call `create_board`. It makes the folder, the tasks and the canvas. Give `folder` to turn a folder that the user has into the board.
@@ -54,7 +54,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | the newest issues, labels and comments | `sync_board` |
 | a new issue | `create_issue`. With `blocked_by`, it is in the column `blocked` until those issues are closed. |
 | an issue in another column | `move_issue` |
-| another table of the statuses in Jira and the columns | `read_jira_stages`, then `map_jira_stages`. Read [references/jira.md](references/jira.md) first. |
+| other issues from Jira, or another table of its statuses and the columns | `read_jira_stages`, then `update_jira`. Read [references/jira.md](references/jira.md) first. |
 | an issue assigned to them, or not any more | `assign_issue`. Assigning the task by hand does the same. |
 | an issue to be part of a larger feature, on a branch of its own | `set_feature`, or `feature` in `create_issue` |
 | to know what an issue in `needs-triage` leaves open | `triage_issue` |
