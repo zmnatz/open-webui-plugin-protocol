@@ -4,7 +4,7 @@
 
 ### New Features
 
-- **Repo Board is now Banjo, and it is 1.0.** The sheepdog for your issues also works with GitLab, Forgejo and Gitea. It calls you when an agent needs you, lets the agent repair failed checks, waits out usage limits and prepares your reviews. Banjo has a new id, so your boards do not move by themselves: follow [the steps](docs/upgrading.md#from-repo-board-to-banjo) ([Banjo](examples/plugins/banjo/README.md), [what is new](examples/plugins/banjo/README.md#new-since-repo-board), [the blog post](docs/blog/banjo.md), [#448](https://github.com/zmnatz/open-webui-plugin-protocol/issues/448)).
+- **Repo Board is now Banjo, and it is 1.0.** The sheepdog for your issues also works with GitLab, Forgejo and Gitea. It calls you when an agent needs you, lets the agent repair failed checks, waits out usage limits and prepares your reviews. Banjo has a new id, so your boards do not move by themselves: follow [the steps](docs/upgrading.md#from-repo-board-to-banjo) ([Banjo](examples/plugins/banjo/README.md), [what is new](examples/plugins/banjo/README.md#new-since-repo-board-concept), [the blog post](docs/blog/banjo.md), [#448](https://github.com/zmnatz/open-webui-plugin-protocol/issues/448)).
 
 - **A repository to copy, for people who only want to install plugins.** It lists other people's plugins, also those that do not use owpp. It deploys them after each change, and opens a pull request when one has a new version. It works with GitHub Actions, or with a small service beside an Open-WebUI in a private network, for example in Portainer ([installing other people's plugins](docs/install-plugins.md), [#348](https://github.com/zmnatz/open-webui-plugin-protocol/issues/348)).
 

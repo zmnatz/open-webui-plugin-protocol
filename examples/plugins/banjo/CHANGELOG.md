@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **This is Banjo 1.0.** It ships with owpp 0.14.0. The README shows [what is new since Repo Board](README.md#new-since-repo-board), and the upgrade guide has [the steps to move](../../../docs/upgrading.md#from-repo-board-to-banjo) ([#448](https://github.com/zmnatz/open-webui-plugin-protocol/issues/448)).
+- **This is Banjo 1.0.** It ships with owpp 0.14.0. The README shows [what is new since Repo Board](README.md#new-since-repo-board-concept), and the upgrade guide has [the steps to move](../../../docs/upgrading.md#from-repo-board-to-banjo) ([#448](https://github.com/zmnatz/open-webui-plugin-protocol/issues/448)).
 - **A board has only the issues that concern you:** those that you created, those that are assigned to you, and those of a pull request that you are asked to review. Before, it had all open issues of the repository ([which issues come to the board](README.md#which-issues-come-to-the-board), [#445](https://github.com/zmnatz/open-webui-plugin-protocol/issues/445)).
 - **The valve `WORK_ANY_ISSUE` is gone**, and so is `only_assigned_to_me` of `create_board`. An agent starts only on an issue that is assigned to you ([#445](https://github.com/zmnatz/open-webui-plugin-protocol/issues/445)).
 - **Repo Board is now Banjo, everywhere.** The function has the full name **Banjo: Task Herder**, and its tool is **Banjo**. The id of the plugin, its function and its tool is `banjo`. Before, it was `repo_board`. Open-WebUI sees a new plugin, so your boards, valves and webhooks do not move to it ([#352](https://github.com/zmnatz/open-webui-plugin-protocol/issues/352), [#375](https://github.com/zmnatz/open-webui-plugin-protocol/issues/375)). To change to it:

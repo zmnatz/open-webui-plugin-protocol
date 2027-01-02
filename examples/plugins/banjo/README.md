@@ -28,7 +28,7 @@ A coding agent works well, but somebody must still start each chat, make the bra
 
 Banjo helps when you have a list of issues. For one quick change, a chat with your coding agent is enough.
 
-## New since Repo Board
+## New since Repo Board concept
 
 Banjo was **Repo Board** before version 1.0.
 

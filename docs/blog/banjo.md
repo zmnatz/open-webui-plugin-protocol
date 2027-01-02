@@ -42,7 +42,7 @@ It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as yo
 
 ## What you get
 
-### New since Repo Board
+### New since Repo Board concept
 
 Repo Board was a board that could start an agent. Banjo looks after the whole flock:
 
