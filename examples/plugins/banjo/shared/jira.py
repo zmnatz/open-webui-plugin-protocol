@@ -81,6 +81,8 @@ class Jira(Asking):
         if body is not None:
             command += ["--header", "Content-Type: application/json", "--data-binary", "@-"]
         [answer] = await self.ask([*command, url], body=body)
+        if answer.code == 26 and "netrc" in answer.said:  # a newer curl: the file is not there
+            raise BoardError(self.sign_in())
         if answer.code:
             raise BoardError(f"Jira cannot be reached: {answer.said[-300:]}")
         text, _, status = answer.out.rpartition("\n")

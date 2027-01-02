@@ -66,6 +66,21 @@ def test_the_setup_reads_the_stages(board, jira, netrc):
     assert len(jira.calls) == calls
 
 
+def test_a_curl_that_wants_the_file_says_how_to_sign_in(board, jira, netrc):
+    """Without ~/.netrc, an older curl asks Jira without a sign-in, and a newer one stops. The user has
+    to do the same for both, so the message is the same."""
+    board.make()
+    netrc.unlink()
+    newer = netrc.parent / "bin/curl"
+    newer.write_text("#!/bin/sh\necho 'curl: (26) .netrc error: no such file' >&2\nexit 26\n")
+    newer.chmod(0o755)
+    try:
+        why = board.step("read_jira_stages", site=jira.site)["error"]
+    finally:
+        newer.unlink()
+    assert "machine 127.0.0.1 login" in why and "cannot be reached" not in why
+
+
 def test_an_issue_in_jira_becomes_a_pull_request(board, github, jira):
     """The issues come from Jira, and the pull request is on the repository's site. The status and the
     label in Jira follow the work."""
