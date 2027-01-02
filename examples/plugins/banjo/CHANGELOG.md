@@ -70,6 +70,7 @@
 - The new valve `REVIEW_PULL_REQUESTS` is on. With `WORK_ISSUES` off, you start the agent in the chat. With it on, the agent starts by itself when the author can write to the repository.
 - **A dashboard on a screen of Open WebUI Portal.** If you have the Portal as an MCP server in Open-WebUI, ask Banjo to show your boards on one of its screens. One dashboard has all your projects together, and a list on the screen goes to a single one ([#433](https://github.com/zmnatz/open-webui-plugin-protocol/issues/433)). The screen is a pasture with Banjo the sheepdog: each open task is a sheep with its number that walks between zones as its column changes. Lists under the pasture show what needs you, the work, the new issues and the reviews that somebody asks you for. The screen follows the boards by itself ([a dashboard on a Portal](README.md#a-dashboard-on-a-portal), [#420](https://github.com/zmnatz/open-webui-plugin-protocol/issues/420)).
 - The new tool method `show_on_portal` lists the screens, shows the dashboard and removes it. The setup with `/banjo` offers it.
+- **The docs say what Banjo is, and what it is not.** Banjo orchestrates, and your coding agent does the work. The README starts with [who does what](README.md#who-does-what), and the description of the function says the same ([#439](https://github.com/zmnatz/open-webui-plugin-protocol/issues/439)).
 
 ## 0.2.1 (2026-12-30)
 

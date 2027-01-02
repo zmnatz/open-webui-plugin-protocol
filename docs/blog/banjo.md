@@ -6,7 +6,16 @@ At some point you notice that the agent isn't the slow part. You are.
 
 [Banjo](https://zmnatz.github.io/open-webui-plugin-protocol/examples/banjo/) is a task herder: like a good sheepdog, it takes over the running around in between. Put the label `ready-for-agent` on an issue, and go do something else. Next time you look, there's a pull request.
 
+One thing up front: Banjo isn't an AI. It has no model and doesn't write a line of your code. Your coding agent does that. Banjo does the herding: it gets each issue to the agent, and the result back to you.
+
 ## How it works
+
+You probably have most of the pieces already. Banjo ties them together:
+
+- **Open-WebUI is where you see it all.** The board, the tasks, the chats and the inbox are its own. So is the connection to your machine, and the GitHub sign-in. Banjo adds the columns, and starts the chats.
+- **Your coding agent does the thinking.** It reads the code, makes the change, runs the tests and asks when it's stuck. It's the agent you already use, on your own account.
+- **Your machine does the work.** The agent runs there, next to your checkout. Banjo gives each ticket its own git worktree, so they don't get in each other's way, or in yours.
+- **You make the calls.** What gets built, and what gets merged.
 
 Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue is a task. Where your site has blocking issues, one that's blocked by another sits in its own **Blocked** column until that one is closed.
 
@@ -65,7 +74,7 @@ It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as yo
 
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow while an agent works, red when it needs you, whether that's a question or a review. When the ticket is done, it disappears.
 
-**Wondering what it's up to? Ask.** A lot happens while you're not looking. Type `/banjo-help` and ask "why hasn't anything started on issue 12?" It checks your board and tells you, and it won't touch anything. Found a bug in Banjo itself? It'll help you write that up too.
+**Wondering what it's up to? Ask.** A lot happens while you're not looking. Type `/banjo-help` and ask "why hasn't anything started on issue 12?" The model in your chat looks at your board and tells you, and it won't touch anything. Found a bug in Banjo itself? It'll help you write that up too.
 
 ## A few ways to use it
 

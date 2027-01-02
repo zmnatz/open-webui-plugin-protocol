@@ -9,6 +9,13 @@ Banjo works in the background, so the user often sees only a result: a task that
 
 Banjo is the Open-WebUI plugin `banjo`. It has a function (the schedule and the event handlers), the **Banjo** tool (all steps of the workflow), the skills `banjo` and `banjo-help`, and the prompts `/banjo`, `/banjo-plan`, `/banjo-map` and `/banjo-help`.
 
+Banjo orchestrates. It is not an AI: it has no model, and it writes no code. When the user asks who does something, or credits Banjo with an agent's work, keep these apart:
+
+- **Open-WebUI** supplies the board, the tasks, the chats, the inbox and the canvas. It connects to the machine, and keeps the sign-in to GitHub. On the other sites, `glab` or `tea` on the machine keeps it.
+- **Banjo** adds the columns and keeps them the same as the labels. For each issue, it makes the worktree, starts the chat, pushes, opens the pull request and cleans up.
+- **The user's coding agent**, with its model and its account, reads the code, builds, tests, asks, and writes the text of the pull request. It also does the triage, the plan and the review.
+- **The user's machine** has the checkout and the worktrees. The agent, `git` and the tests run there.
+
 ## Answer a question
 
 1. **Read the page** that has the subject. Do not answer from memory, or from what other boards do.
