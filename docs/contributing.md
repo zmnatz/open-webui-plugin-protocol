@@ -156,7 +156,10 @@ Each file in `tests/` tests one part of owpp. If you add a file, add it to this 
 | `test_sandbox.py` | Tools that load in Open-WebUI's tool sandbox, and tools that do not. |
 | `test_open_webui_code.py` | The names of Open-WebUI that a plugin uses: what is missing or renamed. |
 | `test_open_webui_index.py` | The index of the names in the pinned Open-WebUI, and the tables of renames. |
-| `test_bundle.py` | The bundler: headers, function folders, tool and skills, built-in libraries, function types. |
+| `test_bundle.py` | The bundler: headers and ids, function folders, function types, and the keys of `plugin.yaml`. |
+| `test_bundle_imports.py` | The code above a plugin's own in the bundle: `shared.py` and the built-in libraries. |
+| `test_bundle_tools.py` | The tool and the skills in a bundle, and the stub of a tool for the sandbox. |
+| `test_bundle_files.py` | The files in a bundle: `static/`, `templates/`, `assets/` and `config.yaml`. |
 | `test_plugin_folders.py` | A plugin's code in the folders `shared/` and `events/`. |
 | `test_build.py` | `owpp build`, and a deploy of what it built. |
 | `test_embedding.py` | The runtime in a bundle: owpp writes it, finds it and reads it back. |

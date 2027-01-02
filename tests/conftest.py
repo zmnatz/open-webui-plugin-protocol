@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from fake_open_webui import FakeOpenWebUI, serve
 
-from owpp.bundle import load_function_files
+from owpp.bundle import FunctionFile, load_function_files
 from owpp.embedding import RESOURCE_KINDS, runtime_data, runtime_start
 from owpp.flatten import strip_relative_imports
 from owpp.layout import GUIDE_END, fill, split_guide, without_guide
@@ -31,6 +31,11 @@ description: A demo filter.
 class Filter:
     pass
 '''
+
+# A plugin with the least in it, for a test that is about something else.
+FN = "function:\n  title: T\n"
+EVENT = "class Event:\n    pass\n"
+TOOLS = "class Tools:\n    pass\n"
 
 SKILL_MD = "---\nname: s\n---\nbody\n"
 
@@ -261,6 +266,25 @@ def functions_dir(tmp_path):
         return write_tree(tmp_path / f"fn{next(counter)}", files)
 
     return make
+
+
+@pytest.fixture
+def bundled(functions_dir):
+    """Bundle one plugin, `viz`, from its plugin.yaml and its other files. Returns the function
+    that a deploy sends. Each call is a plugin of its own."""
+
+    def make(manifest: str, files: dict[str, str | bytes] | None = None) -> FunctionFile:
+        files = {"plugin.yaml": manifest, **(files or {})}
+        plugins = functions_dir({f"viz/{name}": text for name, text in files.items()})
+        (function,) = load_function_files(plugins)
+        return function
+
+    return make
+
+
+def tool_code(function: FunctionFile) -> str:
+    """The code of the first tool that the function installs."""
+    return embedded(function.content)["tools"][0]["content"]
 
 
 @pytest.fixture
