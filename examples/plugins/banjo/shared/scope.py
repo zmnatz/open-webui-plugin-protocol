@@ -33,14 +33,17 @@ def calls_on(me: str, remarks: list[Remark]) -> bool:
 async def in_scope(
     user, board: Board, issues: list[Issue], forge: Forge | None = None
 ) -> set[Ticket]:
-    """The issues to pull for this board: created by the owner, assigned to the owner, or named by a
-    pull request on which the owner is a requested reviewer. Another tracker chooses its own issues."""
-    if board.tracker or board.jira or not issues:
+    """The issues to pull for this board: created by the owner or assigned to the owner. For GitHub,
+    GitLab and Forgejo, also issues named by a pull request on which the owner is a requested reviewer.
+    Another tracker chooses its own issues by its query or command."""
+    if board.tracker or not issues:
         return {issue.number for issue in issues}
     forge = forge or forge_of(user, board)
     me = await forge.me()
-    known = {issue.number: True for issue in issues}
     found = {issue.number for issue in issues if issue.mine or (issue.author or "").lower() == me}
+    if board.jira:
+        return found
+    known = {issue.number: True for issue in issues}
     for pull in await forge.open_pulls():
         if pull.asked and (number := ticket_of(board, await forge.pull(pull.number), known)):
             found.add(number)
