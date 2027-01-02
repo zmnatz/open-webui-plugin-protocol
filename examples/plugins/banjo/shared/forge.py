@@ -36,7 +36,7 @@ run() {
 
 
 class Remark(BaseModel):
-    """A comment on an issue or a pull request."""
+    """A comment on an issue."""
 
     id: Ticket
     body: str = ""
@@ -44,7 +44,6 @@ class Remark(BaseModel):
     mine: bool = False  # the board's owner wrote it
     trusted: bool = False  # its author may give an agent work: anyone can comment on a public issue
     created: str = ""
-    reply_to: Ticket | None = None  # the comment it answers, if the site says
 
 
 class Pull(BaseModel):

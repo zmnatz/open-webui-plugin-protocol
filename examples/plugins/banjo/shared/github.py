@@ -165,7 +165,6 @@ class GitHub(Forge):
                     mine=login.lower() == me,
                     trusted=raw["author_association"] in TRUSTED,
                     created=raw["created_at"],
-                    reply_to=raw.get("in_reply_to"),
                 )
             )
         return remarks

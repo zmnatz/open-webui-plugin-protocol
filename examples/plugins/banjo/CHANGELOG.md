@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **A board pulls only the issues in your scope by default:** those you created, those assigned to you, and those named by a pull request on which you are a requested reviewer ([which issues come to the board](README.md#which-issues-come-to-the-board), [#445](https://github.com/zmnatz/open-webui-plugin-protocol/issues/445)). Make the board for all issues to pull every open issue.
-- **A review of another person's issue waits until you are called on.** Banjo makes its review chat only after somebody @mentions you in a comment or replies to one of your comments ([review a pull request of another person](README.md#review-a-pull-request-of-another-person)).
+- **A board has only the issues that concern you:** those that you created, those that are assigned to you, and those of a pull request that you are asked to review. Before, it had all open issues of the repository ([which issues come to the board](README.md#which-issues-come-to-the-board), [#445](https://github.com/zmnatz/open-webui-plugin-protocol/issues/445)).
+- **The valve `WORK_ANY_ISSUE` is gone**, and so is `only_assigned_to_me` of `create_board`. An agent starts only on an issue that is assigned to you ([#445](https://github.com/zmnatz/open-webui-plugin-protocol/issues/445)).
 - **Repo Board is now Banjo, everywhere.** The function has the full name **Banjo: Task Herder**, and its tool is **Banjo**. The id of the plugin, its function and its tool is `banjo`. Before, it was `repo_board`. Open-WebUI sees a new plugin, so your boards, valves and webhooks do not move to it ([#352](https://github.com/zmnatz/open-webui-plugin-protocol/issues/352), [#375](https://github.com/zmnatz/open-webui-plugin-protocol/issues/375)). To change to it:
     1. Let the agents finish, and merge or close their pull requests. Banjo does not know the chats and the pull requests of the old boards.
     2. Ask in a chat to remove the webhook of each board.

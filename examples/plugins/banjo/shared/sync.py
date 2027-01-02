@@ -14,6 +14,7 @@ from shared.agent import stopped
 from shared.boards import (
     COLUMNS,
     DATA_KEY,
+    FINISHED,
     LOW_STAKES,
     NEW_IN,
     Board,
@@ -43,8 +44,13 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
         await update_folder(user, board)
         await make_label(user, board)
         before = await board_tasks(board.folder_id)
-        issues = await inherit(user, board, await tracker.open_issues())
-        wanted = await in_scope(user, board, issues)
+        issues = await tracker.open_issues()
+        there = {issue.number for issue in issues}
+        still = [n for n, t in before.items() if t.status not in FINISHED and n not in there]
+        issues = [*issues, *await tracker.missed(still)]
+        # One that has a task stays until it is finished, also when it is not the owner's any more.
+        wanted = await in_scope(board, tracker, issues) | before.keys()
+        issues = await inherit(user, board, issues, wanted)
         issues = [issue for issue in issues if issue.number in wanted]
         for task in await new_cards(board.folder_id):
             try:
@@ -66,7 +72,10 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
             if task.status in ("done", "wontfix"):
                 continue
             try:
-                await show_issue(user, board, await tracker.issue(number), task)
+                issue = await tracker.issue(number)
+                if board.jira:  # the query of the board leaves out one that is open
+                    issue.outside = issue.own_column not in FINISHED
+                await show_issue(user, board, issue, task)
             except BoardError as e:  # it was deleted or transferred: the others go on
                 log.warning("Banjo: %s %s: %s", board.repo, ref(number), e)
                 why = f"The issue cannot be read: {e}"
@@ -102,6 +111,7 @@ async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list
         await note(user, task.id, new="tried")
         column = task.status if task.status in NEW_IN else NEW_IN[0]
         made = await tracker.create(task.title.strip(), body, column, mine, labels)
+    outside = made.outside  # a move does not look at the query
     # The column that the task had then: a move in the meantime shows as a move by hand.
     await note(user, task.id, issue=made.number, column=task.status, new=None, error=None)
     now = await Tasks.get_task_by_id(task.id)
@@ -109,6 +119,7 @@ async def make_issue(user, board: Board, task: Any, issues: list[Issue]) -> list
         made = await tracker.move(made, now.status)
     if now and now.assignee_id != task.assignee_id:
         made = await tracker.assign(made.number, now.assignee_id == user.id)
+    made = made.model_copy(update={"outside": outside})
     return [*(i for i in issues if i.number != made.number), made]
 
 
@@ -130,6 +141,7 @@ async def make_ticket(
         made = await tracker.create(
             title, body, NEW_IN[0] if others else column, await assign_new(), labels
         )
+        outside = made.outside
         try:
             for other in others:
                 await tracker.block(made.number, other.number)
@@ -144,6 +156,7 @@ async def make_ticket(
             raise BoardError(
                 f"{ref(made.number)} is made, and is in {made.column}. Do not make it again. {e}"
             ) from e
+        made = made.model_copy(update={"outside": outside})
         await show_issue(user, board, made)
     return made
 

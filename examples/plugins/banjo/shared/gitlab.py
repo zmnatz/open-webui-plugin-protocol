@@ -236,7 +236,6 @@ class GitLab(Forge):
                 mine=note["author"]["username"].lower() == me,
                 trusted=note["author"]["username"].lower() in writers,
                 created=note["created_at"],
-                reply_to=note.get("in_reply_to_id"),
             )
             for note in notes
         ]

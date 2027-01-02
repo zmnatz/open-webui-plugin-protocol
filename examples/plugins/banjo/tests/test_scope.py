@@ -1,61 +1,41 @@
-"""Which issues come to a board, and when a review of another person's issue starts."""
+"""Which issues come to a board: those that concern its owner."""
 
 from banjo_bench import ask_review
 
+BRAMS = {"assignees": [], "user": {"login": "bram"}}
 
-def test_a_board_pulls_only_issues_in_the_owners_scope(board, github):
-    """An issue comes to the board when the owner created it, has it assigned to them, or is asked to
-    review a pull request that names it. Other people's issues stay out."""
-    github.add(1, "Assigned", "ready-for-agent")
-    github.add(
-        2, "Created by you", "ready-for-agent", mine=False, assignees=[], user={"login": "ada"}
-    )
-    github.add(3, "Bram's", "ready-for-agent", mine=False, assignees=[], user={"login": "bram"})
-    github.add(
-        4, "Given to you", "ready-for-agent", mine=False, assignees=["ada"], user={"login": "bram"}
-    )
+
+def test_a_board_has_only_the_issues_of_its_owner(board, github):
+    """An issue comes when the owner created it, has it, or is asked to review its pull request."""
+    github.add(1, "Created by Ada", "ready-for-agent", assignees=[], user={"login": "Ada"})
+    github.add(2, "Given to Ada", "ready-for-agent", **BRAMS | {"assignees": ["ada"]})
+    github.add(3, "Bram's", "ready-for-agent", **BRAMS)
+    github.add(4, "Bram's other", "ready-for-agent", **BRAMS)
     board.make()
-    assert set(board.cards()) == {1, 2, 4}
+    assert set(board.cards()) == {1, 2}
 
     ask_review(board, github, body="Closes #3")
     board.step("sync_board")
-    assert set(board.cards()) == {1, 2, 3, 4}
+    assert set(board.cards()) == {1, 2, 3}
 
 
-def test_a_review_of_another_persons_issue_waits_until_you_are_called_on(board, github):
-    """The issue comes here through the review request, but the review chat waits until somebody
-    @mentions the owner in a comment."""
-    github.add(1, "Bram's", "in-review", mine=False, assignees=[], user={"login": "bram"})
+def test_a_review_request_is_enough_for_a_review(board, github):
+    """Nobody has to mention the owner: the request brings the issue and, after CI, its chat."""
+    github.add(1, "Bram's", "in-review", **BRAMS)
     board.make()
-    ask_review(board, github, body="Closes #1")
+    assert board.cards() == {}
+    ask_review(board, github)
     github.check(50, "test")
-    board.step("sync_board")
-    board.look_again()
-    board.look_again()
-    assert board.cards() and board.review_chats() == []
-
-    github.say(1, "Ada, could you look?", "bram", in_reply_to=None)
-    github.say(1, "@Ada please look", "bram")
     board.step("sync_board")
     board.look_again()
     board.look_again()
     assert len(board.review_chats()) == 1
 
 
-def test_a_reply_to_your_comment_calls_on_you(board, github):
-    """A reply to a comment of the owner calls on them, without an @mention."""
-    github.add(1, "Bram's", "in-review", mine=False, assignees=[], user={"login": "bram"})
+def test_an_issue_with_a_task_stays(board, github):
+    """An issue that is given to somebody else keeps its task, and the task still follows it."""
+    github.add(1, "Given to Ada", "needs-info", **BRAMS | {"assignees": ["ada"]})
     board.make()
-    ask_review(board, github, body="Closes #1")
-    github.check(50, "test")
+    github.issues[1] |= {"assignees": ["bram"], "labels": ["in-review"], "updated_at": "later"}
     board.step("sync_board")
-    board.look_again()
-    board.look_again()
-    assert board.review_chats() == []
-
-    own = github.say(1, "Looks good to me.", "ada")
-    github.say(1, "Thanks!", "bram", in_reply_to=own["id"])
-    board.step("sync_board")
-    board.look_again()
-    board.look_again()
-    assert len(board.review_chats()) == 1
+    assert board.cards()[1].status == "in-review"

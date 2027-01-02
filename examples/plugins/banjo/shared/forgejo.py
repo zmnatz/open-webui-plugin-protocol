@@ -233,7 +233,6 @@ class Forgejo(Forge):
                 mine=login.lower() == me,
                 trusted=login.lower() in writers,
                 created=raw["created_at"],
-                reply_to=raw.get("in_reply_to_id"),
             )
             for raw, login in zip(found, people, strict=True)
         ]

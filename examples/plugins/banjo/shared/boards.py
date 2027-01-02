@@ -143,10 +143,8 @@ class WorkSettings(BaseModel):
         default=True,
         description=(
             "When somebody asks you to review a pull request of an issue, and all its checks "
-            "passed, make a chat on the task in which an agent helps you with the review. For an "
-            "issue that you neither created nor are assigned to, make it only after somebody "
-            "@mentions you or replies to your comment. With WORK_ISSUES on, the agent starts by "
-            "itself. Off, it starts when you answer there."
+            "passed, make a chat on the task in which an agent helps you with the review. With WORK_ISSUES on, the "
+            "agent starts by itself. Off, it starts when you answer there."
         ),
     )
     JIRA_ISSUES: bool = Field(

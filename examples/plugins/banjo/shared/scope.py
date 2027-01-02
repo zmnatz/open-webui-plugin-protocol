@@ -1,50 +1,42 @@
-# Which issues belong on a board, and when a review asks for the owner's action.
+# Which open issues belong on a board: those that concern its owner. Others can work in the repository too.
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
-from shared.boards import Board, Issue, Ticket
-from shared.forge import Forge, Pull, Remark
-from shared.forges import forge_of
+from shared.boards import Board, BoardError, Issue, Ticket
+from shared.forge import Pull
+from shared.tracker import ForgeIssues, JiraIssues, OwnTracker
 
-
-def mentions(me: str, text: str) -> bool:
-    """Whether `text` names the owner with @login. A login has no case on any site."""
-    if not me:
-        return False
-    return bool(
-        re.search(rf"(?<![A-Za-z0-9_.-])@{re.escape(me)}(?![A-Za-z0-9_-])", text, re.IGNORECASE)
-    )
-
-
-def calls_on(me: str, remarks: list[Remark]) -> bool:
-    """Whether somebody addressed the owner in a comment: @login, or a reply to one of their comments."""
-    own = {remark.id for remark in remarks if remark.mine}
-    return any(
-        mentions(me, remark.body) or (remark.reply_to is not None and remark.reply_to in own)
-        for remark in remarks
-        if not remark.mine
-    )
+log = logging.getLogger(__name__)
 
 
 async def in_scope(
-    user, board: Board, issues: list[Issue], forge: Forge | None = None
+    board: Board, tracker: ForgeIssues | JiraIssues | OwnTracker, issues: list[Issue]
 ) -> set[Ticket]:
-    """The issues to pull for this board: created by the owner or assigned to the owner. For GitHub,
-    GitLab and Forgejo, also issues named by a pull request on which the owner is a requested reviewer.
-    Another tracker chooses its own issues by its query or command."""
-    if board.tracker or not issues:
+    """The issues that the owner created or has assigned to them. On the repository's own site, also
+    those of a pull request that they are asked to review. The command of another tracker chooses its
+    issues itself: it does not say who created one."""
+    if isinstance(tracker, OwnTracker):
         return {issue.number for issue in issues}
-    forge = forge or forge_of(user, board)
-    me = await forge.me()
-    found = {issue.number for issue in issues if issue.mine or (issue.author or "").lower() == me}
-    if board.jira:
+    me = (await tracker.me()).lower()
+    found = {issue.number for issue in issues if issue.mine or issue.author.lower() == me}
+    if isinstance(tracker, JiraIssues):
         return found
-    known = {issue.number: True for issue in issues}
-    for pull in await forge.open_pulls():
-        if pull.asked and (number := ticket_of(board, await forge.pull(pull.number), known)):
+    others = {issue.number: issue for issue in issues if issue.number not in found}
+    if not others:
+        return found
+    for pull in await tracker.forge.open_pulls():
+        if not pull.asked:
+            continue
+        try:
+            number = ticket_of(board, await tracker.forge.pull(pull.number), others)
+        except BoardError as e:  # the next sync tries again
+            log.warning("Banjo: pull request #%s of %s: %s", pull.number, board.repo, e)
+            continue
+        if number is not None:
             found.add(number)
     return found
 
@@ -57,7 +49,7 @@ def ticket_of(board: Board, pull: Pull, tasks: dict[Ticket, Any]) -> Ticket | No
         if branch == board.branch(number):
             return number
     repo = re.escape(board.repo)
-    if board.tracker:
+    if board.elsewhere:
         text = f"{branch}\n{pull.title}\n{body}"
         for number in tasks:
             key = re.escape(str(number))

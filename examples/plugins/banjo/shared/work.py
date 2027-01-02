@@ -730,10 +730,10 @@ async def can_start(
         if number is not None:
             return [], f"{ref(number)} is in {issues[0].own_column}, not in ready-for-agent."
         return [], "No issue has the label ready-for-agent."
-        ready = [issue for issue in ready if issue.mine]
-        if not ready:
-            what = f"{ref(number)} is not" if number is not None else "No ready issue is"
-            return [], f"{what} assigned to you, and the board works only your issues."
+    ready = [issue for issue in ready if issue.mine]
+    if not ready:
+        what = f"{ref(number)} is not" if number is not None else "No ready issue is"
+        return [], f"{what} assigned to you, and the board works only your issues."
     free = [issue for issue in ready if not issue.blocked]
     if not free:
         waits = ready[0]

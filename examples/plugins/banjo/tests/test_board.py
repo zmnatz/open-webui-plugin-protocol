@@ -346,15 +346,16 @@ def test_new_issues_can_be_nobodys(board, github):
     assert github.moves == []
 
 
-def test_a_board_can_work_everybodys_issues(board, github):
-    """The label is enough: it does not matter who is assigned. A board leaves
-    an issue alone that another board, of a colleague, has in progress."""
-    github.add(1, "Colleague's", "in-progress", mine=False)
-    board.work("Nobody's", number=2, mine=False)
-    assert board.cards()[2].status == "ready-for-agent"
-    board.owui.set_valves("banjo", WORK_ISSUES=True)
-    board.until(2, "in-review")
-    assert {number for number, _ in github.moves} == {2}
+def test_a_board_works_only_the_owners_issues(board, github):
+    """An issue that the owner only created is on the board, and no agent starts on it, also not when
+    somebody else has it."""
+    github.add(1, "Colleague's", "ready-for-agent", assignees=["bram"])
+    github.add(2, "Nobody's", "ready-for-agent", mine=False)
+    board.make()
+    board.sync(work=True)
+    assert set(board.cards()) == {1, 2}
+    assert "assigned to you" in board.start()["not_started"]
+    assert github.moves == []
 
 
 def test_a_card_assigned_to_the_owner_assigns_the_issue(board, github):

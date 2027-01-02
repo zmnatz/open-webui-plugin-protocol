@@ -18,7 +18,7 @@ The issue is the source of truth, and the task shows it. Banjo acts as the owner
 
 The steps, in this order:
 
-1. Read the open issues in the owner's scope, put each task in the column of its label, make issues from new tasks, and copy comments.
+1. Read the open issues that concern the owner, put each task in the column of its label, make issues from new tasks, and copy comments.
 2. Make the chats for the reviews that the owner was asked for. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones. With `WORK_ISSUES` on, start the agent on one that needs a change.
 3. Recover runs that died with Open-WebUI, and go on with a run that a usage limit stopped, after the limit.
 4. Open the pull requests of work that an agent finished in its chat with the user.
@@ -28,13 +28,12 @@ New chats in the board's folder start in the checkout. A sync sets the folder's 
 
 ## Which issues come to the board
 
-By default, the board pulls only the open issues in the owner's scope:
+An open issue comes to the board when the owner created it, when it is assigned to the owner, or when the owner is a requested reviewer of an open pull request that names it. No setting changes this.
 
-- The owner created the issue.
-- The issue is assigned to the owner.
-- The owner is a requested reviewer of a pull request that names the issue.
-
-Other open issues stay on the site. When the board was made for all issues, all open issues come to the board. A repository with another tracker keeps the issues that the tracker's command lists.
+- Other open issues stay on the site. `start_issue` says "is not an open issue" for them.
+- An issue that has a task keeps it until the issue is finished, also when it is not the owner's any more.
+- In Jira, a review request does not count, and the JQL query must find the issue too.
+- The command of another tracker chooses its issues itself: all that it lists come.
 
 ## The columns
 
@@ -84,7 +83,7 @@ Only a person starts it, with `triage_issue` in a chat, for one issue in `needs-
 An issue can start when all of these are true:
 
 - Its column is `ready-for-agent`.
-- It is assigned to the owner of the board. This does not count when the board was made for all issues.
+- It is assigned to the owner of the board. An issue that they only created, or only review, does not start.
 - No open issue blocks it (the links on the site, see "The columns").
 - With `WORK_ISSUES` on: no other agent works on this board. One that has waited for the user longer than `WAIT_FOR_ANSWER_MINUTES` does not count.
 
@@ -92,7 +91,7 @@ An issue can start when all of these are true:
     - on GitHub, the permission of the author is `write` or `admin`. Maintain counts, and Triage does not.
     - on GitLab, they are a Maintainer or Owner. A Developer counts when the target branch is not protected, or lets developers merge.
     - on Forgejo and Gitea, they can write to the repository. Banjo knows it only when the user of `tea` is an admin of the repository.
-    - The owner of the board always counts. An imported issue on GitLab, Forgejo or Gitea never does. Another tracker does not tell it, so all its issues count.
+    - The owner of the board always counts. An imported issue on GitLab, Forgejo or Gitea never does. Another tracker does not tell it, so all its issues count. In Jira, those of the users of the site count ([settings.md](settings.md#jira)).
 
 An issue whose author does not count gets a prepared chat, as with `WORK_ISSUES` off, and has the tag `needs-you`. The user reads the issue, and answers **start** there. `start_issue` with the number of the issue starts it too. The same rule applies to a pull request that needs a change.
 
@@ -111,6 +110,7 @@ In both cases, the agent works in a worktree at `<checkout>-worktrees/issue-<num
     - on GitHub, the owner, the members and the collaborators of the repository
     - on GitLab, the members with the role Developer or higher
     - on Forgejo and Gitea, those who can write to the repository. Banjo knows them only when the user of `tea` is an admin of the repository. Otherwise it trusts only the owner.
+    - in Jira, the users of the site, and not the customers of a service desk
 - Instructions: follow the repository's `AGENTS.md` or `CLAUDE.md`, test, review, commit, do not push, and end with the text of the pull request. The user sees them in the closed section at the top of the chat.
 - The architecture diagram as data.
 - In a later chat of a large issue: the last handoff, and links to the chats before it.
@@ -177,7 +177,7 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 
 - For a failed check or a requested change, Banjo adds a message for the agent to the chat of the task. The new commits go to the same pull request.
 - With `WORK_ISSUES` on, Banjo sets `in-progress` and starts the agent on that message. It waits while another agent works on the board (`repair_waits_for_another_agent`), and comes before the next ready issue. When the agent is done, the issue goes back to `in-review`. When it stops before that, the issue goes to `ready-for-human`.
-- Banjo starts it at most `MAX_REPAIRS` times in a row (default 1). The count starts again when the pull request is ready for a review. A higher value also starts an offer that waits. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not the owner's, unless the board works all issues.
+- Banjo starts it at most `MAX_REPAIRS` times in a row (default 1). The count starts again when the pull request is ready for a review. A higher value also starts an offer that waits. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not assigned to the owner.
 - With `WORK_ISSUES` off, after `MAX_REPAIRS` tries, on an issue that is not the owner's, or when its author cannot merge, the message is an offer: the user answers **start** there.
 - The message has the name and the link of a failed check, never its output. It has the text of a review and its comments on lines only from the people whose comments the agent gets (see "What the agent gets"). A request for changes of another person does not hold the pull request: the reason of the `review` has its link.
 - After new commits, an older request for changes does not hold the pull request either. The reason names it.
@@ -191,8 +191,7 @@ This is for a pull request of another person, on each site. On GitLab, the autho
 - The owner of the board is a requested reviewer, and did not give the review yet. GitLab, Forgejo and Gitea list a reviewer also after the review: Banjo reads there whether the request is still open. A request to a team does not count.
 - The pull request is open and not a draft.
 - No check failed or still runs, and Banjo has known the commit for a minute. Without any check, it waits 15 minutes, and then takes it that the repository has no CI.
-- The pull request is for an issue with a task on the board: its branch is `agent/issue-<number>`, or its text has words that close an issue on its site, such as `Closes #12`, and on GitLab also `Implements #12`. With another tracker, its branch, title or text has the key.
-- If the owner neither created nor is assigned to the issue, somebody @mentioned the owner in a comment on the issue or replied to one of their comments. Until then, the issue is on the board, and Banjo makes no review chat.
+- The pull request is for an issue with a task on the board: its branch is `agent/issue-<number>`, or its text has words that close an issue on its site, such as `Closes #12`, and on GitLab also `Implements #12`. With Jira or another tracker, its branch, title or text has the key.
 
 What happens then:
 
