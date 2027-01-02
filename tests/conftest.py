@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from fake_open_webui import FakeOpenWebUI, serve
 
-from owpp.bundle import FunctionFile, load_function_files
+from owpp.bundle import FunctionFile, bundle_function, load_function_files
 from owpp.embedding import RESOURCE_KINDS, runtime_data, runtime_start
 from owpp.flatten import strip_relative_imports
 from owpp.layout import GUIDE_END, fill, split_guide, without_guide
@@ -280,6 +280,19 @@ def bundled(functions_dir):
         return function
 
     return make
+
+
+def running(folder: Path, files: dict[str, str | bytes], kind: str = "function") -> dict:
+    """Write a plugin in `folder`, bundle it, and run the bundle as Open-WebUI loads a function or
+    a tool: in a new module that is named after the folder. Returns the module's names."""
+    write_plugin(folder, files)
+    module = types.ModuleType(f"{kind}_{folder.name}_" + "0" * 32)
+    sys.modules[module.__name__] = module  # pydantic resolves annotations through it
+    try:
+        exec(compile(bundle_function(folder), f"{folder.name}.py", "exec"), module.__dict__)
+    finally:
+        sys.modules.pop(module.__name__, None)
+    return module.__dict__
 
 
 def tool_code(function: FunctionFile) -> str:

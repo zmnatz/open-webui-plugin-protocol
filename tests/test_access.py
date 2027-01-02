@@ -13,12 +13,11 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from conftest import EVENT, FN, write_plugin
+from conftest import EVENT, FN, running
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from owpp.bundle import bundle_function
 from owpp.errors import OwppError
 
 USER = {"Authorization": "Bearer user-token"}
@@ -96,11 +95,8 @@ class Site:
     def load(self, manifest=ROUTES, code=EVENT, files=None, plugin_id="demo"):
         """Load a plugin as Open-WebUI does, in a new module each time. Returns its names."""
         self.loaded += 1
-        folder = self.folder / str(self.loaded) / plugin_id
-        write_plugin(folder, {"plugin.yaml": manifest, "function.py": code, **(files or {})})
-        ns: dict = {"__name__": f"function_{plugin_id}_" + "0" * 32}
-        exec(compile(bundle_function(folder), f"{plugin_id}.py", "exec"), ns)
-        return ns
+        files = {"plugin.yaml": manifest, "function.py": code, **(files or {})}
+        return running(self.folder / str(self.loaded) / plugin_id, files)
 
     def mounted(self, code, **kwargs):
         """Load a plugin and mount its `router` at /demo."""

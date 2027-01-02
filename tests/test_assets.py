@@ -4,28 +4,19 @@ real shared route (the vendored block) serves them, through Starlette."""
 from __future__ import annotations
 
 import asyncio
-import sys
-import types
 
 import pytest
-from conftest import write_plugin
+from conftest import FN, running
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from owpp.bundle import bundle_function
-
-HEX = "0" * 32
 LOADER = "/static/loader.js"
 CSS = "/static/custom.css"
 
 
-def load(tmp_path, plugin_id, files, manifest="function:\n  title: T\n"):
+def load(tmp_path, files, manifest=FN, plugin_id="theme"):
     """Bundle a plugin folder and run it as Open-WebUI would: a module named function_<id>_<hex>."""
-    folder = tmp_path / plugin_id
-    write_plugin(folder, {"plugin.yaml": manifest, **files})
-    namespace: dict = {"__name__": f"function_{plugin_id}_{HEX}"}
-    exec(compile(bundle_function(folder), f"{plugin_id}.py", "exec"), namespace)
-    return namespace
+    return running(tmp_path / plugin_id, {"plugin.yaml": manifest, **files})
 
 
 def send(namespace, app, name, subject=None):
@@ -51,7 +42,6 @@ class TestPublishing:
     def test_both_files_are_served_with_the_plugins_markers(self, tmp_path, app):
         ns = load(
             tmp_path,
-            "theme",
             {"assets/loader.js": "boot();\n", "assets/custom.css": "a{color:red}\n"},
         )
         started(ns, app)
@@ -64,85 +54,54 @@ class TestPublishing:
         )
         assert css.text.startswith("/* owui:theme:start */\na{color:red}\n/* owui:theme:end */")
 
-    def test_the_script_is_wrapped_in_its_own_function_with_a_try_catch(self, tmp_path, app):
-        started(load(tmp_path, "theme", {"assets/loader.js": "boot();\n"}), app)
+    def test_the_script_runs_in_its_own_function_in_strict_mode_with_a_try_catch(
+        self, tmp_path, app
+    ):
+        """`return` works at the top of the file, and a top-level const cannot clash with another
+        plugin's in the shared loader.js, because both are inside this function."""
+        script = "if (window.__x) return;\nconst shared = 1;\n"
+        started(load(tmp_path, {"assets/loader.js": script}), app)
         text = get(app, LOADER).text
-        assert '(function () {\n  "use strict";\n  try {\nboot();\n  } catch (e) {' in text
+        assert f'(function () {{\n  "use strict";\n  try {{\n{script}  }} catch (e) {{' in text
         assert 'console.error("[theme]", e);' in text
-
-    def test_the_script_runs_in_strict_mode_with_its_own_scope(self, tmp_path, app):
-        # `return` works at the top of the file, and a top-level const cannot clash with another
-        # plugin's in the shared loader.js, because both are inside this function.
-        started(
-            load(
-                tmp_path,
-                "theme",
-                {"assets/loader.js": "if (window.__x) return;\nconst shared = 1;\n"},
-            ),
-            app,
-        )
-        text = get(app, LOADER).text
         assert text.count("(function () {") == 1 and text.count('"use strict"') == 1
-        assert text.index('"use strict"') < text.index("try {") < text.index("const shared")
 
     def test_wrap_false_leaves_the_script_as_written(self, tmp_path, app):
         ns = load(
             tmp_path,
-            "theme",
             {"assets/loader.js": "boot();\n"},
-            "function:\n  title: T\nassets: {wrap: false}\n",
+            FN + "assets: {wrap: false}\n",
         )
         started(ns, app)
         assert "try {" not in get(app, LOADER).text
 
-    def test_the_stylesheet_is_never_wrapped(self, tmp_path, app):
-        started(load(tmp_path, "theme", {"assets/custom.css": "a{}\n"}), app)
-        assert "function" not in get(app, CSS).text
-
-    def test_a_plugin_with_one_file_leaves_the_other_path_alone(self, tmp_path, app):
-        started(load(tmp_path, "theme", {"assets/custom.css": "a{}\n"}), app)
-        assert get(app, CSS).status_code == 200
-        assert get(app, LOADER).status_code == 404
-
-    def test_the_browser_cache_validator_works(self, tmp_path, app):
-        started(load(tmp_path, "theme", {"assets/custom.css": "a{}\n"}), app)
-        first = get(app, CSS)
-        assert get(app, CSS, **{"If-None-Match": first.headers["etag"]}).status_code == 304
-
-    def test_nothing_is_published_until_the_function_loads(self, tmp_path, app):
-        load(tmp_path, "theme", {"assets/custom.css": "a{}\n"})
+    def test_a_plugin_with_only_a_stylesheet(self, tmp_path, app):
+        """Nothing is published until the function loads. The stylesheet is never wrapped, and
+        the other path is left alone. The browser's cache validator works."""
+        ns = load(tmp_path, {"assets/custom.css": "a{}\n"})
         assert get(app, CSS).status_code == 404
+        started(ns, app)
+        css = get(app, CSS)
+        assert css.status_code == 200 and "function" not in css.text
+        assert get(app, LOADER).status_code == 404
+        assert get(app, CSS, **{"If-None-Match": css.headers["etag"]}).status_code == 304
 
 
 class TestSharingWithOtherPlugins:
     def test_two_plugins_share_the_files_ordered_by_order(self, tmp_path, app):
-        late = load(
-            tmp_path,
-            "late",
-            {"assets/custom.css": ".late{}\n"},
-            "function:\n  title: L\nassets: {order: 10}\n",
-        )
-        early = load(
-            tmp_path,
-            "early",
-            {"assets/custom.css": ".early{}\n"},
-            "function:\n  title: E\nassets: {order: -10}\n",
-        )
-        started(late, app)
-        started(early, app)  # loaded second, but composed first
+        for name, order in (("late", 10), ("early", -10)):  # loaded second, but composed first
+            manifest = f"{FN}assets: {{order: {order}}}\n"
+            files = {"assets/custom.css": f".{name}{{}}\n", "assets/loader.js": f"{name}();\n"}
+            started(load(tmp_path, files, manifest, name), app)
         text = get(app, CSS).text
         assert text.index(".early{}") < text.index(".late{}")
         assert "owui:early:start" in text and "owui:late:start" in text
-
-    def test_each_plugin_is_keyed_by_its_own_id(self, tmp_path, app):
-        for name in ("one", "two"):
-            started(load(tmp_path, name, {"assets/loader.js": f"{name}();\n"}), app)
         text = get(app, LOADER).text
-        assert "one();" in text and "two();" in text
+        assert "early();" in text and "late();" in text
 
     def test_a_deleted_plugin_is_withdrawn_by_the_next_event_of_another(self, tmp_path, app):
-        gone = load(tmp_path, "gone", {"assets/custom.css": ".gone{}\n"})
-        stays = load(tmp_path, "stays", {"assets/custom.css": ".stays{}\n"})
+        gone = load(tmp_path, {"assets/custom.css": ".gone{}\n"}, plugin_id="gone")
+        stays = load(tmp_path, {"assets/custom.css": ".stays{}\n"}, plugin_id="stays")
         started(gone, app)
         started(stays, app)
         assert ".gone{}" in get(app, CSS).text
@@ -155,18 +114,13 @@ class TestSharingWithOtherPlugins:
 
 class TestSwitchingOffAndOn:
     def test_disabling_the_function_withdraws_its_fragments(self, tmp_path, app):
-        ns = load(tmp_path, "theme", {"assets/custom.css": "a{}\n"})
+        ns = load(tmp_path, {"assets/custom.css": "a{}\n"})
         started(ns, app)
+        send(ns, app, "function.disabling", subject="someone_else")
         assert "a{}" in get(app, CSS).text
         send(ns, app, "function.disabling", subject="theme")
         assert get(app, CSS).text == ""  # the protocol's way to switch a fragment off
         send(ns, app, "function.enabling", subject="theme")
-        assert "a{}" in get(app, CSS).text
-
-    def test_another_plugins_disable_event_changes_nothing(self, tmp_path, app):
-        ns = load(tmp_path, "theme", {"assets/custom.css": "a{}\n"})
-        started(ns, app)
-        send(ns, app, "function.disabling", subject="someone_else")
         assert "a{}" in get(app, CSS).text
 
 
@@ -183,7 +137,6 @@ class TestVariables:
     def build(self, tmp_path):
         return load(
             tmp_path,
-            "theme",
             {
                 "function.py": self.FUNCTION,
                 "assets/custom.css": ":root { --accent: __ACCENT__; --other: __UNKNOWN__; }\n",
@@ -203,7 +156,6 @@ class TestVariables:
         and a placeholder used twice is filled both times (#69)."""
         ns = load(
             tmp_path,
-            "stamp",
             {
                 "function.py": (
                     "class Event(PluginAssets):\n"
@@ -216,44 +168,30 @@ class TestVariables:
         started(ns, app)
         assert "log('see __ROUTE__ or __A__', '/r', 'x __NOTE__', '/r');" in get(app, LOADER).text
 
-    def test_a_changed_value_reaches_the_next_request(self, tmp_path, app):
-        ns = self.build(tmp_path)
-        started(ns, app)
-        assert "#4f46e5" in get(app, CSS).text
-        ns["Event"].accent = "#ff0000"
-        assert "--accent: #ff0000;" in get(app, CSS).text
-
     def test_the_fragment_is_only_rebuilt_when_the_values_change(self, tmp_path, app):
         ns = self.build(tmp_path)
         started(ns, app)
-        get(app, CSS)
+        assert "#4f46e5" in get(app, CSS).text
         state = ns["_asset_state"]["cache"]["custom.css"]
         get(app, CSS)
-        assert (
-            ns["_asset_state"]["cache"]["custom.css"] is state
-        )  # the same prebuilt string, no new work
+        assert ns["_asset_state"]["cache"]["custom.css"] is state  # the same prebuilt string
+        ns["Event"].accent = "#ff0000"
+        assert "--accent: #ff0000;" in get(app, CSS).text
 
 
 class TestWithLiveReload:
     """include: [live_reload] gates the fragments on the add-on's own active flag."""
 
     @pytest.fixture(autouse=True)
-    def _stub_open_webui(self, monkeypatch):
-        codec = types.ModuleType("open_webui.utils.json_codec")
-        codec.JSONCodec = type("JSONCodec", (), {})
-        for name, module in (
-            ("open_webui", types.ModuleType("open_webui")),
-            ("open_webui.utils", types.ModuleType("open_webui.utils")),
-            ("open_webui.utils.json_codec", codec),
-        ):
-            monkeypatch.setitem(sys.modules, name, module)
+    def _stub_open_webui(self, stand_ins):
+        codec = type("JSONCodec", (), {})
+        stand_ins({"open_webui.utils.json_codec": {"JSONCodec": codec}})
 
     def build(self, tmp_path):
         return load(
             tmp_path,
-            "theme",
             {"assets/custom.css": "a{}\n"},
-            "function:\n  title: T\ninclude: [live_reload]\n",
+            FN + "include: [live_reload]\n",
         )
 
     def test_it_publishes_once_loaded_and_withdraws_when_disabled(self, tmp_path, app):
