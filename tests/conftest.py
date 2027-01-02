@@ -340,6 +340,13 @@ def stand_ins(monkeypatch):
     return make
 
 
+def run_code(code: str, module: str = "demo") -> dict:
+    """Run a bundle's or a tool's code, and return its names."""
+    names: dict = {"__name__": module}
+    exec(compile(code, f"{module}.py", "exec"), names)
+    return names
+
+
 LIBRARIES = ROOT / "src" / "owpp" / "runtime" / "lib"
 
 

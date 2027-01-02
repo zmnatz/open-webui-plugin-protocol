@@ -142,7 +142,7 @@ class _Runtime:
         for handler in handlers:
             if handler not in logging.root.handlers:
                 logging.root.addHandler(handler)
-        self.loop.run_until_complete(self.settle())
+        self.loop.run_until_complete(self.idle())
         self._snapshot()
         self._watch_connections()
 
@@ -349,15 +349,15 @@ class _Runtime:
     def run(self, awaitable):
         async def settled():
             result = await awaitable
-            await self.settle()
+            await self.idle()
             return result
 
         return self.loop.run_until_complete(settled())
 
-    async def settle(self, idle: float = 0.05, budget: float = 10.0) -> None:
+    async def idle(self, still: float = 0.05, budget: float = 10.0) -> None:
         """Let the tasks that were started (an event dispatch, a runtime sync, a request to a
         server the test runs) run until they finish or wait. A task that sleeps (a repeating
-        job) counts as waiting, and so does one whose await has not moved for `idle` seconds
+        job) counts as waiting, and so does one whose await has not moved for `still` seconds
         (a page's stream waiting for news), except an event function's handler, which runs to
         its end (a sync whose request is slow to answer). Open-WebUI's own background tasks
         are left alone."""
@@ -379,7 +379,7 @@ class _Runtime:
                 return
             if busy != last:
                 last, changed = busy, now
-            elif now - changed > idle and not any(map(_handling_event, busy)):
+            elif now - changed > still and not any(map(_handling_event, busy)):
                 return
             await asyncio.sleep(0.001)
 
@@ -470,7 +470,7 @@ def _transport(rt: _Runtime):
                 request.stream = httpx.ByteStream(request.read())
                 response = await asgi.handle_async_request(request)
                 body = b"".join([chunk async for chunk in response.aiter_raw()])
-                await rt.settle()
+                await rt.idle()
                 return httpx.Response(
                     response.status_code, headers=response.headers, content=body, request=request
                 )

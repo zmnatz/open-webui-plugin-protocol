@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import sys
+import time
 import types
 
 import pytest
@@ -165,19 +166,23 @@ def test_a_replica_without_the_claim_runs_only_an_every_replica_job(tmp_path, ev
 
 
 class FakeRedis:
-    """The two commands that claims use."""
+    """The two commands that claims use. A key ends after its `ex` seconds of `clock`."""
 
     def __init__(self):
-        self.keys = {}
+        self.ends, self.clock, self.down = {}, time.time, False
 
     async def set(self, key, value, nx, ex):
-        if key in self.keys:
+        if self.down:
+            raise ConnectionError
+        if self.ends.get(key, 0) > self.clock():
             return None
-        self.keys[key] = ex
+        self.ends[key] = self.clock() + ex
         return True
 
     async def delete(self, key):
-        self.keys.pop(key, None)
+        if self.down:
+            raise ConnectionError
+        self.ends.pop(key, None)
 
 
 @pytest.fixture(params=["in this process", "in Redis"])
@@ -186,9 +191,13 @@ def jobs(request, tmp_path):
     redis = FakeRedis() if request.param == "in Redis" else None
     app = types.SimpleNamespace(state=types.SimpleNamespace(redis=redis))
 
-    def loaded(kind="function", name="demo"):
+    def loaded(kind="function", name="demo", clock=None):
         names = load(tmp_path, SIMPLE, name=name, kind=kind)
         names["plugin_app"] = lambda: app
+        if clock:
+            names["_time"] = types.SimpleNamespace(time=clock, monotonic=clock)
+            if redis:
+                redis.clock = clock
         return names
 
     return loaded
@@ -251,15 +260,40 @@ class TestClaimed:
 
         asyncio.run(main())
 
-    def test_work_that_outlasts_its_claim_does_not_end_the_next_one(self, tmp_path):
-        names, now = load(tmp_path, SIMPLE), [1000.0]
-        names["_time"] = types.SimpleNamespace(time=lambda: now[0], monotonic=lambda: now[0])
+    def test_work_that_outlasts_its_claim_does_not_end_the_next_one(self, jobs):
+        now = [1000.0]
+        names = jobs(clock=lambda: now[0])
 
         async def main():
             async with names["plugin_claimed"]("k", 5):
                 now[0] += 6
                 assert await names["plugin_claim"]("k", 5)
             assert not await names["plugin_claim"]("k", 5)
+
+        asyncio.run(main())
+
+    @pytest.mark.parametrize("by_hand", [False, True], ids=["plugin_claimed", "plugin_unclaim"])
+    def test_a_claim_made_while_redis_was_down_does_not_end_one_in_redis(self, tmp_path, by_hand):
+        """Another worker can get the key in Redis when Redis is back before the work ends."""
+        names, redis = load(tmp_path, SIMPLE), FakeRedis()
+        app = types.SimpleNamespace(state=types.SimpleNamespace(redis=redis))
+        names["plugin_app"] = lambda: app
+
+        async def main():
+            redis.down = True
+            if by_hand:
+                assert await names["plugin_claim"]("k", 60)
+                redis.down = False
+                assert await names["plugin_claim"]("k", 60)  # the other worker
+                await names["plugin_unclaim"]("k")
+            else:
+                async with names["plugin_claimed"]("k", 60) as mine:
+                    assert mine
+                    redis.down = False
+                    assert await names["plugin_claim"]("k", 60)  # the other worker
+            assert not await names["plugin_claim"]("k", 60)
+            redis.down = True
+            assert await names["plugin_claim"]("k", 60)  # the claim in this process did end
 
         asyncio.run(main())
 

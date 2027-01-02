@@ -337,7 +337,7 @@ async def task_created(self, event):
 - A job continues when Open-WebUI loads the plugin again, and when the function is disabled. It ends when the process stops.
 - If a job raises an error, owpp logs it.
 
-In a test, [`owui.settle()`](testing/harness.md#calling-the-plugin) waits for these jobs.
+To test these jobs, see [calling the plugin](testing/harness.md#calling-the-plugin).
 
 ### Scheduled sync
 

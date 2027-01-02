@@ -9,7 +9,7 @@ import json
 import re
 
 import pytest
-from conftest import FN, TOOLS, above_runtime, embedded, tool_code
+from conftest import FN, TOOLS, above_runtime, embedded, run_code, tool_code
 
 from owpp.bundle import load_function_files, parse_skill
 from owpp.embedding import runtime_start
@@ -175,8 +175,7 @@ class TestSandbox:
         )
         assert stub.startswith('"""\ntitle: T\n"""\n')
         assert runtime_start(stub) < 0 and "end plugin identity library" not in stub
-        ns: dict = {}
-        exec(stub, ns)
+        ns = run_code(stub)
         hello = ns["Tools"].hello
         assert list(inspect.signature(hello).parameters) == ["self", "name", "n", "tags"]
         assert hello.__doc__ == "Say hello."
@@ -202,8 +201,7 @@ class TestSandbox:
                 },
             )
         )
-        ns: dict = {}
-        exec(stub, ns)
+        ns = run_code(stub)
         assert ns["Tools"]().valves.KEY == ""
         assert sandbox_problem(stub) is None  # it loads in Open-WebUI's tool sandbox
 

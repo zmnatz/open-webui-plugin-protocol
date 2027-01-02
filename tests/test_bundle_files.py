@@ -6,7 +6,7 @@ import json
 import re
 
 import pytest
-from conftest import EVENT, FN, TOOLS, tool_code
+from conftest import EVENT, FN, TOOLS, run_code, tool_code
 
 from owpp.bundle import load_function_files
 from owpp.errors import OwppError
@@ -118,24 +118,17 @@ class TestTemplates:
         assert "end plugin managed library" in c  # and its ownership decision
 
     def test_a_template_can_be_read_back_by_the_bundled_function(self, bundled):
-        ns: dict = {}
-        exec(
-            compile(
-                bundled(
-                    FN,
-                    {
-                        "function.py": (
-                            "from owpp.lib import plugin_template_text\n\n"
-                            'class Event:\n    pass\n\nPAGE = plugin_template_text("page.html")\n'
-                        ),
-                        "templates/page.html": 'a "quoted" \\ page\n',
-                    },
-                ).content,
-                "bundle.py",
-                "exec",
-            ),
-            ns,
+        fn = bundled(
+            FN,
+            {
+                "function.py": (
+                    "from owpp.lib import plugin_template_text\n\n"
+                    'class Event:\n    pass\n\nPAGE = plugin_template_text("page.html")\n'
+                ),
+                "templates/page.html": 'a "quoted" \\ page\n',
+            },
         )
+        ns = run_code(fn.content)
         assert ns["PAGE"] == 'a "quoted" \\ page\n' and ns["plugin_template_files"]() == [
             "page.html"
         ]
@@ -157,8 +150,7 @@ class TestTemplates:
         page is not copied into its tool."""
         fn = bundled(self.TOOL + listed, self.TOOL_READS)
         tool = tool_code(fn)
-        ns: dict = {"__name__": "tool_t_" + "0" * 32}
-        exec(compile(tool, "tool.py", "exec"), ns)
+        ns = run_code(tool, "tool_t_" + "0" * 32)
         assert ns["FILES"] == files
         assert ns["plugin_template_text"]("embed.html") == "<p>embed</p>\n"
         assert ("the function's page" in tool) is ("page.html" in files)
@@ -290,8 +282,7 @@ class TestConfig:
         assert without_guide(fn.content).count("end plugin config library") == 1
         assert fn.content.index("def plugin_config(") < fn.content.index("class Event:")
         assert _data(fn, "CONFIG") == {"retries": 3, "servers": {"a": {"name": "A"}}, "tags": ["x"]}
-        ns: dict = {}
-        exec(compile(fn.content, "bundle.py", "exec"), ns)
+        ns = run_code(fn.content)
         assert ns["plugin_config"]({"retries": 1, "timeout": 15, "servers": {"b": {}}}) == {
             "retries": 3,
             "timeout": 15,

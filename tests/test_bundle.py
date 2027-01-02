@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import EVENT, FILTER, FN, TOOLS, above_runtime, embedded, sketch
+from conftest import EVENT, FILTER, FN, TOOLS, above_runtime, embedded, run_code, sketch
 
 from owpp.bundle import (
     FUNCTION_TYPES,
@@ -313,8 +313,7 @@ class TestPlainClassLine:
         code = bundled(FN, {"function.py": self.BASE.format(name=name)}).content
         assert f"\nclass {name}:\n" in code
         assert function_type(code) == [FUNCTION_TYPES[name]]
-        module: dict = {"__name__": "demo"}
-        exec(code, module)
+        module = run_code(code)
         assert module[name]().hello() == "own base"
         assert module[name].__name__ == name
         # `owpp import` gives the bases back.
@@ -325,7 +324,7 @@ class TestPlainClassLine:
         source = "class Base:\n    pass\n\n\n@final\nclass Event(Base):\n    pass\n"
         code = bundled(FN, {"function.py": "from typing import final\n\n" + source}).content
         assert "@final\nclass Event:\n" in code
-        exec(code, {"__name__": "demo"})
+        run_code(code)
 
     def test_adds_nothing_for_a_class_without_bases(self, bundled):
         assert "owpp_declared" not in bundled(FN, {"function.py": EVENT}).content
