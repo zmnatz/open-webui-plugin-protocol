@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-
 from shared.boards import Board, Issue, Ticket
 from shared.forge import Forge, Pull, Remark
 from shared.forges import forge_of
