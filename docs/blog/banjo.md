@@ -1,10 +1,14 @@
-# Label an issue, review a pull request
+# Meet Banjo 1.0: label an issue, review a pull request
 
 You've got a coding agent, and it's good. You've also got a list of small issues that it could fix. So you open a chat, paste an issue, wait, make a branch, push, write the pull request, and go back for the next one.
 
 At some point you notice that the agent isn't the slow part. You are.
 
-[Banjo](https://zmnatz.github.io/open-webui-plugin-protocol/examples/banjo/) is a task herder: like a good sheepdog, it takes over the running around in between. Put the label `ready-for-agent` on an issue, and go do something else. Next time you look, there's a pull request.
+[Banjo](https://zmnatz.github.io/open-webui-plugin-protocol/examples/banjo/) is a task herder, and its mascot is an Australian shepherd: merle coat, copper eyebrows, one brown eye and one blue. Aussies are working dogs. Give one a flock and it does the running, so the shepherd doesn't have to.
+
+Your issues are the flock. You're the shepherd. Put the label `ready-for-agent` on an issue, and go do something else. Next time you look, there's a pull request at the gate.
+
+You may have met it as a puppy: this was Repo Board until now. It's grown up, it has a new name, and it's 1.0.
 
 One thing up front: Banjo isn't an AI. It has no model and doesn't write a line of your code. Your coding agent does that. Banjo does the herding: it gets each issue to the agent, and the result back to you.
 
@@ -38,6 +42,24 @@ It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as yo
 
 ## What you get
 
+### New since Repo Board
+
+Repo Board was a board that could start an agent. Banjo looks after the whole flock:
+
+- **It comes and gets you.** An agent with a question used to just stop. Now it waits, you get an entry in your inbox, and a comment on the task is all it takes to answer.
+- **It knows more pastures.** Repo Board only knew GitHub. Banjo also works with GitLab, Forgejo and Gitea, and there's experimental support for issues in Jira.
+- **It goes back for strays.** A red check or a request for changes can go back to the agent, and the fix lands on the same pull request.
+- **It knows when to lie down.** Hit your usage limit, and the board rests until the limit resets. Repo Board ran the next issue into the same wall.
+- **It splits up a big flock.** A large issue can take several chats, one after the other, and you still get one pull request.
+- **It checks the field first.** Ask for a triage, and an agent tells you what an issue leaves open. Issues that wait for others get a **Blocked** column.
+- **It helps with the neighbours' sheep.** When somebody asks for your review, an agent reads the pull request first and tells you what matters.
+- **It opens the gate for the easy ones.** Label an issue `low-stakes`, and its pull request merges once CI passes.
+- **You can see it from the kitchen.** There are widgets for Home, and a pasture for a spare screen, with Banjo on it and a sheep for each issue.
+
+It's also pickier about who it listens to. Your board only has issues that concern you: you wrote them, they're assigned to you, or you're asked to review their pull request. And an agent only starts by itself when the issue's author can merge into the repository.
+
+Each of these is explained below.
+
 ### Getting work onto the board
 
 **Got an idea? Add a task.** It turns into an issue on your site, assigned to you. New tasks land in **Needs triage**, so jotting something down never starts an agent. Or, halfway through a chat, just ask for an issue about what you found. The agent checks the column and labels with you before it creates anything. Then that chat moves onto the task and does the work, so you don't have to explain it all again.
@@ -70,7 +92,7 @@ It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as yo
 
 **It's on your Home screen, too.** Banjo comes with three small widgets: what needs you, what's in work, and what's waiting for triage. Add the ones you like to Home, and your day starts with the list instead of a search for it. Everybody sees their own tasks, from all their boards.
 
-**Put it on the wall.** Got a spare tablet running [Open WebUI Portal](https://github.com/open-webui/portal)? Ask Banjo to show your boards on it. All your projects share one dashboard, and a dropdown takes you to just one. You'll see what needs you, what the agents are up to, what just came in and who's waiting for your review, and it keeps itself up to date. It only takes over a screen that you pick, and it shows titles only, so an agent's question doesn't end up on the living room wall.
+**Put it on the wall.** Got a spare tablet running [Open WebUI Portal](https://github.com/open-webui/portal)? Ask Banjo to show your boards on it. All your projects share one dashboard, and a dropdown takes you to just one. It's a pasture: your open issues are sheep with numbers, they walk toward the gate as the work moves on, and Banjo holds up the ticket that needs you first. Below that you'll see what needs you, what the agents are up to, what just came in and who's waiting for your review, and it keeps itself up to date. It only takes over a screen that you pick, and it shows titles only, so an agent's question doesn't end up on the living room wall.
 
 **A map of your system.** The board comes with an architecture diagram on a canvas, drawn from your code. Each ticket in work sits on the part it changes: yellow while an agent works, red when it needs you, whether that's a question or a review. When the ticket is done, it disappears.
 
@@ -102,7 +124,7 @@ It's a poor fit for issues where nobody has decided what should happen. An agent
 
 - **Merging is yours**, unless you label an issue `low-stakes`. Then the board merges its pull request after CI passes. With no CI, it asks you to set it up.
 - **One at a time.** Each board starts one agent at a time. The next issue starts once the pull request is open, though, so label only as many as you feel like reviewing. The one exception: if an agent has been waiting 15 minutes for your answer, the next issue starts, so one question doesn't cost you the night. Answer while that one is busy, and you'll have both at work for a bit.
-- **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. Even then, it only starts by itself on issues from people who can merge into the repository. For anyone else's, you get the chat and the say. By default, only issues assigned to you count. Assign a task to yourself and the issue on the site follows.
+- **Nothing starts by surprise.** Until you turn on `WORK_ISSUES`, an agent only starts when you say so in its chat. Even then, it only starts by itself on issues from people who can merge into the repository. For anyone else's, you get the chat and the say. Only issues assigned to you count. Assign a task to yourself and the issue on the site follows.
 - **Each site keeps its own limits.** GitHub Enterprise doesn't work. GitLab support hasn't been tested on a real GitLab server yet, so try it on a test project first. GitLab needs a paid plan for blocking issues, has one assignee on its free plan, and won't say which commit a review was for, so Banjo works it out. Forgejo and Gitea have no sub-issues, and Banjo trusts comments and reviews of other people there only when its user is an admin of the repository. Forgejo won't say whether the last webhook arrived.
 
 Do take this one seriously, though: an agent runs commands on your machine, with your access, based on the text of an issue. Read an issue before you label it, and protect your main branch. The same goes for a triage. Banjo gives that agent a throwaway copy of your code and turns down everything it asks permission for, but Open-WebUI has no real read-only mode for agents. That's why a triage only ever starts when you ask, and why it needs tool permissions turned on in the admin settings.
@@ -155,7 +177,19 @@ You **don't need owpp** to use this. It's a regular Open-WebUI function once it'
 6. Pick a small issue that's assigned to you, and drag its task to **Ready for agent**. In a few minutes it has a chat. Open it and answer "start".
 7. Happy with what you see? Turn on `WORK_ISSUES` in the function's valves, and agents start by themselves.
 
-Start with a repository where a silly pull request does no harm.
+Start with a repository where a silly pull request does no harm. Every sheepdog starts with a small flock.
+
+### Coming from Repo Board?
+
+Open-WebUI sees Banjo as a new plugin, so your boards, valves and webhooks don't move over by themselves. Your issues and labels are on your site, so those are safe.
+
+1. Let the agents finish, and merge or close their pull requests. Banjo doesn't know the old boards' chats.
+2. Ask in a chat to remove the webhook of each board, if you have any.
+3. Delete the function `repo_board` in **Admin Panel > Functions**. Its tool, prompts and skill go with it.
+4. Install Banjo as above, with the id `banjo`, and set its valves again.
+5. Type `/banjo` to make each board again, in a new folder. Then delete the old folder.
+
+The prompts, the skill and a few other names changed too. The [upgrade guide](https://zmnatz.github.io/open-webui-plugin-protocol/upgrading/#from-repo-board-to-banjo) lists them.
 
 ### Or deploy it with owpp
 

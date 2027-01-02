@@ -1,10 +1,21 @@
 # Banjo: Task Herder
 
-Banjo takes issues from your repository to your coding agent, and brings back pull requests. It works with GitHub, GitLab, Forgejo and Gitea.
+**You have the flock. Banjo is the sheepdog.** Banjo takes issues from your repository to your coding agent, and brings back pull requests. It works with GitHub, GitLab, Forgejo and Gitea.
 
 **Banjo is not an AI.** It has no model, and it writes no code. It is the orchestration between the tools that you have: your repository, Open-WebUI, your machine and your coding agent. You label an issue `ready-for-agent`. Banjo prepares a worktree and a chat for it. Your coding agent does the work there, and Banjo opens the pull request for your review.
 
 ![Banjo the Australian shepherd, beside three sheep that carry ticket numbers and walk to a gate with the sign "merged"](../../../docs/assets/banjo/banner.svg)
+
+## Meet Banjo
+
+![Banjo the Australian shepherd sits in a pasture, with a red bandana and a ticket that says 1.0. Notes say what the ears, the eyes, the eyebrows, the coat and the ticket stand for](../../../docs/assets/banjo/meet.svg)
+
+Australian shepherds are herding dogs. They move the flock, watch the edges, and come to you when something is wrong. Banjo does the same with your issues:
+
+- **It moves the flock.** Each ready issue goes to your coding agent, and then to a pull request.
+- **It watches the edges.** [Blocked](#blocked-issues) issues wait, and [a usage limit](#usage-limits) pauses the work.
+- **It comes to you.** A question, an approval or a failure [calls you](#the-board-calls-you). You do not have to look at the board all day.
+- **It listens to you.** You decide [which agent starts](#you-start-the-agent), and what goes through the gate.
 
 ## What it is for
 
@@ -16,6 +27,29 @@ A coding agent works well, but somebody must still start each chat, make the bra
 - **Your repository stays the source of truth.** The columns are the labels of your issues. Other people can go on with the repository's site as before.
 
 Banjo helps when you have a list of issues. For one quick change, a chat with your coding agent is enough.
+
+## New since Repo Board
+
+Banjo was **Repo Board** before version 1.0.
+
+![On the left, Repo Board 0.2: a grey board for GitHub. On the right, Banjo 1.0: the sheepdog runs behind three sheep, above the names of new features](../../../docs/assets/banjo/then-and-now.svg)
+
+| | Repo Board 0.2 | Banjo 1.0 |
+| --- | --- | --- |
+| Sites | GitHub | GitHub, [GitLab, Forgejo and Gitea](#compatibility-with-each-site). The support for issues in [Jira](#issues-in-jira) is experimental. |
+| An agent has a question | The run ends. | The agent [waits for you](#the-agent-asks-you), and a [comment](#answer-with-a-comment) is enough to answer. |
+| To find your turn | You look at the board. | The tag [`needs-you`](#find-what-needs-you), [your inbox](#the-board-calls-you) and [Home](#your-tasks-on-home) show it. |
+| A check fails, or a reviewer asks for changes | You tell the agent. | The agent gets the details, and can [repair it](#the-pull-request-needs-a-change). |
+| The agent reaches its usage limit | Each ready issue fails, one after the other. | The board [pauses, and then goes on](#usage-limits). |
+| A large issue | One chat must be enough. | The agent can use [several chats](#large-issues) for one pull request. |
+| Before the work | You read the issue. | An agent can also [triage it](#triage-an-issue), and [blocked issues](#blocked-issues) have a column. |
+| Pull requests of other people | Not part of it. | An agent [prepares your review](#review-a-pull-request-of-another-person). |
+| A change that needs no review | You merge it. | The board can [merge it after CI passes](#low-stakes). |
+| All your projects | One board for each. | [A dashboard on a screen](#a-dashboard-on-a-portal) shows them together. |
+
+Two things are stricter. The board has only [the issues that concern you](#which-issues-come-to-the-board). An agent starts by itself only for [an author who can merge](#who-can-start-an-agent).
+
+If you use Repo Board, [move to Banjo](../../../docs/upgrading.md#from-repo-board-to-banjo). The [changelog](CHANGELOG.md) has all changes.
 
 ## Who does what
 
@@ -31,6 +65,8 @@ Banjo helps when you have a list of issues. For one quick change, a chat with yo
 On GitLab, Forgejo and Gitea, the site's command-line tool on your machine keeps the sign-in ([sign in to the site](#sign-in-to-the-site)).
 
 This is the way of one issue, with the default settings:
+
+![Four pictures: you label the issue, Banjo brings it to the agent, your coding agent does the work, and you review and merge](../../../docs/assets/banjo/journey.svg)
 
 | Step | Who | What happens |
 | --- | --- | --- |
@@ -93,7 +129,7 @@ The setup has four steps:
 3. [Sign in to the site](#sign-in-to-the-site) on the machine, if you are not signed in.
 4. [Make a board](#make-a-board), and [start the first agent](#start-the-first-agent).
 
-If you have this plugin under its older name, first follow the steps in the [changelog](CHANGELOG.md).
+If you have this plugin under its older name, first follow [the steps to move from Repo Board](../../../docs/upgrading.md#from-repo-board-to-banjo).
 
 ### What it needs
 
@@ -409,6 +445,8 @@ The first message of the work shows the ticket: its number, title, link, text an
 
 ### You start the agent
 
+![Banjo sits beside a closed gate with the sign "start", and a sheep waits behind it. Banjo says: your word first](../../../docs/assets/banjo/your-word.svg)
+
 With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `ready-for-agent` issue that the board can work, and that waits for no other issue, gets a chat on its task. The chat has the full task, and it shows as unread.
 
 - To start the agent, answer **start** in the chat. You can also ask something first, or say what to do differently.
@@ -630,6 +668,8 @@ To get no review chats, turn off the valve `REVIEW_PULL_REQUESTS`.
 
 ### Usage limits
 
+![Banjo sleeps under the moon, and says: back when the limit resets](../../../docs/assets/banjo/resting.svg)
+
 A coding agent can reach the usage limit of its account, such as the 5-hour window of Claude. Then the board pauses. It starts no agent until the window opens again.
 
 - The issue that the limit stopped stays in **In progress**. It gets no comment and no tag `needs-you`, and no other issue starts.
@@ -729,6 +769,8 @@ These rules apply:
 With more than one board, the dashboard opens with **All projects**. Select a project in the list at the top to see only that one. In **All projects**, each task and each sheep has the name of its project.
 
 The dashboard is a pasture under the sky of the time of day. Banjo the sheepdog stands beside it.
+
+![The dashboard with example data: Banjo holds ticket 5 and the headline says "2 need you". Sheep with issue numbers stand in four zones on the way to a gate, and four lists are below them](../../../docs/assets/banjo/dashboard.png)
 
 - Each open task is a sheep with its number. It walks between the four zones as its column changes.
 - The number of each zone counts all its tasks, also tasks that have no sheep on the pasture.

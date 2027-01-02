@@ -300,6 +300,7 @@ It compares the code of the two bundles as [`owpp check --since`](commands/check
 - [The guide](bundling.md#the-guide-at-the-top) is not part of the comparison. Thus a new owpp version number alone changes no example.
 - A new feature of owpp changes only the examples whose bundle contains it.
 - An example that already has a new version keeps it.
+- An example whose id was not in the last release counts as new, also after a rename. The script does not change its version or its changelog. Set both by hand.
 
 The new version is a patch. The script writes the changelog of the example:
 
