@@ -13,8 +13,8 @@ It is `owpp live` (src/owpp/live) with this repository's pieces:
    and the Open-WebUI settings the examples need. aimock answers from aimock/ here.
 2. `owpp live` signs up an admin and a user and deploys examples/plugins with `owpp deploy`,
    exactly as a plugin repository would.
-3. It runs the Playwright scripts in this folder (shots_*.py), each following the By hand steps
-   of some plugin tests and saving screenshots into docs/screenshots/, with screenshots.json
+3. It runs the Playwright scripts in this folder (shots_*.py), each following steps of the
+   `## Test` list in a plugin's README and saving screenshots into docs/screenshots/, with screenshots.json
    saying which test each one illustrates; or, with --live, the tests in tools/live.
 4. It stops and removes the containers, unless --keep or --up.
 

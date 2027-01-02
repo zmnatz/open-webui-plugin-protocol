@@ -122,7 +122,7 @@ owpp's stack turns off the What's New dialog, which can cover the page after an 
 
 Then do what you need:
 
-- **Sign in** at http://127.0.0.1:3000 with one of the accounts, and do the steps in the `## Test` list of a plugin's README.
+- **Sign in** at http://127.0.0.1:3000 with one of the accounts. Then do the steps in the `## Test` list of a plugin's README.
 - **Run the tests:** export the variables that the command printed. Then run `uvx --from 'owpp[live]' pytest live/` as often as you want.
 - **Deploy a change:** see [the loop](try-a-change.md#the-loop).
 - **Add a model answer:** add an aimock fixture to `live/aimock/models.json`, above the fixture that matches everything. Then run `docker restart owpp-live-aimock-1`.

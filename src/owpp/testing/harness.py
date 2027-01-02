@@ -771,10 +771,10 @@ class Harness:
         until they finish or wait."""
         return self._rt.run(awaitable)
 
-    def until(self, true: Callable[[], Any], seconds: float = 30) -> Any:
-        """Let Open-WebUI run until `true()` gives something true, and return that."""
+    def until(self, check: Callable[[], Any], seconds: float = 30) -> Any:
+        """Let Open-WebUI run until `check()` gives something true, and return that."""
         end = time.monotonic() + seconds
-        while not (found := true()):
+        while not (found := check()):
             if time.monotonic() > end:
                 raise AssertionError(f"it did not happen in {seconds} seconds")
             self.run(asyncio.sleep(0.05))

@@ -77,12 +77,13 @@ def _jobs_state():
     if state is None:
         state = _types.ModuleType(key)
         state.loops, state.tasks, state.lock = {}, set(), None
+        state.claims = {}  # read by owpp 0.13 and before, if an older bundle is loaded after this
         _sys.modules[key] = state
     return state
 
 
 def _jobs_claims() -> dict:
-    """The claims of this process, which a plugin's function and tool share."""
+    """The claims of this process, which a function and a tool with the same id share."""
     key = f"_plugin_claims_{PLUGIN_ID or __name__}"
     return _sys.modules.setdefault(key, _types.ModuleType(key)).__dict__.setdefault("claims", {})
 
@@ -94,7 +95,7 @@ def _jobs_redis():
 async def plugin_claim(key: str, ttl_seconds: float) -> bool:
     """True for exactly one caller across all workers within the ttl (Redis SET NX
     EX when Open-WebUI has Redis, else a per-process expiry map). The ttl doubles
-    as a cooldown. A plugin's function and tool share their claims."""
+    as a cooldown. A function and a tool with the same id share their claims."""
     ttl = max(1, int(ttl_seconds))
     redis = _jobs_redis()
     if redis is not None:

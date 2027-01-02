@@ -1,8 +1,8 @@
 """Fixtures for the screenshot scripts (shots_*.py). run.py starts Open-WebUI (`owpp live`), deploys
 the examples and runs these with pytest; the repository's own test run never collects them.
 
-Each script signs in through the real login page, follows a plugin's By hand steps in a
-browser, and calls `shot(...)` at each step worth seeing. A shot names the plugin tests it
+Each script signs in through the real login page, follows steps of the `## Test` list in a plugin's
+README in a browser, and calls `shot(...)` at each step worth seeing. A shot names the plugin tests it
 illustrates, so the test catalogue can show it under them.
 """
 

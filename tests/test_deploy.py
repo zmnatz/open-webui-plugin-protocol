@@ -187,6 +187,7 @@ class TestThePlanIsWhatTheDeployDoes:
         (item,) = plan_deploy(load_function_files(demo), [live])
         assert item.steps == ["update"] and item.comparison.unchanged
         m = real_open_webui(live=[live])
+        assert deploy(*m.options(demo, dry_run=True))[0].action == "would update"
         assert deploy(*m.options(demo))[0].action == "updated"
         description = m.state["demo"]["meta"]["description"]
         assert description.startswith("Git-controlled")
@@ -247,8 +248,10 @@ class TestPruning:
         with pytest.raises(OwppError, match="refusing to delete 2 of 3"):
             deploy(*m.options(demo))
         assert m.calls == [LIST]
-        # one orphan out of three is fine
+        # one orphan out of three is fine. Its code is not read, and that of the others is.
         res = deploy(*m.options(functions_dir({"demo.py": FILTER, "retired2.py": FILTER})))
+        read = {c for c in m.calls if c.startswith("GET /api/v1/functions/id/")}
+        assert read == {f"GET /api/v1/functions/id/{i}" for i in ("demo", "retired2")}
         assert any(r.id == "retired" and r.action == "deleted" for r in res)
         assert set(m.state) == {"demo", "retired2", "handmade"}
         deploy(*m.options(functions_dir({"new.py": FILTER}), force_prune=True))
@@ -279,9 +282,9 @@ class TestValves:
     """Against the real Open-WebUI, which checks the valves against the function's Valves."""
 
     def test_sets_only_the_declared_valves_and_keeps_the_rest(self, real_open_webui, functions_dir):
+        m = real_open_webui()
         from open_webui.models.functions import Functions
 
-        m = real_open_webui()
         folder = functions_dir(
             {
                 "p/plugin.yaml": "function:\n  title: T\n  valves: {LEVEL: strict, N: 2}\n",
@@ -648,9 +651,9 @@ class TestEditedToolWarning:
     ):
         """The report warns that the next sync replaces the change, and that the tool's history
         keeps it. The deploy still writes."""
+        m = real_open_webui()
         from open_webui.models.tools import Tools
 
-        m = real_open_webui()
         opts = m.options(
             functions_dir(
                 {

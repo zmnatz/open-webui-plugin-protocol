@@ -245,9 +245,9 @@ def call(owui, user, tool: str, **arguments):
 
 def test_the_page_calls_its_tools_as_the_person_who_opens_it(tmp_path):
     """Open-WebUI runs a tool that plugin.yaml names as the viewer, and refuses each other one."""
-    from open_webui.models.config import Config  # noqa: PLC0415
-
     with Harness() as owui:
+        from open_webui.models.config import Config  # noqa: PLC0415
+
         owui.load(plugin(tmp_path, "artifacts:\n  updates: {tools: [builtin.search_notes]}\n"))
         owui.run(Config.upsert({"notes.enable": True}))
         owui.add_note(owui.admin, "Owls", "hoot")
@@ -363,9 +363,9 @@ def test_open_webuis_ui_can_open_the_artifact(tmp_path):
 def test_an_artifact_with_an_old_id_is_replaced(tmp_path):
     """owpp 0.12.4 and before installed `owpp-<function id>-<artifact id>`, which the UI
     cannot open. The next sync deletes it and installs the artifact under its UUID."""
-    from open_webui.models.artifacts import Artifacts
-
     with Harness() as owui:
+        from open_webui.models.artifacts import Artifacts
+
         owui.load(plugin(tmp_path))
         old = "owpp-demo-updates"
         owui.run(

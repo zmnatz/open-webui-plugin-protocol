@@ -69,7 +69,9 @@ def test_a_non_ok_answer_is_logged_with_its_status_and_raises(caplog):
         pytest.raises(RuntimeError, match="HTTP 401"),
     ):
         asyncio.run(fetch_json(server.url, key="wrong"))
-    assert "HTTP 401" in caplog.text
+    assert ["HTTP 401" in r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
+        True
+    ]
 
 
 def test_the_timeout_applies():

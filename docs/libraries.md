@@ -293,7 +293,7 @@ We will review this if Open-WebUI gives artifacts a way to get a scoped credenti
 
 ## jobs
 
-- `await plugin_claim(key, ttl_seconds) -> bool`: returns true to exactly one caller across all workers during the ttl. It uses Redis `SET NX EX` through `app.state.redis` when present, else a map in the process. The ttl is at least 1 second, and also works as a cooldown. A plugin's function and its tool share their claims.
+- `await plugin_claim(key, ttl_seconds) -> bool`: returns true to exactly one caller across all workers during the ttl. It uses Redis `SET NX EX` through `app.state.redis` when present, else a map in the process. The ttl is at least 1 second, and also works as a cooldown. A plugin's function and its tool share their claims when they have the same id, which is the default. A tool with [its own `id`](plugin-format.md#tool) has its own claims.
 - `await plugin_unclaim(key)`: cancels a claim whose work never ran.
 - `async with plugin_claimed(key, ttl_seconds, wait=0) as mine`: holds a claim for a block of code. See [one at a time](#one-at-a-time).
 - `plugin_spawn(name, factory, on_skip=None)`: runs an async `factory()` in the background. Each process runs one job at a time per function. If a job is already running, it skips the new one and calls `on_skip`.

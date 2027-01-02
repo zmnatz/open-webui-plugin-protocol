@@ -197,6 +197,8 @@ class TestPlugins:
         shared.py the two bundles do not meet."""
         files = {"function.py": EVENT, "tool.py": self.FUTURE + TOOLS}
         assert linted(files, self.WITH_TOOL) == []
+        other_way = {"function.py": self.FUTURE + EVENT, "tool.py": TOOLS}
+        assert linted(other_way, self.WITH_TOOL) == []
         found = linted({**files, "shared.py": "X = 1\n"}, self.WITH_TOOL)
         assert sorted(f.split(":")[0] for f in found) == ["p/function.py", "p/shared.py"]
 
