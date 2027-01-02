@@ -44,9 +44,8 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
         await make_label(user, board)
         before = await board_tasks(board.folder_id)
         issues = await inherit(user, board, await tracker.open_issues())
-        if board.only_mine:
-            wanted = await in_scope(user, board, issues)
-            issues = [issue for issue in issues if issue.number in wanted]
+        wanted = await in_scope(user, board, issues)
+        issues = [issue for issue in issues if issue.number in wanted]
         for task in await new_cards(board.folder_id):
             try:
                 issues = await make_issue(user, board, task, issues)

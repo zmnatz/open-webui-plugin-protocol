@@ -279,7 +279,6 @@ class Tools:
         parts: list[dict],
         connections: list[dict],
         agent_model: str = "",
-        only_assigned_to_me: bool = True,
         folder: str = "",
         tracker: str = "",
         jira_site: str = "",
@@ -304,7 +303,6 @@ class Tools:
         :param parts: The diagram's 4 to 15 parts, each {"id": "engine", "name": "Game engine", "about": "Runs a round and keeps the score", "paths": ["src/game/engine.ts", "src/game/"], "area": "Game", "shape": "rectangle"}, as in map_architecture.
         :param connections: The arrows between parts, each {"from": "app", "to": "engine", "label": "starts a round", "dashed": false}, as in map_architecture.
         :param agent_model: The coding agent's model id, such as agent:<machine>:claude-code:<model>. Leave out in a chat with a coding agent, to use that one.
-        :param only_assigned_to_me: Only pull and work issues in the user's scope: created by the user, assigned to the user, or named by a pull request on which the user is a requested reviewer. Off, pull and work every issue.
         :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its tasks move to the closest one.
         :param tracker: Only when the repository's own instructions say that its issues are not on the site of the repository: the absolute path of the command that reaches them, which you wrote as the skill banjo says. Leave out for the site's own issues, and for Jira when the valve JIRA_ISSUES is on.
         :param jira_site: Only when the issues are in Jira: its address, such as owls.atlassian.net, or jira.example.com/jira for a server of a company. Leave out to use the one that the machine has a sign-in for. Pull requests stay on the repository's site.
@@ -346,7 +344,6 @@ class Tools:
                 jira=jira,
                 machine_id=machine,
                 model=model,
-                only_mine=only_assigned_to_me,
             )
             read = []
 

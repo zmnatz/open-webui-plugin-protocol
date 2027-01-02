@@ -313,7 +313,6 @@ class Board(BaseModel):
     model: str  # an agent model, "agent:<machine>:<provider>:<model>"
     directory: str  # the repository's checkout on the machine
     base: str
-    only_mine: bool = True  # pick up only issues that are assigned to the owner
     canvas_id: str = ""  # the architecture diagram, once somebody made one
     parts: list[Part] = Field(default_factory=list)
     layout: int = 0  # the LAYOUT of shared/layout.py that the diagram has

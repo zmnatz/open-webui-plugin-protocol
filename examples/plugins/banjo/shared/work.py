@@ -219,7 +219,7 @@ async def repair(user, board: Board, task: Any, text: str) -> str:
 
     settings, kept = await plugin_stored_valves(WorkSettings, PLUGIN_ID), task.data[DATA_KEY]
     tries = kept.get("repairs") or 0
-    not_yours = board.only_mine and not kept.get("mine")
+    not_yours = not kept.get("mine")
     refused = not settings.WORK_ISSUES or not_yours or tries >= settings.MAX_REPAIRS
     about = (kept.get("author") or "", kept.get("features") or [])
     by_another = not refused and not await gives_work(forge_of(user, board), board, *about)
@@ -713,7 +713,7 @@ def busy(cards: Iterable[Any], minutes: int) -> str:
 
 
 async def can_start(
-    user, board: Board, shown: dict, number: Ticket | None, only_mine: bool
+    user, board: Board, shown: dict, number: Ticket | None
 ) -> tuple[list[Issue], str]:
     """The issues that an agent can start on, the oldest first, or why there is none."""
     if number is not None and number not in shown:
@@ -730,7 +730,6 @@ async def can_start(
         if number is not None:
             return [], f"{ref(number)} is in {issues[0].own_column}, not in ready-for-agent."
         return [], "No issue has the label ready-for-agent."
-    if only_mine:
         ready = [issue for issue in ready if issue.mine]
         if not ready:
             what = f"{ref(number)} is not" if number is not None else "No ready issue is"
@@ -792,8 +791,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
         cards = [task for _, task in shown.values()]
         if settings.WORK_ISSUES and (why := busy(cards, settings.WAIT_FOR_ANSWER_MINUTES)):
             return {"not_started": f"{why} {await paused(user.id, board.model)}".strip()}
-        only_mine = board.only_mine
-        issues, why = await can_start(user, board, shown, number, only_mine)
+        issues, why = await can_start(user, board, shown, number)
         if not issues:
             return {"not_started": why}
         homes = {i.number: await home_of(board, shown[i.number][1]) for i in issues}
