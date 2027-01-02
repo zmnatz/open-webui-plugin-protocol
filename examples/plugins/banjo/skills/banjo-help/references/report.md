@@ -26,7 +26,7 @@ Do not use `create_issue` for it: that makes an issue in the repository of the u
 
    ## Versions
 
-   Banjo …, Open-WebUI …, the valves that are not at their default, and whether the board has a webhook or a tracker of its own.
+   Banjo …, Open-WebUI …, the valves that are not at their default, and whether the board has a webhook, its issues in Jira, or a tracker of its own.
    ```
 
 5. **Take out what is private:** names of repositories, people and machines, the titles and texts of the user's issues, paths, addresses, tokens. Write `owner/repo`, `#12` and `<checkout>` in their place.

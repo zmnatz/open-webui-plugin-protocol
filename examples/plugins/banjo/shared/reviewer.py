@@ -148,7 +148,7 @@ def ticket_of(board: Board, pull: Pull, tasks: dict[Ticket, Any]) -> Ticket | No
         if branch == board.branch(number):
             return number
     repo = re.escape(board.repo)
-    if board.tracker:
+    if board.elsewhere:
         text = f"{branch}\n{pull.title}\n{body}"
         for number in tasks:
             key = re.escape(str(number))

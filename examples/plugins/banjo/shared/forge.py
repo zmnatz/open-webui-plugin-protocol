@@ -105,7 +105,38 @@ class Answer(NamedTuple):
     said: str  # on its error output
 
 
-class Forge(Shell):
+class Asking(Shell):
+    """Commands whose whole answer counts, such as those of an API."""
+
+    def not_installed(self) -> BoardError:
+        """The command is not on the machine."""
+        raise NotImplementedError
+
+    async def ask(self, *commands: Sequence[str], body: Any = None) -> list[Answer]:
+        """What the commands answer, one after the other, up to the first that fails. The body goes in
+        through the environment, so that no text of an issue is ever part of a command."""
+        said_first = commands[0][2:] if commands[0][0] == "env" else commands[0]
+        mark, what = f"banjo-{secrets.token_hex(8)}:", " ".join(said_first[:2])
+        script = RUN_ALL + "\n".join(f"run {shlex.join(command)}" for command in commands)
+        env = {"BANJO_BODY": "" if body is None else json.dumps(body)}
+        output = await self.run(shlex.join(["sh", "-c", script, "sh", mark]), what, env)
+        answers, said = [], []
+        for line in output.splitlines():
+            found = re.fullmatch(rf"{mark}(\d+):([A-Za-z0-9+/=]*)\s*", line)
+            if not found:
+                said.append(line.rstrip())
+                continue
+            out = b64decode(found[2]).decode("utf-8", "replace")
+            answers.append(Answer(int(found[1]), out, "\n".join(said).strip()))
+            said = []
+        if not answers or (len(answers) < len(commands) and answers[-1].code == 0):
+            raise BoardError(f"{what} gave no full answer: {output[-200:]}")
+        if answers[-1].code == 127:
+            raise self.not_installed()
+        return answers
+
+
+class Forge(Asking):
     """One repository, through the command-line tool of its site, as the user that it is signed in
     as."""
 
@@ -138,29 +169,6 @@ class Forge(Shell):
         return NotInstalled(
             str(self.unusable("is not installed", f"Install `{cli}` there, and sign in"))
         )
-
-    async def ask(self, *commands: Sequence[str], body: Any = None) -> list[Answer]:
-        """What the commands answer, one after the other, up to the first that fails. The body goes in
-        through the environment, so that no text of an issue is ever part of a command."""
-        said_first = commands[0][2:] if commands[0][0] == "env" else commands[0]
-        mark, what = f"banjo-{secrets.token_hex(8)}:", " ".join(said_first[:2])
-        script = RUN_ALL + "\n".join(f"run {shlex.join(command)}" for command in commands)
-        env = {"BANJO_BODY": "" if body is None else json.dumps(body)}
-        output = await self.run(shlex.join(["sh", "-c", script, "sh", mark]), what, env)
-        answers, said = [], []
-        for line in output.splitlines():
-            found = re.fullmatch(rf"{mark}(\d+):([A-Za-z0-9+/=]*)\s*", line)
-            if not found:
-                said.append(line.rstrip())
-                continue
-            out = b64decode(found[2]).decode("utf-8", "replace")
-            answers.append(Answer(int(found[1]), out, "\n".join(said).strip()))
-            said = []
-        if not answers or (len(answers) < len(commands) and answers[-1].code == 0):
-            raise BoardError(f"{what} gave no full answer: {output[-200:]}")
-        if answers[-1].code == 127:
-            raise self.not_installed()
-        return answers
 
     async def me(self) -> str:
         """The owner's name on the site. It has no case. Asked once for each step."""

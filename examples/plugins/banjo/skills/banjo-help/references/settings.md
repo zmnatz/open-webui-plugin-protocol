@@ -14,6 +14,7 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
 | `MAX_REPAIRS` | `1` | With `WORK_ISSUES` on: how many times in a row Banjo starts an agent on a pull request that needs a change. With `0`, the user always starts it. |
 | `REVIEW_PULL_REQUESTS` | on | On: makes a chat for each pull request of another person that the owner was asked to review, after all its checks passed. Off: makes none, and removes those without an answer. |
+| `JIRA_ISSUES` | off | On: a board can have its issues in a project in Jira Cloud. Off: no board reads or changes Jira, and a board that has its issues there stops until it is on again. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often the schedule reads the issues. `0`: only at the start, when the function is turned on, and when the valves are saved. The environment variable `BANJO_SYNC_MINUTES` changes the default. |
 
 The other valves there come from owpp, which builds the plugin. `INSTALL_TOOLS`, `INSTALL_SKILLS`, `INSTALL_ARTIFACTS` and `INSTALL_PROMPTS` switch off what the function installs: without the tool, no board works. `SHARE_WITH_ADMINS` and `ACCESS_GROUPS` share the tool, the skills and the prompts with the other admins or with groups.
@@ -27,10 +28,12 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `board_status` | The boards as of the last sync: columns, reasons, agents that wait, what is left on the machine | nothing |
 | `find_repos` | Searches for repositories on each site that a tool on the machine is signed in to, or only on the given `forge` and `host` | nothing |
 | `read_architecture` | The parts and the connections of the diagram | nothing |
+| `read_jira_stages` | The projects of a site of Jira, or the statuses of one project | nothing |
 | `create_board` | Makes a board, in a new folder or in one that the user has | Open-WebUI, and it can start agents |
 | `sync_board` | Reads the issues and the comments now | tasks, and issues for new tasks |
 | `create_issue` | Makes an issue. The first call only shows what it would make. | the issues |
 | `move_issue` | Changes the state label. Refused while an agent works on the issue. | the issue |
+| `map_jira_stages` | Changes which columns the statuses of Jira stand for, on one board | the tasks |
 | `assign_issue` | Assigns the issue to the owner, or takes it from them | the issue |
 | `set_feature` | Makes an issue part of a larger feature, with the label `part-of:<branch>`, or takes it out of one | the issue, and the labels of the repository |
 | `sync_issue_comments` | Copies the new comments of one issue, both ways | the issue and the task |
@@ -53,6 +56,7 @@ The schedule calls the same methods as a chat, so a step does the same from both
 | `columns` | How many tasks each column has |
 | `needs_you` | All that waits for the user, the longest wait first: the tasks with the tag `needs-you` |
 | `stopped` | For each issue, why its work stopped, did not start, or why a change of its task failed |
+| `jira` | The site, the project and the table of the statuses, for a board whose issues are in Jira |
 | `features` | For each branch of a feature, its issues that are not finished |
 | `wait_for_this_many_open_issues` | Issues that others block |
 | `waiting_for_your_answer` | Agents that asked something or need an approval, with the chat |
@@ -103,6 +107,23 @@ What does not work, or works in another way:
     - After an update of Banjo, an old webhook does not get new events. `connect_webhook` makes it again.
     - `fj`, Forgejo's own tool, does not work, because it prints only text for people.
 
+## Jira
+
+With the valve `JIRA_ISSUES` on, a board can have its issues in a project in Jira Cloud. Branches, pull requests, checks and reviews stay on the repository's site. Banjo uses the REST API with `curl` on the board's machine, as the user whose line is in `~/.netrc` there: `machine owls.atlassian.net login <email> password <API token>`. The token has no scopes, and Banjo does not read the file itself.
+
+- **The columns are the statuses of the project**, as the user chose in the setup. When columns share a status, the state label of the issue in Jira tells them apart. The status wins over the label. Without a label, an issue is never in `ready-for-agent` when that shares its status with other columns.
+- A move of the board changes the status with a step of the project's workflow, and then the labels. When the workflow has no such step, the move fails, and the task goes back.
+- A new issue has the type Task, if the project has it.
+- An issue has one assignee. If somebody else has it, they keep it.
+- The "is blocked by" links fill `blocked`. An issue gets the label `part-of:` from its parent, such as its epic.
+- Jira does not say who can merge. So each ready issue of a user of the Jira site counts, and the comments of those users go to the agent. Issues of customers of a service desk and of apps get a prepared chat, and their comments do not go to the agent.
+- Comments that only a role or a group can see, and internal notes, do not come to the task.
+- Texts change between Markdown and the markup of Jira. Tables and pictures can look different there.
+- A status that is new in the project is `needs-triage`, or `done` if Jira counts it as done, until `map_jira_stages` gives it a column.
+- The webhook of the repository does not report Jira: the board reads it on its schedule.
+- One project can be on one board of a user.
+- Banjo has been tested only against a stand-in for Jira, not on a real site. Tell the user this when they ask about Jira, and recommend a test project first.
+
 ## Limits that are not valves
 
 - One agent at a time on each board, for runs that the board starts. The exception is an agent that waits.
@@ -130,4 +151,4 @@ What does not work, or works in another way:
 - Merge a pull request without the label `low-stakes`, or push to the base branch or to the branch of a feature. The agent has the user's own access, so a protected base branch is the only real guard.
 - Write, approve or send a review on the site. It only helps the user with theirs.
 - Assign an issue to another person: Banjo does not know who the users of Open-WebUI are on the site.
-- Work on a repository whose code is on another kind of site, such as Bitbucket, or on GitHub Enterprise. Only the issues can be in another tracker, through a command that the setup writes.
+- Work on a repository whose code is on another kind of site, such as Bitbucket, or on GitHub Enterprise. Only the issues can be elsewhere: in Jira Cloud ([Jira](#jira)), or in another tracker through a command that the setup writes. Jira Data Center needs such a command.

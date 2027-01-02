@@ -738,9 +738,9 @@ async def can_start(
 async def gives_work(forge: Forge, board: Board, author: str, features: list[str]) -> bool:
     """Whether an agent may start by itself on an issue of this author: only when they can merge into
     the branch that the work goes to. Another tracker does not know who can merge, and the board cannot
-    ask it."""
-    if board.tracker:
-        return True
+    ask it. Jira says only whether the author is a user of the site: without one, `author` is empty."""
+    if board.elsewhere:
+        return bool(board.tracker or author)
     try:
         branch = board.within(features).target
     except BoardError:  # the start itself says what is wrong with the label

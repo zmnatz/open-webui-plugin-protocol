@@ -17,7 +17,7 @@ The prompt `/banjo` has all steps. If the user did not use it, do the same:
 
 1. Find the repository with `find_repos`, its checkout on this chat's machine, and the branch that pull requests go into.
 2. Find the site: what the repository's instructions say, then the checkout's `origin`, then the tools that are signed in on the machine. If that does not settle it, ask the user. Give `forge` (`github`, `gitlab`, or `forgejo`, also for Gitea) and `host` to `find_repos` and `create_board`. Check the sign-in with the tool of that site: `gh`, `glab` or `tea`.
-3. Read in the repository's instructions where its issues are. If they are not on the repository's own site, write the command that reaches them: [references/own-tracker.md](references/own-tracker.md).
+3. Read in the repository's instructions where its issues are. If they are in Jira Cloud, ask the user which column each status stands for: [references/jira.md](references/jira.md). For another place than the repository's own site, write the command that reaches them: [references/own-tracker.md](references/own-tracker.md).
 4. Map the repository (below). A board always has its diagram.
 5. Show the user what you found, with the site, the issues that would start at once, and the parts. Wait for a yes.
 6. Call `create_board`. It makes the folder, the tasks and the canvas. Give `folder` to turn a folder that the user has into the board.
@@ -54,6 +54,7 @@ The schedule does these steps by itself. Call them when the user does not want t
 | the newest issues, labels and comments | `sync_board` |
 | a new issue | `create_issue`. With `blocked_by`, it is in the column `blocked` until those issues are closed. |
 | an issue in another column | `move_issue` |
+| another table of the statuses in Jira and the columns | `read_jira_stages`, then `map_jira_stages`. Read [references/jira.md](references/jira.md) first. |
 | an issue assigned to them, or not any more | `assign_issue`. Assigning the task by hand does the same. |
 | an issue to be part of a larger feature, on a branch of its own | `set_feature`, or `feature` in `create_issue` |
 | to know what an issue in `needs-triage` leaves open | `triage_issue` |
@@ -67,10 +68,10 @@ The schedule does these steps by itself. Call them when the user does not want t
 | the diagram to show a change of the code | `update_architecture` |
 
 - With more than one board, give `repo`. Two sites can have a repository with the same name: then give the address of its page.
-- The issue is the source of truth: its label on the repository's site, or its state in the repository's own tracker. Move a task with `move_issue`, not with the task tools.
+- The issue is the source of truth: its label on the repository's site, its status and label in Jira, or its state in the repository's own tracker. Move a task with `move_issue`, not with the task tools.
 - `create_issue` makes nothing at the first call. It answers with the column, the labels, and the labels that the repository has. Choose those that fit, such as `bug` or `enhancement`. Show the user the title, the text, the column and the labels, and wait for a yes. Then call it with `confirmed`. Never set `confirmed` without that yes. The issue is published under their name. Follow the repository's issue template. Write the text for an agent that knows nothing of this chat: what is wrong or missing, how to see it, and when it is done.
 - `create_issue` also moves the chat that calls it to the board's folder, onto the ticket's task, and the ticket is worked in it. Tell the user that when you ask for the yes. Give `this_chat` false when they do not want it, or when the chat is about more than this ticket. Do not change files for the ticket in the chat before it starts. When the user says start, call `start_issue`, and end your turn: the task comes as the next message, in the ticket's worktree.
-- An open issue that waits for another open issue is in the column `blocked`, and keeps its label. When nothing blocks it any more, it goes to the column of that label. `move_issue` changes the label also while it is blocked. Nothing can be moved to `blocked`: a link between the issues on the site does that, which is **blocked by** on GitHub and GitLab, and a dependency on Forgejo and Gitea. GitLab needs a paid plan for it, and a repository on Forgejo or Gitea can have dependencies off.
+- An open issue that waits for another open issue is in the column `blocked`, and keeps its label. When nothing blocks it any more, it goes to the column of that label. `move_issue` changes the label also while it is blocked. Nothing can be moved to `blocked`: a link between the issues on the site does that, which is **blocked by** on GitHub and GitLab, a dependency on Forgejo and Gitea, and **is blocked by** in Jira. GitLab needs a paid plan for it, and a repository on Forgejo or Gitea can have dependencies off.
 - The label `part-of:<branch>` says that an issue is part of a larger feature, which is built on that branch. Its work starts there, and its pull request goes there. The task has a tag with the same name. Before you make an issue, look at the labels that start with `part-of:` in the first answer of `create_issue`. If the issue seems to belong to one, ask the user, and give the branch as `feature`. `features` in `board_status` lists the issues of each feature. The board never merges a feature into the base branch: the user opens that pull request.
 - A new task in the board's folder becomes an issue, too. So do not add one with the task tools for notes of your own.
 - The user can also comment on a task and drag it to **Ready for agent**. The agent reads the comment. When the agent of the task asked something, the comment is the answer, and the user does not drag the task.

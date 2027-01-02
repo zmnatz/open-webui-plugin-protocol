@@ -33,6 +33,7 @@ COLUMNS = [
 ]
 STATE_LABELS = [column["id"] for column in COLUMNS if column["id"] not in ("done", "blocked")]
 TRIAGED_IN = STATE_LABELS[:2]  # where a task shows the answer of its triage: nobody decided yet
+FINISHED = ("done", "wontfix")
 NEW_IN = STATE_LABELS[:4]  # where a new issue can start: nobody works on it, and it is open
 DATA_KEY = "banjo"  # what a task's `data` keeps about its issue
 ON_ITS_WAY = 60  # seconds that a task moved by hand stays before the sync puts it back
@@ -154,6 +155,14 @@ class WorkSettings(BaseModel):
             "agent starts by itself. Off, it starts when you answer there."
         ),
     )
+    JIRA_ISSUES: bool = Field(
+        default=False,
+        description=(
+            "Let a board take its issues from a project in Jira Cloud. Pull requests stay on the "
+            "repository's site. The setup asks which column each status of the project stands for. "
+            "Off, no board reads or changes Jira."
+        ),
+    )
 
 
 class Part(BaseModel):
@@ -182,6 +191,83 @@ class Part(BaseModel):
         return max((len(path) for path in self.paths if fits(path)), default=0)
 
 
+class Stage(BaseModel):
+    """A status of a Jira project, and the columns that it stands for. With more than one, the state
+    label of the issue says which."""
+
+    status: str = Field(min_length=1, max_length=255)
+    columns: list[str] = Field(min_length=1)
+
+    @field_validator("columns")
+    @classmethod
+    def _columns(cls, value: list[str]) -> list[str]:
+        if strange := [column for column in value if column not in (*STATE_LABELS, "done")]:
+            raise ValueError(
+                f"no status can stand for {', '.join(strange)}. The columns are: "
+                f"{', '.join([*STATE_LABELS, 'done'])}"
+            )
+        finished = [column in FINISHED for column in value]
+        if any(finished) and not all(finished):
+            raise ValueError("a status is for open issues or for finished ones, not for both")
+        return list(dict.fromkeys(value))
+
+
+class JiraProject(BaseModel):
+    """Where a board has its issues, when they are in Jira."""
+
+    site: str  # its server, such as owls.atlassian.net
+    key: str  # such as OWL
+    # What the user chose in the setup. A column can be in more than one: the board moves an issue to
+    # the first.
+    stages: list[Stage]
+
+    @field_validator("site")
+    @classmethod
+    def _site(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("give the site of Jira, such as owls.atlassian.net")
+        site = server_of(value)
+        if site.startswith("http://") and not re.match(
+            r"http://(127\.0\.0\.1|localhost)(:|$)", site
+        ):
+            raise ValueError("use https: without it, everybody on the way can read the token")
+        return site
+
+    @field_validator("key")
+    @classmethod
+    def _key(cls, value: str) -> str:
+        value = value.strip().upper()
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]+", value):
+            raise ValueError("use the key of the project in Jira, such as OWL")
+        return value
+
+    @field_validator("stages")
+    @classmethod
+    def _stages(cls, value: list[Stage]) -> list[Stage]:
+        names = [stage.status.lower() for stage in value]
+        if twice := sorted({name for name in names if names.count(name) > 1}):
+            raise ValueError(f"these are there more than once: {', '.join(twice)}")
+        there = {column for stage in value for column in stage.columns}
+        if missing := [column for column in (*STATE_LABELS, "done") if column not in there]:
+            raise ValueError(f"no status stands for {', '.join(missing)}")
+        return value
+
+    def stage(self, status: str) -> Stage | None:
+        return next((s for s in self.stages if s.status.lower() == status.lower()), None)
+
+    def column_of(self, status: str, finished: bool, labels: list[str]) -> str:
+        """The column of an issue. The status decides, and the state label only among its columns. An
+        agent starts on ready-for-agent, so that is never a guess."""
+        stage = self.stage(status)
+        if stage is None:  # somebody added it to the project after the setup
+            return "done" if finished else "needs-triage"
+        said = [column for column in stage.columns if column in labels]
+        if len(said) == 1:
+            return said[0]
+        likely = [c for c in ("needs-triage", "done", *stage.columns) if c in stage.columns]
+        return next((c for c in likely if c != "ready-for-agent"), stage.columns[0])
+
+
 class Board(BaseModel):
     """One repository's board, kept in its owner's own user valves, which only they can write."""
 
@@ -191,6 +277,7 @@ class Board(BaseModel):
     host: str = ""  # its server, if it is not the usual one: git.example.com, or http://host:port
     # The command that reaches the repository's own tracker, on the machine. Empty: the site's issues.
     tracker: str = ""
+    jira: JiraProject | None = None  # the project in Jira that has the issues instead
     machine_id: str
     model: str  # an agent model, "agent:<machine>:<provider>:<model>"
     directory: str  # the repository's checkout on the machine
@@ -220,10 +307,7 @@ class Board(BaseModel):
     @field_validator("host")
     @classmethod
     def _host(cls, value: str) -> str:
-        value = value.strip().rstrip("/").lower().removeprefix("https://")
-        if value and not re.fullmatch(r"(http://)?[a-z0-9][a-z0-9.-]*(:[0-9]{1,5})?", value):
-            raise ValueError("use the name of the server, such as git.example.com")
-        return value
+        return server_of(value)
 
     @model_validator(mode="after")
     def _forge(self) -> Board:
@@ -231,6 +315,10 @@ class Board(BaseModel):
             raise ValueError("use owner/name")
         if self.forge == "github" and self.host not in ("", "github.com"):
             raise ValueError("a board works with github.com only, not with another GitHub server")
+        if self.jira and self.tracker:
+            raise ValueError(
+                "the issues are in Jira or behind the command of a tracker, not in both"
+            )
         return self
 
     @field_validator("base")
@@ -273,6 +361,11 @@ class Board(BaseModel):
     def target(self) -> str:
         """The branch that the work starts from, and that its pull request goes into."""
         return self.feature or self.base
+
+    @property
+    def elsewhere(self) -> bool:
+        """Whether the issues are in another place than the repository's site."""
+        return bool(self.tracker or self.jira)
 
     @property
     def site(self) -> Site:
@@ -330,6 +423,14 @@ class Board(BaseModel):
         return hashlib.sha256(self.directory.encode()).hexdigest()[:8]
 
 
+def server_of(value: str) -> str:
+    """A server's name as a board keeps it."""
+    value = value.strip().rstrip("/").lower().removeprefix("https://")
+    if value and not re.fullmatch(r"(http://)?[a-z0-9][a-z0-9.-]*(:[0-9]{1,5})?", value):
+        raise ValueError("use the name of the server, such as git.example.com")
+    return value
+
+
 def is_branch(name: str) -> bool:
     return bool(re.fullmatch(BRANCH, name)) and ".." not in name
 
@@ -369,9 +470,9 @@ class Issue(BaseModel):
     mine: bool = False  # it is assigned to the board's owner
     updated: str = ""  # also changes with a new comment
     blocked: int = 0  # how many open issues must be done first
-    parent: int | None = None  # the issue of the repository that it is a sub-issue of
+    parent: Ticket | None = None  # the issue of the repository that it is a sub-issue of
     author: str = ""  # who made it, by their name on the site. "" when nobody can say it
-    at: str = ""  # its column, from a tracker of the repository's own, which has no state labels
+    at: str = ""  # its column, when a tracker of the repository's own or a status of Jira says it
 
     @property
     def state_labels(self) -> list[str]:

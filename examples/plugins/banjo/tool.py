@@ -19,7 +19,9 @@ from shared.boards import (
     STATE_LABELS,
     Board,
     BoardError,
+    JiraProject,
     Ticket,
+    change_board,
     features_in,
     load_boards,
     now,
@@ -42,6 +44,7 @@ from shared.features import label_for
 from shared.forges import forge_of, place_of, search_repos
 from shared.homes import can_move, move_in
 from shared.hooks import connect, disconnect
+from shared.jira import Jira
 from shared.limits import paused
 from shared.machine import Machine
 from shared.needs import needs_of, show_work
@@ -52,7 +55,7 @@ from shared.reviewer import follow_requests, reviews_in
 from shared.setup import create_board
 from shared.steps import resume
 from shared.sync import make_ticket, sync_board, sync_comments
-from shared.tracker import tracker_of
+from shared.tracker import check_stages, tracker_of
 from shared.triage import triage, triages
 from shared.work import STOPPED, each, follow_pull, go_on, hand_over, recover, start, submit
 
@@ -115,6 +118,20 @@ def agent_machine(model: dict | None) -> str:
     return unquote(agent[1]) if len(agent) == 4 and agent[0] == "agent" else ""
 
 
+async def machine_for(user, model: dict | None, metadata: dict | None) -> str:
+    """The machine of this chat. With an ordinary model, the one of a board will do."""
+    machine = (metadata or {}).get("machine_id") or agent_machine(model)
+    machine = machine or next((b.machine_id for b in await load_boards(user.id)), "")
+    if not machine:
+        raise BoardError("choose a machine or a coding agent for this chat first")
+    return machine
+
+
+def wrong(e: ValidationError) -> str:
+    """What does not fit, for the model that gave it."""
+    return "; ".join(": ".join([*map(str, p["loc"][:1]), p["msg"]]) for p in e.errors())
+
+
 def check_forge(forge: str) -> None:
     if forge not in ("", *FORGES):
         raise BoardError(f"forge must be one of {', '.join(FORGES)}.")
@@ -148,16 +165,78 @@ class Tools:
         if user is None:
             return json.dumps({"error": "No user."})
         try:
-            machine = (__metadata__ or {}).get("machine_id") or agent_machine(__model__)
-            if not machine:  # a chat with an ordinary model: the machine of a board will do
-                machine = next((b.machine_id for b in await load_boards(user.id)), "")
-            if not machine:
-                raise BoardError("choose a machine or a coding agent for this chat first")
+            machine = await machine_for(user, __model__, __metadata__)
             check_forge(forge)
             found = await search_repos(user, machine, query, everywhere, forge, host)
             return json.dumps(found, ensure_ascii=False)
         except Exception as e:  # no tool is signed in, or the search refused the query
             return json.dumps({"error": f"No repository could be searched: {e}"})
+
+    async def read_jira_stages(
+        self,
+        site: str,
+        project: str = "",
+        __user__: dict | None = None,
+        __model__: dict | None = None,
+        __metadata__: dict | None = None,
+    ) -> str:
+        """
+        The statuses that the issues of a project in Jira Cloud can have, before a board takes its
+        issues from there. Without a project, it lists the projects. It changes nothing. It uses the
+        sign-in to Jira that is in ~/.netrc on this chat's machine.
+
+        :param site: The site of Jira, such as owls.atlassian.net.
+        :param project: The key of the project, such as OWL. Leave out to list the projects.
+        """
+
+        async def step(user):
+            try:
+                # Only for its checks of the two names: the stages are what the user decides next.
+                named = JiraProject.model_construct(
+                    site=JiraProject._site(site), key=JiraProject._key(project) if project else ""
+                )
+            except ValueError as e:
+                raise BoardError(str(e)) from e
+            jira = Jira(user, await machine_for(user, __model__, __metadata__), named.site)
+            if not named.key:
+                return {"projects": await jira.projects(), "next": "Ask the user which one it is."}
+            return {
+                "project": named.key,
+                "stages": await jira.statuses(named.key),
+                "columns": [*STATE_LABELS, "done"],
+                "next": "Ask the user which columns each status stands for. Show a table with your "
+                "proposal, as the skill banjo says in references/jira.md. Each status needs at least one "
+                "column, and each column a status.",
+            }
+
+        return await as_user(__user__, step)
+
+    async def map_jira_stages(
+        self, stages: list[dict], repo: str = "", __user__: dict | None = None
+    ) -> str:
+        """
+        Change which columns the statuses of Jira stand for, on a board that takes its issues from
+        there. Use it when the project in Jira got other statuses, or the user wants another table. Ask
+        the user for the table first. It changes no issue, but tasks can move to another column.
+
+        :param stages: The whole new table, as in create_board.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            if not board.jira:
+                raise BoardError(f"The board of {board.repo} does not have its issues in Jira.")
+            try:
+                new = JiraProject(site=board.jira.site, key=board.jira.key, stages=stages)
+            except ValidationError as e:
+                raise BoardError(wrong(e)) from e
+            await check_stages(user, board.machine_id, new)
+            await change_board(user.id, board.folder_id, jira=new)
+            await sync_board(user, board.model_copy(update={"jira": new}))
+            await show_work(user, board.folder_id)
+            return {"columns": columns(await board_tasks(board.folder_id))}
+
+        return await as_owner(__user__, repo, step)
 
     async def create_board(
         self,
@@ -170,6 +249,9 @@ class Tools:
         only_assigned_to_me: bool = True,
         folder: str = "",
         tracker: str = "",
+        jira_site: str = "",
+        jira_project: str = "",
+        jira_stages: list[dict] | None = None,
         forge: str = "",
         host: str = "",
         __user__: dict | None = None,
@@ -189,7 +271,10 @@ class Tools:
         :param agent_model: The coding agent's model id, such as agent:<machine>:claude-code:<model>. Leave out in a chat with a coding agent, to use that one.
         :param only_assigned_to_me: Only work issues that are assigned to the user.
         :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its tasks move to the closest one.
-        :param tracker: Only when the repository's own instructions say that its issues are not on the site of the repository: the absolute path of the command that reaches them, which you wrote as the skill banjo says. Leave out for the site's own issues.
+        :param tracker: Only when the repository's own instructions say that its issues are not on the site of the repository: the absolute path of the command that reaches them, which you wrote as the skill banjo says. Leave out for the site's own issues, and for Jira when the valve JIRA_ISSUES is on.
+        :param jira_site: Only when the issues are in Jira Cloud: its site, such as owls.atlassian.net. Pull requests stay on the repository's site.
+        :param jira_project: The key of the project in Jira, such as OWL.
+        :param jira_stages: The table that the user confirmed: each status of read_jira_stages with the columns that it stands for, such as [{"status": "To Do", "columns": ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human"]}, {"status": "In Progress", "columns": ["in-progress"]}, {"status": "In Review", "columns": ["in-review"]}, {"status": "Done", "columns": ["done", "wontfix"]}]. Each column must be there. When two statuses have the same column, the board moves issues to the first one.
         :param forge: github, gitlab or forgejo, if the repository's own instructions or the user say it. Leave out to find it out from the checkout's origin and the command-line tools on the machine. Gitea counts as forgejo.
         :param host: The server, such as git.example.com, if it is not github.com, gitlab.com or codeberg.org. Leave out to take the one of the checkout's origin.
         """
@@ -204,6 +289,9 @@ class Tools:
             return json.dumps({"error": "agent_model must be the id of a coding agent's model."})
         try:
             check_forge(forge)
+            jira = None
+            if jira_site or jira_project or jira_stages:
+                jira = JiraProject(site=jira_site, key=jira_project, stages=jira_stages or [])
             forge, host = await place_of(user, machine, directory, forge, host)
             wanted = Board(
                 repo=repo,
@@ -212,6 +300,7 @@ class Tools:
                 directory=directory,
                 base=base,
                 tracker=tracker,
+                jira=jira,
                 machine_id=machine,
                 model=model,
                 only_mine=only_assigned_to_me,
@@ -223,13 +312,7 @@ class Tools:
 
             board = await create_board(user, wanted, folder, check)
         except ValidationError as e:
-            return json.dumps(
-                {
-                    "error": "; ".join(
-                        ": ".join([*map(str, p["loc"][:1]), p["msg"]]) for p in e.errors()
-                    )
-                }
-            )
+            return json.dumps({"error": wrong(e)})
         except (BoardError, ValueError) as e:
             return json.dumps({"error": str(e)})
         await refresh_dashboard(user)  # it shows all boards
@@ -808,6 +891,8 @@ class Tools:
             ]
             shown = {"repo": board.repo, "columns": columns(tasks), "needs_you": needs}
             shown["stopped"] = stopped
+            if board.jira:
+                shown["jira"] = board.jira.model_dump()
             features: dict[str, list] = {}
             for number, task in tasks.items():
                 if task.status not in ("done", "wontfix"):

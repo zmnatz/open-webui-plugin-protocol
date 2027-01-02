@@ -134,6 +134,18 @@ In these messages, … is often the name of the site or its tool. A message abou
 | "… gave no full answer", "… did not answer with an issue" or "… did not say which … it made" | The tool or the site answered something else. Look on the site before you make an issue again, then call `sync_board`. |
 | A comment or a review of another person does not reach the agent | Banjo does not trust its author. On Forgejo and Gitea, the user of `tea` must be an admin of the repository. |
 
+## Jira
+
+| The user sees | Why, and what to do |
+| --- | --- |
+| "Jira is off." | The valve `JIRA_ISSUES` is off. An admin turns it on. |
+| "Jira does not accept the sign-in of the board's machine." | `~/.netrc` on the machine has no line for the site, or the token is wrong or too old. The message has the line. The user writes it, not you. |
+| "The workflow in Jira has no step that takes … to …" | The workflow of the project does not allow this move. The user moves the issue in Jira in the steps that it allows, or an admin of the project adds the step. |
+| "Ask the user which columns these statuses … stand for" | The table leaves out a status of the project. Ask, and give the whole table. |
+| "Jira refused (400): The value … does not exist for the field 'status'" | Somebody renamed or removed a status in Jira. Call `map_jira_stages` with a new table. |
+| An issue is in `needs-triage`, but not in Jira | Its status is not in the table, or it has no state label and its status stands for several columns. Move the task, or change the table. |
+| "… is assigned to …, and an issue in Jira has one assignee" | Change the assignee in Jira |
+
 ## The machine
 
 | The user sees | What to do |
