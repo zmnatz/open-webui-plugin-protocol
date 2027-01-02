@@ -42,7 +42,7 @@ from shared.merge import NO_CI_AFTER
 from shared.needs import show_work
 from shared.offers import answered_in, drop_chat
 from shared.reviews import SETTLES
-from shared.scope import calls_on, ticket_of
+from shared.scope import ticket_of
 from shared.tracker import tracker_of
 from shared.triage import read_alone
 
@@ -111,8 +111,6 @@ async def follow_requests(user, board: Board) -> str:
         if not settings.REVIEW_PULL_REQUESTS and not places:
             return ""
         forge, failed = forge_of(user, board), []
-        me = await forge.me()
-        tracker = tracker_of(user, board)
         there = {pull.number: pull for pull in await forge.open_pulls()}
         on = settings.REVIEW_PULL_REQUESTS
         asked = {number for number, pull in there.items() if on and pull.asked}
@@ -124,17 +122,7 @@ async def follow_requests(user, board: Board) -> str:
                 if task is None:  # without a task there is no place for the chat
                     log.info("Banjo: no task for pull request #%s of %s", number, board.repo)
                 elif number in asked:
-                    kept = task.data[DATA_KEY]
-                    own = kept.get("mine") or (kept.get("author") or "").lower() == me
-                    if not own and not calls_on(me, await tracker.comments(kept["issue"])):
-                        # Somebody else's issue came here through this review: wait until they call on us.
-                        log.info(
-                            "Banjo: nobody called on the owner in %s of %s",
-                            ref(kept["issue"]),
-                            board.repo,
-                        )
-                    else:
-                        await follow_request(user, board, task, there[number], settings)
+                    await follow_request(user, board, task, there[number], settings)
                 else:
                     await end_request(user, board, task, number, number in there)
             except Exception as e:  # the others go on, and the next sync tries again
