@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from contextlib import suppress
 from typing import Any
 
@@ -43,6 +42,7 @@ from shared.merge import NO_CI_AFTER
 from shared.needs import show_work
 from shared.offers import answered_in, drop_chat
 from shared.reviews import SETTLES
+from shared.scope import calls_on, ticket_of
 from shared.tracker import tracker_of
 from shared.triage import read_alone
 
@@ -111,6 +111,8 @@ async def follow_requests(user, board: Board) -> str:
         if not settings.REVIEW_PULL_REQUESTS and not places:
             return ""
         forge, failed = forge_of(user, board), []
+        me = await forge.me()
+        tracker = tracker_of(user, board)
         there = {pull.number: pull for pull in await forge.open_pulls()}
         on = settings.REVIEW_PULL_REQUESTS
         asked = {number for number, pull in there.items() if on and pull.asked}
@@ -122,7 +124,17 @@ async def follow_requests(user, board: Board) -> str:
                 if task is None:  # without a task there is no place for the chat
                     log.info("Banjo: no task for pull request #%s of %s", number, board.repo)
                 elif number in asked:
-                    await follow_request(user, board, task, there[number], settings)
+                    kept = task.data[DATA_KEY]
+                    own = kept.get("mine") or (kept.get("author") or "").lower() == me
+                    if not own and not calls_on(me, await tracker.comments(kept["issue"])):
+                        # Somebody else's issue came here through this review: wait until they call on us.
+                        log.info(
+                            "Banjo: nobody called on the owner in %s of %s",
+                            ref(kept["issue"]),
+                            board.repo,
+                        )
+                    else:
+                        await follow_request(user, board, task, there[number], settings)
                 else:
                     await end_request(user, board, task, number, number in there)
             except Exception as e:  # the others go on, and the next sync tries again
@@ -138,35 +150,6 @@ async def follow_requests(user, board: Board) -> str:
         return str(e)
     finally:
         await plugin_unclaim(claim)
-
-
-def ticket_of(board: Board, pull: Pull, tasks: dict[Ticket, Any]) -> Ticket | None:
-    """The issue that the pull request is for, if it has a task. The branch of a board says it, or the
-    words that close an issue on its site. For another tracker, its key or the line that a board writes."""
-    branch, body = pull.branch, pull.body
-    for number in tasks:
-        if branch == board.branch(number):
-            return number
-    repo = re.escape(board.repo)
-    if board.elsewhere:
-        text = f"{branch}\n{pull.title}\n{body}"
-        for number in tasks:
-            key = re.escape(str(number))
-            named = (
-                rf"^Issue: \[?#?{key}\b"
-                if isinstance(number, int)
-                else rf"(?<![A-Za-z0-9_-]){key}(?![A-Za-z0-9_])"
-            )
-            if re.search(named, text, re.IGNORECASE | re.MULTILINE):
-                return number
-        return None
-    words, page = r"close[sd]?|fix(?:e[sd])?|resolve[sd]?", "issues"
-    if board.forge == "gitlab":
-        words += r"|(?:clos|fix|resolv|implement)ing|implement(?:s|ed)?"
-        page = "-/(?:issues|work_items)"
-    closes = rf"\b(?:{words}):?\s+(?:(?:{repo})?#|{re.escape(board.page)}/{page}/)(\d+)\b"
-    named = (int(number) for number in re.findall(closes, body, re.IGNORECASE))
-    return next((number for number in named if number in tasks), None)
 
 
 async def end_request(user, board: Board, task: Any, number: int, is_open: bool) -> None:

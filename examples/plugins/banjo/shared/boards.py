@@ -101,9 +101,10 @@ class WorkSettings(BaseModel):
     WORK_ANY_ISSUE: bool = Field(
         default=False,
         description=(
-            "Work every issue labelled ready-for-agent, also one that is assigned to somebody else "
-            "or to nobody. Off, a board works only the issues that are assigned to its owner, "
-            "unless the board was made for all issues."
+            "Pull every open issue of the repository and work each one labelled ready-for-agent, "
+            "also one that is assigned to somebody else or to nobody. Off, a board pulls only the "
+            "issues in its owner's scope and works only those assigned to its owner, unless the "
+            "board was made for all issues."
         ),
     )
     ASSIGN_NEW_ISSUES: bool = Field(
@@ -151,8 +152,10 @@ class WorkSettings(BaseModel):
         default=True,
         description=(
             "When somebody asks you to review a pull request of an issue, and all its checks "
-            "passed, make a chat on the task in which an agent helps you with the review. With WORK_ISSUES on, the "
-            "agent starts by itself. Off, it starts when you answer there."
+            "passed, make a chat on the task in which an agent helps you with the review. For an "
+            "issue that you neither created nor are assigned to, make it only after somebody "
+            "@mentions you or replies to your comment. With WORK_ISSUES on, the agent starts by "
+            "itself. Off, it starts when you answer there."
         ),
     )
     JIRA_ISSUES: bool = Field(

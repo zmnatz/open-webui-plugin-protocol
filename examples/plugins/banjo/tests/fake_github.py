@@ -161,7 +161,9 @@ class FakeGitHub:
             **fields,
         }
 
-    def say(self, number: int, body: str, login: str = "ada", association: str = "OWNER") -> dict:
+    def say(
+        self, number: int, body: str, login: str = "ada", association: str = "OWNER", **fields: Any
+    ) -> dict:
         """A comment on the issue."""
         id = 5000 + sum(map(len, self.comments.values()))
         comment = {
@@ -171,6 +173,7 @@ class FakeGitHub:
             "user": {"login": login},
             "created_at": self.now,
             "html_url": f"https://github.com/{self.repo}/issues/{number}#issuecomment-{id}",
+            **fields,
         }
         self.comments.setdefault(number, []).append(comment)
         self.issues[number]["updated_at"] = f"after comment {id}"
