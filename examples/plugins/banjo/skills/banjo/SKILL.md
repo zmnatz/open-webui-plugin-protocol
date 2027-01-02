@@ -17,7 +17,7 @@ The prompt `/banjo` has all steps. If the user did not use it, do the same:
 
 1. Find the repository with `find_repos`, its checkout on this chat's machine, and the branch that pull requests go into.
 2. Find the site: what the repository's instructions say, then the checkout's `origin`, then the tools that are signed in on the machine. If that does not settle it, ask the user. Give `forge` (`github`, `gitlab`, or `forgejo`, also for Gitea) and `host` to `find_repos` and `create_board`. Check the sign-in with the tool of that site: `gh`, `glab` or `tea`.
-3. Read in the repository's instructions where its issues are. If they are in Jira Cloud, ask the user which issues of the project are for the repository, as a JQL query, and which column each status stands for: [references/jira.md](references/jira.md). For another place than the repository's own site, write the command that reaches them: [references/own-tracker.md](references/own-tracker.md).
+3. Read in the repository's instructions where its issues are. If they are in Jira, ask the user which issues of the project are for the repository, as a JQL query, and which column each status stands for: [references/jira.md](references/jira.md). For another place than the repository's own site, write the command that reaches them: [references/own-tracker.md](references/own-tracker.md).
 4. Map the repository (below). A board always has its diagram.
 5. Show the user what you found, with the site, the issues that would start at once, and the parts. Wait for a yes.
 6. Call `create_board`. It makes the folder, the tasks and the canvas. Give `folder` to turn a folder that the user has into the board.

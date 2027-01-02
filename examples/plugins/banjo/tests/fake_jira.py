@@ -1,5 +1,5 @@
-"""Jira Cloud, as far as Banjo uses it: a server that the real `curl` of the machine talks to. The paths
-and the fields are those of version 2 of its REST API."""
+"""Jira, as far as Banjo uses it: a server that the real `curl` of the machine talks to. The paths and the
+fields are those of version 2 of its REST API, for Jira Cloud, and for Jira Data Center at /jira."""
 
 import base64
 import json
@@ -26,6 +26,17 @@ class Refused(Exception):
     pass
 
 
+def on_a_server(answer):
+    """People have a user name there, and no id and no kind."""
+    if isinstance(answer, list):
+        return [on_a_server(entry) for entry in answer]
+    if not isinstance(answer, dict):
+        return answer
+    if "displayName" in answer:
+        return {"name": answer["displayName"].lower(), "displayName": answer["displayName"]}
+    return {key: on_a_server(value) for key, value in answer.items()}
+
+
 class FakeJira:
     def __init__(self):
         jira = self
@@ -45,9 +56,13 @@ class FakeJira:
         self.site = f"http://127.0.0.1:{self.server.server_port}"
         self.lock = threading.Lock()
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.cloud_site = self.site
         self.reset()
 
-    def reset(self):
+    def reset(self, cloud=True):
+        self.cloud = cloud
+        self.page = False  # a proxy answers with its own page
+        self.site = self.cloud_site if cloud else f"{self.cloud_site}/jira"
         self.issues: dict[str, dict] = {}
         self.statuses = dict(STATUSES)
         self.steps: dict[str, list[str]] = {}  # where a status leads to. Without it: anywhere
@@ -108,13 +123,16 @@ class FakeJira:
         size = int(request.headers.get("Content-Length") or 0)
         body = json.loads(request.rfile.read(size) or "null")
         at = urlsplit(request.path)
-        path, query = at.path.removeprefix("/rest/api/2/"), dict(parse_qsl(at.query))
-        wanted = "Basic " + base64.b64encode(f"{LOGIN}:{TOKEN}".encode()).decode()
-        known = request.headers.get("Authorization") == wanted
+        home = "" if self.cloud else "/jira"
+        path, query = at.path.removeprefix(f"{home}/rest/api/2/"), dict(parse_qsl(at.query))
+        basic = "Basic " + base64.b64encode(f"{LOGIN}:{TOKEN}".encode()).decode()
+        wanted = (basic,) if self.cloud else (basic, f"Bearer {TOKEN}")
+        known = request.headers.get("Authorization") in wanted
         with self.lock:
             self.calls.append((request.command, path))
             try:
-                status, answer = 200, self.answer(request.command, path, query, body, known)
+                answer = self.answer(request.command, path, query, body, known)
+                status, answer = 200, answer if self.cloud else on_a_server(answer)
             except PermissionError:
                 status, answer = 401, None
             except KeyError as e:
@@ -122,6 +140,8 @@ class FakeJira:
             except Refused as e:
                 status, answer = 400, {"errorMessages": [], "errors": {"field": str(e)}}
         data = b"" if answer is None else json.dumps(answer).encode()
+        if self.page:
+            status, data = 200, b"<html>Sign in</html>"
         request.send_response(204 if status == 200 and not data else status)
         request.send_header("Content-Length", str(len(data)))
         request.end_headers()
@@ -132,6 +152,19 @@ class FakeJira:
             if not known:
                 raise PermissionError
             return ADA
+        if path == "serverInfo":
+            return {"deploymentType": "Cloud" if self.cloud else "Server"}
+        ours = ("search/jql", "search/approximate-count", "issue/bulkfetch", "project/search")
+        theirs = ("search", "project")
+        if path in (theirs if self.cloud else ours):
+            raise KeyError(path)
+        if path == "project" and known:
+            return [{"key": "OWL", "name": "Owls"}]
+        if path == "search":
+            keys = self.search(body["jql"], range(10_000)) if known else []
+            size = min(2, body["maxResults"])
+            shown = [self.show(key) for key in keys[body.get("startAt", 0) :][:size]]
+            return {"issues": shown, "total": len(keys)}
         if path == "search/jql":  # somebody unknown gets an empty answer, and no error
             keys = self.search(body["jql"], body.get("reconcileIssues")) if known else []
             start = int(body.get("nextPageToken") or 0)  # two on a page
@@ -191,7 +224,9 @@ class FakeJira:
                 raise Refused("This step is not valid.")
             issue |= {"status": name, "resolution": said}
         elif rest == ["assignee"]:
-            issue["assignee"] = ADA if body["accountId"] == ADA["accountId"] else None
+            person = body["accountId"] if self.cloud else body["name"]
+            issue["assignee"] = ADA if person in ("5b-ada", "ada") else None
+            assert person is None or issue["assignee"]
         else:
             for change in body["update"]["labels"]:
                 if "remove" in change:
@@ -217,7 +252,7 @@ class FakeJira:
         rest, keys = jql.removesuffix(" ORDER BY created ASC"), None
         if found := re.match(r"key in \((.+?)\) AND ", rest):
             keys, rest = found[1].split(", "), rest[found.end() :]
-            assert ids and len(ids) <= 50
+            assert not self.cloud or (ids and len(ids) <= 50)
         found = re.match(r'project = "OWL" AND \((?:project = OWL|labels = ([\w-]+))\)', rest)
         if not found:
             raise Refused("Error in the JQL Query")

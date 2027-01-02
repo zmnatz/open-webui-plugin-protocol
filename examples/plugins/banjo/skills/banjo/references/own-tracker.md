@@ -1,6 +1,6 @@
 # A repository with a tracker of its own
 
-Use this only when the repository's own instructions (AGENTS.md, CLAUDE.md, or a page that they link to) say that its issues are in another place than the repository itself. The board reads the repository's own issues on GitHub, GitLab, Forgejo or Gitea without such a command. For a project in Jira Cloud, it has support of its own: use [jira.md](jira.md). For any other place, it needs a command on this machine that reaches them. You write it once, in the setup. The schedule runs it every few minutes, without an agent.
+Use this only when the repository's own instructions (AGENTS.md, CLAUDE.md, or a page that they link to) say that its issues are in another place than the repository itself. The board reads the repository's own issues on GitHub, GitLab, Forgejo or Gitea without such a command. For a project in Jira, in the cloud or on a server of a company, it has support of its own: use [jira.md](jira.md). For any other place, it needs a command on this machine that reaches them. You write it once, in the setup. The schedule runs it every few minutes, without an agent.
 
 ## Write the command
 

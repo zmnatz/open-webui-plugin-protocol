@@ -53,6 +53,8 @@ def test_the_setup_reads_the_stages(board, jira, netrc):
     assert [stage["status"] for stage in found["stages"]] == list(jira.statuses)
     assert found["stages"][0] == {"status": "To Do", "category": "To Do", "types": ["Bug", "Task"]}
     assert "blocked" not in found["columns"]
+    bad = board.step("read_jira_stages", site="https://owls.atlassian.net/browse?x=1")
+    assert "address of Jira itself" in bad["error"]
     bad = board.step("read_jira_stages", site="http://owls.atlassian.net")
     assert "use https" in bad["error"]
     bad = board.step("read_jira_stages", site=jira.site, project="../x")
@@ -116,6 +118,121 @@ def test_an_issue_in_jira_becomes_a_pull_request(board, github, jira):
     assert jira.issues["OWL-9"]["status"] == "Done"
     assert jira.issues["OWL-9"]["labels"] == ["birds"]
     assert github.moves == github.said == []
+
+
+@pytest.fixture
+def company(jira, netrc):
+    """Jira Data Center on a server of a company, at a path, with a personal access token."""
+    jira.reset(cloud=False)
+    netrc.unlink()
+    token = netrc.parent / ".config/banjo/jira/127.0.0.1.token"
+    token.parent.mkdir(parents=True, exist_ok=True)
+    token.write_text(f"{TOKEN}\n")
+    yield jira
+    token.unlink(missing_ok=True)
+
+
+@pytest.fixture
+def jira_cli(netrc):
+    """Writes the settings of the command `jira`. Its token is in the environment of the machine."""
+    path = netrc.parent / ".config/.jira/.config.yml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def write(server, kind):
+        login = f"auth_type: {kind}\ninstallation: Local\nlogin: {LOGIN}\n"
+        path.write_text(f"{login}project:\n    key: OWL\nserver: {server}/\n")
+
+    yield write
+    path.unlink(missing_ok=True)
+
+
+def test_a_company_has_jira_on_its_own_server(board, github, company):
+    """Jira Data Center has another search, and other names for people. The board does the same work."""
+    jira = company
+    for number in (9, 10, 11):  # more than one page
+        jira.add(number, f"Owl {number}", "ready-for-agent" if number == 9 else "needs-info")
+    jira.say("OWL-9", "Barn owls too.")
+    hidden = [{"key": "sd.public.comment", "value": {"internal": True}}]
+    jira.say("OWL-9", "Only for the desk.", properties=hidden)
+    assert board.step("read_jira_stages", site=jira.site)["error"]  # no machine without a board
+    made = create(board, jira)
+    assert "folder" in made, made
+    assert board.cards().keys() == {"OWL-9", "OWL-10", "OWL-11"}
+    found = board.step("read_jira_stages", site=jira.site)
+    assert found["projects"] == [{"key": "OWL", "name": "Owls"}]
+    found = board.step("read_jira_stages", site=jira.site, project="OWL", jql="project = OWL")
+    assert found["query"]["open_issues"] == 3
+
+    assign(board, "OWL-10", None)
+    assert jira.issues["OWL-10"]["assignee"] is None
+    assign(board, "OWL-10", board.ada)
+    assert jira.issues["OWL-10"]["assignee"]["displayName"] == "Ada"
+    asked = {"title": "Next", "column": "ready-for-agent", "blocked_by": ["OWL-10"]}
+    new = board.step("create_issue", **asked, confirmed=True)
+    assert "issue" in new, new
+    assert "but" not in new and board.cards()[new["issue"]].status == "blocked"
+
+    board.sync(work=True)
+    card = board.until("OWL-9", "in-review", "ready-for-human")
+    assert card.status == "in-review", card.data["banjo"]["error"]
+    work = (board.tree_of("OWL-9") / "work.txt").read_text()
+    assert "Barn owls too." in work and "Only for the desk." not in work
+    pull = github.pulls[card.data["banjo"]["pull"]]
+    assert f"Issue: [OWL-9]({jira.site}/browse/OWL-9)" in pull["body"]
+    del jira.issues["OWL-11"]  # somebody deleted it: the others go on
+    assert "columns" in board.step("sync_board")
+
+
+def test_a_company_says_how_to_sign_in(board, company, netrc):
+    """Without a sign-in, the message fits the server: there is no API token of Atlassian."""
+    create(board, company)
+    (netrc.parent / ".config/banjo/jira/127.0.0.1.token").unlink()
+    why = board.step("sync_board")["error"]
+    assert "~/.config/banjo/jira/127.0.0.1.token" in why and "id.atlassian.com" not in why
+    netrc.write_text(f"machine 127.0.0.1 login {LOGIN} password {TOKEN}\n")
+    assert "columns" in board.step("sync_board")
+
+
+@pytest.mark.parametrize("kind", ["basic", "bearer"])
+def test_the_connection_of_the_machine_is_enough(board, jira, netrc, jira_cli, kind):
+    """Nobody has to name the server: the command `jira` on the machine has one, with its sign-in."""
+    jira.reset(cloud=False)
+    netrc.unlink()
+    jira_cli(jira.site, kind)
+    jira.add(1, "Owl", "needs-info")
+    made = create(board, jira, jira_site="")
+    assert "folder" in made, made
+    assert board.cards().keys() == {"OWL-1"}
+    assert board.status()[0]["jira"]["site"] == jira.site
+    assert board.step("read_jira_stages")["site"] == jira.site
+
+
+def test_a_page_is_not_an_answer_of_jira(board, company):
+    """A wrong address or the proxy of a company: the message says so, and nothing looks empty."""
+    company.add(1, "Owl", "needs-info")
+    create(board, company)
+    company.page = True
+    assert "answers with a page" in board.step("sync_board")["error"]
+    assert board.cards()["OWL-1"].status == "needs-info"
+
+
+def test_the_sign_in_goes_only_to_its_own_server(board, jira, netrc, jira_cli):
+    """The token of the command `jira` is for the server in its settings, and for no other one."""
+    netrc.unlink()
+    jira_cli("https://jira.example.com", "basic")
+    assert "does not accept the sign-in" in create(board, jira)["error"]
+
+
+def test_several_connections_are_a_question(board, jira, netrc):
+    """The user chooses between two servers. The names come without anything of the sign-ins."""
+    netrc.write_text(f"machine 127.0.0.1 login {LOGIN} password {TOKEN}\n")
+    assert "no sign-in to Jira that Banjo knows" in create(board, jira, jira_site="")["error"]
+    lines = (
+        f"machine {name} login a password s3cret" for name in ("x.atlassian.net", "jira.y.com")
+    )
+    netrc.write_text("\n".join(lines))
+    why = create(board, jira, jira_site="")["error"]
+    assert "jira.y.com, x.atlassian.net" in why and "s3cret" not in why
 
 
 def test_the_status_decides_and_the_label_tells_apart(board, jira):

@@ -827,19 +827,18 @@ What you do in Open-WebUI needs no webhook. The board follows a move of a task, 
 
 ## Issues in Jira
 
-A board can have its issues in a project in Jira Cloud. A JQL query says which issues of the project it has. The pull requests stay on GitHub, GitLab, Forgejo or Gitea.
+A board can have its issues in a project in Jira. This works with Jira Cloud, and with Jira Data Center or Server on a server of your company. A JQL query says which issues of the project it has. The pull requests stay on GitHub, GitLab, Forgejo or Gitea.
 
 **Caution:** Banjo has been tested only against a stand-in for Jira, not on a real site yet. Try it on a test project first, and [report a problem](#ask-banjo) that you find.
 
 To set it up:
 
 1. Ask an admin to turn on the [valve](#valves) `JIRA_ISSUES`.
-2. Make an [API token](https://id.atlassian.com/manage-profile/security/api-tokens) without scopes in your Atlassian account.
-3. Add this line to the file `~/.netrc` on the board's machine: `machine owls.atlassian.net login you@example.com password <your API token>`.
-4. Run `chmod 600 ~/.netrc` there. The file has the token as plain text, and your coding agent can read it too.
-5. Type `/banjo`. If the repository's instructions do not name the project in Jira, say it in the chat.
-6. Say which issues of the project are for the repository. The agent writes the JQL query, and shows you what it finds.
-7. The agent shows you the statuses of the project, and proposes the columns for each one. Correct the table, and say yes.
+2. [Sign in to Jira](#sign-in-to-jira) on the board's machine.
+3. Type `/banjo`. If the repository's instructions do not name the project in Jira, say it in the chat.
+4. If the machine has a sign-in for more than one Jira, say which one it is. With only one, you can leave out the address.
+5. Say which issues of the project are for the repository. The agent writes the JQL query, and shows you what it finds.
+6. The agent shows you the statuses of the project, and proposes the columns for each one. Correct the table, and say yes.
 
 For example:
 
@@ -858,22 +857,42 @@ Each status needs a column, and each column needs a status. **Blocked** is not i
 - **The labels stay.** Each issue in Jira gets the label of its column, such as `ready-for-agent`. When columns share a status, this label says which column it is. An issue without it goes to **Needs triage**, if its status stands for that column. It never goes to a shared **Ready for agent**.
 - **The status wins.** If you move an issue in Jira to a status with one column, the task goes to that column. If that column is **Ready for agent**, an agent can start on the issue.
 - **The board obeys the workflow.** If the workflow of the project has no step to a status, the task goes back, and the status of the board says why.
-- The labels [`low-stakes`](#low-stakes) and [`part-of:<branch>`](#features-on-a-branch-of-their-own) work in Jira too. An issue gets the second one from its epic or its parent.
+- The labels [`low-stakes`](#low-stakes) and [`part-of:<branch>`](#features-on-a-branch-of-their-own) work in Jira too. An issue gets the second one from its epic or its parent. On a server of your company, only a sub-task gets it, from its parent.
 - An issue in Jira has one assignee. The board does not take an issue from another person.
 - Jira does not say who can merge into the repository. An agent can start by itself on a ready issue of each user of the Jira site. An issue of a customer of a service desk gets [a chat in which you start the agent](#you-start-the-agent).
+- Jira Data Center and Server do not say who is a customer of a service desk. There, each person counts as a user of the site.
+    - An agent can start by itself on a ready issue of a customer, and reads the comments of customers.
+    - Banjo asks the server which comments are internal. The documentation of Jira does not promise an answer. Test this first, because everybody who can open the folder of the board can read its tasks.
 - The agent reads the comments of the users of the site. Comments with limited visibility do not come to the board.
 - When the project gets a new status, ask for it in the chat. The same is true for another query. Until then, its issues are in **Needs triage**, or in **Done** if Jira counts the status as done.
 - Several boards can share a project in Jira, each with its own query.
 
 **Caution:** if an issue is in the queries of two boards, two agents can work it. Banjo refuses only the same query.
 
-For Jira Data Center, use the command of [another tracker](#another-tracker).
+### Sign in to Jira
+
+Banjo sends its requests from the board's machine, with the sign-in that the machine has for the server. It uses the first one of these that is there:
+
+1. A personal access token, for Jira Data Center or Server 8.14 and later. Make it in your profile in Jira. Save it as the only line of `~/.config/banjo/jira/<server>.token`, such as `jira.example.com.token`.
+2. The connection of the command [`jira`](https://github.com/ankitpokhrel/jira-cli), when its settings have the same server. Its token must be in `JIRA_API_TOKEN`.
+3. A line in `~/.netrc`: `machine <server> login <user> password <secret>`.
+    - For Jira Cloud, the user is your email address. The secret is an [API token](https://id.atlassian.com/manage-profile/security/api-tokens) without scopes.
+    - For a server of your company, they are your user name and your password, if the server takes them.
+
+Run `chmod 600` on a file with a token or a password. It is plain text, and your coding agent can read it too.
+
+- `JIRA_API_TOKEN` must be in the environment of Open Terminal or Tether on that machine. A variable from the profile of your shell can be missing there.
+- Banjo does not read the keychain, and does not use client certificates. If `jira` uses one of these, choose another sign-in.
+- If Jira is not at the top of the server, give the address with its path, such as `jira.example.com/jira`.
+- The board's machine must reach the server. Open-WebUI itself does not need to.
+
+**Caution:** Banjo uses `https`, unless you give an address with `http://`. With `http://`, everybody on the network can read your token.
 
 ## Another tracker
 
 Some repositories have their issues in another place. The setup reads the repository's own instructions (`AGENTS.md`, `CLAUDE.md`, and the pages that they link to). If they say nothing, the issues are on the repository's site.
 
-If they name [Jira Cloud](#issues-in-jira), Banjo needs no command. If they name another tracker, your agent writes a small command for it on your machine, with what the instructions use: a command-line tool, a web API, or an MCP server that you connected to Open-WebUI. The board runs that command in place of the site's command-line tool to read, move and comment on issues. The agent first shows you how the tracker's states match the columns. [The skill](skills/banjo/references/own-tracker.md) says what the command must do.
+If they name [Jira](#issues-in-jira), Banjo needs no command. If they name another tracker, your agent writes a small command for it on your machine, with what the instructions use: a command-line tool, a web API, or an MCP server that you connected to Open-WebUI. The board runs that command in place of the site's command-line tool to read, move and comment on issues. The agent first shows you how the tracker's states match the columns. [The skill](skills/banjo/references/own-tracker.md) says what the command must do.
 
 - Keys such as `OWL-12` work everywhere that a number does.
 - The repository and its pull requests must be on GitHub, GitLab, Forgejo or Gitea. The pull request names the issue. After the merge, the board moves the issue to **Done**.
@@ -1155,7 +1174,7 @@ On a test repository:
 28. Let another person open a pull request with `Closes #<issue>`, and ask you to review it. While its checks run, the status lists it in `reviews_asked_of_you`, and there is no chat. After they passed, the task has a new chat that starts with the links and the text of the pull request. Answer **start**. The review has no remarks about format or lint. Give your review on the site, and sync. Do this on each site that you use. The tag `needs-you` is gone.
 29. With a Portal as an MCP server, ask for the dashboard. The answer lists the screens, and no screen changes. Choose one. It shows the lists. Change a label on the site, and sync. The screen changes without a reload. Show something else on the screen, and ask Banjo to remove the dashboard. The other page stays. Show the dashboard again, stop the Portal, and sync. The board goes on, and the status has the reason. Start the Portal, and sync. The dashboard is up to date. With two boards, the screen opens with **All projects**. Select one project in the list, and then **All projects** again. Delete the folder of one board. After the next turn of the schedule, the project is gone from the screen.
 30. Give an agent an issue with three large steps, and ask in the issue for a chat for each step. The task gets one chat after the other, and each new one starts with the handoff and the links. After the last one, there is one pull request with the commits of all. Then label an issue that asks for a whole new product. The task goes to **Needs info** with the tag `needs-you`, and its comment has the smaller issues. The comment on the site does not.
-31. With a test project in Jira Cloud, turn on `JIRA_ISSUES`, and type `/banjo`. The agent shows what the JQL query finds and a table of the statuses, and waits for your yes. Drag a task to each column. The status and the label in Jira follow. Make an issue that waits for another one. Jira shows **is blocked by** on the new issue. Move an issue to **Ready for agent**. The pull request is on the repository's site, and names the key. Merge it, and sync. The issue in Jira is done.
+31. With a test project in Jira Cloud, and then in Jira Data Center, turn on `JIRA_ISSUES`, and type `/banjo`. The agent shows what the JQL query finds and a table of the statuses, and waits for your yes. Drag a task to each column. The status and the label in Jira follow. Make an issue that waits for another one. Jira shows **is blocked by** on the new issue. Move an issue to **Ready for agent**. The pull request is on the repository's site, and names the key. Merge it, and sync. The issue in Jira is done.
 
 ## Deploy
 

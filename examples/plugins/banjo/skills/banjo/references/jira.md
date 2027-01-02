@@ -1,16 +1,19 @@
 # A board whose issues are in Jira
 
-Use this when the repository's instructions or the user say that the issues are in Jira Cloud. The board then reads and changes the issues there. Branches and pull requests stay on GitHub, GitLab, Forgejo or Gitea. For Jira Data Center, write a command instead: [own-tracker.md](own-tracker.md).
+Use this when the repository's instructions or the user say that the issues are in Jira: Jira Cloud, or Jira Data Center or Server on a server of a company. The board then reads and changes the issues there. Branches and pull requests stay on GitHub, GitLab, Forgejo or Gitea.
 
 ## Before the board
 
-1. Find the site, such as `owls.atlassian.net`, and the key of the project, such as `OWL`. The repository's instructions often have both, or links with them. Otherwise ask. `read_jira_stages` with only the site lists the projects.
-2. Call `read_jira_stages` with the site and the project.
+1. Find the address of Jira, such as `owls.atlassian.net` or `jira.example.com/jira`, and the key of the project, such as `OWL`. The repository's instructions often have both, or links with them. Without a project, `read_jira_stages` lists the projects.
+   - When nobody named an address, leave `site` out. Banjo then uses the Jira that the machine has a sign-in for. Tell the user which one it is: the answer has it as `site`.
+   - "a sign-in for more than one Jira" or "no sign-in to Jira that Banjo knows": ask the user for the address.
+   - Use `http://` only when the user gave the address with it: others on the network can read the token.
+2. Call `read_jira_stages` with the project, and with the site if there is one.
    - "Jira is off": an admin turns on the valve `JIRA_ISSUES` in **Admin Panel > Functions > Banjo: Task Herder**. Tell the user, and wait.
-   - "Jira does not accept the sign-in": the user adds the line to `~/.netrc` on the machine, as the message says. Do not write it for them, do not ask them for the token, and do not read that file.
+   - "Jira does not accept the sign-in": the user puts a token in a file on the machine, as the message says. Do not write it for them, do not ask them for the token, and do not read `~/.netrc`, `~/.config/banjo/jira/` or `JIRA_API_TOKEN`.
 3. Ask which issues of the project are for this repository. A project can have those of many repositories and teams, and each open issue that the board has becomes a task. Write a JQL query for them, such as `component = "web"` or `labels = web`, and call `read_jira_stages` with it as `jql`. Show the user the query, the number of open issues and the examples, and change it until it is right. See [the query](#the-query).
 4. Propose a table of the statuses and the columns, show it, and ask the user what to change. Do not choose for them.
-5. Give the confirmed table to `create_board` as `jira_stages`, with `jira_site`, `jira_project`, and the query as `jira_jql`. Give the labels that a new issue needs as `jira_labels`. Leave `tracker` out.
+5. Give the confirmed table to `create_board` as `jira_stages`, with the `site` of the last answer as `jira_site`, `jira_project`, and the query as `jira_jql`. Give the labels that a new issue needs as `jira_labels`. Leave `tracker` out.
 
 ## The query
 

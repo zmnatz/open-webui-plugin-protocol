@@ -44,7 +44,7 @@ from shared.features import label_for
 from shared.forges import forge_of, place_of, search_repos
 from shared.homes import can_move, move_in
 from shared.hooks import connect, disconnect
-from shared.jira import Jira
+from shared.jira import Jira, server_for
 from shared.limits import paused
 from shared.machine import Machine
 from shared.needs import needs_of, show_work
@@ -174,7 +174,7 @@ class Tools:
 
     async def read_jira_stages(
         self,
-        site: str,
+        site: str = "",
         project: str = "",
         jql: str = "",
         __user__: dict | None = None,
@@ -182,34 +182,41 @@ class Tools:
         __metadata__: dict | None = None,
     ) -> str:
         """
-        The statuses that the issues of a project in Jira Cloud can have, before a board takes its
+        The statuses that the issues of a project in Jira can have, before a board takes its
         issues from there. Without a project, it lists the projects. With a query, it also says how many
-        open issues the query finds, and shows some. It changes nothing. It uses the
-        sign-in to Jira that is in ~/.netrc on this chat's machine.
+        open issues the query finds, and shows some. It changes nothing. It uses the sign-in to Jira that
+        this chat's machine has. It works with Jira Cloud, and with Jira Data Center or Server on a server
+        of a company.
 
-        :param site: The site of Jira, such as owls.atlassian.net.
+        :param site: The address of Jira, such as owls.atlassian.net or jira.example.com/jira. Leave out to use the one that the machine has a sign-in for.
         :param project: The key of the project, such as OWL. Leave out to list the projects.
         :param jql: A query to try, as jira_jql in create_board.
         """
 
         async def step(user):
+            machine = await machine_for(user, __model__, __metadata__)
             try:
                 # Only for its checks of the two names: the stages are what the user decides next.
                 named = JiraProject.model_construct(
-                    site=JiraProject._site(site),
+                    site=JiraProject._site(await server_for(user, machine, site)),
                     key=JiraProject._key(project) if project else "",
                     jql=JiraProject._jql(jql) if jql else "",
                 )
             except ValueError as e:
                 raise BoardError(str(e)) from e
-            jira = Jira(user, await machine_for(user, __model__, __metadata__), named.site)
+            jira = Jira(user, machine, named.site)
             if not named.key:
-                return {"projects": await jira.projects(), "next": "Ask the user which one it is."}
+                return {
+                    "site": named.site,
+                    "projects": await jira.projects(),
+                    "next": "Ask the user which one it is.",
+                }
             found = {}
             if named.jql:
                 query = f"{scope(named.key, named.jql)} AND statusCategory != Done"
                 found["query"] = await jira.sample(query)
             return found | {
+                "site": named.site,
                 "project": named.key,
                 "stages": await jira.statuses(named.key),
                 "columns": [*STATE_LABELS, "done"],
@@ -300,7 +307,7 @@ class Tools:
         :param only_assigned_to_me: Only work issues that are assigned to the user.
         :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its tasks move to the closest one.
         :param tracker: Only when the repository's own instructions say that its issues are not on the site of the repository: the absolute path of the command that reaches them, which you wrote as the skill banjo says. Leave out for the site's own issues, and for Jira when the valve JIRA_ISSUES is on.
-        :param jira_site: Only when the issues are in Jira Cloud: its site, such as owls.atlassian.net. Pull requests stay on the repository's site.
+        :param jira_site: Only when the issues are in Jira: its address, such as owls.atlassian.net, or jira.example.com/jira for a server of a company. Leave out to use the one that the machine has a sign-in for. Pull requests stay on the repository's site.
         :param jira_project: The key of the project in Jira, such as OWL.
         :param jira_jql: The JQL query that the user confirmed, for the issues of the project that the board has, such as component = "web" or labels = web. The board adds the project and the open statuses itself. No ORDER BY. For all issues of the project, give project = OWL.
         :param jira_labels: Labels that each new issue of the board gets, so that the query finds it, such as ["web"] for labels = web.
@@ -322,7 +329,7 @@ class Tools:
             jira = None
             if jira_site or jira_project or jira_jql or jira_stages:
                 jira = JiraProject(
-                    site=jira_site,
+                    site=await server_for(user, machine, jira_site),
                     key=jira_project,
                     jql=jira_jql,
                     labels=jira_labels or [],

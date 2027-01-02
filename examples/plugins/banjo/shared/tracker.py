@@ -27,7 +27,16 @@ from shared.boards import (
 )
 from shared.forge import Remark
 from shared.forges import forge_of
-from shared.jira import RECONCILED, Jira, blocks, finished, is_member, to_markdown
+from shared.jira import (
+    RECONCILED,
+    Jira,
+    blocks,
+    finished,
+    is_hidden,
+    is_member,
+    person_id,
+    to_markdown,
+)
 from shared.machine import Machine
 
 log = logging.getLogger(__name__)
@@ -249,10 +258,10 @@ class JiraIssues(Tracker):
             url=f"{self.jira.site}/browse/{raw['key']}",
             updated=fields.get("updated") or "",
             labels=labels,
-            mine=(fields.get("assignee") or {}).get("accountId") == me,
+            mine=person_id(fields.get("assignee")) == me,
             blocked=sum(not finished(other) for other in others),
             parent=(fields.get("parent") or {}).get("key"),
-            author=creator.get("accountId", "") if is_member(creator) else "",
+            author=person_id(creator) if is_member(creator) else "",
             at=self.project.column_of(status["name"], finished(status), labels),
         )
 
@@ -266,11 +275,11 @@ class JiraIssues(Tracker):
         stages = self.project.stages
         every = ", ".join(quoted(stage.status) for stage in stages)
         still = ", ".join(quoted(s.status) for s in stages if s.columns[0] not in FINISHED)
-        keys = await self.jira.search(
+        found = await self.jira.find(
             f"{scope(self.project.key, self.project.jql)} AND (status in ({still}) OR "
             f"(status not in ({every}) AND statusCategory != Done)) ORDER BY created ASC"
         )
-        return self._open(await self.jira.read(keys), await self.jira.me())
+        return self._open(found, await self.jira.me())
 
     def _open(self, found: list[dict], me: str) -> list[Issue]:
         issues = [self._issue(raw, me).model_copy(update={"outside": False}) for raw in found]
@@ -306,12 +315,12 @@ class JiraIssues(Tracker):
                 id=ticket(raw["id"]),
                 body=to_markdown(raw.get("body") or ""),
                 author=(raw.get("author") or {}).get("displayName") or "Somebody",
-                mine=(raw.get("author") or {}).get("accountId") == me,
+                mine=person_id(raw.get("author")) == me,
                 trusted=is_member(raw.get("author")),
                 created=raw.get("created") or "",
             )
             for raw in await self.jira.comments(str(number))
-            if not raw.get("visibility") and raw.get("jsdPublic") is not False
+            if not is_hidden(raw)
         ]
 
     async def move(self, issue: Issue, column: str, reopen: bool = False) -> Issue:
@@ -340,12 +349,12 @@ class JiraIssues(Tracker):
     async def _assign(self, number: Ticket, mine: bool) -> None:
         me = await self.jira.me()
         person = (await self.jira.issue(str(number)))["fields"].get("assignee") or {}
-        if mine and person.get("accountId") not in (None, me):
+        if mine and person_id(person) not in ("", me):
             raise BoardError(
                 f"{ref(number)} is assigned to {person.get('displayName') or 'somebody else'}, and an "
                 "issue in Jira has one assignee. Change it there."
             )
-        if (person.get("accountId") == me) != mine:
+        if (person_id(person) == me) != mine:
             await self.jira.assign(str(number), me if mine else None)
 
     async def labels(self) -> dict[str, str]:

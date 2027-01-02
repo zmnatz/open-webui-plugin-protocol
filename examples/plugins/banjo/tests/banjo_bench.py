@@ -26,6 +26,7 @@ from fake_github import (
     gh_script,
     installed_gh,
 )
+from fake_jira import TOKEN as JIRA_TOKEN
 from fake_portal import FakePortal
 
 OPEN_TERMINAL = "open-terminal==0.19.4"
@@ -192,7 +193,9 @@ def terminal(tmp_path_factory, github_server, docker_server):
     (home / "bin/docker").chmod(0o755)
     port = free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "OPEN_TERMINAL"))}
+    env = {k: v for k, v in env.items() if not k.startswith(("JIRA_", "XDG_CONFIG"))}
     env |= {
+        "JIRA_API_TOKEN": JIRA_TOKEN,  # counts only with the settings of the command `jira`
         "HOME": str(home),
         # Both stand-ins come first: the board must never reach the Docker of this machine.
         "PATH": os.pathsep.join(

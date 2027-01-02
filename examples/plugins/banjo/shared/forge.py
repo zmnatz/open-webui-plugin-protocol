@@ -112,11 +112,11 @@ class Asking(Shell):
         """The command is not on the machine."""
         raise NotImplementedError
 
-    async def ask(self, *commands: Sequence[str], body: Any = None) -> list[Answer]:
+    async def ask(self, *commands: Sequence[str], body: Any = None, what: str = "") -> list[Answer]:
         """What the commands answer, one after the other, up to the first that fails. The body goes in
         through the environment, so that no text of an issue is ever part of a command."""
         said_first = commands[0][2:] if commands[0][0] == "env" else commands[0]
-        mark, what = f"banjo-{secrets.token_hex(8)}:", " ".join(said_first[:2])
+        mark, what = f"banjo-{secrets.token_hex(8)}:", what or " ".join(said_first[:2])
         script = RUN_ALL + "\n".join(f"run {shlex.join(command)}" for command in commands)
         env = {"BANJO_BODY": "" if body is None else json.dumps(body)}
         output = await self.run(shlex.join(["sh", "-c", script, "sh", mark]), what, env)

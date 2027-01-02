@@ -158,8 +158,8 @@ class WorkSettings(BaseModel):
     JIRA_ISSUES: bool = Field(
         default=False,
         description=(
-            "Let a board take its issues from a project in Jira Cloud. Pull requests stay on the "
-            "repository's site. The setup asks which column each status of the project stands for. "
+            "Let a board take its issues from a project in Jira, in the cloud or on a server of your "
+            "own. Pull requests stay on the repository's site. The setup asks which column each status of the project stands for. "
             "Off, no board reads or changes Jira."
         ),
     )
@@ -215,7 +215,7 @@ class Stage(BaseModel):
 class JiraProject(BaseModel):
     """Where a board has its issues, when they are in Jira."""
 
-    site: str  # its server, such as owls.atlassian.net
+    site: str  # its server: owls.atlassian.net, or jira.example.com/jira
     key: str  # such as OWL
     # Which issues of the project the board has. A project can have those of many repositories.
     jql: str
@@ -229,12 +229,16 @@ class JiraProject(BaseModel):
     def _site(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("give the site of Jira, such as owls.atlassian.net")
-        site = server_of(value)
-        if site.startswith("http://") and not re.match(
-            r"http://(127\.0\.0\.1|localhost)(:|$)", site
+        scheme, rest = re.fullmatch(r"(https?://)?(.*)", value.strip(), re.IGNORECASE).groups()
+        host, _, path = rest.rstrip("/").partition("/")  # a server can have Jira at /jira
+        if path and not re.fullmatch(
+            r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*", path
         ):
+            raise ValueError("use the address of Jira itself, such as jira.example.com/jira")
+        site = server_of(f"{scheme or ''}{host}")
+        if site.startswith("http://") and site.endswith(".atlassian.net"):
             raise ValueError("use https: without it, everybody on the way can read the token")
-        return site
+        return f"{site}/{path}" if path else site
 
     @field_validator("key")
     @classmethod
