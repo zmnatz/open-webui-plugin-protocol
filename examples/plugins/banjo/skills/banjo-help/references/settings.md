@@ -14,7 +14,7 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent that waits for the user keeps the next issue from starting. |
 | `MAX_REPAIRS` | `1` | With `WORK_ISSUES` on: how many times in a row Banjo starts an agent on a pull request that needs a change. With `0`, the user always starts it. |
 | `REVIEW_PULL_REQUESTS` | on | On: makes a chat for each pull request of another person that the owner was asked to review, after all its checks passed. Off: makes none, and removes those without an answer. |
-| `JIRA_ISSUES` | off | On: a board can have its issues in a project in Jira, in the cloud or on a server of a company. Off: no board reads or changes Jira, and a board that has its issues there stops until it is on again. |
+| `JIRA_ISSUES` | off | Experimental. On: a board can have its issues in a project in Jira, in the cloud or on a server of a company. Off: no board reads or changes Jira, and a board that has its issues there stops until it is on again. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often the schedule reads the issues. `0`: only at the start, when the function is turned on, and when the valves are saved. The environment variable `BANJO_SYNC_MINUTES` changes the default. |
 
 The other valves there come from owpp, which builds the plugin. `INSTALL_TOOLS`, `INSTALL_SKILLS`, `INSTALL_ARTIFACTS` and `INSTALL_PROMPTS` switch off what the function installs: without the tool, no board works. `SHARE_WITH_ADMINS` and `ACCESS_GROUPS` share the tool, the skills and the prompts with the other admins or with groups.
@@ -134,7 +134,7 @@ The sign-in is the one of that machine. The token stays there. The first one of 
 - A status that is new in the project is `needs-triage`, or `done` if Jira counts it as done, until `update_jira` gives it a column.
 - The webhook of the repository does not report Jira: the board reads it on its schedule.
 - Several boards can share a project, but not with the same query. Banjo cannot see that two queries overlap.
-- Banjo has been tested only against a stand-in for Jira, not on a real site of either kind. Tell the user this when they ask about Jira, and recommend a test project first.
+- Support for Jira is experimental. Banjo has been tested only against a stand-in for Jira, not on a real site of either kind. Tell the user this when they ask about Jira, and recommend a test project first.
 
 ## Limits that are not valves
 

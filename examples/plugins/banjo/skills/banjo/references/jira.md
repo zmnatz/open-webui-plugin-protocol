@@ -1,6 +1,6 @@
 # A board whose issues are in Jira
 
-Use this when the repository's instructions or the user say that the issues are in Jira: Jira Cloud, or Jira Data Center or Server on a server of a company. The board then reads and changes the issues there. Branches and pull requests stay on GitHub, GitLab, Forgejo or Gitea.
+Use this when the repository's instructions or the user say that the issues are in Jira: Jira Cloud, or Jira Data Center or Server on a server of a company. The board then reads and changes the issues there. Branches and pull requests stay on GitHub, GitLab, Forgejo or Gitea. This is experimental: tell the user so, and recommend a test project first.
 
 ## Before the board
 

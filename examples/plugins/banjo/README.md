@@ -57,7 +57,7 @@ Banjo does the routine steps. Where a feature needs judgement, such as a plan, a
 | Finish it | let the agent [repair a failed check or answer a review](#the-pull-request-needs-a-change), let the board merge [low-stakes](#low-stakes) changes, and leave [the cleanup](#what-the-board-removes) to it |
 | Review for others | let your agent prepare [a review that somebody asks you for](#review-a-pull-request-of-another-person) |
 | Keep the overview | see the work on [an architecture diagram](#the-architecture-diagram), show all projects on a screen with [a dashboard](#a-dashboard-on-a-portal), and [ask why something happened](#ask-banjo) |
-| Connect | follow the site at once with [a webhook](#webhook), and read issues from [Jira](#issues-in-jira) or [another tracker](#another-tracker) |
+| Connect | follow the site at once with [a webhook](#webhook), and read issues from [another tracker](#another-tracker) |
 
 ## Use cases
 
@@ -82,7 +82,6 @@ Banjo does the routine steps. Where a feature needs judgement, such as a plan, a
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
 | Know what an issue leaves open before an agent works it | Ask for its triage in a chat. See [Triage an issue](#triage-an-issue). |
 | Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
-| Use a repository whose issues are in Jira | Turn on `JIRA_ISSUES`, and make the board as usual. The setup asks which issues are for the repository, and which column each status stands for. See [Issues in Jira](#issues-in-jira). |
 
 Do not use it for an issue that nobody has decided on yet: an agent builds what the text says. Plan it first, [ask for its triage](#triage-an-issue), or leave it in **Needs info**.
 
@@ -829,7 +828,7 @@ What you do in Open-WebUI needs no webhook. The board follows a move of a task, 
 
 A board can have its issues in a project in Jira. This works with Jira Cloud, and with Jira Data Center or Server on a server of your company. A JQL query says which issues of the project it has. The pull requests stay on GitHub, GitLab, Forgejo or Gitea.
 
-**Caution:** Banjo has been tested only against a stand-in for Jira, not on a real site yet. Try it on a test project first, and [report a problem](#ask-banjo) that you find.
+**Caution:** support for Jira is experimental. Banjo has been tested only against a stand-in for Jira, not on a real site yet. Try it on a test project first, and [report a problem](#ask-banjo) that you find.
 
 To set it up:
 
@@ -1009,7 +1008,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | Starts the next ready issue when an agent has [waited for you](#the-agent-asks-you) this long. With `0`, it starts at the next sync. |
 | `MAX_REPAIRS` | `1` | How many times in a row the board starts an agent on a [pull request that needs a change](#the-pull-request-needs-a-change), with `WORK_ISSUES` on. With `0`, you always start it. |
 | `REVIEW_PULL_REQUESTS` | on | Makes a chat for each [review that somebody asks you for](#review-a-pull-request-of-another-person), after all checks passed. |
-| `JIRA_ISSUES` | off | Lets a board take its issues from [Jira](#issues-in-jira). Off, no board reads or changes Jira. |
+| `JIRA_ISSUES` | off | Experimental. Lets a board take its issues from [Jira](#issues-in-jira). Off, no board reads or changes Jira. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to read the issues, if the board has no working [webhook](#webhook). The default comes from `BANJO_SYNC_MINUTES`. |
 
 ### Share the work

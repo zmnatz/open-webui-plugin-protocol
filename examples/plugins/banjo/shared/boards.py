@@ -158,8 +158,9 @@ class WorkSettings(BaseModel):
     JIRA_ISSUES: bool = Field(
         default=False,
         description=(
-            "Let a board take its issues from a project in Jira, in the cloud or on a server of your "
-            "own. Pull requests stay on the repository's site. The setup asks which column each status of the project stands for. "
+            "Experimental, and not tested on a real Jira yet. Let a board take its issues from a "
+            "project in Jira, in the cloud or on a server of your own. Pull requests stay on the "
+            "repository's site. The setup asks which column each status of the project stands for. "
             "Off, no board reads or changes Jira."
         ),
     )
