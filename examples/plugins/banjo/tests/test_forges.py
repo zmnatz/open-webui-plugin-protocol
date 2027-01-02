@@ -1,33 +1,16 @@
 """Banjo with a repository on GitLab and on Forgejo: the real `glab` and `tea` talk to stand-ins for the
-two sites (fake_forges.py). The rules of the board are the same for every site, and test_banjo.py tests
+two sites (fake_forges.py). The rules of the board are the same for every site, and the other files test
 them with GitHub. Here is what each site does in its own way. Run with `owpp test banjo`."""
 
 import re
 import shutil
-import sys
 from pathlib import Path
 
+import banjo_bench as banjo
 import pytest
+from fake_forges import FakeForgejo, FakeGitLab
+from fake_github import TOKEN, Refused
 
-sys.path.insert(0, str(Path(__file__).parent))
-import test_banjo as banjo  # noqa: E402
-from fake_forges import FakeForgejo, FakeGitLab  # noqa: E402
-from fake_github import TOKEN  # noqa: E402
-
-# The same fixtures, by the names that pytest looks for.
-board, checkout, docker, docker_server = (
-    banjo.board,
-    banjo.checkout,
-    banjo.docker,
-    banjo.docker_server,
-)
-github, github_server, quick_looks, terminal = (
-    banjo.github,
-    banjo.github_server,
-    banjo.quick_looks,
-    banjo.terminal,
-)
-portal, portal_server = banjo.portal, banjo.portal_server
 ADDRESS = banjo.ADDRESS
 on_forgejo = pytest.mark.parametrize("site", [FakeForgejo], ids=["forgejo"], indirect=True)
 
@@ -110,7 +93,7 @@ def test_blockers_that_cannot_be_read_stop_the_sync(board, github, site, monkeyp
 
     def refuse(method, path, query, body):
         if path.endswith(("graphql", "dependencies")):
-            raise banjo.Refused(502, "Bad Gateway")
+            raise Refused(502, "Bad Gateway")
         return answer(method, path, query, body)
 
     monkeypatch.setattr(site, "answer", refuse)
@@ -359,36 +342,32 @@ def test_checks_and_reviews_of_another_site(board, github, site):
 
 
 def test_a_low_stakes_merge_on_another_site(board, github, site):
-    """The board merges the pull request of a low-stakes issue when CI passed, and only that commit.
+    """The board merges the pull request of a low-stakes issue when CI passed. It does not when a check
+    failed, when the pull request changes the CI, or when a reviewer asked for changes.
 
-    By hand: label an issue `ready-for-agent` and `low-stakes`, in a repository with CI."""
-    number, sha = banjo.low_stakes(board, github)
-    github.checks[sha] = [banjo.check_run(conclusion=None) | {"html_url": "https://ci.example/1"}]
-    banjo.follow(board)
-    assert not github.pulls[number]["merged"]
-    github.checks[sha][0] |= {"status": "completed", "conclusion": "success"}
-    assert board.step("follow_pull_requests") == {"moved": {"12": "done"}}
-    assert github.pulls[number]["merged"] and github.pulls[number]["merge_method"] == "squash"
-
-
-@pytest.mark.parametrize("why", ["fails", "ci", "review"])
-def test_a_low_stakes_merge_that_needs_a_person(board, github, site, why):
-    """The board does not merge when a check failed, when the pull request changes the CI, or when a
-    reviewer asked for changes.
-
-    By hand: change the configuration of the CI in a low-stakes issue."""
+    By hand: label an issue `ready-for-agent` and `low-stakes`, in a repository with CI. For the second
+    part, change the configuration of the CI in it."""
     number, sha = banjo.low_stakes(board, github)
     banjo.by_itself(board, work=False)  # with it on, the agent repairs the failed check
-    result = "failure" if why == "fails" else "success"
-    github.checks[sha] = [banjo.check_run(conclusion=result) | {"html_url": "https://ci.example/1"}]
-    files = {"gitlab": "pipelines/main.yml", "forgejo": ".forgejo/workflows/test.yml"}
-    github.files[number] = [files[site.key]] if why == "ci" else ["owls.yml"]
-    if why == "review":
-        github.review(number, "CHANGES_REQUESTED", "No.", "mallory", "NONE")
-    banjo.follow(board)
-    assert not github.pulls[number]["merged"]
-    expected = {"fails": "CI failed: test", "ci": "changes the CI", "review": "asked for changes"}
-    assert expected[why] in banjo.said(github)[0]
+    page = {"html_url": "https://ci.example/1"}
+
+    def look(conclusion, file="owls.yml") -> str:
+        github.checks[sha] = [banjo.check_run(conclusion=conclusion) | page]
+        github.files[number] = [file]
+        banjo.follow(board)
+        assert not github.pulls[number]["merged"]
+        return banjo.not_merged(board)
+
+    assert "CI still runs" in look(None)
+    assert "CI failed: test" in look("failure")
+    assert "CI failed: test" in banjo.said(github)[0]
+    ci = {"gitlab": "pipelines/main.yml", "forgejo": ".forgejo/workflows/test.yml"}
+    assert "changes the CI" in look("success", ci[site.key])
+    github.review(number, "CHANGES_REQUESTED", "No.", "mallory", "NONE")
+    assert "asked for changes" in look("success")
+    github.reviews.clear()
+    assert board.step("follow_pull_requests") == {"moved": {"12": "done"}}
+    assert github.pulls[number]["merged"] and github.pulls[number]["merge_method"] == "squash"
 
 
 @on_forgejo
@@ -436,62 +415,53 @@ def test_a_blocked_issue_on_forgejo_cannot_be_done(board, github, site):
 
 
 @on_forgejo
-@pytest.mark.parametrize("closed", [31, 51])
-def test_the_last_of_many_blockers_on_forgejo_blocks_an_issue(board, github, site, closed):
+def test_the_last_of_many_blockers_on_forgejo_blocks_an_issue(board, github, site):
     """Forgejo gives at most 30 of the issues that one waits for, or 50 if it is asked, and does not say
     that there are more. The open one can be the last.
 
     By hand: let an issue on Forgejo wait for 31 issues, and close those that its page shows first."""
-    for number in range(2, closed + 2):
+    closed = range(10, 61)
+    for number in closed:
         github.add(number, f"Issue {number}", state="closed")
-    github.add(closed + 2, "Open", "needs-info")
-    github.add(1, "Waits", "ready-for-agent")
-    github.blocked_by[1] = list(range(2, closed + 3))
+    github.add(61, "Open", "needs-info")
+    for number, count in ((1, 31), (2, 51)):
+        github.add(number, "Waits", "ready-for-agent")
+        github.blocked_by[number] = [*closed[:count], 61]
     board.make()
-    assert board.cards()[1].status == "blocked"
+    assert [board.cards()[number].status for number in (1, 2)] == ["blocked", "blocked"]
+
+
+def a_pull(board):
+    """The client of the board's site, and an open pull request there."""
+    [stored] = board.owui.run(module(board).load_boards(board.ada.id))
+    forge = module(board).forge_of(owner(board), stored)
+    number = board.owui.run(forge.open_pull("develop", "develop", "Work", "Done"))
+    return forge, board.owui.run(forge.pull(number))
 
 
 @on_forgejo
-@pytest.mark.parametrize(
-    ("results", "merged"),
-    [
-        (["success", "success", "failure"], False),  # on the second page
-        (["skipped", "skipped"], False),
-        (["success", "skipped"], True),
-    ],
-)
-def test_a_merge_on_forgejo_needs_a_passed_job_and_no_failed_one(
-    board, github, site, results, merged
-):
-    """Before a merge, the board reads the checks of all pages: the count in the answer is only that of the
-    page. A skipped job of Forgejo Actions has the status of a success, and shows nothing about the work.
+def test_a_merge_on_forgejo_needs_a_passed_job_and_no_failed_one(board, github, site):
+    """The board reads the checks of all pages: the count in the answer is only that of the page. A
+    skipped job of Forgejo Actions has the status of a success, and shows nothing about the work.
 
-    By hand: label an issue `low-stakes` in a repository on Forgejo whose jobs are all skipped. The board does not merge its pull
-    request, and asks for a person."""
-    number, sha = banjo.low_stakes(board, github)
-    banjo.by_itself(board, work=False)  # with it on, the agent repairs the failed check
-    github.checks[sha] = [
-        banjo.check_run(f"job {n}", result) | {"html_url": "https://ci.example/1"}
-        for n, result in enumerate(results)
-    ]
-    banjo.follow(board)
-    assert github.pulls[number]["merged"] == merged
+    By hand: label an issue `low-stakes` in a repository on Forgejo whose jobs are all skipped. The board
+    does not merge its pull request, and asks for a person."""
+    board.make()
+    forge, pull = a_pull(board)
+    for results, expected in (
+        (["success", "success", "failure"], ("failed", ["job 2"])),  # on the second page
+        (["skipped", "skipped"], ("none", [])),
+        (["success", "skipped"], ("passed", [])),
+    ):
+        github.checks[pull.sha] = [
+            banjo.check_run(f"job {n}", result) | {"html_url": "https://ci.example/1"}
+            for n, result in enumerate(results)
+        ]
+        assert board.owui.run(forge.ci(pull)) == expected, results
 
 
 @on_forgejo
-@pytest.mark.parametrize(
-    ("ways", "refusals", "how"),
-    [
-        (["squash", "merge"], 2, "squash"),
-        (["squash", "merge"], 1000, None),
-        (["rebase-merge"], 0, "rebase-merge"),
-        (["fast-forward-only"], 0, "fast-forward-only"),
-    ],
-    ids=["checks", "conflict", "rebase-merge", "fast-forward-only"],
-)
-def test_the_board_merges_on_forgejo_when_and_how_the_server_allows_it(
-    board, github, site, ways, refusals, how
-):
+def test_the_board_merges_on_forgejo_when_and_how_the_server_allows_it(board, github, site):
     """After each change of the base, Forgejo refuses a merge until it has checked the pull request again.
     The board tries for some seconds. With a conflict, the answer stays the same, and a person gets it. The
     board merges in a way that the repository allows.
@@ -499,13 +469,21 @@ def test_the_board_merges_on_forgejo_when_and_how_the_server_allows_it(
     By hand: let two low-stakes pull requests on Forgejo pass CI, and sync. Both are merged. Do
     it again with a pull request that has a conflict: a comment asks for a person. Then allow only another way
     to merge in the settings of the repository."""
-    number, sha = banjo.low_stakes(board, github)
-    github.checks[sha] = [banjo.check_run() | {"html_url": "https://ci.example/1"}]
-    site.ways, site.refusals_left = ways, refusals
-    banjo.follow(board)
-    assert github.pulls[number].get("merge_method") == how
-    if not how:
-        assert "It can have conflicts with develop" in banjo.said(github)[0]
+    board.make()
+    forge, pull = a_pull(board)
+    site.refusals_left = 1000
+    with pytest.raises(Exception, match="It can have conflicts with develop"):
+        board.owui.run(forge.merge(pull))
+    for ways, refusals, how in (
+        (["squash", "merge"], 2, "squash"),
+        (["rebase-merge"], 0, "rebase-merge"),
+        (["fast-forward-only"], 0, "fast-forward-only"),
+    ):
+        site.ways, site.refusals_left = ways, refusals
+        board.owui.run(forge.merge(pull))
+        merged = github.pulls[pull.number]
+        assert merged["merged"] and merged["merge_method"] == how
+        merged |= {"state": "open", "merged": False}
 
 
 def test_the_webhook_of_another_site(board, github, site):
@@ -610,32 +588,28 @@ def test_a_tool_that_is_not_signed_in(board, github, site):
     assert f"Install `{tool}`" in error and board.cards()[1].status == "needs-info"
 
 
-@pytest.mark.parametrize(
-    ("origin", "expected"),
-    [
+def test_the_origin_says_which_site_it_is(board):
+    """The address of the checkout's origin names a site that everybody knows, or has the name of its
+    software in it. Otherwise the board asks for it.
+
+    By hand: make a board for a checkout of each site, without saying which site it is."""
+
+    def place(origin):
+        banjo.git(board.checkout, "config", "remote.origin.url", origin)
+        found = module(board).place_of(owner(board), "box", str(board.checkout))
+        return board.owui.run(found)
+
+    for origin, expected in (
         ("git@github.com:ada/owls.git", ("github", "github.com")),
         ("ssh://git@ssh.github.com:443/ada/owls.git", ("github", "github.com")),
         ("https://gitlab.com/group/sub/owls.git", ("gitlab", "gitlab.com")),
         ("https://ada:secret@codeberg.org/ada/owls.git", ("forgejo", "codeberg.org")),
         ("git@gitlab.example.com:ada/owls.git", ("gitlab", "gitlab.example.com")),
         ("http://gitea.example.com:3000/ada/owls", ("forgejo", "http://gitea.example.com:3000")),
-        ("git@code.example.com:ada/owls.git", None),
-    ],
-)
-def test_the_origin_says_which_site_it_is(board, github, origin, expected):
-    """The address of the checkout's origin names a site that everybody knows, or has the name of its
-    software in it. Otherwise the board asks for it.
-
-    By hand: make a board for a checkout of each site, without saying which site it is."""
-    banjo.git(board.checkout, "config", "remote.origin.url", origin)
-    found = module(board).place_of(owner(board), "box", str(board.checkout))
-    if expected:
-        assert board.owui.run(found) == expected
-    else:
-        with pytest.raises(
-            Exception, match="Ask the user whether that is github, gitlab or forgejo"
-        ):
-            board.owui.run(found)
+    ):
+        assert place(origin) == expected, origin
+    with pytest.raises(Exception, match="Ask the user whether that is github, gitlab or forgejo"):
+        place("git@code.example.com:ada/owls.git")
 
 
 def test_the_tools_say_which_site_it_is(board, github, site):
@@ -654,21 +628,18 @@ def test_the_tools_say_which_site_it_is(board, github, site):
         board.owui.run(place(*here, "forgejo"))
 
 
-@pytest.mark.parametrize(
-    ("arguments", "says"),
-    [
+def test_a_board_for_a_site_that_cannot_be(board):
+    """The setup refuses what no site has, before it makes anything.
+
+    By hand: none, the model gives these arguments."""
+    for arguments, says in (
         ({"forge": "svn"}, "forge must be one of github, gitlab, forgejo"),
         ({"forge": "forgejo", "host": "codeberg.org", "repo": "a/b/c"}, "use owner/name"),
         ({"forge": "gitlab", "host": "x y"}, "use the name of the server"),
         ({"forge": "gitlab", "host": "gitlab.com", "repo": "-R/owls"}, "use owner/name"),
         ({"forge": "github", "host": "git.example.com"}, "github.com only"),
-    ],
-)
-def test_a_board_for_a_site_that_cannot_be(board, github, arguments, says):
-    """The setup refuses what no site has, before it makes anything.
-
-    By hand: none, the model gives these arguments."""
-    assert says in board.create(**arguments)["error"]
+    ):
+        assert says in board.create(**arguments)["error"], arguments
 
 
 def test_boards_on_two_sites_can_have_the_same_name(board, github, site, portal):
@@ -760,23 +731,30 @@ def test_a_review_that_somebody_asks_for_on_another_site(asked, github, site):
     assert not tree.exists() and banjo.needs(board) == {}
 
 
-@pytest.mark.parametrize("who", ["a writer", "a stranger", "nobody knows"])
-def test_whose_review_starts_by_itself_on_another_site(asked, github, site, who):
+def test_whose_review_starts_by_itself_on_another_site(asked, github, site):
     """With WORK_ISSUES on, the agent starts by itself only for an author who can write to the repository.
     When the site does not tell that, the user starts it.
 
     By hand: turn WORK_ISSUES on, and ask for a review as a member and as a stranger. On Forgejo, do it
     too with a repository where you are no admin."""
     board = asked
-    site.hide_people = who == "nobody knows"
     board.sync(work=True)
-    board.ask(association="NONE" if who == "a stranger" else "COLLABORATOR")
-    banjo.settle(board)
-    [chat] = banjo.review_chats(board)
-    if who == "a writer":
-        assert "Worked in" in banjo.last_of(chat)
-    else:
-        assert "cannot write to the repository" in banjo.last_of(chat)
+
+    def reply_for(association, hidden=False) -> str:
+        """The end of the review chat, after Bram took back his request and asked again."""
+        site.hide_people = hidden
+        if 50 in github.pulls:
+            github.pulls[50]["requested_reviewers"] = []
+            banjo.look_again(board)
+            assert banjo.review_chats(board) == []
+        board.ask(association=association)
+        banjo.settle(board)
+        [chat] = banjo.review_chats(board)
+        return banjo.last_of(chat)
+
+    assert "cannot write to the repository" in reply_for("COLLABORATOR", hidden=True)
+    assert "cannot write to the repository" in reply_for("NONE")
+    assert "Worked in" in reply_for("COLLABORATOR")
 
 
 def test_what_starts_no_review_on_another_site(asked, github, site):
@@ -806,9 +784,13 @@ def test_a_manual_job_on_gitlab_does_not_hold_a_review(asked, github, site):
     assert len(banjo.review_chats(asked)) == 1
 
 
-@pytest.mark.parametrize(
-    ("text", "found"),
-    [
+def test_the_words_that_name_an_issue_on_another_site(board, site):
+    """Each site has its own words and links that close an issue, and the review finds its task by them.
+
+    By hand: write "Implements #<issue>" in a merge request on GitLab, and ask for a review."""
+    board.make()
+    [stored] = board.owui.run(module(board).load_boards(board.ada.id))
+    for text, found in (
         ("Closes #1", ("gitlab", "forgejo")),
         ("fixes ada/owls#1", ("gitlab", "forgejo")),
         ("Resolves {page}/-/issues/1", ("gitlab",)),
@@ -817,16 +799,11 @@ def test_a_manual_job_on_gitlab_does_not_hold_a_review(asked, github, site):
         ("Resolves {page}/issues/1", ("forgejo",)),
         ("Closes https://github.com/ada/owls/issues/1", ()),
         ("See #1", ()),
-    ],
-)
-def test_the_words_that_name_an_issue_on_another_site(asked, github, site, text, found):
-    """Each site has its own words and links that close an issue, and the review finds its task by them.
-
-    By hand: write "Implements #<issue>" in a merge request on GitLab, and ask for a review."""
-    pull = module(asked).Pull(number=50, branch="x", body=text.format(page=f"{site.url}/ada/owls"))
-    tasks = {1: None}
-    [stored] = asked.owui.run(module(asked).load_boards(asked.ada.id))
-    assert (module(asked).ticket_of(stored, pull, tasks) == 1) == (site.key in found)
+    ):
+        body = text.format(page=f"{site.url}/ada/owls")
+        pull = module(board).Pull(number=50, branch="x", body=body)
+        closes = module(board).ticket_of(stored, pull, {1: None}) == 1
+        assert closes == (site.key in found), text
 
 
 @pytest.mark.parametrize("site", [FakeGitLab], ids=["gitlab"], indirect=True)

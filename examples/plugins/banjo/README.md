@@ -1007,7 +1007,45 @@ These rules apply:
 - `owpp test banjo` runs `tests/` against the real Open-WebUI in process, a real Open Terminal, real git repositories and the real `gh`, `glab` and `tea` tools. GitHub, GitLab, Forgejo, the other tracker and the coding agent are stand-ins. The tools reach only the stand-ins. If you do not have the pinned versions of `gh`, `glab` or `tea`, the tests download them.
 - `tools/live/test_banjo.py` runs in a browser, on a real Open-WebUI with a machine in a container of its own ([the live suite](../../../docs/testing/live.md#this-repositorys-live-suite)). GitHub, GitLab, Forgejo and the coding agent are stand-ins there, too.
 
-By hand, on a test repository:
+### What the tests are for
+
+Each file in `tests/` tests one part of Banjo:
+
+| File | Part | What its tests make sure of |
+| --- | --- | --- |
+| `test_setup.py` | Making a board | The setup refuses what cannot work. It finds repositories, uses the sign-in of the machine, and installs the prompts and the skills. |
+| `test_board.py` | Issues on the board | A label and a column always agree. New tasks, assignees, blockers and comments go to the issue, and come from it. |
+| `test_work.py` | From a ready issue to its pull request | One agent works at a time. Its work becomes one pull request. Work that stopped goes to a person, or goes on. |
+| `test_chats.py` | The chats of the tasks | A prepared chat waits for your start. A chat that made a ticket can work it. |
+| `test_messages.py` | The texts between the board and the agent | The agent gets the whole ticket. The board reads the sections of a reply, and no text breaks the page. |
+| `test_conflicts.py` | The commits of a pull request | The work is on top of the latest base. The agent resolves a conflict, and nobody loses a commit. |
+| `test_handoffs.py` | Large issues | The work goes from chat to chat, and that has an end. An issue that is too large goes to **Needs info**. |
+| `test_waiting.py` | An agent that waits | A question or an approval holds the run, and the run goes on after the answer. Other issues can start meanwhile. |
+| `test_answers.py` | Answers from you | An answer in the chat, or a comment on the task, takes the work on. Nobody else can answer for you. |
+| `test_needs.py` | What needs you | The tag `needs-you`, the status and the inbox agree, and the board calls you one time for each reason. |
+| `test_checks.py` | Checks and reviews of an open pull request | The board waits for the checks. The agent repairs a failure, and does not try for ever. |
+| `test_low_stakes.py` | The label `low-stakes` | The board merges only when CI passed, and when nothing speaks against it. |
+| `test_limits.py` | The usage limit of an agent | The board pauses, asks the agent nothing, and goes on after the limit. |
+| `test_cleanup.py` | What the work leaves on the machine | Worktrees, caches and Docker objects go when the work is over. Work that is not saved stays. |
+| `test_reviews.py` | Reviews that others ask of you | A review gets its chat when the checks passed. The agent of a stranger's pull request waits for your start. |
+| `test_triage.py` | The triage of an issue | The agent only reads. Its answer stays in Open-WebUI, and only you move the issue. |
+| `test_features.py` | Larger features | An issue with `part-of:<branch>` starts from that branch, and its pull request goes into it. |
+| `test_diagram.py` | The architecture diagram | The map fits the repository, its layout is clear, and it shows the tickets in work. |
+| `test_webhook.py` | The webhook | Only the site can wake the board. The schedule takes over when no delivery arrives. |
+| `test_dashboard.py` | The lists for Home and the dashboard | Each list shows your tasks. The dashboard on a Portal follows the boards, and a Portal that is down stops nothing. |
+| `test_forges.py` | GitLab, Forgejo and Gitea | What these sites do in their own way. The other files test the same rules with GitHub. |
+| `test_own_tracker.py` | Another tracker | Issues, moves, comments and assignees go through the command of the repository's own tracker. |
+
+The other files help the tests:
+
+- `banjo_bench.py` has the board, the machine and the scripted agent that all tests use. `conftest.py` gives them to pytest.
+- `fake_github.py`, `fake_forges.py` and `fake_portal.py` are the stand-ins for the sites and the Portal.
+
+To run the tests of one part, give its name: `owpp test banjo -- -k test_webhook`. The [test catalogue](../../../docs/reference/test-catalogue.md) says what each test checks.
+
+### By hand
+
+On a test repository:
 
 1. Make a board with `/banjo`. The folder has a task for each open issue, and the canvas shows the architecture.
 2. Drag a task to another column. The label of its issue on the site changes, and its other labels stay.
