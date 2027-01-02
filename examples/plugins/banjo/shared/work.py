@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from contextlib import suppress
 from typing import Any
 
-from owpp.lib import PLUGIN_ID, plugin_claim, plugin_stored_valves, plugin_unclaim
+from owpp.lib import PLUGIN_ID, plugin_background, plugin_claimed, plugin_stored_valves
 
 from shared.agent import (
     GO_ON,
@@ -36,7 +36,6 @@ from shared.boards import (
     Ticket,
     WorkSettings,
     by_age,
-    in_background,
     load_boards,
     now,
     ref,
@@ -233,10 +232,9 @@ async def repair(user, board: Board, task: Any, text: str) -> str:
             why = NOT_TRUSTED
         await offer_fix(user, board, task, text, why)
         return ""
-    claim = f"start:{board.folder_id}"
-    if not await plugin_claim(claim, 300):  # another start is under way: the next look tries again
-        return ""
-    try:
+    async with plugin_claimed(f"start:{board.folder_id}", 300) as mine:
+        if not mine:  # another start is under way: the next look tries again
+            return ""
         task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
         if task.status != "in-review":
             return ""
@@ -267,9 +265,7 @@ async def repair(user, board: Board, task: Any, text: str) -> str:
         started = asyncio.get_running_loop().create_future()
         minutes = settings.MAX_RUN_MINUTES
         begun = begin_fix(user, board, issue, task, text)
-        in_background(work(user, board, issue, task, minutes, started, begun))
-    finally:
-        await plugin_unclaim(claim)
+        plugin_background(work(user, board, issue, task, minutes, started, begun))
     return "in-progress"
 
 
@@ -323,10 +319,9 @@ async def go_on_after_limit(user, board: Board, task: Any) -> str:
     something happened."""
     from open_webui.models.tasks import Tasks
 
-    claim = f"go-on:{task.id}"
-    if not await plugin_claim(claim, 300):  # on another worker: two runs would work in one worktree
-        return ""
-    try:
+    async with plugin_claimed(f"go-on:{task.id}", 300) as mine:
+        if not mine:  # on another worker: two runs would work in one worktree
+            return ""
         task = await Tasks.get_task_by_id(task.id) or task  # it can have changed since
         kept = task.data[DATA_KEY]
         if not kept.get("limited"):
@@ -348,8 +343,6 @@ async def go_on_after_limit(user, board: Board, task: Any) -> str:
         fresh = ("limited", "error", "stop", "stopped_at", "spent")
         going = {"alive": now(), **dict.fromkeys(fresh)}
         task = await note(user, task.id, **going)
-    finally:
-        await plugin_unclaim(claim)
     begun = ask_in_chat(user, board, issue, kept["chat"], GO_ON)
     await keep_working(user, board, issue, task, begun, asked=kept["limited"]["asked"])
     return "in-progress"
@@ -359,7 +352,7 @@ async def keep_working(user, board: Board, issue: Issue, task: Any, begun, asked
     """A run in the background, in a chat that is there already."""
     minutes = (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).MAX_RUN_MINUTES
     started = asyncio.get_running_loop().create_future()  # nobody waits for this one
-    in_background(work(user, board, issue, task, minutes, started, begun, asked))
+    plugin_background(work(user, board, issue, task, minutes, started, begun, asked))
 
 
 async def finish(user, board: Board, task: Any) -> str:
@@ -427,14 +420,11 @@ async def go_on(user, board: Board, task: Any) -> str:
     agent finished there. Returns the column that the issue moved to, or ""."""
     from open_webui.models.tasks import Tasks
 
-    claim = f"go-on:{task.id}"
-    if not await plugin_claim(claim, 300):  # on another worker: twice would open two pull requests
-        return ""
-    try:
+    async with plugin_claimed(f"go-on:{task.id}", 300) as mine:
+        if not mine:  # on another worker: twice would open two pull requests
+            return ""
         task = await Tasks.get_task_by_id(task.id)  # it can have changed since
         return await follow_chat_of(user, board, task) if task else ""
-    finally:
-        await plugin_unclaim(claim)
 
 
 async def follow_chat_of(user, board: Board, task: Any) -> str:
@@ -482,13 +472,10 @@ async def submit(user, board: Board, issue: Issue, task: Any) -> int:
     """The work in the issue's worktree becomes a pull request, or goes to the one that is open. A new
     one starts on the latest base. One that is open keeps its commits, which a person can have read.
     Refuses work that is not committed. Each step can be done again."""
-    claim = f"submit:{task.id}"
-    if not await plugin_claim(claim, 300):  # two rebases in one worktree would undo each other
-        raise BoardError(f"The work on {ref(issue.number)} is being submitted already.")
-    try:
+    async with plugin_claimed(f"submit:{task.id}", 300) as mine:
+        if not mine:  # two rebases in one worktree would undo each other
+            raise BoardError(f"The work on {ref(issue.number)} is being submitted already.")
         return await submit_work(user, board, issue, task)
-    finally:
-        await plugin_unclaim(claim)
 
 
 async def submit_work(user, board: Board, issue: Issue, task: Any) -> int:
@@ -780,10 +767,9 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
     a person who cannot merge, unless the user names it with `number`. They can do that in the chat
     that the ticket was made in: `asked_in` is the chat that this call comes from."""
     settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
-    claim = f"start:{board.folder_id}"
-    if not await plugin_claim(claim, 300):
-        return {"not_started": "Another start is under way on this board."}
-    try:
+    async with plugin_claimed(f"start:{board.folder_id}", 300) as mine:
+        if not mine:
+            return {"not_started": "Another start is under way on this board."}
         for task in (await board_tasks(board.folder_id)).values():
             if task.data[DATA_KEY].get("offer"):  # the user can have started it a moment ago
                 await go_on(user, board, task)
@@ -841,11 +827,10 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
         started = asyncio.get_running_loop().create_future()
         home_id = home.id if home else ""
         begun = begin(user, board, issue, task, started, home_id)
-        in_background(work(user, board, issue, task, settings.MAX_RUN_MINUTES, started, begun))
+        plugin_background(work(user, board, issue, task, settings.MAX_RUN_MINUTES, started, begun))
         # After the run: a chat that is stopped here must not lose it.
         await show_work(user, board.folder_id)
-    finally:
-        await plugin_unclaim(claim)  # from here on, the task says that the board is busy
+    # From here on, the task says that the board is busy.
     # Shielded: a chat that is stopped here must not stop the run.
     answer = await asyncio.shield(started)
     if "error" in answer:

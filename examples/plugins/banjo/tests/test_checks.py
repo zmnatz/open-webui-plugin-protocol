@@ -144,7 +144,7 @@ def test_the_agent_gets_a_failure_in_the_chat(board, github):
     *_, asked, offered = board.messages(1)
     assert len(board.messages(1)) == before + 2
     assert first["html_url"] in asked["content"] and "**start**" in offered["content"]
-    assert offered["done"] and board.runs == set()
+    assert offered["done"] and not board.owui.jobs
 
     second = github.check(number, "lint", "timed_out")
     board.step("follow_pull_requests")
@@ -326,7 +326,7 @@ def test_only_the_owners_issues_are_repaired_by_themselves(board, github):
         board.step("follow_pull_requests")
         board.settle()
         assert why in board.messages(1)[-1]["content"]
-        assert board.cards()[1].status == "in-review" and board.runs == set()
+        assert board.cards()[1].status == "in-review" and not board.owui.jobs
         assert board.needs()[1][0] == "failure"
 
 

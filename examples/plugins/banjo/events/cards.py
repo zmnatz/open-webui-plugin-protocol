@@ -5,10 +5,10 @@
 
 from __future__ import annotations
 
-from owpp.lib import PluginEvents, on
+from owpp.lib import PluginEvents, on, plugin_background
 
 from shared.agent import stopped
-from shared.boards import DATA_KEY, claimed, in_background
+from shared.boards import DATA_KEY, claimed
 from shared.cards import assigned_by_hand, moved_by_hand, note, put_back
 from shared.steps import board_of, run_step
 
@@ -17,7 +17,7 @@ class Cards(PluginEvents):
     @on("task.created")
     async def card_added(self, event):
         actor = ((event or {}).get("actor") or {}).get("id")
-        in_background(self.make_issue(event["subject"]["id"], actor))
+        plugin_background(self.make_issue(event["subject"]["id"], actor))
 
     async def make_issue(self, task_id: str, actor: str | None) -> None:
         """The owner added a task: it becomes an issue. A task of another person stays without one, because
@@ -32,7 +32,7 @@ class Cards(PluginEvents):
     @on("task.updated")
     async def card_changed(self, event):
         actor = ((event or {}).get("actor") or {}).get("id")
-        in_background(self.follow_card(event["subject"]["id"], actor))
+        plugin_background(self.follow_card(event["subject"]["id"], actor))
 
     async def follow_card(self, task_id: str, actor: str | None) -> None:
         """A person moved a task: its issue gets the label of that column. Or they assigned it to the

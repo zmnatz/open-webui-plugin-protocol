@@ -3,10 +3,10 @@
 
 from __future__ import annotations
 
-from owpp.lib import PluginEvents, on
+from owpp.lib import PluginEvents, on, plugin_background
 
 from shared.answers import back_to_work
-from shared.boards import DATA_KEY, in_background
+from shared.boards import DATA_KEY
 from shared.needs import watch
 from shared.steps import board_of, heed_limit, one_at_a_time, run_step
 
@@ -17,11 +17,11 @@ class ChatTurns(PluginEvents):
         data = (event or {}).get("data") or {}
         actor = ((event or {}).get("actor") or {}).get("id")
         if data.get("role") == "user" and data.get("chat_id"):
-            in_background(self.follow_chat(data["chat_id"], turn=True, actor=actor))
+            plugin_background(self.follow_chat(data["chat_id"], turn=True, actor=actor))
 
     @on("chat.response_completed", "chat.response_failed")
     async def answer_finished(self, event):
-        in_background(self.follow_chat(event["subject"]["id"], answered=True))
+        plugin_background(self.follow_chat(event["subject"]["id"], answered=True))
 
     async def follow_chat(
         self, chat_id: str, turn: bool = False, actor: str | None = None, answered: bool = False

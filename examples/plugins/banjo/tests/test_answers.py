@@ -2,7 +2,6 @@
 
 import asyncio
 import sys
-import time
 
 import pytest
 from banjo_bench import ASKED, add_writer, close_pull, in_review, stopped_with_a_question
@@ -84,12 +83,6 @@ def test_a_comment_after_the_agent_finished_starts_nothing(board, github, monkey
             return looks.wait()
         return sleep(delay, result)
 
-    def wait_until(true, what):
-        deadline = time.monotonic() + 30
-        while not true():
-            assert time.monotonic() < deadline, what
-            board.owui.run(sleep(0.05))
-
     def finished():
         history = board.chat_of(1).chat["history"]
         return history["messages"][history["currentId"]].get("done")
@@ -97,12 +90,12 @@ def test_a_comment_after_the_agent_finished_starts_nothing(board, github, monkey
     board.work("ASKS DESCRIBED")
     board.until_it_waits(1)
     monkeypatch.setattr(asyncio, "sleep", held)
-    wait_until(lambda: parked, "the run never looked again")
+    board.wait(lambda: parked)
     board.comment(1, "Snowy", wait=False)
-    wait_until(finished, "the agent did not finish")
+    board.wait(finished)
     assert board.cards()[1].data["banjo"]["waiting"]  # the run did not see that yet
     board.comment(1, "And be quick.", wait=False)
-    wait_until(lambda: len(github.said) == 2, "a comment did not go to the issue")
+    board.wait(lambda: len(github.said) == 2)
     assert len(board.messages(1)) == 2
     monkeypatch.setattr(asyncio, "sleep", sleep)
     board.owui.loop.call_soon(looks.set)

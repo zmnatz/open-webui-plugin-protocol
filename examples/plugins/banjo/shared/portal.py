@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from owpp.lib import PLUGIN_ID, plugin_app, plugin_template_text
+from owpp.lib import PLUGIN_ID, plugin_app, plugin_background, plugin_template_text
 
 from shared.agent import at_work, current_reply
 from shared.boards import (
@@ -25,7 +25,6 @@ from shared.boards import (
     by_age,
     change_stored,
     claimed,
-    in_background,
     now,
 )
 from shared.cards import board_tasks, is_alive, own_column
@@ -343,7 +342,7 @@ async def refresh_dashboard(user) -> None:
     changes in a row make one or two updates."""
     if user.id not in queued_dashboards() and (await dashboard_of(user.id)).server:
         queued_dashboards().add(user.id)
-        in_background(send_dashboard(user))
+        plugin_background(send_dashboard(user))
 
 
 async def send_dashboard(user) -> None:
