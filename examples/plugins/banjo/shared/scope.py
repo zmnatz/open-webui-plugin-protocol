@@ -35,7 +35,7 @@ async def in_scope(
 ) -> set[Ticket]:
     """The issues to pull for this board: created by the owner, assigned to the owner, or named by a
     pull request on which the owner is a requested reviewer. Another tracker chooses its own issues."""
-    if board.tracker or not issues:
+    if board.tracker or board.jira or not issues:
         return {issue.number for issue in issues}
     forge = forge or forge_of(user, board)
     me = await forge.me()
