@@ -50,7 +50,7 @@ It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as yo
 
 **No waiting around.** Ask for the webhook in a chat, and a label you change on the site moves the task seconds later. The board still checks once an hour, in case a message got lost. Running Open-WebUI only at home? Skip it, and the board keeps looking every few minutes.
 
-**Issues live somewhere else?** If your repository says its issues live in another tracker, like Jira, the setup can write a small command for that tracker and use it instead. Your code and pull requests still need to be on GitHub, GitLab, Forgejo or Gitea.
+**Issues live somewhere else?** The setup can write a small command for the tracker that your repository names, and use it instead. Your code and pull requests still need to be on GitHub, GitLab, Forgejo or Gitea.
 
 ### While the agents work
 
@@ -135,6 +135,7 @@ banjo/
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | How long an agent can wait for your answer before the next issue starts. |
 | `MAX_REPAIRS` | `1` | How many times in a row an agent goes back to fix a pull request before it calls you. |
 | `REVIEW_PULL_REQUESTS` | on | Gives you a chat with an agent for each review somebody asks you for, once the checks pass. |
+| `JIRA_ISSUES` | off | Experimental. Lets a board take its issues from a project in Jira, in the cloud or on your own server. |
 | `SYNC_INTERVAL_MINUTES` | `5` | How often to look at the issues when there's no webhook. |
 
 ## Try it

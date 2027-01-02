@@ -71,7 +71,8 @@ Banjo's own code is on GitHub, whatever site the user's repository is on. It is 
 | The commands for each site | `shared/github.py`, `shared/gitlab.py`, `shared/forgejo.py` |
 | Which site a repository is on, and searching for repositories | `shared/forges.py` |
 | Opening a pull request | `shared/pulls.py` |
-| The issues of the site, or another tracker | `shared/tracker.py` |
+| The issues of the site, of Jira, or of another tracker | `shared/tracker.py` |
+| The requests to Jira, and its markup | `shared/jira.py` |
 | The dashboard on a screen of Open WebUI Portal | `shared/portal.py`, and its page in `templates/` |
 | The architecture diagram, and the places on it | `shared/diagram.py`, `shared/layout.py`, `shared/routes.py` |
 | As whom Banjo acts, and the permission that it needs | `shared/owner.py` |

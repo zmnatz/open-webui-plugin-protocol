@@ -19,7 +19,9 @@ from shared.boards import (
     STATE_LABELS,
     Board,
     BoardError,
+    JiraProject,
     Ticket,
+    change_board,
     features_in,
     load_boards,
     now,
@@ -42,6 +44,7 @@ from shared.features import label_for
 from shared.forges import forge_of, place_of, search_repos
 from shared.homes import can_move, move_in
 from shared.hooks import connect, disconnect
+from shared.jira import Jira, server_for
 from shared.limits import paused
 from shared.machine import Machine
 from shared.needs import needs_of, show_work
@@ -49,10 +52,10 @@ from shared.offers import answered
 from shared.owner import owner_of
 from shared.portal import dashboard_of, find_screens, refresh_dashboard, remove_from, show_on
 from shared.reviewer import follow_requests, reviews_in
-from shared.setup import create_board
+from shared.setup import create_board, refuse_same_query
 from shared.steps import resume
 from shared.sync import make_ticket, sync_board, sync_comments
-from shared.tracker import tracker_of
+from shared.tracker import check_stages, scope, tracker_of
 from shared.triage import triage, triages
 from shared.work import STOPPED, each, follow_pull, go_on, hand_over, recover, start, submit
 
@@ -115,6 +118,20 @@ def agent_machine(model: dict | None) -> str:
     return unquote(agent[1]) if len(agent) == 4 and agent[0] == "agent" else ""
 
 
+async def machine_for(user, model: dict | None, metadata: dict | None) -> str:
+    """The machine of this chat. With an ordinary model, the one of a board will do."""
+    machine = (metadata or {}).get("machine_id") or agent_machine(model)
+    machine = machine or next((b.machine_id for b in await load_boards(user.id)), "")
+    if not machine:
+        raise BoardError("choose a machine or a coding agent for this chat first")
+    return machine
+
+
+def wrong(e: ValidationError) -> str:
+    """What does not fit, for the model that gave it."""
+    return "; ".join(": ".join([*map(str, p["loc"][:1]), p["msg"]]) for p in e.errors())
+
+
 def check_forge(forge: str) -> None:
     if forge not in ("", *FORGES):
         raise BoardError(f"forge must be one of {', '.join(FORGES)}.")
@@ -148,16 +165,111 @@ class Tools:
         if user is None:
             return json.dumps({"error": "No user."})
         try:
-            machine = (__metadata__ or {}).get("machine_id") or agent_machine(__model__)
-            if not machine:  # a chat with an ordinary model: the machine of a board will do
-                machine = next((b.machine_id for b in await load_boards(user.id)), "")
-            if not machine:
-                raise BoardError("choose a machine or a coding agent for this chat first")
+            machine = await machine_for(user, __model__, __metadata__)
             check_forge(forge)
             found = await search_repos(user, machine, query, everywhere, forge, host)
             return json.dumps(found, ensure_ascii=False)
         except Exception as e:  # no tool is signed in, or the search refused the query
             return json.dumps({"error": f"No repository could be searched: {e}"})
+
+    async def read_jira_stages(
+        self,
+        site: str = "",
+        project: str = "",
+        jql: str = "",
+        __user__: dict | None = None,
+        __model__: dict | None = None,
+        __metadata__: dict | None = None,
+    ) -> str:
+        """
+        The statuses that the issues of a project in Jira can have, before a board takes its
+        issues from there. Without a project, it lists the projects. With a query, it also says how many
+        open issues the query finds, and shows some. It changes nothing. It uses the sign-in to Jira that
+        this chat's machine has. It works with Jira Cloud, and with Jira Data Center or Server on a server
+        of a company.
+
+        :param site: The address of Jira, such as owls.atlassian.net or jira.example.com/jira. Leave out to use the one that the machine has a sign-in for.
+        :param project: The key of the project, such as OWL. Leave out to list the projects.
+        :param jql: A query to try, as jira_jql in create_board.
+        """
+
+        async def step(user):
+            machine = await machine_for(user, __model__, __metadata__)
+            try:
+                # Only for its checks of the two names: the stages are what the user decides next.
+                named = JiraProject.model_construct(
+                    site=JiraProject._site(await server_for(user, machine, site)),
+                    key=JiraProject._key(project) if project else "",
+                    jql=JiraProject._jql(jql) if jql else "",
+                )
+            except ValueError as e:
+                raise BoardError(str(e)) from e
+            jira = Jira(user, machine, named.site)
+            if not named.key:
+                return {
+                    "site": named.site,
+                    "projects": await jira.projects(),
+                    "next": "Ask the user which one it is.",
+                }
+            found = {}
+            if named.jql:
+                query = f"{scope(named.key, named.jql)} AND statusCategory != Done"
+                found["query"] = await jira.sample(query)
+            return found | {
+                "site": named.site,
+                "project": named.key,
+                "stages": await jira.statuses(named.key),
+                "columns": [*STATE_LABELS, "done"],
+                "next": "Ask the user which issues of the project are for this repository, and try the JQL "
+                "query for them with jql. Ask which columns each status stands for. Show a table with your "
+                "proposal, as the skill banjo says in references/jira.md. Each status needs at least one "
+                "column, and each column a status.",
+            }
+
+        return await as_user(__user__, step)
+
+    async def update_jira(
+        self,
+        jql: str = "",
+        stages: list[dict] | None = None,
+        labels: list[str] | None = None,
+        repo: str = "",
+        __user__: dict | None = None,
+    ) -> str:
+        """
+        Change what a board takes from Jira: the query for its issues, the columns that the statuses
+        stand for, or the labels of its new issues. What you leave out stays. Ask the user first. It
+        changes nothing in Jira, but tasks can come or move, and an agent can start on a ready issue that
+        the new query finds. The task of an issue that the new query leaves out stays, and no agent
+        starts on it.
+
+        :param jql: The new query, as jira_jql in create_board.
+        :param stages: The whole new table, as jira_stages in create_board.
+        :param labels: The labels that each new issue of the board gets, as jira_labels in create_board.
+        :param repo: The board's repository, as owner/name. Needed only with more than one board.
+        """
+
+        async def step(user, board):
+            if not board.jira:
+                raise BoardError(f"The board of {board.repo} does not have its issues in Jira.")
+            change = {"stages": stages, "labels": labels, "jql": jql or None}
+            change = {key: value for key, value in change.items() if value is not None}
+            if not change:
+                raise BoardError("Say what changes: jql, stages or labels.")
+            try:
+                new = JiraProject(**board.jira.model_dump() | change)
+            except ValidationError as e:
+                raise BoardError(wrong(e)) from e
+            await refuse_same_query(user, new, board.folder_id)
+            await check_stages(user, board.machine_id, new)
+            changed = board.model_copy(update={"jira": new})
+            await tracker_of(user, changed).open_issues()  # Jira says what is wrong with a query
+            await change_board(user.id, board.folder_id, jira=new)
+            await sync_board(user, changed)
+            await show_work(user, board.folder_id)
+            return {"columns": columns(await board_tasks(board.folder_id))}
+
+        return await as_owner(__user__, repo, step)
 
     async def create_board(
         self,
@@ -170,6 +282,11 @@ class Tools:
         only_assigned_to_me: bool = True,
         folder: str = "",
         tracker: str = "",
+        jira_site: str = "",
+        jira_project: str = "",
+        jira_jql: str = "",
+        jira_labels: list[str] | None = None,
+        jira_stages: list[dict] | None = None,
         forge: str = "",
         host: str = "",
         __user__: dict | None = None,
@@ -189,7 +306,12 @@ class Tools:
         :param agent_model: The coding agent's model id, such as agent:<machine>:claude-code:<model>. Leave out in a chat with a coding agent, to use that one.
         :param only_assigned_to_me: Only work issues that are assigned to the user.
         :param folder: The name or the id of a folder of the user's to turn into the board, instead of a new one. Its chats, tasks and files stay. Its columns become the issue labels, and its tasks move to the closest one.
-        :param tracker: Only when the repository's own instructions say that its issues are not on the site of the repository: the absolute path of the command that reaches them, which you wrote as the skill banjo says. Leave out for the site's own issues.
+        :param tracker: Only when the repository's own instructions say that its issues are not on the site of the repository: the absolute path of the command that reaches them, which you wrote as the skill banjo says. Leave out for the site's own issues, and for Jira when the valve JIRA_ISSUES is on.
+        :param jira_site: Only when the issues are in Jira: its address, such as owls.atlassian.net, or jira.example.com/jira for a server of a company. Leave out to use the one that the machine has a sign-in for. Pull requests stay on the repository's site.
+        :param jira_project: The key of the project in Jira, such as OWL.
+        :param jira_jql: The JQL query that the user confirmed, for the issues of the project that the board has, such as component = "web" or labels = web. The board adds the project and the open statuses itself. No ORDER BY. For all issues of the project, give project = OWL.
+        :param jira_labels: Labels that each new issue of the board gets, so that the query finds it, such as ["web"] for labels = web.
+        :param jira_stages: The table that the user confirmed: each status of read_jira_stages with the columns that it stands for, such as [{"status": "To Do", "columns": ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human"]}, {"status": "In Progress", "columns": ["in-progress"]}, {"status": "In Review", "columns": ["in-review"]}, {"status": "Done", "columns": ["done", "wontfix"]}]. Each column must be there. When two statuses have the same column, the board moves issues to the first one.
         :param forge: github, gitlab or forgejo, if the repository's own instructions or the user say it. Leave out to find it out from the checkout's origin and the command-line tools on the machine. Gitea counts as forgejo.
         :param host: The server, such as git.example.com, if it is not github.com, gitlab.com or codeberg.org. Leave out to take the one of the checkout's origin.
         """
@@ -204,6 +326,15 @@ class Tools:
             return json.dumps({"error": "agent_model must be the id of a coding agent's model."})
         try:
             check_forge(forge)
+            jira = None
+            if jira_site or jira_project or jira_jql or jira_stages:
+                jira = JiraProject(
+                    site=await server_for(user, machine, jira_site),
+                    key=jira_project,
+                    jql=jira_jql,
+                    labels=jira_labels or [],
+                    stages=jira_stages or [],
+                )
             forge, host = await place_of(user, machine, directory, forge, host)
             wanted = Board(
                 repo=repo,
@@ -212,6 +343,7 @@ class Tools:
                 directory=directory,
                 base=base,
                 tracker=tracker,
+                jira=jira,
                 machine_id=machine,
                 model=model,
                 only_mine=only_assigned_to_me,
@@ -223,13 +355,7 @@ class Tools:
 
             board = await create_board(user, wanted, folder, check)
         except ValidationError as e:
-            return json.dumps(
-                {
-                    "error": "; ".join(
-                        ": ".join([*map(str, p["loc"][:1]), p["msg"]]) for p in e.errors()
-                    )
-                }
-            )
+            return json.dumps({"error": wrong(e)})
         except (BoardError, ValueError) as e:
             return json.dumps({"error": str(e)})
         await refresh_dashboard(user)  # it shows all boards
@@ -459,6 +585,8 @@ class Tools:
             if feature.strip():
                 whole = await label_for(user, board, feature, make=confirmed)
                 chosen = tuple(dict.fromkeys([*chosen, whole]))
+            if board.jira:
+                chosen = tuple(dict.fromkeys([*chosen, *board.jira.labels]))
             into = board.within(features_in(list(chosen))).target
             moving = None
             if this_chat:
@@ -492,6 +620,12 @@ class Tools:
                 "column": made.column,
                 "labels": [label for label in made.labels if label not in STATE_LABELS],
             }
+            if made.outside:
+                answer["but"] = (
+                    "The query of the board does not find this issue in Jira, so no agent starts on it. "
+                    f"Tell the user. The query: {board.jira.jql}. Change the issue so that it fits, or "
+                    "the query or the labels of new issues with update_jira."
+                )
             if moving:
                 task = await card_of(board, made.number)
                 answer["this_chat"] = await move_in(user, board, task, moving)
@@ -808,6 +942,14 @@ class Tools:
             ]
             shown = {"repo": board.repo, "columns": columns(tasks), "needs_you": needs}
             shown["stopped"] = stopped
+            if board.jira:
+                shown["jira"] = board.jira.model_dump()
+                if outside := [
+                    number
+                    for number, task in tasks.items()
+                    if task.status not in ("done", "wontfix") and task.data[DATA_KEY].get("outside")
+                ]:
+                    shown["outside_the_query"] = outside
             features: dict[str, list] = {}
             for number, task in tasks.items():
                 if task.status not in ("done", "wontfix"):

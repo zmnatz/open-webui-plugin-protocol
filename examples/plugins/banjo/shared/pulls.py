@@ -15,7 +15,7 @@ async def open_pull_request(
     the same site."""
     text = text[:60_000] or "The agent did not describe this change. See its commits."
     name = ref(issue.number)
-    if board.tracker:  # `#12` alone would be another issue, one of the site's own
+    if board.elsewhere:  # `#12` alone would be another issue, one of the site's own
         named = re.escape(issue.url or name) if name.startswith("#") else rf"\b{name}\b"
         line = "Issue: " + (f"[{name}]({issue.url})" if issue.url else str(issue.number))
     else:

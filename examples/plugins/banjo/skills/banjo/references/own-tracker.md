@@ -1,12 +1,12 @@
 # A repository with a tracker of its own
 
-Use this only when the repository's own instructions (AGENTS.md, CLAUDE.md, or a page that they link to) say that its issues are in another place than the repository itself. The board reads the repository's own issues on GitHub, GitLab, Forgejo or Gitea without such a command. For another place, it needs a command on this machine that reaches them. You write it once, in the setup. The schedule runs it every few minutes, without an agent.
+Use this only when the repository's own instructions (AGENTS.md, CLAUDE.md, or a page that they link to) say that its issues are in another place than the repository itself. The board reads the repository's own issues on GitHub, GitLab, Forgejo or Gitea without such a command. For a project in Jira, in the cloud or on a server of a company, it has support of its own: use [jira.md](jira.md). For any other place, it needs a command on this machine that reaches them. You write it once, in the setup. The schedule runs it every few minutes, without an agent.
 
 ## Write the command
 
 1. Read what the instructions say about the tracker: which project, which tool, and which states an issue goes through.
 2. Use what they use, with the sign-in that the machine has:
-   - a command-line tool, such as `jira`, or `glab` when only the issues are on GitLab
+   - a command-line tool, such as `glab` when only the issues are on GitLab
    - the tracker's web API
    - an MCP server that the user connected to Open WebUI: `owui tools list` finds its tools, and `owui tools call` calls one
 3. Write one executable script outside the repository, such as `~/.config/banjo/<owner>-<repo>`. Put no password or token in it.

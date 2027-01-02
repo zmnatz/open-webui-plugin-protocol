@@ -82,7 +82,7 @@ An issue can start when all of these are true:
     - on GitHub, the permission of the author is `write` or `admin`. Maintain counts, and Triage does not.
     - on GitLab, they are a Maintainer or Owner. A Developer counts when the target branch is not protected, or lets developers merge.
     - on Forgejo and Gitea, they can write to the repository. Banjo knows it only when the user of `tea` is an admin of the repository.
-    - The owner of the board always counts. An imported issue on GitLab, Forgejo or Gitea never does. Another tracker does not tell it, so all its issues count.
+    - The owner of the board always counts. An imported issue on GitLab, Forgejo or Gitea never does. Another tracker does not tell it, so all its issues count. In Jira, those of the users of the site count ([settings.md](settings.md#jira)).
 
 An issue whose author does not count gets a prepared chat, as with `WORK_ISSUES` off, and has the tag `needs-you`. The user reads the issue, and answers **start** there. `start_issue` with the number of the issue starts it too. The same rule applies to a pull request that needs a change.
 
@@ -101,6 +101,7 @@ In both cases, the agent works in a worktree at `<checkout>-worktrees/issue-<num
     - on GitHub, the owner, the members and the collaborators of the repository
     - on GitLab, the members with the role Developer or higher
     - on Forgejo and Gitea, those who can write to the repository. Banjo knows them only when the user of `tea` is an admin of the repository. Otherwise it trusts only the owner.
+    - in Jira, the users of the site, and not the customers of a service desk
 - Instructions: follow the repository's `AGENTS.md` or `CLAUDE.md`, test, review, commit, do not push, and end with the text of the pull request. The user sees them in the closed section at the top of the chat.
 - The architecture diagram as data.
 - In a later chat of a large issue: the last handoff, and links to the chats before it.
@@ -181,7 +182,7 @@ This is for a pull request of another person, on each site. On GitLab, the autho
 - The owner of the board is a requested reviewer, and did not give the review yet. GitLab, Forgejo and Gitea list a reviewer also after the review: Banjo reads there whether the request is still open. A request to a team does not count.
 - The pull request is open and not a draft.
 - No check failed or still runs, and Banjo has known the commit for a minute. Without any check, it waits 15 minutes, and then takes it that the repository has no CI.
-- The pull request is for an issue with a task on the board: its branch is `agent/issue-<number>`, or its text has words that close an issue on its site, such as `Closes #12`, and on GitLab also `Implements #12`. With another tracker, its branch, title or text has the key.
+- The pull request is for an issue with a task on the board: its branch is `agent/issue-<number>`, or its text has words that close an issue on its site, such as `Closes #12`, and on GitLab also `Implements #12`. With Jira or another tracker, its branch, title or text has the key.
 
 What happens then:
 

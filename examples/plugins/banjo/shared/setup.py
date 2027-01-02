@@ -5,11 +5,19 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from shared.boards import COLUMNS, Board, BoardError, load_boards, save_boards
+from shared.boards import (
+    COLUMNS,
+    Board,
+    BoardError,
+    JiraProject,
+    boards_of,
+    load_boards,
+    save_boards,
+)
 from shared.machine import Machine
 from shared.owner import owner_of, owner_request
 from shared.sync import in_checkout, sync_board
-from shared.tracker import tracker_of
+from shared.tracker import check_stages, tracker_of
 
 
 async def own_folder(user, wanted: str) -> Any:
@@ -28,6 +36,25 @@ async def own_folder(user, wanted: str) -> Any:
         ids = ", ".join(f.id for f in found)
         raise BoardError(f"Several of your folders have the name {wanted}. Use an id: {ids}.")
     return found[0]
+
+
+async def refuse_same_query(user, project: JiraProject, folder_id: str) -> None:
+    """Two boards with the same issues would work them twice. Queries that only overlap are for the user
+    to see: nothing can compare them."""
+
+    def same(other: JiraProject) -> bool:
+        return (other.site, other.key, other.jql.lower()) == (
+            project.site,
+            project.key,
+            project.jql.lower(),
+        )
+
+    for other in await boards_of(user):
+        if other.folder_id != folder_id and other.jira and same(other.jira):
+            raise BoardError(
+                f"Your board of {other.repo} has the same query in {project.key} already. Two boards "
+                "would work the same issues."
+            )
 
 
 async def adopt_folder(user, folder: Any, board: Board) -> None:
@@ -83,6 +110,9 @@ async def create_board(user, board: Board, folder_name: str = "", check=None) ->
     if folder and (taken := next((b.repo for b in boards if b.folder_id == folder.id), None)):
         raise BoardError(f"The folder {folder.name} is the board of {taken} already.")
     await Machine(user, board).check()
+    if board.jira:
+        await refuse_same_query(user, board.jira, "")
+        await check_stages(user, board.machine_id, board.jira)
     # Read first, so that a repository it cannot read leaves no folder behind, or a changed one.
     await tracker_of(user, board).open_issues()
     if check:

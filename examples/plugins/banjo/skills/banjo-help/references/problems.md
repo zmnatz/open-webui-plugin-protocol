@@ -134,6 +134,24 @@ In these messages, … is often the name of the site or its tool. A message abou
 | "… gave no full answer", "… did not answer with an issue" or "… did not say which … it made" | The tool or the site answered something else. Look on the site before you make an issue again, then call `sync_board`. |
 | A comment or a review of another person does not reach the agent | Banjo does not trust its author. On Forgejo and Gitea, the user of `tea` must be an admin of the repository. |
 
+## Jira
+
+| The user sees | Why, and what to do |
+| --- | --- |
+| "Jira is off." | The valve `JIRA_ISSUES` is off. An admin turns it on. |
+| "Jira does not accept the sign-in of the board's machine." | The machine has no sign-in for this server, or the token is wrong or too old. The message says which file and line to write. The user writes it, not you. The first sign-in counts, also when it is the wrong one: see [the order](settings.md#jira). |
+| "The machine has a sign-in for more than one Jira" or "… no sign-in to Jira that Banjo knows" | Nobody named the address. Ask the user for it. |
+| "… answers with a page, and not with the API of Jira" | The address needs a path, such as `/jira`, or a proxy of the company wants its own sign-in first. Banjo cannot sign in to such a proxy. |
+| "Jira cannot be reached" | The board's machine does not reach the server, such as without the VPN, or `curl` does not know the company's certificate. |
+| "The workflow in Jira has no step that takes … to …" | The workflow of the project does not allow this move. The user moves the issue in Jira in the steps that it allows, or an admin of the project adds the step. |
+| "Ask the user which columns these statuses … stand for" | The table leaves out a status of the project. Ask, and give the whole table. |
+| "Jira refused (400): The value … does not exist for the field 'status'" | Somebody renamed or removed a status in Jira. Call `update_jira` with a new table. |
+| "… or the query of the board does not find it in Jira." | The JQL query of the board leaves out the issue. Change the issue in Jira, such as its label, or the query with `update_jira`. |
+| An issue of Jira has no task | The same, or the last sync was before the change |
+| "Your board of … has the same query in … already." | Two boards would work the same issues. Give each one its own query. |
+| An issue is in `needs-triage`, but not in Jira | Its status is not in the table, or it has no state label and its status stands for several columns. Move the task, or change the table. |
+| "… is assigned to …, and an issue in Jira has one assignee" | Change the assignee in Jira |
+
 ## The machine
 
 | The user sees | What to do |

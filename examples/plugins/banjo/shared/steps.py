@@ -156,7 +156,7 @@ async def review_waits(board: Board) -> bool:
 async def told_by_webhook(board: Board) -> bool:
     """Whether the schedule can leave the site alone: deliveries arrive, and the last look at all of
     the board was not long ago and left nothing to do."""
-    if not board.hook_works or board.tracker:  # its issues are not on the site
+    if not board.hook_works or board.elsewhere:  # its issues are not on the site
         return False
     last = memory().read.get(board.folder_id, 0)
     if now() - last >= READ_AGAIN or await next_may_start(board, last):

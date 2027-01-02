@@ -80,6 +80,8 @@ from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
 
+OUTSIDE = ", or the query of the board does not find it in Jira."
+
 
 STOPPED = "The agent was stopped with stop_issue."
 OFFERS = 5  # new prepared chats in one step: each needs a worktree, and the others come next time
@@ -715,8 +717,14 @@ async def can_start(
 ) -> tuple[list[Issue], str]:
     """The issues that an agent can start on, the oldest first, or why there is none."""
     if number is not None and number not in shown:
-        return [], f"{ref(number)} is not an open issue of {board.repo}."
+        return (
+            [],
+            f"{ref(number)} is not an open issue of {board.repo}{OUTSIDE if board.jira else '.'}",
+        )
     issues = [shown[n][0] for n in ([number] if number is not None else sorted(shown, key=by_age))]
+    issues = [issue for issue in issues if not issue.outside]
+    if number is not None and not issues:
+        return [], f"{ref(number)} is not an open issue of {board.repo}{OUTSIDE}"
     ready = [issue for issue in issues if issue.own_column == "ready-for-agent"]
     if not ready:
         if number is not None:
@@ -738,9 +746,9 @@ async def can_start(
 async def gives_work(forge: Forge, board: Board, author: str, features: list[str]) -> bool:
     """Whether an agent may start by itself on an issue of this author: only when they can merge into
     the branch that the work goes to. Another tracker does not know who can merge, and the board cannot
-    ask it."""
-    if board.tracker:
-        return True
+    ask it. Jira says only whether the author is a user of the site: without one, `author` is empty."""
+    if board.elsewhere:
+        return bool(board.tracker or author)
     try:
         branch = board.within(features).target
     except BoardError:  # the start itself says what is wrong with the label
