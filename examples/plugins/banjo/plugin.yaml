@@ -6,7 +6,7 @@ function:
   version: 0.2.1
   required_open_webui_version: 0.14.3
   license: MIT
-  description: Shows a repository's issues as a board whose columns are the issue labels, and works the issues labelled ready-for-agent in chats of their own.
+  description: Connects a repository's issues to your coding agent. The issue labels are the columns of a board, and each issue labelled ready-for-agent gets a worktree and a chat for your agent, then a pull request.
 jobs:
   sync_every_minutes: ${BANJO_SYNC_MINUTES:-5}
 tool:

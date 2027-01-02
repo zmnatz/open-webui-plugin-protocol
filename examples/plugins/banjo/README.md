@@ -1,10 +1,12 @@
 # Banjo: Task Herder
 
-Banjo turns a repository's issues on GitHub, GitLab, Forgejo or Gitea into a board in Open-WebUI, and gives the ready ones to your coding agent. You label an issue `ready-for-agent`. The agent does the work in a worktree of its own, and you get a pull request to review.
+Banjo takes issues from your repository to your coding agent, and brings back pull requests. It works with GitHub, GitLab, Forgejo and Gitea.
+
+**Banjo is not an AI.** It has no model, and it writes no code. It is the orchestration between the tools that you have: your repository, Open-WebUI, your machine and your coding agent. You label an issue `ready-for-agent`. Banjo prepares a worktree and a chat for it. Your coding agent does the work there, and Banjo opens the pull request for your review.
 
 ![Banjo the Australian shepherd, beside three sheep that carry ticket numbers and walk to a gate with the sign "merged"](../../../docs/assets/banjo/banner.svg)
 
-## Why use it
+## What it is for
 
 A coding agent works well, but somebody must still start each chat, make the branch, push it, open the pull request and clean up. Banjo does these steps. You decide what to build, and you review the result.
 
@@ -13,20 +15,76 @@ A coding agent works well, but somebody must still start each chat, make the bra
 - **You keep the control.** No agent starts by itself until you turn that on. Only you merge, except for an issue that you label [`low-stakes`](#low-stakes).
 - **Your repository stays the source of truth.** The columns are the labels of your issues. Other people can go on with the repository's site as before.
 
-To start, go to [Set it up](#set-it-up). To see what it can do for you, read the features here, or the [use cases](#use-cases).
+Banjo helps when you have a list of issues. For one quick change, a chat with your coding agent is enough.
+
+## Who does what
+
+| Part | What it does |
+| --- | --- |
+| **Open-WebUI** | Supplies the board, the tasks, the chats, the inbox and the canvas. It also connects to your machine, and keeps your sign-in to GitHub. |
+| **Banjo** | Adds the columns to the board, and keeps them the same as the issue labels. For each issue, it makes the worktree, starts the chat, pushes the commits, opens the pull request and cleans up. |
+| **Your coding agent**, with its model | Does all the thinking: it reads the code, builds the change, tests it, asks questions and writes the text of the pull request. It uses your account, and [its usage limits](#usage-limits) apply. |
+| **Your machine** | Does the work. It has the checkout and the worktrees, and the agent, `git` and the tests run there. |
+| **Your repository's site** | Keeps the issues, the labels, the reviews and the pull requests, and runs CI. |
+| **You** | Decide what to build, answer questions, review and merge. |
+
+On GitLab, Forgejo and Gitea, the site's command-line tool on your machine keeps the sign-in ([sign in to the site](#sign-in-to-the-site)).
+
+This is the way of one issue, with the default settings:
+
+| Step | Who | What happens |
+| --- | --- | --- |
+| 1 | You | Assign the issue to yourself, and drag its task to **Ready for agent**. |
+| 2 | Banjo | Makes a worktree for the issue on your machine, and a chat on its task. The chat contains the ticket and the instructions for the agent. |
+| 3 | You | Open the chat in Open-WebUI, and answer **start**. |
+| 4 | Your coding agent | Works in the worktree, and commits. Your own checkout does not change. |
+| 5 | Banjo | Rebases and pushes the commits, and opens the pull request. |
+| 6 | You | Review the pull request, and merge it. |
+| 7 | Banjo | Closes the issue, moves its task to **Done**, and removes the worktree. |
+
+[How an issue is worked](#how-an-issue-is-worked) has the details. To try it, go to [Set it up](#set-it-up).
 
 ## Features
 
-| Step | Banjo can |
+Banjo does the routine steps. Where a feature needs judgement, such as a plan, a triage or a review, your coding agent does that part.
+
+| Step | With Banjo, you can |
 | --- | --- |
 | Collect the work | show the issues as [a board](#the-board), and [make an issue](#make-an-issue) from a task or a chat |
-| Prepare it | [plan tickets](#plan-tickets) with you, [triage an issue](#triage-an-issue), hold back [blocked issues](#blocked-issues), and collect [a feature on a branch of its own](#features-on-a-branch-of-their-own) |
-| Do it | [run your coding agent](#how-an-issue-is-worked) on an issue, [rebase the work](#up-to-date-with-the-base), open the pull request, go from chat to chat on [a large issue](#large-issues), and go on after [a usage limit](#usage-limits) |
-| Ask you | [mark what needs you](#find-what-needs-you), [call you](#the-board-calls-you), take [a comment as the answer](#answer-with-a-comment), and [list your tasks on Home](#your-tasks-on-home) |
-| Finish it | let the agent [repair a failed check or answer a review](#the-pull-request-needs-a-change), merge [low-stakes](#low-stakes) changes, and [clean up](#what-the-board-removes) |
-| Review for others | prepare [a review that somebody asks you for](#review-a-pull-request-of-another-person) |
-| Keep the overview | show the work on [an architecture diagram](#the-architecture-diagram), show all projects on a screen with [a dashboard](#a-dashboard-on-a-portal), and [explain what it did](#ask-banjo) |
+| Prepare it | [plan tickets](#plan-tickets) with your agent, let it [triage an issue](#triage-an-issue), hold back [blocked issues](#blocked-issues), and collect [a feature on a branch of its own](#features-on-a-branch-of-their-own) |
+| Do it | [give an issue to your coding agent](#how-an-issue-is-worked), get a pull request that is [up to date](#up-to-date-with-the-base), split [a large issue](#large-issues) over several chats, and go on after [a usage limit](#usage-limits) |
+| Answer | [find what needs you](#find-what-needs-you), [get a call](#the-board-calls-you) in your inbox, [answer with a comment](#answer-with-a-comment), and [see your tasks on Home](#your-tasks-on-home) |
+| Finish it | let the agent [repair a failed check or answer a review](#the-pull-request-needs-a-change), let the board merge [low-stakes](#low-stakes) changes, and leave [the cleanup](#what-the-board-removes) to it |
+| Review for others | let your agent prepare [a review that somebody asks you for](#review-a-pull-request-of-another-person) |
+| Keep the overview | see the work on [an architecture diagram](#the-architecture-diagram), show all projects on a screen with [a dashboard](#a-dashboard-on-a-portal), and [ask why something happened](#ask-banjo) |
 | Connect | follow the site at once with [a webhook](#webhook), and read issues from [another tracker](#another-tracker) |
+
+## Use cases
+
+| You want to | Do this |
+| --- | --- |
+| Get many small fixes done while you do other work | Turn on `WORK_ISSUES`. Label the issues `ready-for-agent`. The agent works them one after the other, and you review the pull requests. |
+| Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
+| Ship a small change without a review | Add the label `low-stakes` to the issue. The board merges the pull request after CI passes. See [Low stakes](#low-stakes). |
+| Build a feature that is too large for one pull request | Type `/banjo-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
+| Have a large issue done as one pull request | Label it `ready-for-agent`, as any other. The agent can break the work into several chats. See [Large issues](#large-issues). |
+| Collect a large feature on a branch until it is complete | Give its issues the label `part-of:<branch>`. See [Features on a branch of their own](#features-on-a-branch-of-their-own). |
+| Keep a problem that you found during other work | Ask for an issue in the chat, or add a task. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
+| Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
+| See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
+| See your work when you open Open-WebUI | Add a list of tasks to Home. See [Your tasks on Home](#your-tasks-on-home). |
+| See all your projects on a tablet or a screen on the wall | Show the dashboard on a screen of your Portal. See [A dashboard on a Portal](#a-dashboard-on-a-portal). |
+| Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the task, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
+| Get help with a review that a colleague asks you for | Open the new chat on the task of the issue. See [Review a pull request of another person](#review-a-pull-request-of-another-person). |
+| Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
+| Answer an agent that stopped with a question | Read the question in the comment on the task, and answer there or in the chat. See [The agent stops with a question](#the-agent-stops-with-a-question). |
+| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can merge into the repository can give the agent an issue. See [Share the work](#share-the-work). |
+| See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
+| Know what an issue leaves open before an agent works it | Ask for its triage in a chat. See [Triage an issue](#triage-an-issue). |
+| Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
+| Use a repository whose issues are in Jira | Make the board as usual. The setup writes a command for the tracker. See [Another tracker](#another-tracker). |
+
+Do not use it for an issue that nobody has decided on yet: an agent builds what the text says. Plan it first, [ask for its triage](#triage-an-issue), or leave it in **Needs info**.
 
 ## Set it up
 
@@ -154,82 +212,6 @@ The tasks that are in the folder already stay ordinary tasks, without an issue. 
 ### Where the chats of a board start
 
 New chats in the folder of a board start in the checkout of the repository. A sync sets this again if the folder has no directory, or one that only contains the checkout, such as your home folder. A directory inside the checkout or elsewhere stays, and so does another machine.
-
-## Compatibility with each site
-
-Banjo does the same work on GitHub, GitLab, Forgejo and Gitea. Gitea uses the Forgejo code and its tool, `tea`. Each row is a feature of the board, and the requests that Banjo sends with the tool of the site.
-
-**Caution: Banjo has not been tested on a real GitLab server yet.** Its tests run the real `glab` against a stand-in for GitLab. "Works on all sites" in the table means that these tests pass. Try Banjo on a test project first, and [report a problem](#ask-banjo) that you find.
-
-The commands use these names:
-
-- `OWNER/REPO` is a GitHub or Forgejo repository. `GROUP%2FPROJECT` is the URL-encoded path of a GitLab project, with its subgroups.
-- `HOST` is the server of a GitLab project. `glab` gets it from `GITLAB_HOST`.
-- `SERVER` is the name of a `tea` login. `tea api` adds `--login SERVER`, and `-i` for the status line.
-- `gh` adds `--jq` and `--paginate` to read an answer. `glab` adds `--paginate --output ndjson` for a list.
-- A write sends JSON. `gh` and `glab` read it from standard input with `--input -`. `tea` reads it with `-d @-`.
-
-| Feature | State and limits | GitHub (`gh`) | GitLab (`glab`) | Forgejo and Gitea (`tea`) |
-| --- | --- | --- | --- | --- |
-| Sign in (`login`) | Works on all sites. | `gh api user` | `GITLAB_HOST=HOST glab api user` | `tea api user` |
-| Signed-in servers (`hosts`) | GitHub works with `github.com` only. GitHub Enterprise does not work. | `gh api user` (then `github.com`) | `glab auth status --all --output json` | `tea login list --output json` |
-| Search repositories (`search`) | Works on all sites. Without `everywhere`, the search is limited to your repositories. GitHub search qualifiers work. | `gh api "search/repositories?q=QUERY+user:LOGIN+fork:true&page=1"` | `glab api "projects?search=QUERY&archived=false&membership=true&order_by=last_activity_at&per_page=30"` | `tea api "repos/search?q=QUERY&archived=false&sort=updated&order=desc&uid=USER_ID&limit=30"` |
-| List open issues (`open_issues`) | Works on all sites. Forgejo and Gitea read issue dependencies separately; they can be off. | `gh api "repos/OWNER/REPO/issues?state=open&per_page=100"` | `glab api "projects/GROUP%2FPROJECT/issues?state=opened&per_page=100"` (and GraphQL links; see Block issue) | `tea api "repos/OWNER/REPO/issues?state=open&type=issues&limit=50&page=1"` (and dependencies; see Block issue) |
-| Read one issue (`issue`) | Works on all sites. Forgejo and Gitea have no sub-issues. | `gh api repos/OWNER/REPO/issues/NUMBER` | `glab api projects/GROUP%2FPROJECT/issues/IID` (and GraphQL links) | `tea api repos/OWNER/REPO/issues/NUMBER` (and dependencies) |
-| Read a sub-issue parent (part of `issue`) | GitHub and GitLab have sub-issues. A child can get the feature label of its parent. Forgejo and Gitea have no sub-issues. | `gh api repos/OWNER/REPO/issues/NUMBER` (`parent_issue_url`) | `glab api -X POST graphql` (`WorkItemWidgetHierarchy`, `parent`) | None |
-| Read comments (`comments`) | Works on all sites. GitLab leaves out internal notes and system notes, and trusts members with Developer access or higher. Forgejo and Gitea trust comments of other people only when Banjo's user is a repository admin. | `gh api "repos/OWNER/REPO/issues/NUMBER/comments?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/issues/IID/notes?sort=asc&order_by=created_at&per_page=100"` | `tea api repos/OWNER/REPO/issues/NUMBER/comments` |
-| Move an issue (`change`) | Works on all sites. Forgejo and Gitea use two requests: one for labels and one for state. | `gh api -X PATCH repos/OWNER/REPO/issues/NUMBER` | `glab api -X PUT projects/GROUP%2FPROJECT/issues/IID` | `tea api -X PUT repos/OWNER/REPO/issues/NUMBER/labels`; `tea api -X PATCH repos/OWNER/REPO/issues/NUMBER` |
-| Assign an issue (`assign`) | Works on all sites. On GitLab's free plan an issue has one assignee; another assignee stays when you assign it to yourself. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/assignees`; `gh api -X DELETE repos/OWNER/REPO/issues/NUMBER/assignees` | `glab api -X PUT projects/GROUP%2FPROJECT/issues/IID` (`assignee_ids`; `[0]` clears) | `tea api -X PATCH repos/OWNER/REPO/issues/NUMBER` (`assignees`) |
-| Read repository labels (`labels`) | Works on all sites. Forgejo and Gitea also read organization labels. | `gh api "repos/OWNER/REPO/labels?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/labels?per_page=100"` | `tea api "repos/OWNER/REPO/labels?limit=50&page=1"`; `tea api "orgs/ORG/labels?limit=50"` |
-| Make a label (`make_label`) | Works on all sites. | `gh api -X POST repos/OWNER/REPO/labels` | `glab api -X POST projects/GROUP%2FPROJECT/labels` | `tea api -X POST repos/OWNER/REPO/labels` |
-| Make an issue (`create`) | Works on all sites. Forgejo and Gitea make missing labels first. | `gh api -X POST repos/OWNER/REPO/issues` | `glab api -X POST projects/GROUP%2FPROJECT/issues` | `tea api -X POST repos/OWNER/REPO/issues` |
-| Make an issue wait (`block`) | Works on all sites. GitLab needs a paid plan for blocking issues. Forgejo and Gitea need `internal_tracker.enable_issue_dependencies`. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies/blocked_by` (`issue_id`); `gh api repos/OWNER/REPO/issues/NUMBER` (`issue_dependencies_summary`) | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/links` (`target_project_id`, `target_issue_iid`, `link_type: is_blocked_by`); `glab api -X POST graphql` (`WorkItemWidgetLinkedItems`, `blockedByCount`) | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies` (`owner`, `repo`, `index`); `tea api repos/OWNER/REPO/issues/NUMBER/dependencies` |
-| Comment on an issue (`say`) | Works on all sites. On GitLab, a line such as `/close` is a quick action. Banjo puts a backslash before it in each comment, issue and merge request that it writes, so it does not run. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/comments` | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/notes` | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/comments` |
-| Find an open pull request (`find_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api "repos/OWNER/REPO/pulls?state=open&head=OWNER:BRANCH"` | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&source_branch=BRANCH&per_page=100"` | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` |
-| Open a pull request (`open_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api -X POST repos/OWNER/REPO/pulls` | `glab api -X POST projects/GROUP%2FPROJECT/merge_requests` | `tea api -X POST repos/OWNER/REPO/pulls` |
-| Read a pull request (`pull`) | Works on all sites. | `gh api repos/OWNER/REPO/pulls/NUMBER` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` | `tea api repos/OWNER/REPO/pulls/NUMBER` |
-| Find the pull requests that wait for your review (`open_pulls`) | Works on all sites. See [Review a pull request of another person](#review-a-pull-request-of-another-person). GitLab, Forgejo and Gitea keep you in the list of reviewers after your review, so Banjo also reads whether you gave it. | `gh api "repos/OWNER/REPO/pulls?state=open&per_page=100"` (`requested_reviewers`) | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&per_page=100"` (`reviewers`); `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/reviewers?per_page=100"` (`state`) | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` (`requested_reviewers`); `tea api "repos/OWNER/REPO/pulls/NUMBER/reviews?limit=50&page=1"` (`REQUEST_REVIEW`) |
-| Read checks (`checks`, `ci`) | Works on all sites. GitHub reads check runs, commit statuses and Actions runs. GitLab reads the merge request's pipeline and its jobs. Forgejo and Gitea read commit statuses, which Actions also reports. | `gh api "repos/OWNER/REPO/commits/SHA/check-runs?per_page=100"`; `gh api "repos/OWNER/REPO/commits/SHA/status?per_page=100"`; `gh api "repos/OWNER/REPO/actions/runs?head_sha=SHA&per_page=100"` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` (`head_pipeline`); `glab api projects/GROUP%2FPROJECT/repository/commits/SHA`; `glab api "projects/GROUP%2FPROJECT/pipelines/ID/jobs?scope[]=failed&per_page=100"` | `tea api "repos/OWNER/REPO/commits/SHA/status?limit=50&page=1"` |
-| Read reviews that ask for changes (`reviews`, `changes_requested`) | Works on all sites. GitLab does not say which commit a review was for, so Banjo works it out: a request made after the last push is about the last commit. On Forgejo and Gitea, Banjo trusts reviews of other people only when its user is a repository admin. | `gh api "repos/OWNER/REPO/pulls/NUMBER/reviews?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/reviewers?per_page=100"`; `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/notes?sort=asc&order_by=created_at&per_page=100"`; `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/versions?per_page=100"` | `tea api "repos/OWNER/REPO/pulls/NUMBER/reviews?limit=50&page=1"` |
-| Read comments on lines (`line_remarks`) | Works on all sites. GitLab reads unresolved notes after the last push. | `gh api "repos/OWNER/REPO/pulls/NUMBER/comments?per_page=100"` | Notes and versions of the merge request; see Reviews above. | `tea api repos/OWNER/REPO/pulls/NUMBER/reviews/REVIEW_ID/comments` |
-| Read changed files (`files`) | Works on all sites. | `gh api "repos/OWNER/REPO/pulls/NUMBER/files?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/diffs?per_page=100"` | `tea api "repos/OWNER/REPO/pulls/NUMBER/files?limit=50&page=1"` |
-| Check whether CI files changed (`changes_ci`) | Works on all sites. GitHub checks `.github/workflows/` and `.github/actions/`. GitLab checks `ci_config_path` and `.gitlab-ci.yml`, and any `.yml` or `.yaml` file with `gitlab-ci` in its name or under `.gitlab/`, `ci/` or `.ci/`. Forgejo and Gitea check `.forgejo/`, `.gitea/`, `.github/workflows/`, `.github/actions/` and `.woodpecker`. | Local list: `.github/workflows/`, `.github/actions/` | `glab api projects/GROUP%2FPROJECT` (`ci_config_path`), and the changed files | Local list: `.forgejo/`, `.gitea/`, `.github/workflows/`, `.github/actions/`, `.woodpecker` |
-| Merge a pull request (`merge`) | Works on all sites. All sites check the last commit's SHA. GitHub and Forgejo choose squash, merge or rebase from the repository settings. GitLab uses squash unless `squash_option` is `never`. | `gh api repos/OWNER/REPO`; `gh api -X PUT repos/OWNER/REPO/pulls/NUMBER/merge` (`sha`, `merge_method`) | `glab api projects/GROUP%2FPROJECT`; `glab api -X PUT projects/GROUP%2FPROJECT/merge_requests/IID/merge` (`sha`, `squash`) | `tea api repos/OWNER/REPO`; `tea api -X POST repos/OWNER/REPO/pulls/NUMBER/merge` (`Do`, `head_commit_id`) |
-| Read webhooks (`hooks`) | Works on all sites. GitHub reports the last delivery's status when it has one. GitLab reports a hook that is not executable. Forgejo and Gitea do not say whether the last webhook arrived: an active hook is unknown, and an inactive one is false. | `gh api "repos/OWNER/REPO/hooks?per_page=100"` (`active`, `last_response.code`) | `glab api "projects/GROUP%2FPROJECT/hooks?per_page=100"` (`alert_status`) | `tea api "repos/OWNER/REPO/hooks?limit=50&page=1"` (`active`) |
-| Add a webhook (`add_hook`) | Works on all sites. The user must be an admin of the repository. GitLab, Forgejo and Gitea also send a test delivery. | `gh api -X POST repos/OWNER/REPO/hooks` (`config.url`, `config.secret`, `events`) | `glab api -X POST projects/GROUP%2FPROJECT/hooks` (`url`, `token`, `events`); `glab api -X POST projects/GROUP%2FPROJECT/hooks/ID/test/push_events` | `tea api -X POST repos/OWNER/REPO/hooks` (`type: gitea`, `events`); `tea api -X POST repos/OWNER/REPO/hooks/ID/tests` |
-| Remove a webhook (`remove_hook`) | Works on all sites. The user must be an admin of the repository. | `gh api -X DELETE repos/OWNER/REPO/hooks/ID` | `glab api -X DELETE projects/GROUP%2FPROJECT/hooks/ID` | `tea api -X DELETE repos/OWNER/REPO/hooks/ID` |
-| Add events to a webhook (`renew_hook`) | GitHub and GitLab. On Forgejo and Gitea, a change of a webhook cannot add the events of Actions. Connect the webhook again there. | `gh api -X PATCH repos/OWNER/REPO/hooks/ID` (`events`) | `glab api -X PUT projects/GROUP%2FPROJECT/hooks/ID` (`url`, `EVENT_events`) | None |
-
-To decide whose comments and reviews to trust, Banjo reads `glab api "projects/GROUP%2FPROJECT/members/all?per_page=100"` on GitLab, and `tea api repos/OWNER/REPO/collaborators/LOGIN/permission` on Forgejo and Gitea. The tool for Forgejo is `tea`. Forgejo's own tool `fj` does not work, because it prints only text for people. On GitHub, Banjo uses the `author_association` field of comments and reviews.
-
-To decide [who can start an agent](#who-can-start-an-agent), it reads `gh api repos/OWNER/REPO/collaborators/LOGIN/permission` on GitHub. On GitLab, it reads the members as above, and `glab api projects/GROUP%2FPROJECT/repository/branches/BRANCH` (`protected`, `developers_can_merge`). On Forgejo and Gitea, it reads the permission as above.
-
-## Use cases
-
-| You want to | Do this |
-| --- | --- |
-| Get many small fixes done while you do other work | Turn on `WORK_ISSUES`. Label the issues `ready-for-agent`. The agent works them one after the other, and you review the pull requests. |
-| Decide on each start yourself | Leave `WORK_ISSUES` off. Each ready issue gets a chat. Change the plan there, then answer **start**. See [You start the agent](#you-start-the-agent). |
-| Ship a small change without a review | Add the label `low-stakes` to the issue. The board merges the pull request after CI passes. See [Low stakes](#low-stakes). |
-| Build a feature that is too large for one pull request | Type `/banjo-plan`. The agent interviews you, and makes tickets that wait for each other. See [Plan tickets](#plan-tickets). |
-| Have a large issue done as one pull request | Label it `ready-for-agent`, as any other. The agent can break the work into several chats. See [Large issues](#large-issues). |
-| Collect that feature on a branch until it is complete | Give its issues the label `part-of:<branch>`. See [Features on a branch of their own](#features-on-a-branch-of-their-own). |
-| Keep a problem that you found during other work | Ask for an issue in the chat, or add a task. It goes to **Needs triage**, and no agent starts. See [Make an issue](#make-an-issue). |
-| Go from a talk about a change to the change | Ask for a ticket in that chat. The chat moves to the board, and the agent does the work in it. See [The chat becomes the chat of the ticket](#the-chat-becomes-the-chat-of-the-ticket). |
-| See everything that waits for you | Filter the tasks by the tag `needs-you`. See [Find what needs you](#find-what-needs-you). |
-| See your work when you open Open-WebUI | Add a list of tasks to Home. See [Your tasks on Home](#your-tasks-on-home). |
-| See all your projects on a tablet or a screen on the wall | Show the dashboard on a screen of your Portal. See [A dashboard on a Portal](#a-dashboard-on-a-portal). |
-| Have the agent repair a failed check, or answer a review | Turn on `WORK_ISSUES`. With it off, open the chat of the task, and answer **start**. See [The pull request needs a change](#the-pull-request-needs-a-change). |
-| Get help with a review that a colleague asks you for | Open the new chat on the task of the issue. See [Review a pull request of another person](#review-a-pull-request-of-another-person). |
-| Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
-| Answer an agent that stopped with a question | Ask for the status of your boards to read the question. Then answer it. See [The agent stops with a question](#the-agent-stops-with-a-question). |
-| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can merge into the repository can give the agent an issue. See [Share the work](#share-the-work). |
-| See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
-| Know what an issue leaves open before an agent works it | Ask for its triage in a chat. See [Triage an issue](#triage-an-issue). |
-| Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
-| Use a repository whose issues are in Jira | Make the board as usual. The setup writes a command for the tracker. See [Another tracker](#another-tracker). |
-
-Do not use it for an issue that nobody has decided on yet: an agent builds what the text says. Plan it first, [ask for its triage](#triage-an-issue), or leave it in **Needs info**.
 
 ## The board
 
@@ -424,13 +406,13 @@ With `WORK_ISSUES` off, which is the default, no agent starts by itself. Each `r
 
 ### The board starts the agent
 
-With `WORK_ISSUES` on, the plugin does these steps for each `ready-for-agent` issue whose [author can merge](#who-can-start-an-agent), one at a time:
+With `WORK_ISSUES` on, each `ready-for-agent` issue whose [author can merge](#who-can-start-an-agent) goes through these steps, one issue at a time. The agent does step 4, and Banjo does the others:
 
 1. It sets the label `in-progress`.
 2. It fetches the base branch, or the branch of [the issue's feature](#features-on-a-branch-of-their-own), and makes a worktree at `<checkout>-worktrees/issue-<number>`.
 3. It starts a chat of the task in that worktree, with your coding agent. The chat is always in the column of its task.
-4. The agent reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills. The text is a folded section at the end of its reply: click it to read it.
-5. It checks that the agent committed its work, and [rebases it onto the latest base](#up-to-date-with-the-base).
+4. The agent builds the change, and commits it. Then it reviews its changes, and writes the text of the pull request. It follows the repository's guidelines for both: the pull request template, `CONTRIBUTING.md` and the agent instructions. If there are none, it uses your `code-review` and `pr` skills. The text is a folded section at the end of its reply: click it to read it.
+5. Banjo checks that the agent committed its work, and [rebases it onto the latest base](#up-to-date-with-the-base).
 6. It pushes the branch `agent/issue-<number>`.
 7. It opens a pull request with the agent's text, and sets the label `in-review`. It adds `Closes #<number>` if the text does not have it, and a line that says that an AI wrote it.
 8. After the merge, it closes the issue and [cleans up](#what-the-board-removes). You merge, unless the issue is [low stakes](#low-stakes).
@@ -855,6 +837,55 @@ If they name another tracker, your agent writes a small command for it on your m
 
 **Caution:** the schedule runs the command every few minutes, with your access. Read it before you say yes.
 
+## Compatibility with each site
+
+Banjo does the same work on GitHub, GitLab, Forgejo and Gitea. Gitea uses the Forgejo code and its tool, `tea`. Each row is a feature of the board, and the requests that Banjo sends with the tool of the site.
+
+**Caution: Banjo has not been tested on a real GitLab server yet.** Its tests run the real `glab` against a stand-in for GitLab. "Works on all sites" in the table means that these tests pass. Try Banjo on a test project first, and [report a problem](#ask-banjo) that you find.
+
+The commands use these names:
+
+- `OWNER/REPO` is a GitHub or Forgejo repository. `GROUP%2FPROJECT` is the URL-encoded path of a GitLab project, with its subgroups.
+- `HOST` is the server of a GitLab project. `glab` gets it from `GITLAB_HOST`.
+- `SERVER` is the name of a `tea` login. `tea api` adds `--login SERVER`, and `-i` for the status line.
+- `gh` adds `--jq` and `--paginate` to read an answer. `glab` adds `--paginate --output ndjson` for a list.
+- A write sends JSON. `gh` and `glab` read it from standard input with `--input -`. `tea` reads it with `-d @-`.
+
+| Feature | State and limits | GitHub (`gh`) | GitLab (`glab`) | Forgejo and Gitea (`tea`) |
+| --- | --- | --- | --- | --- |
+| Sign in (`login`) | Works on all sites. | `gh api user` | `GITLAB_HOST=HOST glab api user` | `tea api user` |
+| Signed-in servers (`hosts`) | GitHub works with `github.com` only. GitHub Enterprise does not work. | `gh api user` (then `github.com`) | `glab auth status --all --output json` | `tea login list --output json` |
+| Search repositories (`search`) | Works on all sites. Without `everywhere`, the search is limited to your repositories. GitHub search qualifiers work. | `gh api "search/repositories?q=QUERY+user:LOGIN+fork:true&page=1"` | `glab api "projects?search=QUERY&archived=false&membership=true&order_by=last_activity_at&per_page=30"` | `tea api "repos/search?q=QUERY&archived=false&sort=updated&order=desc&uid=USER_ID&limit=30"` |
+| List open issues (`open_issues`) | Works on all sites. Forgejo and Gitea read issue dependencies separately; they can be off. | `gh api "repos/OWNER/REPO/issues?state=open&per_page=100"` | `glab api "projects/GROUP%2FPROJECT/issues?state=opened&per_page=100"` (and GraphQL links; see Block issue) | `tea api "repos/OWNER/REPO/issues?state=open&type=issues&limit=50&page=1"` (and dependencies; see Block issue) |
+| Read one issue (`issue`) | Works on all sites. Forgejo and Gitea have no sub-issues. | `gh api repos/OWNER/REPO/issues/NUMBER` | `glab api projects/GROUP%2FPROJECT/issues/IID` (and GraphQL links) | `tea api repos/OWNER/REPO/issues/NUMBER` (and dependencies) |
+| Read a sub-issue parent (part of `issue`) | GitHub and GitLab have sub-issues. A child can get the feature label of its parent. Forgejo and Gitea have no sub-issues. | `gh api repos/OWNER/REPO/issues/NUMBER` (`parent_issue_url`) | `glab api -X POST graphql` (`WorkItemWidgetHierarchy`, `parent`) | None |
+| Read comments (`comments`) | Works on all sites. GitLab leaves out internal notes and system notes, and trusts members with Developer access or higher. Forgejo and Gitea trust comments of other people only when Banjo's user is a repository admin. | `gh api "repos/OWNER/REPO/issues/NUMBER/comments?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/issues/IID/notes?sort=asc&order_by=created_at&per_page=100"` | `tea api repos/OWNER/REPO/issues/NUMBER/comments` |
+| Move an issue (`change`) | Works on all sites. Forgejo and Gitea use two requests: one for labels and one for state. | `gh api -X PATCH repos/OWNER/REPO/issues/NUMBER` | `glab api -X PUT projects/GROUP%2FPROJECT/issues/IID` | `tea api -X PUT repos/OWNER/REPO/issues/NUMBER/labels`; `tea api -X PATCH repos/OWNER/REPO/issues/NUMBER` |
+| Assign an issue (`assign`) | Works on all sites. On GitLab's free plan an issue has one assignee; another assignee stays when you assign it to yourself. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/assignees`; `gh api -X DELETE repos/OWNER/REPO/issues/NUMBER/assignees` | `glab api -X PUT projects/GROUP%2FPROJECT/issues/IID` (`assignee_ids`; `[0]` clears) | `tea api -X PATCH repos/OWNER/REPO/issues/NUMBER` (`assignees`) |
+| Read repository labels (`labels`) | Works on all sites. Forgejo and Gitea also read organization labels. | `gh api "repos/OWNER/REPO/labels?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/labels?per_page=100"` | `tea api "repos/OWNER/REPO/labels?limit=50&page=1"`; `tea api "orgs/ORG/labels?limit=50"` |
+| Make a label (`make_label`) | Works on all sites. | `gh api -X POST repos/OWNER/REPO/labels` | `glab api -X POST projects/GROUP%2FPROJECT/labels` | `tea api -X POST repos/OWNER/REPO/labels` |
+| Make an issue (`create`) | Works on all sites. Forgejo and Gitea make missing labels first. | `gh api -X POST repos/OWNER/REPO/issues` | `glab api -X POST projects/GROUP%2FPROJECT/issues` | `tea api -X POST repos/OWNER/REPO/issues` |
+| Make an issue wait (`block`) | Works on all sites. GitLab needs a paid plan for blocking issues. Forgejo and Gitea need `internal_tracker.enable_issue_dependencies`. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies/blocked_by` (`issue_id`); `gh api repos/OWNER/REPO/issues/NUMBER` (`issue_dependencies_summary`) | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/links` (`target_project_id`, `target_issue_iid`, `link_type: is_blocked_by`); `glab api -X POST graphql` (`WorkItemWidgetLinkedItems`, `blockedByCount`) | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/dependencies` (`owner`, `repo`, `index`); `tea api repos/OWNER/REPO/issues/NUMBER/dependencies` |
+| Comment on an issue (`say`) | Works on all sites. On GitLab, a line such as `/close` is a quick action. Banjo puts a backslash before it in each comment, issue and merge request that it writes, so it does not run. | `gh api -X POST repos/OWNER/REPO/issues/NUMBER/comments` | `glab api -X POST projects/GROUP%2FPROJECT/issues/IID/notes` | `tea api -X POST repos/OWNER/REPO/issues/NUMBER/comments` |
+| Find an open pull request (`find_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api "repos/OWNER/REPO/pulls?state=open&head=OWNER:BRANCH"` | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&source_branch=BRANCH&per_page=100"` | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` |
+| Open a pull request (`open_pull`) | Works on all sites. On GitLab it is a merge request. | `gh api -X POST repos/OWNER/REPO/pulls` | `glab api -X POST projects/GROUP%2FPROJECT/merge_requests` | `tea api -X POST repos/OWNER/REPO/pulls` |
+| Read a pull request (`pull`) | Works on all sites. | `gh api repos/OWNER/REPO/pulls/NUMBER` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` | `tea api repos/OWNER/REPO/pulls/NUMBER` |
+| Find the pull requests that wait for your review (`open_pulls`) | Works on all sites. See [Review a pull request of another person](#review-a-pull-request-of-another-person). GitLab, Forgejo and Gitea keep you in the list of reviewers after your review, so Banjo also reads whether you gave it. | `gh api "repos/OWNER/REPO/pulls?state=open&per_page=100"` (`requested_reviewers`) | `glab api "projects/GROUP%2FPROJECT/merge_requests?state=opened&per_page=100"` (`reviewers`); `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/reviewers?per_page=100"` (`state`) | `tea api "repos/OWNER/REPO/pulls?state=open&limit=50&page=1"` (`requested_reviewers`); `tea api "repos/OWNER/REPO/pulls/NUMBER/reviews?limit=50&page=1"` (`REQUEST_REVIEW`) |
+| Read checks (`checks`, `ci`) | Works on all sites. GitHub reads check runs, commit statuses and Actions runs. GitLab reads the merge request's pipeline and its jobs. Forgejo and Gitea read commit statuses, which Actions also reports. | `gh api "repos/OWNER/REPO/commits/SHA/check-runs?per_page=100"`; `gh api "repos/OWNER/REPO/commits/SHA/status?per_page=100"`; `gh api "repos/OWNER/REPO/actions/runs?head_sha=SHA&per_page=100"` | `glab api projects/GROUP%2FPROJECT/merge_requests/IID` (`head_pipeline`); `glab api projects/GROUP%2FPROJECT/repository/commits/SHA`; `glab api "projects/GROUP%2FPROJECT/pipelines/ID/jobs?scope[]=failed&per_page=100"` | `tea api "repos/OWNER/REPO/commits/SHA/status?limit=50&page=1"` |
+| Read reviews that ask for changes (`reviews`, `changes_requested`) | Works on all sites. GitLab does not say which commit a review was for, so Banjo works it out: a request made after the last push is about the last commit. On Forgejo and Gitea, Banjo trusts reviews of other people only when its user is a repository admin. | `gh api "repos/OWNER/REPO/pulls/NUMBER/reviews?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/reviewers?per_page=100"`; `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/notes?sort=asc&order_by=created_at&per_page=100"`; `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/versions?per_page=100"` | `tea api "repos/OWNER/REPO/pulls/NUMBER/reviews?limit=50&page=1"` |
+| Read comments on lines (`line_remarks`) | Works on all sites. GitLab reads unresolved notes after the last push. | `gh api "repos/OWNER/REPO/pulls/NUMBER/comments?per_page=100"` | Notes and versions of the merge request; see Reviews above. | `tea api repos/OWNER/REPO/pulls/NUMBER/reviews/REVIEW_ID/comments` |
+| Read changed files (`files`) | Works on all sites. | `gh api "repos/OWNER/REPO/pulls/NUMBER/files?per_page=100"` | `glab api "projects/GROUP%2FPROJECT/merge_requests/IID/diffs?per_page=100"` | `tea api "repos/OWNER/REPO/pulls/NUMBER/files?limit=50&page=1"` |
+| Check whether CI files changed (`changes_ci`) | Works on all sites. GitHub checks `.github/workflows/` and `.github/actions/`. GitLab checks `ci_config_path` and `.gitlab-ci.yml`, and any `.yml` or `.yaml` file with `gitlab-ci` in its name or under `.gitlab/`, `ci/` or `.ci/`. Forgejo and Gitea check `.forgejo/`, `.gitea/`, `.github/workflows/`, `.github/actions/` and `.woodpecker`. | Local list: `.github/workflows/`, `.github/actions/` | `glab api projects/GROUP%2FPROJECT` (`ci_config_path`), and the changed files | Local list: `.forgejo/`, `.gitea/`, `.github/workflows/`, `.github/actions/`, `.woodpecker` |
+| Merge a pull request (`merge`) | Works on all sites. All sites check the last commit's SHA. GitHub and Forgejo choose squash, merge or rebase from the repository settings. GitLab uses squash unless `squash_option` is `never`. | `gh api repos/OWNER/REPO`; `gh api -X PUT repos/OWNER/REPO/pulls/NUMBER/merge` (`sha`, `merge_method`) | `glab api projects/GROUP%2FPROJECT`; `glab api -X PUT projects/GROUP%2FPROJECT/merge_requests/IID/merge` (`sha`, `squash`) | `tea api repos/OWNER/REPO`; `tea api -X POST repos/OWNER/REPO/pulls/NUMBER/merge` (`Do`, `head_commit_id`) |
+| Read webhooks (`hooks`) | Works on all sites. GitHub reports the last delivery's status when it has one. GitLab reports a hook that is not executable. Forgejo and Gitea do not say whether the last webhook arrived: an active hook is unknown, and an inactive one is false. | `gh api "repos/OWNER/REPO/hooks?per_page=100"` (`active`, `last_response.code`) | `glab api "projects/GROUP%2FPROJECT/hooks?per_page=100"` (`alert_status`) | `tea api "repos/OWNER/REPO/hooks?limit=50&page=1"` (`active`) |
+| Add a webhook (`add_hook`) | Works on all sites. The user must be an admin of the repository. GitLab, Forgejo and Gitea also send a test delivery. | `gh api -X POST repos/OWNER/REPO/hooks` (`config.url`, `config.secret`, `events`) | `glab api -X POST projects/GROUP%2FPROJECT/hooks` (`url`, `token`, `events`); `glab api -X POST projects/GROUP%2FPROJECT/hooks/ID/test/push_events` | `tea api -X POST repos/OWNER/REPO/hooks` (`type: gitea`, `events`); `tea api -X POST repos/OWNER/REPO/hooks/ID/tests` |
+| Remove a webhook (`remove_hook`) | Works on all sites. The user must be an admin of the repository. | `gh api -X DELETE repos/OWNER/REPO/hooks/ID` | `glab api -X DELETE projects/GROUP%2FPROJECT/hooks/ID` | `tea api -X DELETE repos/OWNER/REPO/hooks/ID` |
+| Add events to a webhook (`renew_hook`) | GitHub and GitLab. On Forgejo and Gitea, a change of a webhook cannot add the events of Actions. Connect the webhook again there. | `gh api -X PATCH repos/OWNER/REPO/hooks/ID` (`events`) | `glab api -X PUT projects/GROUP%2FPROJECT/hooks/ID` (`url`, `EVENT_events`) | None |
+
+To decide whose comments and reviews to trust, Banjo reads `glab api "projects/GROUP%2FPROJECT/members/all?per_page=100"` on GitLab, and `tea api repos/OWNER/REPO/collaborators/LOGIN/permission` on Forgejo and Gitea. The tool for Forgejo is `tea`. Forgejo's own tool `fj` does not work, because it prints only text for people. On GitHub, Banjo uses the `author_association` field of comments and reviews.
+
+To decide [who can start an agent](#who-can-start-an-agent), it reads `gh api repos/OWNER/REPO/collaborators/LOGIN/permission` on GitHub. On GitLab, it reads the members as above, and `glab api projects/GROUP%2FPROJECT/repository/branches/BRANCH` (`protected`, `developers_can_merge`). On Forgejo and Gitea, it reads the permission as above.
+
 ## The architecture diagram
 
 Each board has one: a canvas in its folder with the parts of the system. The setup draws it, so Open-WebUI's canvases must be on. To draw it again, or for a board from an older version, type `/banjo-map` in a chat with your coding agent. The plugin marks the tickets in work on it:
@@ -985,7 +1016,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 
 ## Ask Banjo
 
-Banjo does most of its work in the background. To find out what it does, or why it did something, ask it: type `/banjo-help` and your question. You can also ask in your own words, in a chat with a model that can use skills.
+Banjo does most of its work in the background. To find out what it does, or why it did something, ask it: type `/banjo-help` and your question. You can also ask in your own words, in a chat with a model that can use skills. The model of that chat gives the answer, because Banjo has none.
 
 Some questions that it answers:
 
