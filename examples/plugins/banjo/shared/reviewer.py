@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from contextlib import suppress
 from typing import Any
 
@@ -43,6 +42,7 @@ from shared.merge import NO_CI_AFTER
 from shared.needs import show_work
 from shared.offers import answered_in, drop_chat
 from shared.reviews import SETTLES
+from shared.scope import ticket_of
 from shared.tracker import tracker_of
 from shared.triage import read_alone
 
@@ -138,35 +138,6 @@ async def follow_requests(user, board: Board) -> str:
         return str(e)
     finally:
         await plugin_unclaim(claim)
-
-
-def ticket_of(board: Board, pull: Pull, tasks: dict[Ticket, Any]) -> Ticket | None:
-    """The issue that the pull request is for, if it has a task. The branch of a board says it, or the
-    words that close an issue on its site. For another tracker, its key or the line that a board writes."""
-    branch, body = pull.branch, pull.body
-    for number in tasks:
-        if branch == board.branch(number):
-            return number
-    repo = re.escape(board.repo)
-    if board.elsewhere:
-        text = f"{branch}\n{pull.title}\n{body}"
-        for number in tasks:
-            key = re.escape(str(number))
-            named = (
-                rf"^Issue: \[?#?{key}\b"
-                if isinstance(number, int)
-                else rf"(?<![A-Za-z0-9_-]){key}(?![A-Za-z0-9_])"
-            )
-            if re.search(named, text, re.IGNORECASE | re.MULTILINE):
-                return number
-        return None
-    words, page = r"close[sd]?|fix(?:e[sd])?|resolve[sd]?", "issues"
-    if board.forge == "gitlab":
-        words += r"|(?:clos|fix|resolv|implement)ing|implement(?:s|ed)?"
-        page = "-/(?:issues|work_items)"
-    closes = rf"\b(?:{words}):?\s+(?:(?:{repo})?#|{re.escape(board.page)}/{page}/)(\d+)\b"
-    named = (int(number) for number in re.findall(closes, body, re.IGNORECASE))
-    return next((number for number in named if number in tasks), None)
 
 
 async def end_request(user, board: Board, task: Any, number: int, is_open: bool) -> None:

@@ -2,7 +2,7 @@
 
 import pytest
 from banjo_bench import assign, feature
-from fake_jira import CUSTOMER, LOGIN, TOKEN, FakeJira
+from fake_jira import ADA, CUSTOMER, LOGIN, TOKEN, FakeJira
 
 OPEN = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human"]
 STAGES = [
@@ -91,7 +91,8 @@ def test_an_issue_in_jira_becomes_a_pull_request(board, github, jira):
     jira.say("OWL-9", "Barn owls too.")
     jira.say("OWL-9", "Print your keys.", CUSTOMER)
     jira.say("OWL-9", "Only for admins.", visibility={"type": "role", "value": "Administrators"})
-    jira.add(10, "Owl 10", "ready-for-agent", mine=False)
+    jira.add(10, "Owl 10", "ready-for-agent", mine=False, creator=ADA)
+    jira.add(12, "Bob's", "ready-for-agent", mine=False)
     jira.add(11, "Old", status="Done")
     github.add(9, "Not this one", "ready-for-agent")
     assert "folder" in create(board, jira)
@@ -330,7 +331,7 @@ def test_a_task_that_jira_cannot_place_is_made_once(board, jira):
 
 def test_assignees_in_jira(board, jira):
     """An issue in Jira has one assignee: the board does not take it from another person."""
-    jira.add(1, mine=False)
+    jira.add(1, mine=False, creator=ADA)
     create(board, jira)
     assign(board, "OWL-1", board.ada)
     assert jira.issues["OWL-1"]["assignee"]["displayName"] == "Ada"

@@ -50,6 +50,7 @@ Banjo's own code is on GitHub, whatever site the user's repository is on. It is 
 | The columns, the labels, where a board is saved, the names of branches and folders | `shared/boards.py` |
 | Making a board, or making one from a folder | `shared/setup.py` |
 | Reading the issues, and making issues from tasks | `shared/sync.py` |
+| Which issues come to the board | `shared/scope.py` |
 | Which issue starts, a run, its end, the pull request | `shared/work.py` |
 | The feature that an issue is part of: the label `part-of:` | `shared/features.py` |
 | The pause at a usage limit | `shared/limits.py` |

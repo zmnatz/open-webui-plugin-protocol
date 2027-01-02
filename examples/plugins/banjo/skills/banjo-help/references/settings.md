@@ -7,7 +7,6 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 | Valve | Default | What it does |
 | --- | --- | --- |
 | `WORK_ISSUES` | off | On: starts an agent on each ready issue and on each pull request that needs a change, one at a time, if the author of the issue can merge into the repository. For other authors, and when it is off: prepares a chat for each, in which the user starts the agent. |
-| `WORK_ANY_ISSUE` | off | On: works each ready issue, whoever has it. Off: only those of the board's owner, unless the board was made for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the task has no other assignee. Off: to nobody, unless the owner assigned the task to themselves. |
 | `MERGE_LOW_STAKES` | on | On: merges the pull request of an issue with the label `low-stakes` after CI passed. Off: Banjo never merges. |
 | `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work in one chat. Then the issue goes to `ready-for-human`. |
@@ -121,7 +120,7 @@ The sign-in is the one of that machine. The token stays there. The first one of 
 - **The address** can have a path, such as `jira.example.com/jira`. Without an address, the setup uses the only Jira that the machine has a sign-in for. With several, the user chooses. From `~/.netrc`, it finds only names with `jira` or `.atlassian.net` in them.
 - Banjo uses `https`, unless the user gives the address with `http://`. Then others on the network can read the token. For Jira Cloud, Banjo refuses it.
 
-- **The query** is a part of the board. Each sync asks Jira for the keys of the open issues that it finds, and then reads those issues. Each one becomes a task, whoever has it. When an issue leaves the query, its task stays in its column, and no agent starts on it. An agent that works on it goes on.
+- **The query** is a part of the board. Each sync asks Jira for the keys of the open issues that it finds, and then reads those issues. Each one that the owner created or has assigned to them becomes a task. When an issue leaves the query, its task stays in its column, and no agent starts on it. An agent that works on it goes on.
 - **New issues** from the board get the labels that the user chose for that. If the query does not find a new issue, `create_issue` says so.
 - **The columns are the statuses of the project**, as the user chose in the setup. When columns share a status, the state label of the issue in Jira tells them apart. The status wins over the label. Without a label, an issue is never in `ready-for-agent` when that shares its status with other columns.
 - A move of the board changes the status with a step of the project's workflow, and then the labels. When the workflow has no such step, the move fails, and the task goes back.

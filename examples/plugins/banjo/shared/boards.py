@@ -98,20 +98,12 @@ class WorkSettings(BaseModel):
             "a change, such as one with a failed check."
         ),
     )
-    WORK_ANY_ISSUE: bool = Field(
-        default=False,
-        description=(
-            "Work every issue labelled ready-for-agent, also one that is assigned to somebody else "
-            "or to nobody. Off, a board works only the issues that are assigned to its owner, "
-            "unless the board was made for all issues."
-        ),
-    )
     ASSIGN_NEW_ISSUES: bool = Field(
         default=True,
         description=(
             "Assign the issues that a board makes to its owner, if the task has no other assignee. "
             "Off, they are assigned to nobody, unless the owner assigned the task to themselves. "
-            "With WORK_ANY_ISSUE off, most boards leave these alone until you assign them."
+            "Most boards leave these alone until you assign them."
         ),
     )
     MERGE_LOW_STAKES: bool = Field(
@@ -319,7 +311,6 @@ class Board(BaseModel):
     model: str  # an agent model, "agent:<machine>:<provider>:<model>"
     directory: str  # the repository's checkout on the machine
     base: str
-    only_mine: bool = True  # pick up only issues that are assigned to the owner
     canvas_id: str = ""  # the architecture diagram, once somebody made one
     parts: list[Part] = Field(default_factory=list)
     layout: int = 0  # the LAYOUT of shared/layout.py that the diagram has

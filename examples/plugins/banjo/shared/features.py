@@ -12,6 +12,7 @@ from shared.boards import (
     Board,
     BoardError,
     Issue,
+    Ticket,
     features_in,
     is_branch,
     ref,
@@ -74,9 +75,10 @@ async def label_for(user, board: Board, branch: str, make: bool = True) -> str:
     return names.get(label.lower(), label)
 
 
-async def inherit(user, board: Board, issues: list[Issue]) -> list[Issue]:
+async def inherit(user, board: Board, issues: list[Issue], wanted: set[Ticket]) -> list[Issue]:
     """A sub-issue is part of the feature that its open parent is part of. It gets the label itself, so
-    that everybody sees it. One with a feature of its own keeps that, and so does work under way."""
+    that everybody sees it. One with a feature of its own keeps that, and so does work under way. Only
+    the `wanted` ones get it: the others are not the board's, but can be a parent."""
     known = {issue.number: issue for issue in issues}
     tracker = tracker_of(user, board)
 
@@ -91,7 +93,7 @@ async def inherit(user, board: Board, issues: list[Issue]) -> list[Issue]:
     marked = []
     for issue in issues:
         new = not issue.features and issue.parent and issue.own_column in NEW_IN
-        if new and len(features := from_above(issue)) == 1:
+        if new and issue.number in wanted and len(features := from_above(issue)) == 1:
             try:
                 label = f"{FEATURE_LABEL}{features[0]}"
                 issue = await tracker.mark(issue.number, label)

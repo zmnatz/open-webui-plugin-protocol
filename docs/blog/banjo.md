@@ -17,7 +17,7 @@ You probably have most of the pieces already. Banjo ties them together:
 - **Your machine does the work.** The agent runs there, next to your checkout. Banjo gives each ticket its own git worktree, so they don't get in each other's way, or in yours.
 - **You make the calls.** What gets built, and what gets merged.
 
-Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue is a task. Where your site has blocking issues, one that's blocked by another sits in its own **Blocked** column until that one is closed.
+Each repository gets a folder in Open-WebUI, shown as a board. The columns are the labels on your issues: needs triage, needs info, ready for agent, in progress, in review, and so on. Every open issue that's yours, or that you're asked to review, is a task. Where your site has blocking issues, one that's blocked by another sits in its own **Blocked** column until that one is closed.
 
 It works with repositories on GitHub, GitLab, Forgejo and Gitea. Each site has its own command-line tool: `gh` on GitHub, `glab` on GitLab, and `tea` on Forgejo or Gitea. The [compatibility table](https://zmnatz.github.io/open-webui-plugin-protocol/examples/banjo/#compatibility-with-each-site) lists what each site can do and the limits.
 
@@ -92,7 +92,7 @@ It uses `git` and the CLI for your site (`gh`, `glab` or `tea`), signed in as yo
 
 **Unstick an agent from the sofa.** An agent is waiting because the issue didn't say which languages you need. Answer in its chat from any browser, and it gets going again. Your laptop bag stays shut, as long as the machine that does the work is on.
 
-**Share one agent with your team.** Turn on `WORK_ANY_ISSUE`, and anyone who can label issues in the repository can hand work to it. It runs on your machine, as you, so do this with people you trust.
+**Share one agent with your team.** Anyone who can assign issues in the repository can hand work to it: they assign one to you and label it. It runs on your machine, as you, so do this with people you trust.
 
 **Find your way around a codebase.** Even with no agent running, you get a map of the system that shows where today's work is happening.
 
@@ -128,7 +128,6 @@ banjo/
 | Valve | Default | What it does |
 | --- | --- | --- |
 | `WORK_ISSUES` | off | Starts agents by itself, on ready issues and on pull requests with red checks. While it's off, every one of them gets the work laid out in a chat, and the agent waits for your "start". |
-| `WORK_ANY_ISSUE` | off | Works any issue that's ready, whoever it's assigned to. Handy for a team. |
 | `ASSIGN_NEW_ISSUES` | on | Assigns the issues you make on the board to you, unless you pick somebody else for the task. |
 | `MERGE_LOW_STAKES` | on | Merges the pull request of an issue labelled `low-stakes` once CI passes. Turn it off, and the board never merges. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent that takes longer, and hands the issue to you. Time spent waiting for you doesn't count. |

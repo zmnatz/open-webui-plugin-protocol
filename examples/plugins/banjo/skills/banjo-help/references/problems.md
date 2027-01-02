@@ -9,7 +9,7 @@ Go through these in this order:
 1. `WORK_ISSUES` is off. Then an agent never starts by itself. `waiting_for_your_start` has the chats: the user answers **start** there.
 2. "The authors of these issues cannot merge into the repository, as far as Banjo sees": an agent starts by itself only for an author who can merge. The user reads the issue, and answers **start** in its chat. On Forgejo and Gitea, the user of `tea` must be an admin of the repository, or Banjo sees this only for the owner's own issues.
 3. "No issue has the label ready-for-agent.": the issue is in another column. With two state labels, it is in `needs-triage`.
-4. "No ready issue is assigned to you": the user assigns the issue to themselves, or an admin turns on `WORK_ANY_ISSUE`.
+4. "No ready issue is assigned to you": the user assigns the issue to themselves.
 5. The issue is in `blocked`, because it waits for an open issue: see `wait_for_this_many_open_issues`. The blocking issue must be closed.
 6. "An agent works on #… already": one at a time.
 7. "The agent of #… waits for you": answer in its chat, or wait for `WAIT_FOR_ANSWER_MINUTES`.

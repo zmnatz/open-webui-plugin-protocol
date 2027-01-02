@@ -11,13 +11,13 @@ Use this when the repository's instructions or the user say that the issues are 
 2. Call `read_jira_stages` with the project, and with the site if there is one.
    - "Jira is off": an admin turns on the valve `JIRA_ISSUES` in **Admin Panel > Functions > Banjo: Task Herder**. Tell the user, and wait.
    - "Jira does not accept the sign-in": the user puts a token in a file on the machine, as the message says. Do not write it for them, do not ask them for the token, and do not read `~/.netrc`, `~/.config/banjo/jira/` or `JIRA_API_TOKEN`.
-3. Ask which issues of the project are for this repository. A project can have those of many repositories and teams, and each open issue that the board has becomes a task. Write a JQL query for them, such as `component = "web"` or `labels = web`, and call `read_jira_stages` with it as `jql`. Show the user the query, the number of open issues and the examples, and change it until it is right. See [the query](#the-query).
+3. Ask which issues of the project are for this repository. A project can have those of many repositories and teams, and the board takes those that the user created or has assigned to them. Write a JQL query for them, such as `component = "web"` or `labels = web`, and call `read_jira_stages` with it as `jql`. Show the user the query, the number of open issues and the examples, and change it until it is right. See [the query](#the-query).
 4. Propose a table of the statuses and the columns, show it, and ask the user what to change. Do not choose for them.
 5. Give the confirmed table to `create_board` as `jira_stages`, with the `site` of the last answer as `jira_site`, `jira_project`, and the query as `jira_jql`. Give the labels that a new issue needs as `jira_labels`. Leave `tracker` out.
 
 ## The query
 
-The board has only the issues of the project that the query finds. It adds the project and the open statuses itself.
+The board has only the issues of the project that the query finds, and of these only those that the user created or has assigned to them. It adds the project and the open statuses itself.
 
 - A board needs a query. For all issues of the project, use `project = OWL`. Use it only when the user wants that.
 - Do not use the status or the state labels, such as `ready-for-agent`, in it. The board changes them, and the issue would leave the query during the work. Leave out `ORDER BY`.

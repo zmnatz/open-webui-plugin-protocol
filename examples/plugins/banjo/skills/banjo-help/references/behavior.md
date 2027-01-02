@@ -18,13 +18,22 @@ The issue is the source of truth, and the task shows it. Banjo acts as the owner
 
 The steps, in this order:
 
-1. Read the open issues, put each task in the column of its label, make issues from new tasks, and copy comments.
+1. Read the open issues that concern the owner, put each task in the column of its label, make issues from new tasks, and copy comments.
 2. Make the chats for the reviews that the owner was asked for. Follow the pull requests: finish the issues of merged ones, clean up, and read the checks and the reviews of the open ones. With `WORK_ISSUES` on, start the agent on one that needs a change.
 3. Recover runs that died with Open-WebUI, and go on with a run that a usage limit stopped, after the limit.
 4. Open the pull requests of work that an agent finished in its chat with the user.
 5. Start the next ready issue. With `WORK_ISSUES` off, prepare the chats instead.
 
 New chats in the board's folder start in the checkout. A sync sets the folder's machine and directory again if it has no directory, or one that only contains the checkout, such as the home folder. A directory inside the checkout or elsewhere stays, and so does another machine: the user changes it in the folder's settings.
+
+## Which issues come to the board
+
+An open issue comes to the board when the owner created it, when it is assigned to the owner, or when the owner is a requested reviewer of an open pull request that names it. No setting changes this.
+
+- Other open issues stay on the site. `start_issue` says "is not an open issue" for them.
+- An issue that has a task keeps it until the issue is finished, also when it is not the owner's any more.
+- In Jira, a review request does not count, and the JQL query must find the issue too.
+- The command of another tracker chooses its issues itself: all that it lists come.
 
 ## The columns
 
@@ -74,7 +83,7 @@ Only a person starts it, with `triage_issue` in a chat, for one issue in `needs-
 An issue can start when all of these are true:
 
 - Its column is `ready-for-agent`.
-- It is assigned to the owner of the board. This does not count with `WORK_ANY_ISSUE` on, or when the board was made for all issues.
+- It is assigned to the owner of the board. An issue that they only created, or only review, does not start.
 - No open issue blocks it (the links on the site, see "The columns").
 - With `WORK_ISSUES` on: no other agent works on this board. One that has waited for the user longer than `WAIT_FOR_ANSWER_MINUTES` does not count.
 
@@ -168,7 +177,7 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 
 - For a failed check or a requested change, Banjo adds a message for the agent to the chat of the task. The new commits go to the same pull request.
 - With `WORK_ISSUES` on, Banjo sets `in-progress` and starts the agent on that message. It waits while another agent works on the board (`repair_waits_for_another_agent`), and comes before the next ready issue. When the agent is done, the issue goes back to `in-review`. When it stops before that, the issue goes to `ready-for-human`.
-- Banjo starts it at most `MAX_REPAIRS` times in a row (default 1). The count starts again when the pull request is ready for a review. A higher value also starts an offer that waits. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not the owner's, unless the board works all issues or `WORK_ANY_ISSUE` is on.
+- Banjo starts it at most `MAX_REPAIRS` times in a row (default 1). The count starts again when the pull request is ready for a review. A higher value also starts an offer that waits. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not assigned to the owner.
 - With `WORK_ISSUES` off, after `MAX_REPAIRS` tries, on an issue that is not the owner's, or when its author cannot merge, the message is an offer: the user answers **start** there.
 - The message has the name and the link of a failed check, never its output. It has the text of a review and its comments on lines only from the people whose comments the agent gets (see "What the agent gets"). A request for changes of another person does not hold the pull request: the reason of the `review` has its link.
 - After new commits, an older request for changes does not hold the pull request either. The reason names it.

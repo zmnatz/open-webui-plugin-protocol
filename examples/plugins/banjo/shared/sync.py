@@ -30,6 +30,7 @@ from shared.boards import (
 )
 from shared.cards import board_tasks, new_cards, note, show_issue
 from shared.features import inherit, label_for
+from shared.scope import in_scope
 from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
@@ -46,7 +47,11 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
         issues = await tracker.open_issues()
         there = {issue.number for issue in issues}
         still = [n for n, t in before.items() if t.status not in FINISHED and n not in there]
-        issues = await inherit(user, board, [*issues, *await tracker.missed(still)])
+        issues = [*issues, *await tracker.missed(still)]
+        # One that has a task stays until it is finished, also when it is not the owner's any more.
+        wanted = await in_scope(board, tracker, issues) | before.keys()
+        issues = await inherit(user, board, issues, wanted)
+        issues = [issue for issue in issues if issue.number in wanted]
         for task in await new_cards(board.folder_id):
             try:
                 issues = await make_issue(user, board, task, issues)

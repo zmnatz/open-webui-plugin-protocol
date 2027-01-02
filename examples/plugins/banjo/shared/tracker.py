@@ -82,6 +82,9 @@ class ForgeIssues(Tracker):
         super().__init__(user, board)
         self.forge = forge_of(user, board)
 
+    async def me(self) -> str:
+        return await self.forge.me()
+
     async def open_issues(self) -> list[Issue]:
         return await self.forge.open_issues()
 
@@ -242,6 +245,9 @@ class JiraIssues(Tracker):
         super().__init__(user, board)
         self.project = board.jira
         self.jira = Jira(user, board.machine_id, self.project.site)
+
+    async def me(self) -> str:
+        return await self.jira.me()
 
     def _issue(self, raw: dict, me: str) -> Issue:
         fields, creator = raw["fields"], raw["fields"].get("creator") or {}
