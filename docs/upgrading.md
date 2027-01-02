@@ -28,6 +28,44 @@ Caution: move all the pins before you migrate (CI, the action, your own computer
 
 `check` gives a note for each manifest that is still on an older protocol. It gives a warning for a manifest with no `protocol:` key, and `--strict` makes that warning a failure.
 
+## 0.13 -> 0.14
+
+- **Nothing to migrate.** The protocol does not change, and `protocol: "0.10"` stays. Banjo 1.0 does not need a newer protocol.
+- **New `tools:` key under `artifacts:`.** An older owpp refuses a manifest with this key. Move all the pins before you use it ([tools of an artifact](runtime.md#tools-of-an-artifact)).
+- **The sync removes tools that somebody added by hand to a plugin's artifact.** To keep them, name them in `plugin.yaml`.
+- **Repo Board is now Banjo, with a new id.** Your boards do not move by themselves ([from Repo Board to Banjo](#from-repo-board-to-banjo)).
+- **Theme Gallery is a legacy example.** If you take it from git, change its `path:` to `examples/legacy/theme_gallery` when you move its `ref:`.
+- **Your own compose file for live tests can need a change.** If it sets `DEFAULT_INTERFACE_SETTINGS`, add `"showChangelog": false` to it.
+
+### From Repo Board to Banjo
+
+[Banjo](../examples/plugins/banjo/README.md) 1.0 replaces the example plugin Repo Board. Its id was `repo_board`, and is now `banjo`. Open-WebUI sees a new plugin, so your boards, valves and webhooks do not move to it. Your issues and labels are on your repository's site, and stay.
+
+1. Let the agents finish, and merge or close their pull requests. Banjo does not know the chats and the pull requests of the old boards.
+2. Ask in a chat to remove the webhook of each board.
+3. Write down the valves that you changed.
+4. If you deploy with owpp, remove the folder `repo_board` from your plugins. Import or [pin](plugin-format.md#a-whole-plugin-from-git) `examples/plugins/banjo` in a folder with the name `banjo`.
+
+    **Caution:** the next step removes the tool, the prompts and the skill of Repo Board too.
+
+5. Delete the function `repo_board` in **Admin Panel > Functions**. A full `owpp deploy` also deletes it, if it deployed it.
+6. Deploy `banjo`, and set its valves again. The valve `WORK_ANY_ISSUE` is gone: assign an issue to yourself to let an agent work it.
+7. Type `/banjo` to make each board again, in a new folder.
+8. If your repository's site can reach Open-WebUI, ask in a chat to connect the webhook of each board.
+9. Delete the old folders.
+
+If you use one of these names yourself, change it:
+
+| Repo Board | Banjo |
+| --- | --- |
+| the prompts `/repo-board`, `/repo-board-plan`, `/repo-board-map` | `/banjo`, `/banjo-plan`, `/banjo-map` |
+| the skill `repo-board` | `banjo` |
+| the tool methods `create_repo_board`, `sync_repo_board`, `repo_board_status` | `create_board`, `sync_board`, `board_status` |
+| the variable `REPO_BOARD_SYNC_MINUTES` | `BANJO_SYNC_MINUTES` |
+| the variables `REPO_BOARD_TITLE`, `REPO_BOARD_BODY`, `REPO_BOARD_ASSIGN` of your own tracker | `BANJO_TITLE`, `BANJO_BODY`, `BANJO_ASSIGN` |
+| the webhook address `/repo_board/github/` | `/banjo/github/` |
+| the temporary folders `/tmp/repo-board-…` and the Docker label `com.open-webui.repo-board` | `/tmp/banjo-…` and `com.open-webui.banjo` |
+
 ## 0.13.0 -> 0.13.1
 
 - **Nothing to migrate.** The protocol does not change.
