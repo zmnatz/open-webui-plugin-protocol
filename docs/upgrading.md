@@ -64,6 +64,7 @@ If you use one of these names yourself, change it:
 | the variable `REPO_BOARD_SYNC_MINUTES` | `BANJO_SYNC_MINUTES` |
 | the variables `REPO_BOARD_TITLE`, `REPO_BOARD_BODY`, `REPO_BOARD_ASSIGN` of your own tracker | `BANJO_TITLE`, `BANJO_BODY`, `BANJO_ASSIGN` |
 | the webhook address `/repo_board/github/` | `/banjo/github/` |
+| the temporary folders `/tmp/repo-board-…` and the Docker label `com.open-webui.repo-board` | `/tmp/banjo-…` and `com.open-webui.banjo` |
 
 ## 0.13.0 -> 0.13.1
 
