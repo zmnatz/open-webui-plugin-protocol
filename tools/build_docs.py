@@ -563,8 +563,6 @@ def _test_catalogue() -> str:
                     kind = "tip" if repeatable else "note"
                     label = "By hand" if repeatable else "By hand: not a live check"
                     out += [f'!!! {kind} "{label}"', f"    {hand}", ""]
-                elif what:
-                    out += ['!!! warning "No by-hand steps"', "    Add a `By hand:` paragraph.", ""]
                 for s in _shots()["shots"]:
                     if s["plugin"] == plugin.name and test["name"] in s["illustrates"]:
                         out += _figure(s, "generated.md")
@@ -573,13 +571,12 @@ def _test_catalogue() -> str:
     head = [
         "# Test catalogue",
         "",
-        "Every unit test of the example plugins: what it checks, and how to see the same thing "
-        "on a live Open-WebUI. It is built from the tests' docstrings each time the site is "
-        "built (see [Describe every test](docs/testing/writing.md#describe-every-test)), so it always "
+        "Every unit test of the example plugins: what it checks. It is built from the tests' "
+        "docstrings each time the site is built (see [Describe every test](docs/testing/writing.md#describe-every-test)), so it always "
         "matches the code it links to.",
         "",
-        "Before a release, a reviewer can walk the green **By hand** boxes on a test instance. "
-        "Grey boxes say why a test has no live equivalent.",
+        "A green **By hand** box says how to see the same thing on a live Open-WebUI. The steps for "
+        "a release are in the `## Test` list of each plugin's README.",
         "",
         f"**{total}** tests · **{described}** described · **{manual}** with live steps "
         f"· **{total - manual}** checked only by the unit test "

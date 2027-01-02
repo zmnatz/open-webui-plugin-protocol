@@ -4,7 +4,7 @@ The [test harness](harness.md) runs Open-WebUI's code, but [it fakes some parts]
 
 ## By hand
 
-The docstring of every test ends with **By hand** steps, which show the same behaviour on a live Open-WebUI ([describe every test](writing.md#describe-every-test)). The README's `## Test` list collects them. Do them before a release, and after a change to how the plugin works with Open-WebUI.
+The README's `## Test` list has the steps that show the plugin's behaviour on a live Open-WebUI. Do them before a release, and after a change to how the plugin works with Open-WebUI.
 
 1. Deploy the plugin to a test instance ([trying a change live](try-a-change.md)).
 2. Do the steps in the README's `## Test` list as an admin.
@@ -13,7 +13,7 @@ The docstring of every test ends with **By hand** steps, which show the same beh
 
 ## Live tests in your repository
 
-You can change a **By hand** step that depends on Open-WebUI into a test that runs on every pull request. Put the live tests in one folder of the plugins repository, `live/`, beside `plugins/`:
+You can change a step of that list that depends on Open-WebUI into a test that runs on every pull request. Put the live tests in one folder of the plugins repository, `live/`, beside `plugins/`:
 
 ```
 plugins/
@@ -68,7 +68,7 @@ def test_a_user_sees_the_reply_in_the_chat(user):
     user.get_by_text("I answer the same way every time").first.wait_for(timeout=60_000)
 ```
 
-Give each test the same docstring as every owpp test, with its **By hand** steps. A test can pass on the harness but fail here. That is a finding about the plugin, the harness, or both.
+Give each test a docstring with its **By hand** steps ([describe every test](writing.md#describe-every-test)). A test can pass on the harness but fail here. That is a finding about the plugin, the harness, or both.
 
 ### The fixtures
 

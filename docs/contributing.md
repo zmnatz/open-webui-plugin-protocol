@@ -20,7 +20,7 @@ The triage labels are `needs-triage`, `needs-info`, `ready-for-agent`, `ready-fo
 | The code | `src/owpp/` (the CLI, bundler and deploy), `src/owpp/runtime/`, or a plugin in `examples/plugins/`. A deploy copies the runtime byte for byte, so never reformat it. | |
 | Tests | `tests/` for owpp, `examples/plugins/<id>/tests/` for a plugin | They show that it works, and keep it working. |
 | Unit tests with their own plugins | `tests/`: a small plugin that the test writes, or `sketch()` in `tests/conftest.py`. Only `tests/integration/` reads `examples/`. | A change to an example then changes no unit test of owpp. |
-| A docstring on each plugin test | In the test: what it checks, then `By hand:` steps ([describe every test](testing/writing.md#describe-every-test)) | A reviewer repeats the steps on a live Open-WebUI. The [test catalogue](reference/test-catalogue.md) is built from them. |
+| A docstring on each plugin test | In the test: what it checks. In a live test, also the `By hand:` steps ([describe every test](testing/writing.md#describe-every-test)) | The [test catalogue](reference/test-catalogue.md) is built from the docstrings of the unit tests. |
 | The guide | `docs/` | Change it when behaviour or a command changes. Write it in [Simplified Technical English](#writing-the-guide). |
 | A blog post, for a new example plugin. For a changed one, an update of its post | `docs/blog/` ([writing a blog post](#writing-a-blog-post)) | It tells people that the example exists, and why they want it. |
 | A changelog entry | For a change to [an existing example](#release-an-example), its own `CHANGELOG.md`. Otherwise the root `CHANGELOG.md`. Put it in the section of the next version (`## Unreleased` until the release) | It says in one sentence what users will notice. The details belong in the docs. |
@@ -89,7 +89,7 @@ Write the prose in `docs/`, except [blog posts](#writing-a-blog-post), in Simpli
 3. Change the code until the test passes.
 4. Run the tests that your change can break ([what to run before you push](#what-to-run-before-you-push)).
 5. If you changed a plugin, deploy it to a test instance ([trying a change live](testing/try-a-change.md)).
-6. Do its **By hand** steps on that instance.
+6. On that instance, do the steps in its README's `## Test` list that your change touches.
 7. Update the guide and the changelog.
 8. Check this site: `uv run --group docs python tools/build_docs.py`. A broken link fails the build.
 9. If you changed `src/owpp/sandbox.py`, run `uv run python tools/check_sandbox_parity.py <open-webui dev checkout>`. The script compares the tool sandbox check with Open-WebUI's own loader. It must print `0 difference(s)`.
