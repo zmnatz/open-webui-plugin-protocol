@@ -58,9 +58,8 @@ jobs:
       # `logical`: `auto` starts a worker for each physical core, half of the runner's CPUs.
       - run: uv run pytest -n logical
   examples:
-    # A job for each example on each Python, such as `banjo 1/4 (3.12)`: the tests of a large
-    # example run in parts, one on each runner (tools/shard.py).
-    name: ${{ matrix.example.name }} (${{ matrix.python }})
+    # A job for each example on each Python, such as `banjo (3.12)`.
+    name: ${{ matrix.example }} (${{ matrix.python }})
     needs: affected
     if: needs.affected.outputs.jobs != '[]'
     strategy:
@@ -87,10 +86,8 @@ jobs:
       - run: uv sync
       - name: Run the example's tests the way a plugin repository would
         env:
-          EXAMPLE: ${{ matrix.example.id }}
-          SHARD: ${{ matrix.example.part }}
-          PYTHONPATH: tools
-        run: uv run owpp test --dir examples/plugins "$EXAMPLE" -- -p shard -n logical
+          EXAMPLE: ${{ matrix.example }}
+        run: uv run owpp test --dir examples/plugins "$EXAMPLE" -- -n logical
   checks:
     # The checks over the examples and the docs, and `owpp check` of the examples.
     needs: affected
