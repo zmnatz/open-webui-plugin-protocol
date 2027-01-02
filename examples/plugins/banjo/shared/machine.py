@@ -95,6 +95,9 @@ class Machine(Shell):
         what = next(a for a in arguments if a != "-c" and "=" not in a)
         return await self.run(command, f"git {what}")
 
+    async def exists(self, path: str) -> bool:
+        return bool(await self.run(f"test -e {shlex.quote(path)} && echo yes || true", "test"))
+
     async def check(self) -> None:
         """Refuses a directory that is not a checkout of the board's repository."""
         url = await self.git("remote", "get-url", "origin")
@@ -115,8 +118,7 @@ class Machine(Shell):
         await self.git("worktree", "prune")  # forget one whose folder somebody deleted
         await self.fetch_target()
         # In a rebase that somebody has to finish, the worktree is on no branch.
-        there = f"test -e {shlex.quote(f'{path}/.git')} && echo yes || true"
-        if await self.has_worktree(issue) or await self.run(there, "test"):
+        if await self.has_worktree(issue) or await self.exists(f"{path}/.git"):
             return await self.move_unused(issue)
         if await self.git("branch", "--list", branch):
             await self.git("worktree", "add", path, branch)
@@ -229,7 +231,7 @@ class Machine(Shell):
         """Returns why the worktree of a review stays, or "". Somebody can have worked in it."""
         path = self.board.review_copy(pull)
         await self.git("worktree", "prune")
-        if not await self.run(f"test -e {shlex.quote(path)} && echo yes || true", "test"):
+        if not await self.exists(path):
             return ""
         if await self.git("status", "--porcelain", cwd=path):
             return f"The worktree {path} stays: it has files that are not committed."
@@ -355,7 +357,7 @@ class Machine(Shell):
         go with it. The local branch goes only when all of it was merged."""
         path, branch = self.board.worktree(issue), self.board.branch(issue)
         await self.git("worktree", "prune")
-        if await self.run(f"test -e {shlex.quote(path)} && echo yes || true", "test"):
+        if await self.exists(path):
             if await self.git("status", "--porcelain", cwd=path):
                 return f"The worktree {path} stays: it has files that are not committed."
             await self.git("fetch", "--prune", "origin")

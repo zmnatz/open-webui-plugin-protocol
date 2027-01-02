@@ -12,7 +12,7 @@ from uuid import uuid4
 from shared.agent import at_work, current_reply, in_its_place, last_block, set_directory, work_in
 from shared.answers import send
 from shared.boards import DATA_KEY, Board, BoardError, Ticket, claimed, now
-from shared.cards import note
+from shared.cards import note, tell_chat_list
 from shared.forge import LineRemark, Pull, Review
 from shared.forges import forge_of
 from shared.homes import agent_of
@@ -244,10 +244,3 @@ async def write(chat_id: str, message_id: str, message: dict) -> None:
     )
     if done is None:
         raise BoardError("Open-WebUI did not add the message to the chat of the task.")
-
-
-async def tell_chat_list(user, chat_id: str) -> None:
-    from open_webui.socket.main import sio
-
-    event = {"chat_id": chat_id, "data": {"type": "chat:list"}}
-    await sio.emit("events", event, room=f"user:{user.id}")

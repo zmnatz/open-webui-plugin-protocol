@@ -7,9 +7,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from shared.agent import make_chat, set_directory
+from shared.agent import last_message, make_chat, set_directory
 from shared.boards import DATA_KEY, Board, BoardError, Issue, ref
-from shared.cards import note
+from shared.cards import note, tell_chat_list
 from shared.machine import Machine
 
 log = logging.getLogger(__name__)
@@ -35,20 +35,16 @@ async def answered(task: Any) -> bool | None:
 
 async def answered_in(chat_id: str | None, offer: str) -> bool | None:
     """The same, for the chat that ends with the reply `offer`."""
-    from open_webui.models.chats import Chats
-
-    chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
-    return (chat.chat.get("history") or {}).get("currentId") != offer if chat else None
+    last = await last_message(chat_id)
+    return None if last is None else last.get("id") != offer
 
 
 async def drop_chat(user, chat_id: str) -> None:
     """Delete a prepared chat that nobody answered in."""
     from open_webui.models.chats import Chats
-    from open_webui.socket.main import sio
 
     await Chats.delete_chat_by_id(chat_id)
-    event = {"chat_id": chat_id, "data": {"type": "chat:list"}}
-    await sio.emit("events", event, room=f"user:{user.id}")
+    await tell_chat_list(user, chat_id)
 
 
 async def make_offer(

@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from shared.agent import current_reply
 from shared.boards import DATA_KEY, LOST_AFTER, Board, Ticket, claimed, now, ref
 from shared.cards import note, own_column, under_way
 from shared.forge import Pull
@@ -94,9 +95,5 @@ async def problem_of(step) -> str:
 
 async def is_answering(chat_id: str | None) -> bool:
     """Whether an agent is at work in the chat now, also one that the user started."""
-    from open_webui.models.chats import Chats
-
-    chat = await Chats.get_chat_by_id(chat_id) if chat_id else None
-    history = (chat.chat.get("history") or {}) if chat else {}
-    last = (history.get("messages") or {}).get(history.get("currentId")) or {}
-    return last.get("role") == "assistant" and not (last.get("done") or last.get("error"))
+    reply = await current_reply(chat_id)
+    return bool(reply) and not (reply.get("done") or reply.get("error"))
