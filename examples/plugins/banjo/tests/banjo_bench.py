@@ -9,17 +9,16 @@ import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import urllib.request
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from fake_docker import FakeDocker, free_port, wait_for
 from fake_github import (
     FakeGitHub,
     Server,
@@ -107,28 +106,6 @@ sys.exit(answer["code"])
 """
 
 
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def wait_for(url: str, headers: dict | None = None):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    deadline = time.monotonic() + 60
-    while True:
-        try:
-            return opener.open(
-                urllib.request.Request(url, headers=headers or {}), timeout=2
-            ).close()
-        except urllib.error.HTTPError:
-            return None  # it answers
-        except OSError:
-            if time.monotonic() > deadline:
-                raise
-            time.sleep(0.05)
-
-
 class GitHub(FakeGitHub):
     """The stand-in, with the shorthands of these tests. Its `gh` is signed in, until `sign_out`."""
 
@@ -168,104 +145,9 @@ class GitHub(FakeGitHub):
         super().add(number, title, *labels, body=body, state_reason=reason, **fields)
 
 
-class Docker:
-    """Docker, as far as the board uses it: a store of labelled objects, and no shared prune."""
-
-    def __init__(self):
-        import uvicorn
-        from starlette.applications import Starlette
-        from starlette.responses import JSONResponse
-        from starlette.routing import Route
-
-        self.reset()
-
-        async def run(request):
-            asked = await request.json()
-            output, code = self.run(asked["arguments"])
-            return JSONResponse({"output": output, "code": code})
-
-        port = free_port()
-        self.url = f"http://127.0.0.1:{port}/docker"
-        app = Starlette(routes=[Route("/docker", run, methods=["POST"])])
-        self.server = uvicorn.Server(
-            uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
-        )
-        threading.Thread(target=self.server.run, daemon=True).start()
-        wait_for(self.url)
-
-    def reset(self):
-        self.objects = {}
-        self.seen = []
-        self.fail = False
-        self.in_use_images = set()
-        self.add("image", "pre-existing", {})
-
-    def add(self, kind, id, labels):
-        self.objects.setdefault(kind, {})[id] = dict(labels)
-
-    def run(self, args) -> tuple[str, int]:
-        self.seen.append(args)
-        labels = []
-        i = 0
-        while i < len(args):
-            if args[i] == "--filter":
-                labels.append(args[i + 1])
-                i += 2
-            elif args[i].startswith("--filter="):
-                labels.append(args[i].split("=", 1)[1])
-                i += 1
-            else:
-                i += 1
-        filters = [f.split("=", 1) for f in labels if f.startswith("label=")]
-        filters = [f[1].split("=", 1) for f in filters]
-
-        def matching(kind):
-            return [
-                id
-                for id, has in self.objects.get(kind, {}).items()
-                if all(has.get(key) == value for key, value in filters)
-            ]
-
-        if self.fail:
-            return "Cannot connect to the Docker daemon", 1
-        if args[0] == "ps" and "-aq" in args:
-            return "\n".join(matching("container")), 0
-        if args[0] == "images" and "-q" in args:
-            return "\n".join(matching("image")), 0
-        if args[:2] == ["volume", "ls"] and "-q" in args:
-            return "\n".join(matching("volume")), 0
-        if args[:2] == ["network", "ls"] and "-q" in args:
-            return "\n".join(matching("network")), 0
-        if args[:2] == ["buildx", "inspect"]:
-            return args[2], 0 if args[2] in self.objects.get("builder", {}) else 1
-        if args[:2] == ["buildx", "rm"]:
-            del self.objects["builder"][args[2]]
-            return args[2], 0
-        if args[:2] == ["image", "rm"]:
-            ids = [a for a in args[2:] if not a.startswith("-")]
-            used = [id for id in ids if id in self.in_use_images]
-            if used:
-                return f"conflict: image is being used by {', '.join(used)}", 1
-            for id in ids:
-                self.objects.get("image", {}).pop(id, None)
-            return "\n".join(ids), 0
-        if args[0] == "rm":
-            ids = [a for a in args[1:] if not a.startswith("-")]
-            for id in ids:
-                self.objects.get("container", {}).pop(id, None)
-            return "\n".join(ids), 0
-        if args[:2] in (["volume", "rm"], ["network", "rm"]):
-            kind = args[0]
-            ids = [a for a in args[2:] if not a.startswith("-")]
-            for id in ids:
-                self.objects.get(kind, {}).pop(id, None)
-            return "\n".join(ids), 0
-        return f"docker: unsupported command {' '.join(args)}", 1
-
-
 @pytest.fixture(scope="session")
 def docker_server():
-    server = Docker()
+    server = FakeDocker()
     yield server
     server.server.should_exit = True
 
@@ -482,6 +364,237 @@ class Setup:
             self.owui.run(asyncio.sleep(0.05))
         return found
 
+    def move(self, number, column, user=None, wait=True):
+        """Drag a card to a column, as the browser does, and let the plugin follow."""
+        api = self.owui.client(user or self.ada)
+        url = f"/api/v1/tasks/id/{self.cards()[number].id}/update"
+        api.post(url, json={"status": column}).raise_for_status()
+        if wait:  # a run that waits for an answer does not end
+            self.settle()
+
+    def settle(self):
+        """Wait for what the plugin does in the background."""
+
+        async def wait():
+            while runs := getattr(self.owui.app.state, "banjo_runs", None):
+                await asyncio.wait(set(runs), timeout=20)
+
+        self.owui.run(asyncio.wait_for(wait(), 30))
+
+    def add_card(self, title, user=None, **form) -> str:
+        """Add a card on the board, as the browser does. Returns its id."""
+        folder = self.owui.run(folder_of(self))
+        made = self.owui.client(user or self.ada).post(
+            "/api/v1/tasks/create", json={"folder_id": folder, "title": title, **form}
+        )
+        made.raise_for_status()
+        self.settle()
+        return made.json()["id"]
+
+    def chat_of(self, number):
+        from open_webui.models.chats import Chats
+
+        return self.owui.run(Chats.get_chat_by_id(self.cards()[number].data["banjo"]["chat"]))
+
+    def answer_in(self, number, text) -> None:
+        """The user writes in the chat of a card, and the agent finishes."""
+        self.finish_answer(number, self.send_in(number, text))
+
+    def finish_answer(self, number, reply) -> None:
+        self.until_done(self.chat_of(number).id, reply)
+
+    def send_in(self, number, text, **form) -> str:
+        """The user writes in the chat of a card. Returns the reply's id."""
+        return self.send(self.chat_of(number), text, **form)
+
+    def send_to(self, chat, text) -> None:
+        """The user writes in this chat, and its agent finishes."""
+        self.until_done(chat.id, self.send(chat, text))
+        self.settle()
+
+    def send(self, chat, text, **form) -> str:
+        """The user writes in a chat, as the chat page sends it. Returns the reply's id."""
+        last, new = chat.chat["history"]["currentId"], str(uuid4())
+        message = {"role": "user", "content": text}
+        form = {
+            "model": chat.chat["models"][0],
+            "messages": [message],
+            "stream": True,
+            "chat_id": chat.id,
+            "id": new,
+            "parent_id": last,
+            "user_message": {"id": str(uuid4()), "parentId": last, **message},
+            "session_id": "a-browser",
+            "machine_id": "box",
+            "background_tasks": {},
+        } | form
+        sent = self.owui.client(self.ada).post("/api/chat/completions", json=form)
+        sent.raise_for_status()
+        return new
+
+    def until_done(self, chat_id, reply) -> None:
+        from open_webui.models.chats import Chats
+
+        def done():
+            chat = self.owui.run(Chats.get_chat_by_id(chat_id))
+            return (chat.chat["history"]["messages"].get(reply) or {}).get("done")
+
+        self.wait(done)
+
+    def keep(self, number, without=(), **data) -> None:
+        """Change what the plugin keeps on a card, as if it was so before."""
+        from open_webui.models.tasks import Tasks
+
+        card = self.cards()[number]
+        kept = {k: v for k, v in card.data["banjo"].items() if k not in without} | data
+        form = {"data": {**card.data, "banjo": kept}}
+        self.owui.run(Tasks.update_task(card.id, self.ada.id, form, []))
+
+    def comment(self, number, text, user=None, wait=True) -> str:
+        """Write a comment on a card, as the browser does. Returns its id."""
+        form = {"resource_type": "task", "resource_id": self.cards()[number].id, "content": text}
+        made = self.owui.client(user or self.ada).post("/api/v1/comments/", json=form)
+        made.raise_for_status()
+        if wait:  # a run that waits for an answer does not end
+            self.settle()
+        return made.json()["id"]
+
+    def comments(self, number) -> list[dict]:
+        query = {"resource_type": "task", "resource_id": self.cards()[number].id}
+        found = self.owui.client(self.ada).get("/api/v1/comments/", params=query)
+        return [c for c in found.raise_for_status().json()["items"] if not c["deleted_at"]]
+
+    def tree_of(self, number) -> Path:
+        return self.checkout.parent / f"owls-worktrees/issue-{number}"
+
+    def subjects(self, number) -> list[str]:
+        """The commits of the issue's branch on GitHub, the newest first."""
+        origin = self.checkout.parent / "ada/owls.git"
+        return git(origin, "log", "--format=%s", f"agent/issue-{number}").splitlines()
+
+    def add_files(self, *files):
+        """Commit these files to the base branch of the repository."""
+        for file in files:
+            path = self.checkout / file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x")
+        git(self.checkout, "pull", "--ff-only")
+        git(self.checkout, "add", ".")
+        git(self.checkout, "commit", "-m", "files")
+        git(self.checkout, "push")
+
+    def drawing(self) -> tuple[dict, dict]:
+        """The nodes and the edges of the board's diagram."""
+        from open_webui.models.canvases import Canvases
+
+        found = self.owui.run(Canvases.search_canvases(self.ada.id, {}))
+        data = self.owui.run(Canvases.get_canvas_by_id(found.items[0].id)).data
+        return data["nodes"], data["edges"]
+
+    def later_turn(self, number, text):
+        """The user writes to the agent in the card's chat, and the agent answers with `text`."""
+        from open_webui.models.chats import Chats
+
+        async def add():
+            chat = await Chats.get_chat_by_id(cards[number].data["banjo"]["chat"])
+            history = chat.chat["history"]
+            last = history["currentId"]
+            ids = [f"{last}-asked", f"{last}-answer"]
+            history["messages"] |= {
+                ids[0]: {"id": ids[0], "parentId": last, "role": "user", "content": "Go on."},
+                ids[1]: {"id": ids[1], "parentId": ids[0], "role": "assistant", "content": text}
+                | {"done": True},
+            }
+            history["currentId"] = ids[1]
+            await Chats.update_chat_by_id(chat.id, {**chat.chat, "history": history})
+
+        cards = self.cards()
+        self.owui.run(add())
+
+    def commit(self, number, message) -> str:
+        """What the agent does in the worktree in such a turn. Returns the commit."""
+        tree = self.tree_of(number)
+        git(tree, "commit", "--allow-empty", "-m", message)
+        return git(tree, "rev-parse", "HEAD")
+
+    def asked(self, number) -> str:
+        """The first message of an issue's chat, as the page has it."""
+        messages = self.chat_of(number).chat["history"]["messages"]
+        return next(m["content"] for m in messages.values() if m["parentId"] is None)
+
+    def lose(self, number):
+        """End the run as a restart of Open-WebUI does, a while ago."""
+        for run in list(self.runs):
+            run.cancel()
+        self.owui.run(asyncio.sleep(0.1))
+        self.keep(number, alive=int(time.time()) - 3600)
+
+    def until_it_waits(self, number) -> dict:
+        """Let the agent work until it asks something. Returns what the card says of that."""
+        return self.wait(lambda: self.cards()[number].data["banjo"].get("waiting"))
+
+    def tick(self):
+        """The schedule's next turn."""
+        self.owui.run(self.plugin.instance.sync())
+
+    def tags(self, number) -> set:
+        """The tags of a card in Open-WebUI."""
+        from open_webui.models.tags import Tags
+
+        card = self.cards()[number].id
+        return {tag.name for tag in self.owui.run(Tags.get_tags_by_resource("task", card))}
+
+    def needs(self) -> dict:
+        """What the status says of the cards that need the user, without the time."""
+        listed = self.status()[0]["needs_you"]
+        assert all(entry["minutes"] == 0 for entry in listed), listed
+        return {e["issue"]: (e["kind"], e["what"], e["link"]) for e in listed}
+
+    def until_tagged(self, number, tagged=True) -> None:
+        """Let Open-WebUI run until the card has the tag, or does not have it any more."""
+        self.wait(lambda: ("needs-you" in self.tags(number)) == tagged)
+
+    def messages(self, number) -> list[dict]:
+        """The messages of the chat of a card, from the first one to the current one."""
+        history = self.chat_of(number).chat["history"]
+        found, at = [], history["currentId"]
+        while at:
+            found.insert(0, history["messages"][at])
+            at = found[0].get("parentId")
+        return found
+
+    def by_itself(self, work=True, **valves) -> None:
+        """Set WORK_ISSUES, without the sync that follows a change of the schedule's own valves."""
+        self.owui.set_valves("banjo", WORK_ISSUES=work, **valves)
+
+    def commit_of(self, number) -> str:
+        return git(self.tree_of(number), "rev-parse", "HEAD")
+
+    def look_again(self, seconds=90) -> None:
+        """A later look at the pull requests: the commits are `seconds` older then."""
+        for number, card in self.cards().items():
+            reviews = card.data["banjo"].get("reviews") or {}
+            aged = {
+                n: {**r, "seen": r["seen"] - seconds} for n, r in reviews.items() if "seen" in r
+            }
+            self.keep(number, reviews={**reviews, **aged})
+        answer = self.step("follow_pull_requests")
+        assert "error" not in answer, answer
+
+    def review_chats(self, number=1) -> list:
+        """The chats of the card that are for a review."""
+        from open_webui.models.chats import Chats
+
+        chats = [self.owui.run(Chats.get_chat_by_id(id)) for id in triage_chats(self, number)]
+        return [chat for chat in chats if chat.chat["title"].startswith("Review: ")]
+
+    def work(self, title, *labels, number=1, until=None, **fields):
+        """A board with this issue, which an agent works. Returns its card once it is in `until`."""
+        self.github.add(number, title, "ready-for-agent", *labels, **fields)
+        self.make()
+        self.sync(work=True)
+        return self.until(number, until) if until else None
+
 
 @pytest.fixture
 def quick_looks(monkeypatch):
@@ -509,36 +622,6 @@ def board(owui, github, terminal, checkout, quick_looks, monkeypatch):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def move(board, number, column, user=None, wait=True):
-    """Drag a card to a column, as the browser does, and let the plugin follow."""
-    api = board.owui.client(user or board.ada)
-    url = f"/api/v1/tasks/id/{board.cards()[number].id}/update"
-    api.post(url, json={"status": column}).raise_for_status()
-    if wait:  # a run that waits for an answer does not end
-        settle(board)
-
-
-def settle(board):
-    """Wait for what the plugin does in the background."""
-
-    async def wait():
-        while runs := getattr(board.owui.app.state, "banjo_runs", None):
-            await asyncio.wait(set(runs), timeout=20)
-
-    board.owui.run(asyncio.wait_for(wait(), 30))
-
-
-def add_card(board, title, user=None, **form) -> str:
-    """Add a card on the board, as the browser does. Returns its id."""
-    folder = board.owui.run(folder_of(board))
-    made = board.owui.client(user or board.ada).post(
-        "/api/v1/tasks/create", json={"folder_id": folder, "title": title, **form}
-    )
-    made.raise_for_status()
-    settle(board)
-    return made.json()["id"]
-
-
 def add_writer(board, name="Bob"):
     """Another user, who can open the folder of the board, and change its cards."""
     from open_webui.models.access_grants import AccessGrants
@@ -556,52 +639,7 @@ def assign(board, number, person, user=None):
     api = board.owui.client(user or board.ada)
     url = f"/api/v1/tasks/id/{board.cards()[number].id}/update"
     api.post(url, json={"assignee_id": person.id if person else None}).raise_for_status()
-    settle(board)
-
-
-def chat_of(board, number):
-    from open_webui.models.chats import Chats
-
-    return board.owui.run(Chats.get_chat_by_id(board.cards()[number].data["banjo"]["chat"]))
-
-
-def answer_in(board, number, text) -> None:
-    """The user writes in the chat of a card, and the agent finishes."""
-    finish_answer(board, number, send_in(board, number, text))
-
-
-def send_in(board, number, text, **form) -> str:
-    """The user writes in the chat of a card, as the chat page sends it. Returns the reply's id."""
-    chat = chat_of(board, number)
-    last, new = chat.chat["history"]["currentId"], str(uuid4())
-    question = {"id": str(uuid4()), "parentId": last, "role": "user", "content": text}
-    sent = board.owui.client(board.ada).post(
-        "/api/chat/completions",
-        json={
-            "model": chat.chat["models"][0],
-            "messages": [{"role": "user", "content": text}],
-            "stream": True,
-            "chat_id": chat.id,
-            "id": new,
-            "parent_id": last,
-            "user_message": question,
-            "session_id": "a-browser",
-            "machine_id": "box",
-            "background_tasks": {},
-            **form,
-        },
-    )
-    sent.raise_for_status()
-    return new
-
-
-def finish_answer(board, number, new) -> None:
-
-    def done():
-        messages = chat_of(board, number).chat["history"]["messages"]
-        return (messages.get(new) or {}).get("done")
-
-    board.wait(done)
+    board.settle()
 
 
 def talk(board, model="agent:box:acp-scripted:scripted", machine="box", done=True) -> str:
@@ -633,22 +671,6 @@ async def folder_of(board) -> str:
     return folder.id
 
 
-def comment(board, number, text, user=None, wait=True) -> str:
-    """Write a comment on a card, as the browser does. Returns its id."""
-    form = {"resource_type": "task", "resource_id": board.cards()[number].id, "content": text}
-    made = board.owui.client(user or board.ada).post("/api/v1/comments/", json=form)
-    made.raise_for_status()
-    if wait:  # a run that waits for an answer does not end
-        settle(board)
-    return made.json()["id"]
-
-
-def comments(board, number) -> list[dict]:
-    query = {"resource_type": "task", "resource_id": board.cards()[number].id}
-    found = board.owui.client(board.ada).get("/api/v1/comments/", params=query)
-    return [c for c in found.raise_for_status().json()["items"] if not c["deleted_at"]]
-
-
 LABEL = "com.open-webui.banjo"
 
 COMPOSE = "com.docker.compose.project"
@@ -664,7 +686,7 @@ def worked(board, github, docker, *numbers) -> dict:
     for number in numbers:
         board.sync(work=True)
         kept = board.until(number, "in-review").data["banjo"]
-        tree = tree_of(board, number)
+        tree = board.tree_of(number)
         prompt = (tree / "work.txt").read_text()
         temp = Path(prompt.split("TMPDIR=")[1].split("`")[0])
         project = prompt.split("COMPOSE_PROJECT_NAME=")[1].split("`")[0]
@@ -705,14 +727,8 @@ def not_merged(board) -> str:
 
 def later(board, seconds=3600):
     """As if the board saw the pull request's commit that long ago."""
-    from open_webui.models.tasks import Tasks
-
-    card = board.cards()[12]
-    data = dict(card.data["banjo"])
-    sha, seen = data["head"]
-    data["head"] = [sha, seen - seconds]
-    form = {"data": {**card.data, "banjo": data}}
-    board.owui.run(Tasks.update_task(card.id, board.ada.id, form, []))
+    sha, seen = board.cards()[12].data["banjo"]["head"]
+    board.keep(12, head=[sha, seen - seconds])
 
 
 def follow(board, seconds=3600) -> dict:
@@ -760,16 +776,6 @@ def land(board, file, text="theirs"):
     git(other, "push")
 
 
-def tree_of(board, number) -> Path:
-    return board.checkout.parent / f"owls-worktrees/issue-{number}"
-
-
-def subjects(board, number) -> list[str]:
-    """The commits of the issue's branch on GitHub, the newest first."""
-    origin = board.checkout.parent / "ada/owls.git"
-    return git(origin, "log", "--format=%s", f"agent/issue-{number}").splitlines()
-
-
 def requests_to(board, number) -> list[str]:
     """What the agent was asked in the chat of the issue, the oldest first. It follows the links of the
     messages: Open-WebUI sorts those of the same second by their random ids."""
@@ -793,27 +799,6 @@ PARTS = [
 ]
 
 
-def add_files(board, *files):
-    """Commit these files to the base branch of the repository."""
-    for file in files:
-        path = board.checkout / file
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("x")
-    git(board.checkout, "pull", "--ff-only")
-    git(board.checkout, "add", ".")
-    git(board.checkout, "commit", "-m", "files")
-    git(board.checkout, "push")
-
-
-def drawing(board) -> tuple[dict, dict]:
-    """The nodes and the edges of the board's diagram."""
-    from open_webui.models.canvases import Canvases
-
-    found = board.owui.run(Canvases.search_canvases(board.ada.id, {}))
-    data = board.owui.run(Canvases.get_canvas_by_id(found.items[0].id)).data
-    return data["nodes"], data["edges"]
-
-
 def by_hand(board, *changes):
     """Changes that a person makes on the board's canvas."""
     from open_webui.models.canvases import Canvases
@@ -827,34 +812,6 @@ async def owner(board):
     from open_webui.models.users import Users
 
     return await Users.get_user_by_id(board.ada.id)
-
-
-def later_turn(board, number, text):
-    """The user writes to the agent in the card's chat, and the agent answers with `text`."""
-    from open_webui.models.chats import Chats
-
-    async def add():
-        chat = await Chats.get_chat_by_id(cards[number].data["banjo"]["chat"])
-        history = chat.chat["history"]
-        last = history["currentId"]
-        ids = [f"{last}-asked", f"{last}-answer"]
-        history["messages"] |= {
-            ids[0]: {"id": ids[0], "parentId": last, "role": "user", "content": "Go on."},
-            ids[1]: {"id": ids[1], "parentId": ids[0], "role": "assistant", "content": text}
-            | {"done": True},
-        }
-        history["currentId"] = ids[1]
-        await Chats.update_chat_by_id(chat.id, {**chat.chat, "history": history})
-
-    cards = board.cards()
-    board.owui.run(add())
-
-
-def commit(board, number, message) -> str:
-    """What the agent does in the worktree in such a turn. Returns the commit."""
-    tree = tree_of(board, number)
-    git(tree, "commit", "--allow-empty", "-m", message)
-    return git(tree, "rev-parse", "HEAD")
 
 
 FINISHED = """Done.
@@ -880,12 +837,6 @@ def folded(text) -> tuple[str, str]:
     raise AssertionError("the fold has no end")
 
 
-def asked(board, number) -> str:
-    """The first message of an issue's chat, as the page has it."""
-    messages = chat_of(board, number).chat["history"]["messages"]
-    return next(m["content"] for m in messages.values() if m["parentId"] is None)
-
-
 def check_first_message(prompt, ticket) -> str:
     """One closed fold with all instructions, and then the ticket. Returns the fold."""
     instructions, rest = folded(prompt)
@@ -894,18 +845,6 @@ def check_first_message(prompt, ticket) -> str:
     )
     assert rest == ticket
     return instructions
-
-
-def lose(board, number):
-    """End the run as a restart of Open-WebUI does, a while ago."""
-    from open_webui.models.tasks import Tasks
-
-    for run in list(board.runs):
-        run.cancel()
-    board.owui.run(asyncio.sleep(0.1))
-    card = board.cards()[number]
-    data = {"banjo": {**card.data["banjo"], "alive": int(time.time()) - 3600}}
-    board.owui.run(Tasks.update_task(card.id, board.ada.id, {"data": data}, []))
 
 
 ASKED = f"""I cannot do this.
@@ -919,20 +858,10 @@ ASKED = f"""I cannot do this.
 """
 
 
-def until_it_waits(board, number) -> dict:
-    """Let the agent work until it asks something. Returns what the card says of that."""
-    return board.wait(lambda: board.cards()[number].data["banjo"].get("waiting"))
-
-
 def waited(board, number, minutes) -> None:
     """The agent waits since so many minutes."""
-    from open_webui.models.tasks import Tasks
-
-    card = board.cards()[number]
-    kept = card.data["banjo"]
-    since = {**kept["waiting"], "since": int(time.time()) - minutes * 60}
-    data = {"banjo": {**kept, "waiting": since}}
-    board.owui.run(Tasks.update_task(card.id, board.ada.id, {"data": data}, []))
+    waiting = board.cards()[number].data["banjo"]["waiting"]
+    board.keep(number, waiting={**waiting, "since": int(time.time()) - minutes * 60})
 
 
 ADDRESS = "https://chat.example"
@@ -947,11 +876,6 @@ def deliver(board, hook, event="issues", signature=None, body=b'{"action": "labe
     headers |= {"X-Hub-Signature-256": signature} if signature else {}
     path = hook["config"]["url"].removeprefix(ADDRESS)
     return board.owui.client().post(path, content=body, headers=headers)
-
-
-def tick(board):
-    """The schedule's next turn."""
-    board.owui.run(board.plugin.instance.sync())
 
 
 @pytest.fixture
@@ -971,14 +895,6 @@ def reads(github, monkeypatch):
     return seen
 
 
-def tags(board, number) -> set:
-    """The tags of a card in Open-WebUI."""
-    from open_webui.models.tags import Tags
-
-    card = board.cards()[number].id
-    return {tag.name for tag in board.owui.run(Tags.get_tags_by_resource("task", card))}
-
-
 def filtered(board, tag) -> set:
     """The cards that the filter of Open-WebUI's Tasks page finds by a tag."""
     found = board.owui.client(board.ada).get("/api/v1/tasks/", params={"tag": tag})
@@ -987,37 +903,15 @@ def filtered(board, tag) -> set:
     return {number for number, card in board.cards().items() if card.id in ids}
 
 
-def needs(board) -> dict:
-    """What the status says of the cards that need the user, without the time."""
-    listed = board.status()[0]["needs_you"]
-    assert all(entry["minutes"] == 0 for entry in listed), listed
-    return {e["issue"]: (e["kind"], e["what"], e["link"]) for e in listed}
-
-
-def until_tagged(board, number, tagged=True) -> None:
-    """Let Open-WebUI run until the card has the tag, or does not have it any more."""
-    board.wait(lambda: ("needs-you" in tags(board, number)) == tagged)
-
-
 def in_review(board, github, title="DESCRIBED") -> int:
     """Work the issue #1 until its pull request is open. Returns the number of the pull request."""
     github.add(1, title, "ready-for-agent")
     board.make()
     board.sync(work=True)
     board.until(1, "in-review")
-    settle(board)
+    board.settle()
     board.sync()
     return max(github.pulls)
-
-
-def messages(board, number) -> list[dict]:
-    """The messages of the chat of a card, from the first one to the current one."""
-    history = chat_of(board, number).chat["history"]
-    found, at = [], history["currentId"]
-    while at:
-        found.insert(0, history["messages"][at])
-        at = found[0].get("parentId")
-    return found
 
 
 def inbox(board) -> list[dict]:
@@ -1028,16 +922,7 @@ def inbox(board) -> list[dict]:
 
 def calls(board, number) -> list[str]:
     """The comments on a card with which the board calls the owner."""
-    return [c["content"] for c in comments(board, number) if "also published" in c["content"]]
-
-
-def by_itself(board, work=True, **valves) -> None:
-    """Set WORK_ISSUES, without the sync that follows a change of the schedule's own valves."""
-    board.owui.set_valves("banjo", WORK_ISSUES=work, **valves)
-
-
-def commit_of(board, number) -> str:
-    return git(tree_of(board, number), "rev-parse", "HEAD")
+    return [c["content"] for c in board.comments(number) if "also published" in c["content"]]
 
 
 @pytest.fixture
@@ -1048,7 +933,7 @@ def triage(board, github):
 
     def run(number=1) -> dict:
         answer = board.step("triage_issue", issue=str(number))
-        settle(board)
+        board.settle()
         return answer
 
     return run
@@ -1077,12 +962,12 @@ def stopped_with_a_question(board, github, work=True) -> str:
     board.make()
     board.sync(work=True)
     board.until(1, "ready-for-human")
-    settle(board)
+    board.settle()
     board.sync(work=work)
-    commit(board, 1, "feat: owls")  # the scripted agent still reads NOTHING in the title
+    board.commit(1, "feat: owls")  # the scripted agent still reads NOTHING in the title
     github.moves.clear()
     github.said.clear()
-    return chat_of(board, 1).id
+    return board.chat_of(1).id
 
 
 def feature(board, name="feat/night", file="night.txt") -> None:
@@ -1135,28 +1020,6 @@ def push_review(board, github, number=50) -> str:
     return github.head(number)
 
 
-def look_again(board, seconds=90) -> None:
-    """A later look at the pull requests: the commits are `seconds` older then."""
-    from open_webui.models.tasks import Tasks
-
-    for card in board.cards().values():
-        reviews = card.data["banjo"].get("reviews") or {}
-        aged = {n: {**r, "seen": r["seen"] - seconds} for n, r in reviews.items() if "seen" in r}
-        kept = {**card.data["banjo"], "reviews": {**reviews, **aged}}
-        data = {**card.data, "banjo": kept}
-        board.owui.run(Tasks.update_task(card.id, board.ada.id, {"data": data}, []))
-    answer = board.step("follow_pull_requests")
-    assert "error" not in answer, answer
-
-
-def review_chats(board, number=1) -> list:
-    """The chats of the card that are for a review."""
-    from open_webui.models.chats import Chats
-
-    chats = [board.owui.run(Chats.get_chat_by_id(id)) for id in triage_chats(board, number)]
-    return [chat for chat in chats if chat.chat["title"].startswith("Review: ")]
-
-
 def waits_for(board, issue=1) -> str:
     """Why the status says that there is no review chat yet."""
     return board.status()[0]["reviews_asked_of_you"][str(issue)][0].get("waits", "")
@@ -1173,32 +1036,6 @@ def reviewing(board, github):
     github.add(1, "Teach the owls", "in-review", mine=False, body="They must hoot.")
     board.make()
     return board
-
-
-def send_to(board, chat, text) -> None:
-    """The user writes in this chat, and its agent finishes."""
-    from open_webui.models.chats import Chats
-
-    last, new = chat.chat["history"]["currentId"], str(uuid4())
-    form = {
-        "model": chat.chat["models"][0],
-        "messages": [{"role": "user", "content": text}],
-        "stream": True,
-        "chat_id": chat.id,
-        "id": new,
-        "parent_id": last,
-        "user_message": {"id": str(uuid4()), "parentId": last, "role": "user", "content": text},
-        "session_id": "a-browser",
-        "machine_id": "box",
-        "background_tasks": {},
-    }
-    board.owui.client(board.ada).post("/api/chat/completions", json=form).raise_for_status()
-    for _ in range(150):
-        board.owui.run(asyncio.sleep(0.2))
-        now = board.owui.run(Chats.get_chat_by_id(chat.id))
-        if (now.chat["history"]["messages"].get(new) or {}).get("done"):
-            return settle(board)
-    pytest.fail("The agent did not answer.")
 
 
 @pytest.fixture(scope="session")

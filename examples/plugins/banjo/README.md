@@ -1039,7 +1039,7 @@ Each file in `tests/` tests one part of Banjo:
 The other files help the tests:
 
 - `banjo_bench.py` has the board, the machine and the scripted agent that all tests use. `conftest.py` gives them to pytest.
-- `fake_github.py`, `fake_forges.py` and `fake_portal.py` are the stand-ins for the sites and the Portal.
+- `fake_github.py`, `fake_forges.py`, `fake_docker.py` and `fake_portal.py` are the stand-ins for the sites, Docker and the Portal.
 
 To run the tests of one part, give its name: `owpp test banjo -- -k test_webhook`. The [test catalogue](../../../docs/reference/test-catalogue.md) says what each test checks.
 

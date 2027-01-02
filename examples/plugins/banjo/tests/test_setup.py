@@ -15,9 +15,7 @@ from banjo_bench import KEY, PLUGIN, WHILE_WE_RUN
 
 
 def test_what_the_tests_start_ends_with_them(tmp_path):
-    """A test run that is killed leaves no server behind.
-
-    By hand: kill a run of these tests with `kill -9`, and look for `open-terminal` in `ps`."""
+    """A test run that is killed leaves no server behind."""
     script = f"""
 import os, signal, subprocess, time
 subprocess.Popen({[*WHILE_WE_RUN, "sh", "-c", "echo $$ > pid; exec sleep 60"]!r}, stdin=subprocess.PIPE)
@@ -38,9 +36,7 @@ os.kill(os.getpid(), signal.SIGKILL)
 
 
 def test_the_folder_has_the_label_columns_and_the_machine(board, github):
-    """The board's folder has one status for each label, and is on the checkout's machine.
-
-    By hand: open the folder's settings."""
+    """The board's folder has one status for each label, and is on the checkout's machine."""
     from open_webui.models.folders import Folders
 
     folder = board.owui.run(Folders.get_folder_by_id(board.make()))
@@ -63,9 +59,7 @@ def test_the_folder_has_the_label_columns_and_the_machine(board, github):
 
 def test_a_folder_that_is_there_becomes_the_board(board, github):
     """Its chats, tasks and settings stay. Its columns become the labels, and what was in a column
-    that is gone goes to the closest one.
-
-    By hand: ask to make a board in a folder that you use already."""
+    that is gone goes to the closest one."""
     from open_webui.models.chats import ChatForm, Chats
     from open_webui.models.folders import FolderForm, Folders
     from open_webui.models.tasks import TaskForm, Tasks
@@ -111,10 +105,7 @@ def test_a_folder_that_is_there_becomes_the_board(board, github):
 
 def test_a_boards_folder_starts_in_the_checkout(board):
     """A folder without a directory, or with one that only holds the checkout, gets the checkout, when
-    it becomes a board and at each sync. A directory or a machine that says more stays.
-
-    By hand: give the board's folder a machine and no directory, and sync. New chats in it start in the
-    checkout."""
+    it becomes a board and at each sync. A directory or a machine that says more stays."""
     from open_webui.models.folders import FolderForm, Folders, FolderUpdateForm
 
     checkout = str(board.checkout)
@@ -158,9 +149,7 @@ async def all_tasks(folder_id):
 
 
 def test_without_a_sign_in_no_board_is_made(board, github):
-    """The board uses `gh` as the machine has it. Signed out, there is no board and no folder.
-
-    By hand: run `gh auth logout` on the machine, and make a board."""
+    """The board uses `gh` as the machine has it. Signed out, there is no board and no folder."""
     from open_webui.models.folders import Folders
 
     github.sign_out()
@@ -170,9 +159,7 @@ def test_without_a_sign_in_no_board_is_made(board, github):
 
 def test_the_sign_in_is_the_one_of_git_accounts(board, github, terminal):
     """What Open-WebUI shows under Git accounts is what the board uses, so a sign-in there is enough.
-    The test only reads it: a real sign-in would go to the keychain of whoever runs the tests.
-
-    By hand: sign out and in under Git accounts, and ask for a repository each time."""
+    The test only reads it: a real sign-in would go to the keychain of whoever runs the tests."""
 
     def account():
         url = f"{terminal}/git/account?host=github.com"
@@ -189,9 +176,7 @@ def test_the_sign_in_is_the_one_of_git_accounts(board, github, terminal):
 
 
 def test_a_sign_in_that_is_gone_starts_no_agent(board, github):
-    """`gh` was signed out later. Nothing starts, and the board says why.
-
-    By hand: run `gh auth logout` on the machine of a board, and sync."""
+    """`gh` was signed out later. Nothing starts, and the board says why."""
     github.add(8, "Work", "ready-for-agent")
     board.make()
     github.sign_out()
@@ -202,13 +187,9 @@ def test_a_sign_in_that_is_gone_starts_no_agent(board, github):
 
 
 def test_a_sign_in_that_may_only_read_starts_no_agent(board, github):
-    """The label cannot change, so no agent starts, and the board says why, until it works again.
-
-    By hand: sign in to `gh` with a token that can only read, and label an issue."""
+    """The label cannot change, so no agent starts, and the board says why, until it works again."""
     github.read_only = True
-    github.add(8, "HANG", "ready-for-agent")
-    board.make()
-    board.sync(work=True)
+    board.work("HANG", number=8)
     assert board.cards()[8].status == "ready-for-agent"
     assert not (board.checkout.parent / "owls-worktrees").exists()
     assert "403" in board.status()[0]["stopped"]["8"]
@@ -219,9 +200,7 @@ def test_a_sign_in_that_may_only_read_starts_no_agent(board, github):
 
 
 def test_a_deploy_of_new_code_reaches_the_schedule(board):
-    """The schedule goes on with the new code, and not with the code it started with.
-
-    By hand: change the function's code, save it, and look at what the next sync does."""
+    """The schedule goes on with the new code, and not with the code it started with."""
     loops = sys.modules["_plugin_jobs_banjo"].loops
     before = loops["sync"]
     api, row = board.owui.client(board.owui.admin), board.plugin.row
@@ -234,9 +213,7 @@ def test_a_deploy_of_new_code_reaches_the_schedule(board):
 
 
 def test_a_board_that_cannot_work_is_refused(board):
-    """The tool says what is wrong, and makes no folder.
-
-    By hand: give the tool another repository's directory."""
+    """The tool says what is wrong, and makes no folder."""
     from open_webui.models.folders import Folders
 
     for arguments, says in (
@@ -253,9 +230,7 @@ def test_a_board_that_cannot_work_is_refused(board):
 
 def test_repositories_can_be_searched(board, github):
     """The search finds the user's own repositories, says which have a board, and leaves out the
-    archived ones.
-
-    By hand: ask "Which of my repositories have no board?"."""
+    archived ones."""
     github.repos = [
         {"full_name": "ada/Owls", "default_branch": "develop", "open_issues_count": 3},
         {"full_name": "ada/bats", "description": "Bats", "private": True},
@@ -296,9 +271,7 @@ def test_repositories_can_be_searched(board, github):
 
 
 def test_the_setup_prompt_is_installed(board):
-    """The function installs /banjo, its other prompts and the banjo skill, for admins only.
-
-    By hand: type /banjo in a message box, as an admin and as a user, and open Workspace > Skills."""
+    """The function installs /banjo, its other prompts and the banjo skill, for admins only."""
     from open_webui.models.prompts import Prompts
 
     prompts = {p.command.lstrip("/"): p for p in board.owui.run(Prompts.get_prompts())}
@@ -314,10 +287,7 @@ def test_the_setup_prompt_is_installed(board):
 
 def test_everything_has_the_name_banjo(board):
     """The function installs its tool and its skills under the name Banjo. Nothing that the plugin ships
-    uses the name that it had before. Only the changelog gives it, for people who change to Banjo.
-
-    By hand: open Workspace > Tools and Workspace > Skills. There are the tool `banjo` and the skills
-    `banjo` and `banjo-help`, and nothing with the old name."""
+    uses the name that it had before. Only the changelog gives it, for people who change to Banjo."""
     assert set(board.owui.tools) == {"banjo"}
     assert board.owui.tools["banjo"].name == "Banjo"
     assert set(board.owui.skills) == {"banjo", "banjo-help"}
@@ -348,10 +318,7 @@ def builtin(board, name, user=None, **arguments) -> dict:
 def test_banjo_answers_questions_about_itself(board):
     """The skill banjo-help says how Banjo does things, and /banjo-help asks it. A model reads the skill
     and its pages with Open-WebUI's own tools, and needs no board for it. For what the pages do not say,
-    it reads the installed code of the tool. Only admins have any of this, as with the rest of Banjo.
-
-    By hand: as an admin, type /banjo-help and ask why no agent starts on your issue. The answer names the
-    label, the assignee and WORK_ISSUES. As a user who is not an admin, type /banjo-help: it is not there."""
+    it reads the installed code of the tool. Only admins have any of this, as with the rest of Banjo."""
     from open_webui.models.prompts import Prompts
 
     prompts = {p.command.lstrip("/"): p for p in board.owui.run(Prompts.get_prompts())}
@@ -373,10 +340,7 @@ def test_banjo_answers_questions_about_itself(board):
 def test_the_help_skill_knows_all_that_banjo_does(board):
     """The help is written by hand, so a new capability must not be forgotten there. The skill names each
     method of the tool, each valve with its default, each column, each prompt, each site with its
-    sign-in, and each file of the code. It names no file or method that is gone.
-
-    By hand: type /banjo-help, and ask what each valve does, what Banjo's tool can do, and how to sign in
-    to GitLab."""
+    sign-in, and each file of the code. It names no file or method that is gone."""
     pages = sorted((PLUGIN / "skills/banjo-help").rglob("*.md"))
     text = "\n".join(page.read_text() for page in pages)
     methods = {spec["name"] for spec in board.owui.tool("banjo").specs}
@@ -413,9 +377,7 @@ def test_the_help_skill_knows_all_that_banjo_does(board):
 
 def test_without_tasks_no_board_is_made(board):
     """Open-WebUI's tasks are off by default. A board without them would be a folder with nothing in
-    it, so the tool says what to turn on, and makes no folder.
-
-    By hand: turn off Tasks in the admin settings, and ask for a board."""
+    it, so the tool says what to turn on, and makes no folder."""
     from open_webui.models.folders import Folders
 
     board.owui.config["tasks.enable"] = False
@@ -424,17 +386,13 @@ def test_without_tasks_no_board_is_made(board):
 
 
 def test_a_second_board_for_the_repository_is_refused(board):
-    """Two boards would work the same issue twice.
-
-    By hand: ask for the same board again."""
+    """Two boards would work the same issue twice."""
     board.make()
     assert "already have a board" in board.create()["error"]
 
 
 def test_a_user_without_automations_cannot_make_a_board(board):
-    """A board works while its owner is away, so it needs the permission that automations need.
-
-    By hand: turn off Automations in the default permissions, and ask as a user."""
+    """A board works while its owner is away, so it needs the permission that automations need."""
     permissions = dict(board.owui.config["user.permissions"])
     permissions["features"] = {**permissions["features"], "automations": False}
     board.owui.config["user.permissions"] = permissions
@@ -447,9 +405,7 @@ def test_a_user_without_automations_cannot_make_a_board(board):
 
 
 def test_the_readme_says_what_each_test_file_is_for():
-    """The README has a table of the test files, and a new file must not be missing there.
-
-    By hand: compare the table in "What the tests are for" with the folder `tests/`."""
+    """The README has a table of the test files, and a new file must not be missing there."""
     table = (PLUGIN / "README.md").read_text().split("### What the tests are for")[1]
     named = re.findall(r"^\| `(test_\w+\.py)` \|", table.split("\n### ")[0], re.MULTILINE)
     assert sorted(named) == sorted(path.name for path in (PLUGIN / "tests").glob("test_*.py"))

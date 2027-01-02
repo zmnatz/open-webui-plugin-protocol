@@ -4,31 +4,12 @@ import asyncio
 import json
 import urllib.request
 
-from banjo_bench import (
-    FINISHED,
-    KEY,
-    REPO,
-    answer_in,
-    asked,
-    chat_of,
-    check_first_message,
-    commit,
-    finish_answer,
-    git,
-    later_turn,
-    send_in,
-    settle,
-    talk,
-    tree_of,
-)
+from banjo_bench import FINISHED, KEY, REPO, check_first_message, git, talk
 
 
 def test_the_user_starts_the_agent_in_a_prepared_chat(board, github, terminal):
     """With WORK_ISSUES off, each ready issue gets a chat that waits, and no agent starts. An answer
-    in it starts the agent with the whole task, and the board does the rest.
-
-    By hand: turn WORK_ISSUES off, and move two issues to Ready for agent. After a sync, open the
-    chat of one, and answer start."""
+    in it starts the agent with the whole task, and the board does the rest."""
     github.add(1, "DESCRIBED owls", "ready-for-agent", body="Teach them")
     github.add(2, "Other", "ready-for-agent")
     github.add(3, "Not mine", "ready-for-agent", mine=False)
@@ -39,7 +20,7 @@ def test_the_user_starts_the_agent_in_a_prepared_chat(board, github, terminal):
     assert github.moves == github.said == [] and not getattr(
         board.owui.app.state, "banjo_runs", None
     )
-    chat = chat_of(board, 1)
+    chat = board.chat_of(1)
     assert (
         "I have not started" in chat.chat["history"]["messages"][chat.current_message_id]["content"]
     )
@@ -63,14 +44,14 @@ def test_the_user_starts_the_agent_in_a_prepared_chat(board, github, terminal):
     assert board.start(issue=1)["waiting_for_you"] == {"1": offers["1"]}
 
     instructions = check_first_message(
-        asked(board, 1),
+        board.asked(1),
         f"\n\n## Issue #1: DESCRIBED owls\n\nhttps://github.com/{REPO}/issues/1\n\nTeach them\n"
         "\n## Comment\n\nBarn owls too.\n",
     )
     assert "Your user is in this chat" in instructions
 
-    answer_in(board, 1, "start, but softly")
-    work = (tree_of(board, 1) / "work.txt").read_text()
+    board.answer_in(1, "start, but softly")
+    work = (board.tree_of(1) / "work.txt").read_text()
     for part in ("Teach them", "Barn owls too.", "start, but softly"):
         assert part in work
     board.owui.run(board.plugin.instance.sync())
@@ -83,19 +64,17 @@ def test_the_user_starts_the_agent_in_a_prepared_chat(board, github, terminal):
 
 def test_a_talk_in_a_prepared_chat_is_not_the_end_of_the_work(board, github):
     """The user asks something first. The issue is in progress, and stays there until the agent wrote
-    the text of the pull request. Nobody is told that the agent stopped.
-
-    By hand: ask a question in a prepared chat, and wait for a sync."""
+    the text of the pull request. Nobody is told that the agent stopped."""
     github.add(1, "NOTHING yet", "ready-for-agent")
     board.make()
     board.sync()
-    answer_in(board, 1, "What will you do?")
+    board.answer_in(1, "What will you do?")
     for _ in range(2):
         board.owui.run(board.plugin.instance.sync())
         assert board.cards()[1].status == "in-progress"
     assert github.said == [] and github.pulls == {}
-    commit(board, 1, "the work")
-    later_turn(board, 1, FINISHED)
+    board.commit(1, "the work")
+    board.later_turn(1, FINISHED)
     board.owui.run(board.plugin.instance.sync())
     assert board.cards()[1].status == "in-review"
 
@@ -103,10 +82,7 @@ def test_a_talk_in_a_prepared_chat_is_not_the_end_of_the_work(board, github):
 def test_the_chat_that_made_a_ticket_works_it(board, github):
     """The chat moves to the board's folder, onto the card of its ticket. With WORK_ISSUES off, the
     user starts the work there. The agent knows the conversation, and works in the ticket's worktree,
-    not in the checkout where the chat was. It waits for the end of the turn that asked.
-
-    By hand: talk about a change with your coding agent in a chat outside the folder. Ask for a ticket
-    in Ready for agent, and then to start it."""
+    not in the checkout where the chat was. It waits for the end of the turn that asked."""
     from open_webui.models.chats import Chats
 
     folder = board.make()
@@ -128,7 +104,7 @@ def test_the_chat_that_made_a_ticket_works_it(board, github):
     assert answer["chat"] == f"/c/{chat}" and "End the turn" in answer["next"]
     board.owui.run(asyncio.sleep(1))  # the plugin looked at the chat, and more than once
     assert board.cards()[1].status == "in-progress"
-    tree = tree_of(board, 1)
+    tree = board.tree_of(1)
     assert not (tree / "work.txt").exists()  # the turn that asked goes on
     board.owui.run(
         Chats.upsert_message_to_chat_by_id_and_message_id(
@@ -149,9 +125,7 @@ def test_the_chat_that_made_a_ticket_works_it(board, github):
 
 def test_the_schedule_works_a_ticket_in_the_chat_that_made_it(board, github):
     """With WORK_ISSUES on, the board goes on in that chat by itself. A second ticket from the same
-    chat gets a chat of its own, and so does one whose chat has no coding agent, or stays away.
-
-    By hand: turn WORK_ISSUES on, and make two tickets in one chat."""
+    chat gets a chat of its own, and so does one whose chat has no coding agent, or stays away."""
     from open_webui.models.chats import Chats
 
     board.make()
@@ -178,16 +152,14 @@ def test_the_schedule_works_a_ticket_in_the_chat_that_made_it(board, github):
 
 def test_a_prepared_chat_goes_when_nobody_needs_it(board, github):
     """The issue moves on, or WORK_ISSUES comes on: the chat that nobody answered goes, with its
-    unused worktree. One that the user deleted does not come back by itself.
-
-    By hand: move an issue with a prepared chat to Needs info, and delete the chat of another."""
+    unused worktree. One that the user deleted does not come back by itself."""
     from open_webui.models.chats import Chats
 
     for number in (1, 2, 3):
         github.add(number, "Owls", "ready-for-agent")
     board.make()
     board.sync()
-    chats = {number: chat_of(board, number).id for number in (1, 2, 3)}
+    chats = {number: board.chat_of(number).id for number in (1, 2, 3)}
     tree = board.checkout.parent / "owls-worktrees"
     assert (tree / "issue-1").is_dir()
 
@@ -205,39 +177,31 @@ def test_a_prepared_chat_goes_when_nobody_needs_it(board, github):
     github.issues[2]["labels"] = ["needs-info"]
     board.sync(work=True)
     board.until(3, "in-review")
-    assert not there(3) and chat_of(board, 3) is not None
+    assert not there(3) and board.chat_of(3) is not None
 
 
 def test_a_chat_does_not_wait_for_the_schedule(board, github):
     """An answer in a prepared chat moves the card at once, and the end of the agent's work opens the
-    pull request. This needs no webhook: Open-WebUI itself tells the plugin.
-
-    By hand: answer start in a prepared chat, and look at the card. When the agent has finished, look
-    at the pull requests."""
+    pull request. This needs no webhook: Open-WebUI itself tells the plugin."""
     github.add(1, "SLOW DESCRIBED", "ready-for-agent")
     board.make()
     board.sync()
-    reply = send_in(board, 1, "start")
+    reply = board.send_in(1, "start")
     board.wait(lambda: github.moves)
     assert github.moves == [(1, ["in-progress"])]
     assert github.pulls == {}
     board.go_on()
-    finish_answer(board, 1, reply)
-    settle(board)
+    board.finish_answer(1, reply)
+    board.settle()
     assert board.cards()[1].status == "in-review" and len(github.pulls) == 1
 
 
 def test_two_workers_do_not_submit_the_same_work(board, github):
     """The schedule and a chat can be on two workers. While one submits the work of a card, the other
-    one leaves it alone. The next turn finds what is left.
-
-    By hand: none, it needs two workers at the same moment."""
-    github.add(1, "NOTHING yet", "ready-for-agent")
-    board.make()
-    board.sync(work=True)
-    board.until(1, "ready-for-human")
-    commit(board, 1, "the work")
-    later_turn(board, 1, FINISHED)
+    one leaves it alone. The next turn finds what is left."""
+    board.work("NOTHING yet", until="ready-for-human")
+    board.commit(1, "the work")
+    board.later_turn(1, FINISHED)
     jobs = type(board.owui.tool("banjo").instance).start_issue.__globals__
     claim = f"go-on:{board.cards()[1].id}"
     assert board.owui.run(jobs["plugin_claim"](claim, 300))
@@ -249,13 +213,11 @@ def test_two_workers_do_not_submit_the_same_work(board, github):
 
 
 def test_a_talk_elsewhere_does_nothing(board, github, reads):
-    """A chat that is on no card, or that is not the one of its card's work, is not the board's.
-
-    By hand: write in another chat, and look at the board."""
+    """A chat that is on no card, or that is not the one of its card's work, is not the board's."""
     github.add(1, "DESCRIBED", "ready-for-agent")
     board.make()
     before = len(github.writes)
     event = {"subject": {"id": talk(board)}, "data": {}}
     board.owui.run(board.plugin.instance.event(event, "chat.response_completed"))
-    settle(board)
+    board.settle()
     assert len(github.writes) == before

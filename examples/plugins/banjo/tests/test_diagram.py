@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from banjo_bench import PARTS, add_files, by_hand, drawing, owner, tree_of
+from banjo_bench import PARTS, by_hand, owner
 
 LINKS = [
     {"from": "app", "to": "nest", "label": "shows"},
@@ -13,17 +13,15 @@ LINKS = [
 
 def test_the_diagram_shows_the_tickets_in_work(board, github):
     """The diagram marks the parts that a ticket touches, in the color of its column, and drops the
-    ticket when it is done. Before the agent changed a file, the paths in the issue count.
-
-    By hand: ask to map the architecture, start an issue, and keep the canvas open."""
+    ticket when it is done. Before the agent changed a file, the paths in the issue count."""
     from open_webui.models.users import Users
 
-    add_files(board, "src/app.ts", "src/nest/owl.ts", "src/store.ts", "README.md")
+    board.add_files("src/app.ts", "src/nest/owl.ts", "src/store.ts", "README.md")
     board.make()
     parts = [{**PARTS[0], "paths": ["src/"]}, *PARTS[1:]]
     answer = board.step("map_architecture", parts=parts, connections=LINKS)
     assert answer["files_of_no_part"] == ["README.md"], answer
-    nodes, edges = drawing(board)
+    nodes, edges = board.drawing()
     assert nodes["part-store"]["shape"] == "cylinder"
     assert nodes["area-0"]["label"] == "Browser"
     assert len(edges) == 2 and not any(id.startswith("ticket-") for id in nodes)
@@ -32,7 +30,7 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
     github.add(2, "Not started", "ready-for-agent", body="src/store.ts")
     board.sync(work=True)
     board.step("sync_board")
-    nodes, edges = drawing(board)
+    nodes, edges = board.drawing()
     assert nodes["ticket-1"]["ref"] == {"type": "task", "id": board.cards()[1].id}
     assert nodes["part-nest"]["text"] == "Nest\n▶ #1 in progress"
     assert nodes["part-nest"]["color"] == nodes["ticket-1"]["color"] == "3"
@@ -41,7 +39,7 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
     assert "ticket-2" not in nodes and "color" not in nodes["part-store"]
 
     # The files that its worktree really changed win over the ones that the issue names.
-    tree = tree_of(board, 1)
+    tree = board.tree_of(1)
     (tree / "src/store.ts").write_text("changed")
     (tree / "src/new.ts").write_text("new")
     run = type(board.owui.tool("banjo").instance).start_issue.__globals__
@@ -53,29 +51,27 @@ def test_the_diagram_shows_the_tickets_in_work(board, github):
         await run["note_files"](user, found, 1, card)
 
     board.owui.run(look())
-    nodes, _ = drawing(board)
+    nodes, _ = board.drawing()
     assert all("#1 in progress" in nodes[id]["text"] for id in ("part-app", "part-store"))
     assert nodes["part-nest"]["text"] == "Nest" and "color" not in nodes["part-nest"]
 
     board.step("stop_issue", issue=1)
     board.until(1, "ready-for-human")
     board.step("sync_board")
-    nodes, _ = drawing(board)
+    nodes, _ = board.drawing()
     assert nodes["part-store"]["text"] == "Scores\n✋ #1 needs you: failure"
     assert nodes["part-store"]["color"] == "1"
 
     github.issues[1] |= {"state": "CLOSED", "state_reason": "COMPLETED"}
     board.step("sync_board")
-    nodes, edges = drawing(board)
+    nodes, edges = board.drawing()
     assert not any(id.startswith("ticket-") for id in [*nodes, *edges])
     assert nodes["part-store"]["text"] == "Scores" and "color" not in nodes["part-store"]
 
 
 def test_a_path_can_have_brackets(board):
-    """In Next.js, the file of a page with a variable in its address has brackets in its name.
-
-    By hand: map a repository with pages/[id].tsx."""
-    add_files(board, "pages/[id].tsx", "pages/i.tsx", "pages/[club]/index.tsx")
+    """In Next.js, the file of a page with a variable in its address has brackets in its name."""
+    board.add_files("pages/[id].tsx", "pages/i.tsx", "pages/[club]/index.tsx")
     parts = [
         {"id": "page", "name": "Page", "paths": ["pages/[id].tsx"]},
         {"id": "club", "name": "Club", "paths": ["pages/[club]/"]},
@@ -87,10 +83,8 @@ def test_a_path_can_have_brackets(board):
 def test_the_work_on_a_ticket_changes_the_diagram(board, github, wrong):
     """The agent of a ticket gets the diagram, and says which parts it added. They are on the canvas
     before the merge, with the ticket on them. What a person drew stays. A mistake in it stops
-    nothing, and the status tells it.
-
-    By hand: let an agent work an issue that adds a module, and look at the canvas."""
-    add_files(board, "src/nest/owl.ts", "src/store.ts")
+    nothing, and the status tells it."""
+    board.add_files("src/nest/owl.ts", "src/store.ts")
     parts = [PARTS[1], PARTS[2]]
     board.create(parts=parts, connections=[LINKS[1]])
     mine = {"id": "mine", "text": "Mine", "x": -500, "y": 0, "width": 100, "height": 40}
@@ -100,9 +94,9 @@ def test_the_work_on_a_ticket_changes_the_diagram(board, github, wrong):
     board.sync(work=True)
     kept = board.until(1, "in-review").data["banjo"]
     board.owui.run(asyncio.sleep(0.3))
-    prompt = (tree_of(board, 1) / "work.txt").read_text()
+    prompt = (board.tree_of(1) / "work.txt").read_text()
     assert '"src/nest/"' in prompt and '"saves"' in prompt
-    nodes, edges = drawing(board)
+    nodes, edges = board.drawing()
     assert "mine" in nodes and "my-arrow" in edges
     assert ("part-work" in nodes) != wrong
     status = board.step("board_status")[0]
@@ -114,7 +108,7 @@ def test_the_work_on_a_ticket_changes_the_diagram(board, github, wrong):
     [number] = github.pulls
     github.check(number, "test")
     board.step("follow_pull_requests")
-    nodes, edges = drawing(board)
+    nodes, edges = board.drawing()
     assert nodes["part-work"]["text"] == "Work log\n✋ #1 needs you: review"
     ends = {(e["fromNode"], e["toNode"]): e.get("label") for e in edges.values()}
     assert ends["part-nest", "part-work"] == "writes"
@@ -123,13 +117,10 @@ def test_the_work_on_a_ticket_changes_the_diagram(board, github, wrong):
 
 def test_a_chat_can_update_the_diagram(board, github):
     """The folder's instructions tell each chat in it to keep the diagram true, beside the user's
-    own instructions. A chat changes only what is different, also for files that are not committed.
-
-    By hand: write instructions for the folder, sync, and read them again. Then change the code in a
-    chat of the folder."""
+    own instructions. A chat changes only what is different, also for files that are not committed."""
     from open_webui.models.folders import Folders, FolderUpdateForm
 
-    add_files(board, "src/nest/owl.ts", "src/store.ts")
+    board.add_files("src/nest/owl.ts", "src/store.ts")
     made = board.create(parts=PARTS[1:], connections=[LINKS[1]])
     id = made["folder"].split("/")[-1]
 
@@ -152,7 +143,7 @@ def test_a_chat_can_update_the_diagram(board, github):
     arrow = {"from": "moon", "to": "nest", "label": "lights"}
     answer = board.step("update_architecture", parts=[moon], connections=[arrow], remove=["store"])
     assert answer["canvas"] == made["canvas"], answer
-    nodes, edges = drawing(board)
+    nodes, edges = board.drawing()
     assert {n for n in nodes if n.startswith("part-")} == {"part-moon", "part-nest"}
     assert [e["label"] for e in edges.values()] == ["lights"]
     read = board.step("read_architecture")
@@ -218,14 +209,12 @@ def check_tidy(nodes, edges, overlap, size_of) -> None:
 def test_the_diagram_is_tidy(board, github):
     """No frame lies over another one, and no box over a box. The arrows go around the parts and not
     over each other, and each label has a place of its own. The cards of the tickets are in a list
-    under it, also with long titles. A diagram from an older version is arranged again, once.
-
-    By hand: map a repository with several areas, and open the canvas."""
+    under it, also with long titles. A diagram from an older version is arranged again, once."""
     from open_webui.models.canvases import Canvases
     from open_webui.utils.canvases import write_canvas
 
     files = [f"src/{area}/{n}.ts" for area in ("a", "b", "c") for n in range(6)]
-    add_files(board, *files)
+    board.add_files(*files)
     board.make()
     parts = [
         {"id": f"{area}{n}", "name": f"Part {area}{n}", "paths": [f"src/{area}/{n}.ts"]}
@@ -250,7 +239,7 @@ def test_the_diagram_is_tidy(board, github):
 
     def check():
         board.step("sync_board")
-        nodes, edges = drawing(board)
+        nodes, edges = board.drawing()
         assert not any("layout" in node for node in nodes.values())
         assert sum(id.startswith("area-") for id in nodes) == 3
         assert sum(id.startswith("ticket-") for id in nodes) == 4
@@ -283,15 +272,13 @@ def test_the_diagram_is_tidy(board, github):
     mine = {"action": "update", "id": "part-a0", "changes": {"x": -900, "y": -900}}
     board.owui.run(write_canvas(canvas.id, [mine], board.ada.id))
     board.step("sync_board")
-    assert drawing(board)[0]["part-a0"]["x"] == -900
+    assert board.drawing()[0]["part-a0"]["x"] == -900
 
 
 def test_the_arrows_stay_on_a_part_that_grows(board, github):
     """A part has room for one line about its tickets. With tickets in two states it becomes taller,
-    and its arrows still go around everything. Without tickets, all is as before.
-
-    By hand: have a ticket in review and one that needs a person, both for the same part."""
-    add_files(board, "src/a.ts", "src/b.ts", "src/c.ts")
+    and its arrows still go around everything. Without tickets, all is as before."""
+    board.add_files("src/a.ts", "src/b.ts", "src/c.ts")
     parts = [
         {"id": id, "name": f"Part {id}", "about": "Does one thing", "paths": [f"src/{id}.ts"]}
         for id in "abc"
@@ -300,7 +287,7 @@ def test_the_arrows_stay_on_a_part_that_grows(board, github):
     links += [{"from": "c", "to": "a", "label": "answers"}]
     board.create(parts=parts, connections=links)
     names = type(board.owui.tool("banjo").instance).start_issue.__globals__
-    before = drawing(board)
+    before = board.drawing()
     github.add(1, "One", "ready-for-human", body="src/b.ts")
     github.add(2, "Two", "in-review", body="src/b.ts")
     github.add(3, "Three", "in-progress", body="src/b.ts")
@@ -315,23 +302,21 @@ def test_the_arrows_stay_on_a_part_that_grows(board, github):
         await names["redraw"](user, found.folder_id)
 
     board.owui.run(redraw())
-    nodes, edges = drawing(board)
+    nodes, edges = board.drawing()
     assert nodes["part-b"]["height"] > before[0]["part-b"]["height"], nodes["part-b"]
     check_tidy(nodes, edges, names["overlap"], names["size_of"])
     for number in (1, 2, 3):
         github.issues[number] |= {"state": "CLOSED", "state_reason": "COMPLETED"}
     board.step("sync_board")
-    nodes, edges = drawing(board)
+    nodes, edges = board.drawing()
     assert nodes["part-b"]["height"] == before[0]["part-b"]["height"]
     assert [e["route"] for e in edges.values()] == [e["route"] for e in before[1].values()]
 
 
 def test_a_map_that_is_hard_to_read_gets_advice(board):
     """The answer to a map says what makes it hard to read for somebody who does not write code, and
-    says nothing about one that is clear.
-
-    By hand: ask to map a repository with 20 parts, and look at the answer of the tool."""
-    add_files(board, *(f"src/{n}.ts" for n in range(16)))
+    says nothing about one that is clear."""
+    board.add_files(*(f"src/{n}.ts" for n in range(16)))
     poor = [{"id": f"p{n}", "name": f"src/{n}.ts", "paths": [f"src/{n}.ts"]} for n in range(16)]
     links = [{"from": "p0", "to": f"p{n}"} for n in range(1, 15)]
     links += [{"from": f"p{n}", "to": f"p{n + 1}", "label": "x " * 20} for n in range(1, 12)]
@@ -348,16 +333,13 @@ def test_a_map_that_is_hard_to_read_gets_advice(board):
     arrow = {"from": "shop", "to": "bank", "label": "asks for the money"}
     answer = board.step("map_architecture", parts=clear, connections=[arrow])
     assert "make_it_clearer" not in answer and "error" not in answer, answer
-    assert drawing(board)[0]["part-shop"]["text"] == "Shop\nSells the seeds"
+    assert board.drawing()[0]["part-shop"]["text"] == "Shop\nSells the seeds"
     assert board.step("read_architecture")["parts"][0]["about"] == "Sells the seeds"
 
 
 def test_the_name_of_an_outside_service_does_not_look_like_code(board):
     """The names of outside services are right as they are, also inside the name of another part.
-    Names from the code still get the advice.
-
-    By hand: ask to map a repository with GitHub as a `cloud` part, and with the parts "GitHub sync"
-    and "OrderRepo". Open the answer of the tool: only "OrderRepo" looks like code."""
+    Names from the code still get the advice."""
     board.create()
 
     def advice(*names):
@@ -386,13 +368,11 @@ def test_the_name_of_an_outside_service_does_not_look_like_code(board):
 
 def test_a_map_that_does_not_fit_the_repository_is_refused(board, github):
     """Paths that fit no file, and arrows to nowhere, go back to the model. A new map replaces the
-    old one, and what people drew stays.
-
-    By hand: ask to map a folder that is not there."""
+    old one, and what people drew stays."""
     from open_webui.models.canvases import Canvases
     from open_webui.utils.canvases import write_canvas
 
-    add_files(board, "src/nest/owl.ts", "src/store.ts", "work.txt")
+    board.add_files("src/nest/owl.ts", "src/store.ts", "work.txt")
     board.make()
     wrong = [{"id": "x", "name": "X", "paths": ["lib/"]}]
     assert "lib/" in board.step("map_architecture", parts=wrong, connections=[])["error"]
@@ -402,16 +382,14 @@ def test_a_map_that_does_not_fit_the_repository_is_refused(board, github):
     mine = {"action": "add_node", "node": {"id": "mine", "text": "Remember this"}}
     board.owui.run(write_canvas(first.split("/")[-1], [mine], board.ada.id))
     assert board.step("map_architecture", parts=PARTS[:1], connections=[])["canvas"] == first
-    nodes, edges = drawing(board)
+    nodes, edges = board.drawing()
     assert set(nodes) == {"mine", "part-app", "area-0", "legend"} and not edges
     assert board.owui.run(Canvases.search_canvases(board.ada.id, {})).total == 1
 
 
 def test_a_board_comes_with_its_diagram(board, github):
     """The setup draws the architecture on a canvas in the board's folder. A map that is missing or
-    wrong is refused before anything is made. The status says when the canvas is gone.
-
-    By hand: make a board, and open the canvas in its folder. Delete it, and ask for the status."""
+    wrong is refused before anything is made. The status says when the canvas is gone."""
     from open_webui.models.canvases import Canvases
 
     def canvases():
@@ -425,7 +403,7 @@ def test_a_board_comes_with_its_diagram(board, github):
     [canvas] = canvases()
     assert made["canvas"] == f"/canvases/{canvas.id}"
     assert made["folder"] == f"/folders/{canvas.folder_id}"
-    assert "part-all" in drawing(board)[0]
+    assert "part-all" in board.drawing()[0]
     assert board.step("board_status")[0]["canvas"] == made["canvas"]
     board.owui.run(Canvases.delete_canvas_by_id(canvas.id))
     assert "map_architecture" in board.step("board_status")[0]["canvas_missing"]

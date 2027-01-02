@@ -4,7 +4,8 @@ import json
 import re
 
 import pytest
-from banjo_bench import PLUGIN, REPO, add_mcp, finish_answer, free_port, send_in, settle
+from banjo_bench import PLUGIN, REPO, add_mcp
+from fake_docker import free_port
 
 LISTS = ("in_work", "needs_you", "triage")
 
@@ -23,10 +24,7 @@ def page_finds(board, user, name, **question) -> dict:
 def test_the_lists_are_installed_with_a_widget_for_home(board):
     """Banjo comes with three artifacts: needs you, in work, and triage. Each has a Home widget, and may
     call one tool of Open-WebUI, which only reads. A user who is not an admin cannot open them. The
-    script is the same file in each folder.
-
-    By hand: open Library > Artifacts as an admin. The three lists are there. In the menu of one, choose
-    Add to Home. Look again as a user who is not an admin: they are not there."""
+    script is the same file in each folder."""
     from owpp.lib import plugin_artifact_id
 
     bob = board.owui.add_user("Bob")
@@ -45,11 +43,7 @@ def test_the_lists_are_installed_with_a_widget_for_home(board):
 def test_the_lists_find_the_tasks_of_the_one_who_looks(board, github):
     """A page asks for the tasks that are assigned to the viewer, and for those of nobody. The names of
     the columns and the tag in its script are the ones that the board gives its tasks. Another admin does
-    not get the tasks of a folder that they cannot open.
-
-    By hand: put issues in Needs triage, Needs info and In review, and one in Ready for agent with
-    WORK_ISSUES off. Open each list. It shows the issues of its columns, and Needs you shows the one that
-    you can start. Open the lists as another admin: they are empty."""
+    not get the tasks of a folder that they cannot open."""
     github.add(1, "New", "needs-triage")
     github.add(2, "Nobody's", "needs-triage", mine=False)
     github.add(3, "Unclear", "needs-info")
@@ -85,17 +79,14 @@ def test_the_lists_find_the_tasks_of_the_one_who_looks(board, github):
 def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
     """The owner chooses a screen of their Portal, and it shows a dashboard of the board. To ask which
     screens there are changes nothing. Later changes go to the store that the page reads, and the page
-    stays. The status says on which screens it is.
-
-    By hand: with a Portal as an MCP server in Open-WebUI, ask Banjo in a chat to show the board on a
-    screen. Change a label on GitHub, and sync. The screen shows it without a reload."""
+    stays. The status says on which screens it is."""
     github.add(1, "Hoot", "needs-triage")
     github.add(2, "Fly", "ready-for-human")
     github.add(3, "Nest", "in-progress")
     github.add(4, "Sleep", "ready-for-agent")
     github.blocked_by[4] = [1]
     board.make()
-    settle(board)
+    board.settle()
     assert not portal.stores and "portal" not in board.status()[0]
 
     listed = board.step("show_on_portal")
@@ -124,7 +115,7 @@ def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
     shown = page["content"]
     github.issues[1]["labels"] = ["in-review"]
     board.step("sync_board")
-    settle(board)
+    board.settle()
     assert [row["title"] for row in portal.rows("work")] == ["#1 Hoot", "#3 Nest"]
     counts = {column["id"]: column["count"] for column in portal.data["boards"][0]["columns"]}
     assert counts["in-review"] == 1 and counts["needs-triage"] == 0
@@ -133,7 +124,7 @@ def test_a_dashboard_on_a_portal_follows_the_board(board, github, portal):
     # A new issue from a chat does not wait for the next sync. The newest is the first one.
     made = {"title": "Molt", "this_chat": False, "confirmed": True}
     board.step("create_issue", **made)
-    settle(board)
+    board.settle()
     assert portal.rows("incoming")[0] == {
         "title": "#5 Molt",
         "column": "needs-triage",
@@ -165,15 +156,12 @@ def test_a_dashboard_shows_all_projects_together_and_each_one(board, github, por
     """With more than one board, the dashboard opens with all projects together, and has each one too, so
     that the list on the screen can go to it. In the first view, each task says its project, the numbers
     count all, and a project with many tasks does not hide the others. A change of one board keeps the
-    others there. No board has to be named.
-
-    By hand: make two boards, and ask Banjo for the dashboard. Choose a project in the list on the
-    screen, and then All projects again."""
+    others there. No board has to be named."""
     for number in range(1, 34):
         github.add(number, "Hoot", "needs-triage")
     owls = board.make()
     bats = add_bats(board, (1, "Hang", "needs-triage"), (2, "Flap", "in-progress"))
-    settle(board)
+    board.settle()
     shown = board.step("show_on_portal", screen="Hall")
     assert shown["opens_with"] == "all projects"
     assert '<meta name="banjo-first"' not in portal.named("Hall")["content"]
@@ -195,15 +183,13 @@ def test_a_dashboard_shows_all_projects_together_and_each_one(board, github, por
 
     github.issues[1]["labels"] = ["in-review"]
     board.step("sync_board", repo=REPO)
-    settle(board)
+    board.settle()
     assert [row["title"] for row in portal.rows("work")] == ["#2 Flap", "#1 Hoot"]
 
 
 def test_all_projects_show_the_longest_wait_first(board, github):
     """What needs the owner is in the order of the wait, whichever project it is in. Two repositories with
-    the same name show their owners, too. A repository in a subgroup shows its own name.
-
-    By hand: none, it needs two repositories with the same name."""
+    the same name show their owners, too. A repository in a subgroup shows its own name."""
     module = board.owui.tool("banjo").module
 
     def shown(repo, *waits):
@@ -238,9 +224,7 @@ def test_all_projects_show_the_longest_wait_first(board, github):
 
 def test_a_dashboard_can_open_with_one_project(board, github, portal):
     """A screen that nobody can touch opens with the project that the owner names. The others stay in its
-    list. A project without a board is refused.
-
-    By hand: with two boards, ask Banjo to show one of them on a screen."""
+    list. A project without a board is refused."""
     board.make()
     bats = add_bats(board)
     assert (
@@ -255,9 +239,7 @@ def test_a_dashboard_can_open_with_one_project(board, github, portal):
 def test_a_deleted_board_leaves_the_dashboard(board, github, portal):
     """When the owner deletes the folder of a board, its titles leave the screen at the next turn of the
     schedule, also when it was the last board. A new board comes to it by itself. Without a board, there is
-    no dashboard to show, and one that is there can still be removed.
-
-    By hand: delete the folder of a board that is on a screen, and wait for the schedule."""
+    no dashboard to show, and one that is there can still be removed."""
     from open_webui.models.folders import Folders
 
     assert "no board" in board.step("show_on_portal", screen="Hall")["error"]
@@ -268,14 +250,14 @@ def test_a_deleted_board_leaves_the_dashboard(board, github, portal):
     def delete(folder):
         board.owui.run(Folders.delete_folder_by_id_and_user_id(folder, board.ada.id))
         board.owui.run(board.plugin.instance.sync())
-        settle(board)
+        board.settle()
 
     delete(bats)
     assert [shown["repo"] for shown in portal.data["boards"]] == [REPO]
     delete(owls)
     assert portal.data["boards"] == []
     owls = board.make()  # a new board comes to the screen by itself
-    settle(board)
+    board.settle()
     assert [shown["repo"] for shown in portal.data["boards"]] == [REPO]
     delete(owls)
     assert board.step("show_on_portal", remove=True)["dashboard"] == "removed"
@@ -284,15 +266,13 @@ def test_a_deleted_board_leaves_the_dashboard(board, github, portal):
 
 def test_a_dashboard_shows_what_needs_the_owner_and_not_the_question(board, github, portal):
     """An agent that asks something, and a review, show on the dashboard with the title of the issue.
-    The text of the question does not: anybody near the screen can read it.
-
-    By hand: give an agent an issue that leaves a decision open, and look at the screen."""
+    The text of the question does not: anybody near the screen can read it."""
     github.add(1, "QUESTION", "ready-for-agent")
     board.make()
     board.step("show_on_portal", screen="Hall")
     board.sync(work=True)
     board.until(1, "ready-for-human")
-    settle(board)
+    board.settle()
     [row] = portal.rows("needs")
     assert row.pop("since") > 0
     assert row == {"title": "#1 QUESTION", "column": "ready-for-human", "says": "has a question"}
@@ -302,14 +282,12 @@ def test_a_dashboard_shows_what_needs_the_owner_and_not_the_question(board, gith
 
 def test_a_dashboard_shows_an_agent_at_work(board, github, portal):
     """While an agent works, its issue says so, also when the owner started it in the prepared chat. After
-    it, the pull request waits for the owner, or for its checks.
-
-    By hand: answer start in the chat of a ready issue, and look at the screen."""
+    it, the pull request waits for the owner, or for its checks."""
     github.add(1, "SLOW DESCRIBED", "ready-for-agent")
     board.make()
     board.step("show_on_portal", screen="Hall")
     board.step("start_issue")
-    reply = send_in(board, 1, "start")
+    reply = board.send_in(1, "start")
     at_work = [
         {
             "title": "#1 SLOW DESCRIBED",
@@ -320,8 +298,8 @@ def test_a_dashboard_shows_an_agent_at_work(board, github, portal):
     ]
     board.wait(lambda: portal.rows("work") == at_work)
     board.go_on()
-    finish_answer(board, 1, reply)
-    settle(board)
+    board.finish_answer(1, reply)
+    board.settle()
     module = board.owui.tool("banjo").module
     for look, needs, says, state in (
         ("running", None, "In review, checks run", "checks"),
@@ -344,9 +322,7 @@ def board_of_ada(board):
 
 def test_a_dashboard_shows_the_reviews_asked_of_the_owner(board, github, portal):
     """A pull request of another person that the owner has to review is in a list of its own. It says
-    whether the owner can begin. Why not is in the status: it can be more than the checks.
-
-    By hand: let another person ask you to review a pull request of an issue, and look at the screen."""
+    whether the owner can begin. Why not is in the status: it can be more than the checks."""
     github.add(1, "Hoot", "in-progress")
     board.make()
     module = board.owui.tool("banjo").module
@@ -358,9 +334,7 @@ def test_a_dashboard_shows_the_reviews_asked_of_the_owner(board, github, portal)
 
 
 def test_a_dashboard_counts_all_tasks_and_shows_the_first(board, github):
-    """A list has at most 30 entries, and the number over it counts all.
-
-    By hand: look at the dashboard of a repository with more than 30 open issues."""
+    """A list has at most 30 entries, and the number over it counts all."""
     for number in range(1, 34):
         github.add(number, "Hoot", "needs-triage")
     board.make()
@@ -371,33 +345,28 @@ def test_a_dashboard_counts_all_tasks_and_shows_the_first(board, github):
 
 def test_a_portal_that_is_down_stops_nothing(board, github, portal):
     """The board goes on without its dashboard, and the status says why. The dashboard cannot be removed
-    then, so the board still knows it. The next sync after the Portal is back brings it up to date.
-
-    By hand: stop the Portal, sync, and ask for the status. Start it again, and sync."""
+    then, so the board still knows it. The next sync after the Portal is back brings it up to date."""
     github.add(1, "Hoot", "needs-triage")
     board.make()
     board.step("show_on_portal", screen="Hall")
     portal.down = True
     github.issues[1]["labels"] = ["needs-info"]
     assert "error" not in board.step("sync_board")
-    settle(board)
+    board.settle()
     assert board.cards()[1].status == "needs-info"
     assert "Portal is down" in board.status()[0]["portal"]["problem"]
     assert portal.rows("incoming")[0]["says"] == "Needs triage"
     assert "Portal is down" in board.step("show_on_portal", remove=True)["error"]
     portal.down = False
     board.step("sync_board")
-    settle(board)
+    board.settle()
     assert portal.rows("incoming")[0]["says"] == "Needs info"
     assert board.status()[0]["portal"] == {"screens": ["Hall"]}
 
 
 def test_a_dashboard_is_removed_only_where_it_still_shows(board, github, portal):
     """To remove the dashboard clears its screens, and empties its store. A screen that shows something
-    else by now keeps that. The same store is used when the dashboard comes back.
-
-    By hand: show the dashboard on two screens, show something else on one of them, and ask Banjo to
-    remove the dashboard."""
+    else by now keeps that. The same store is used when the dashboard comes back."""
     board.make()
     assert "no dashboard" in board.step("show_on_portal", remove=True)["error"]
     for screen in ("Office", "Hall"):
@@ -409,7 +378,7 @@ def test_a_dashboard_is_removed_only_where_it_still_shows(board, github, portal)
     assert portal.named("Hall")["content"] is None
     assert portal.data == {} and "portal" not in board.status()[0]
     board.step("sync_board")
-    settle(board)
+    board.settle()
     assert portal.data == {}
     board.step("show_on_portal", screen="Hall")
     assert len(portal.stores) == 1 and portal.data["boards"][0]["repo"] == REPO
@@ -417,9 +386,7 @@ def test_a_dashboard_is_removed_only_where_it_still_shows(board, github, portal)
 
 def test_a_dashboard_can_be_removed_after_its_screen_or_portal_is_gone(board, github, portal):
     """A screen, a store or a Portal that is no longer there does not hold the board to its dashboard. The
-    answer says what was not cleared.
-
-    By hand: remove the screen in the admin page of the Portal, then ask Banjo to remove the dashboard."""
+    answer says what was not cleared."""
     board.make()
     board.step("show_on_portal", screen="Hall")
     hall = portal.screens.pop("b" * 24)
@@ -437,9 +404,7 @@ def test_a_dashboard_can_be_removed_after_its_screen_or_portal_is_gone(board, gi
 
 def test_a_lost_answer_of_the_portal_does_not_lose_the_page(board, github, portal):
     """The Portal shows the page, and its answer does not arrive. The board knows the dashboard all the
-    same. When the Portal refused the page, the board has no dashboard.
-
-    By hand: none, it is a matter of the connection."""
+    same. When the Portal refused the page, the board has no dashboard."""
     board.make()
     portal.refuses = True
     assert "refused" in board.step("show_on_portal", screen="Hall")["error"]
@@ -452,9 +417,7 @@ def test_a_lost_answer_of_the_portal_does_not_lose_the_page(board, github, porta
 def test_a_screen_that_cannot_be_used_is_refused(board, github, portal):
     """Without a Portal, for a screen that is not on, and for a name that two screens have, Banjo says what
     is wrong, and shows nothing. A Portal that is not shared with the user does not count, and neither
-    does another MCP server that does not answer.
-
-    By hand: ask for a screen with a name that there is not."""
+    does another MCP server that does not answer."""
     board.make()
     add_mcp(board, "broken", f"http://127.0.0.1:{free_port()}/mcp")
     assert "Office (" in board.step("show_on_portal", screen="Kitchen")["error"]

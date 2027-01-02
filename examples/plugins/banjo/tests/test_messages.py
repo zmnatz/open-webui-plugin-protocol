@@ -2,28 +2,14 @@
 
 import json
 
-from banjo_bench import (
-    PARTS,
-    REPO,
-    add_files,
-    asked,
-    check_first_message,
-    commit,
-    drawing,
-    later_turn,
-    tree_of,
-)
+from banjo_bench import PARTS, REPO, check_first_message
 
 
 def test_the_first_message_shows_the_ticket_and_folds_the_instructions(board, github):
     """The chat that the board starts opens with one closed fold, and then the ticket: its number and
     title, its link, its text and its comments. The agent gets all of it. Open-WebUI prints a tag that
-    it does not know, so the instructions have no other tag than folds at the start of a line.
-
-    By hand: turn WORK_ISSUES on, and open the chat of an issue that an agent worked. The first message
-    has the closed section "Instructions for the agent", and the ticket below it. Open the section: it
-    has folds for the pull request, the changes to the diagram, the diagram and a question."""
-    add_files(board, "src/nest/owl.ts")
+    it does not know, so the instructions have no other tag than folds at the start of a line."""
+    board.add_files("src/nest/owl.ts")
     # A tag in the diagram, also an escaped one, must not end the fold.
     board.create(parts=[{**PARTS[1], "name": "A </details> &lt;/details> nest"}])
     github.add(1, "Owls", "ready-for-agent", body="Teach them")
@@ -31,8 +17,8 @@ def test_the_first_message_shows_the_ticket_and_folds_the_instructions(board, gi
     github.say(1, "And snowy owls.")
     board.sync(work=True)
     board.until(1, "in-review")
-    prompt = asked(board, 1)
-    assert (tree_of(board, 1) / "work.txt").read_text() == prompt
+    prompt = board.asked(1)
+    assert (board.tree_of(1) / "work.txt").read_text() == prompt
     instructions = check_first_message(
         prompt,
         f"\n\n## Issue #1: Owls\n\nhttps://github.com/{REPO}/issues/1\n\nTeach them\n"
@@ -120,10 +106,7 @@ WRAPPED = f'<details type="instructions">\n<summary>Done</summary>\n\n{AROUND}\n
 
 def test_the_board_reads_the_blocks_of_a_reply(board, github):
     """A chat from before 0.1.1 asks for other tags, and its agent can finish after the update. What an
-    agent writes outside the block of the pull request stays in the chat.
-
-    By hand: prepare a chat with 0.1.0, update the plugin, and answer start. In another chat, ask the
-    agent for a note and a log after the text of the pull request."""
+    agent writes outside the block of the pull request stays in the chat."""
     last_block = board.owui.tool("banjo").module.last_block
     for reply in (OLDER, AROUND, UNCLOSED, WRAPPED):
         title, text = last_block(reply, "pull_request")
@@ -132,19 +115,19 @@ def test_the_board_reads_the_blocks_of_a_reply(board, github):
         assert ("Pull request: no" in text) == (reply != OLDER)
         assert last_block(reply, "architecture")[1] == MAP
 
-    add_files(board, "src/nest/owl.ts")
+    board.add_files("src/nest/owl.ts")
     board.create(parts=[PARTS[1]])
     github.add(1, "NOTHING yet", "ready-for-agent")
     board.sync(work=True)
     board.until(1, "ready-for-human")
-    commit(board, 1, "the work")
-    later_turn(board, 1, AROUND)
+    board.commit(1, "the work")
+    board.later_turn(1, AROUND)
     board.owui.run(board.plugin.instance.sync())
     assert board.cards()[1].status == "in-review"
     [pull] = github.pulls.values()
     assert pull["title"] == 'feat: say "hoot"' and "\n\nThey hoot." in pull["body"]
     assert "For you only" not in pull["body"] and "secret" not in pull["body"]
-    assert "part-work" in drawing(board)[0]
+    assert "part-work" in board.drawing()[0]
 
 
 FOLD = "<details>\n<summary>Instructions for the agent</summary>\n\n{}\n\n</details>"
@@ -153,11 +136,7 @@ FOLD = "<details>\n<summary>Instructions for the agent</summary>\n\n{}\n\n</deta
 def test_an_issue_that_writes_about_folds_stays_in_its_place(board, github):
     """Open-WebUI counts each `<details>`, also in code. One without its end would take in what comes
     after it, so it gets a backslash. A fold that is whole stays as it is. No issue gets into the section of
-    the instructions, or takes the comments in.
-
-    By hand: write an issue with `<details>` on a line of its own and no end, and a comment. Move it to
-    Ready for agent, and open its chat after a sync. The instructions are folded, and the text and the
-    comment show."""
+    the instructions, or takes the comments in."""
     in_its_place = board.owui.tool("banjo").module.in_its_place
     for body, shown in (
         (FOLD.format("hoot"), FOLD.format("hoot")),
@@ -184,7 +163,7 @@ def test_an_issue_that_writes_about_folds_stays_in_its_place(board, github):
     board.make()
     board.sync()
     check_first_message(
-        asked(board, 1),
+        board.asked(1),
         f"\n\n## Issue #1: Owls </details>\n\nhttps://github.com/{REPO}/issues/1\n\n"
         "Hoot\n\n\\<details>\n\n```\nhoot\n```\n"
         "\n## Comment\n\nBarn <details> owls too.\n\n\\<details>\n",
