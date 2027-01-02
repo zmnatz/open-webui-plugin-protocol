@@ -1,5 +1,5 @@
-"""The jobs library: claims, work in the background, and the sync mixin with its valves and its
-interval from plugin.yaml."""
+"""The jobs library: claims, repeated jobs, work in the background, and the sync mixin with its
+valves and its interval from plugin.yaml."""
 
 from __future__ import annotations
 
@@ -268,6 +268,18 @@ def jobs(request, tmp_path):
     return loaded
 
 
+def test_a_claim_is_granted_once_and_can_be_given_back(jobs):
+    names = jobs()
+
+    async def main():
+        assert await names["plugin_claim"]("k", 60)
+        assert not await names["plugin_claim"]("k", 60)
+        await names["plugin_unclaim"]("k")
+        assert await names["plugin_claim"]("k", 60)
+
+    asyncio.run(main())
+
+
 class TestClaimed:
     def test_one_caller_has_the_claim_until_its_block_ends(self, jobs):
         claimed = jobs()["plugin_claimed"]
@@ -334,6 +346,150 @@ class TestClaimed:
             assert await other["plugin_claim"]("k", 60)
 
         asyncio.run(main())
+
+
+SYNC = """
+class Event(PluginScheduledSync):
+    def __init__(self, minutes=0):
+        self.valves = self.Valves(SYNC_INTERVAL_MINUTES=minutes)
+        self.calls = 0
+
+    async def sync(self):
+        self.calls += 1
+"""
+
+
+class TestTheSyncRuns:
+    def test_on_startup_and_when_this_function_is_enabled_or_its_valves_are_saved(self, tmp_path):
+        names, scheduled = load(tmp_path, SYNC), []
+        names["plugin_every"] = lambda name, seconds, *a, **kw: scheduled.append((name, seconds))
+        names["plugin_stop_jobs"] = lambda: scheduled.append("stopped")
+
+        for name, event, runs in (
+            ("system.startup.completed", {}, True),
+            ("function.enabling", {"subject": {"id": "me"}}, True),
+            ("function.valves_updated", {}, True),  # no subject: all functions
+            ("function.valves_updated", {"subject": {"id": "other"}}, False),
+            ("function.enabling", {"subject": {"id": "other"}}, False),
+            ("chat.created", {}, False),
+        ):
+            for minutes, schedule in ((60, ("sync", 3600)), (0, "stopped")):
+                scheduled.clear()
+                plugin = names["Event"](minutes)
+                asyncio.run(plugin.event(event, name, "me"))
+                assert plugin.calls == int(runs), (name, event)
+                assert scheduled == ([schedule] if runs else []), (name, event)
+
+    def test_for_an_owner_that_a_subclass_can_change(self, tmp_path):
+        names = load(
+            tmp_path,
+            SYNC + "\nclass Other(Event):\n    @property\n    def owner(self):\n"
+            '        return "mine"\n',
+        )
+        assert names["Event"]().owner == "demo"
+        assert names["Other"]().owner == "mine"
+
+
+class TestEvery:
+    @pytest.fixture
+    def names(self, tmp_path, stand_ins):
+        """The library in a function that `names["active"]` turns on and off."""
+
+        class Functions:
+            @staticmethod
+            async def get_function_by_id(id):
+                return types.SimpleNamespace(is_active=names["active"])
+
+        stand_ins({"open_webui.models.functions": {"Functions": Functions}})
+        names = load(tmp_path, SIMPLE)
+        names["active"] = True
+        return names
+
+    def test_it_repeats_replaces_an_earlier_loop_and_stops_when_disabled(self, names):
+        every, runs = names["plugin_every"], []
+
+        async def job():
+            runs.append(1)
+
+        async def main():
+            # claim ttl is 90% of the period, so use a period the sleep outlasts
+            every("tick", 1.2, job, first_after=0.01)
+            await asyncio.sleep(0.05)
+            assert len(runs) == 1
+            replaced = every("tick", 1.2, job, first_after=10)
+            await asyncio.sleep(0.05)
+            assert len(names["_jobs_state"]().loops) == 1  # not doubled
+            replaced.cancel()
+            names["_jobs_claims"]().clear()
+            names["active"] = False
+            task = every("tick", 0.05, job, first_after=0.01)
+            await asyncio.wait_for(task, 1)  # ends by itself: the function is disabled
+
+        asyncio.run(main())
+        assert len(runs) == 1
+
+    def test_a_failing_job_does_not_stop_the_loop(self, names):
+        runs = []
+
+        async def job():
+            runs.append(1)
+            raise RuntimeError("boom")
+
+        async def always(key, ttl):  # the real claim lasts at least a second
+            return True
+
+        async def main():
+            names["plugin_claim"] = always
+            names["plugin_every"]("tick", 0.05, job, first_after=0.01)
+            await asyncio.sleep(0.25)
+            names["plugin_stop_jobs"]()
+
+        asyncio.run(main())
+        assert len(runs) >= 2
+
+
+def test_stored_valves_are_read_fresh_and_unknown_keys_ignored(tmp_path, stand_ins):
+    stored = {"A": 2, "junk": 1}
+
+    class Functions:
+        @staticmethod
+        async def get_function_valves_by_id(id):
+            return stored
+
+    class Valves:
+        def __init__(self, A=1, **ignored):
+            self.A = A
+
+    stand_ins({"open_webui.models.functions": {"Functions": Functions}})
+    read = load(tmp_path, SIMPLE)["plugin_stored_valves"]
+    assert asyncio.run(read(Valves)).A == 2
+    stored.clear()
+    assert asyncio.run(read(Valves)).A == 1
+
+
+class TestSpawn:
+    def test_one_job_runs_at_a_time_and_the_skipped_one_is_reported(self, tmp_path):
+        spawn, log = load(tmp_path, SIMPLE)["plugin_spawn"], []
+
+        async def main():
+            gate = asyncio.Event()
+
+            async def slow():
+                log.append("slow start")
+                await gate.wait()
+                log.append("slow end")
+
+            async def other():
+                log.append("other")
+
+            first = spawn("a", slow)
+            await asyncio.sleep(0.01)
+            await spawn("b", other, on_skip=lambda: log.append("skipped"))
+            gate.set()
+            await first
+
+        asyncio.run(main())
+        assert log == ["slow start", "skipped", "slow end"]
 
 
 class TestInTheBackground:

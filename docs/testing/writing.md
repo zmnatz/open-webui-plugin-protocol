@@ -51,7 +51,7 @@ In step 4, a direct call to a helper function skips all that these calls do:
 
 The work is complete when all of these are true:
 
-- Every valve and every branch has a test with both docstring parts.
+- Every valve and every branch has a test, and each test has a docstring that says what it checks.
 - `owpp test <id>` passes.
 - `owpp check <id> --strict` reports no failure and no warning.
 

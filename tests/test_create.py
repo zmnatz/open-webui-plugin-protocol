@@ -216,6 +216,17 @@ class TestWhatItWrites:
         assert done.returncode == 0, done.stdout + done.stderr
         assert " failed" not in done.stdout
 
+    def test_each_of_its_tests_says_what_it_checks_and_has_no_steps_by_hand(
+        self, written, from_git
+    ):
+        """Such steps belong to live tests only (docs/testing/writing.md)."""
+        for folder in (written, from_git):
+            for path in folder.glob("*/tests/test_*.py"):
+                text = path.read_text()
+                tests = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)]
+                assert tests and all(ast.get_docstring(test) for test in tests), path
+                assert "by hand" not in text.lower(), path
+
     def test_the_manifest_says_what_was_asked(self, written):
         m = read_manifest(written / "full_filter")
         assert m["function"]["global"] is False  # a toggle is never global

@@ -114,11 +114,7 @@ def find(owui, user, **arguments) -> dict:
 
 def test_each_user_sees_only_their_own_data(owui, started, ada, bob):
     """The page lists the items of the signed-in user, and nobody else's. This is also true for
-    an admin. Signed out, a client gets 401 (a browser is sent to sign in).
-
-    By hand: open /stale-data as two users and as an admin. Each sees only their own old items.
-    In a private window, the sign-in page opens.
-    """
+    an admin. Signed out, a client gets 401 (a browser is sent to sign in)."""
     owui.add_chat(ada, title="Ada's plans", updated_at=ago(60))
     owui.add_note(bob, title="Bob's note", updated_at=ago(60) * 10**9)
     owui.add_file(bob, filename="bob.pdf", created_at=ago(60))
@@ -132,11 +128,7 @@ def test_each_user_sees_only_their_own_data(owui, started, ada, bob):
 
 
 def test_a_new_path_moves_the_page(owui, started):
-    """Changing DASHBOARD_PATH moves the page, and the old path goes back to Open-WebUI's web app.
-
-    By hand: set DASHBOARD_PATH to /my/stale and save. /my/stale shows the page and /stale-data
-    shows Open-WebUI.
-    """
+    """Changing DASHBOARD_PATH moves the page, and the old path goes back to Open-WebUI's web app."""
     owui.set_valves(ID, DASHBOARD_PATH="/my/stale")
     assert "Your stale data" in page(owui, owui.admin, "/my/stale")
     assert "<title>Open WebUI</title>" in owui.client(owui.admin).get("/stale-data").text
@@ -148,11 +140,7 @@ def test_a_new_path_moves_the_page(owui, started):
 def test_it_lists_what_has_not_changed_for_a_while(owui, started, ada):
     """Chats, notes, files, canvases and artifacts that did not change for STALE_AFTER_DAYS (30)
     are listed, and each links to its page. Newer ones are not. Pinned and archived chats, and
-    pinned notes, are marked.
-
-    By hand: open /stale-data as a user with old and new items. Only the old ones are listed, a
-    pinned one is marked, and each title opens the item.
-    """
+    pinned notes, are marked."""
     from open_webui.models.pins import ResourcePin
 
     chat = owui.add_chat(ada, title="Old plans", updated_at=ago(60), pinned=True)
@@ -186,11 +174,7 @@ def test_it_lists_what_has_not_changed_for_a_while(owui, started, ada):
 
 
 def test_a_file_names_the_chats_that_use_it(owui, started, ada):
-    """A file's row names and links the user's chats that use it.
-
-    By hand: attach a file to a chat, and wait until it is stale (or open /stale-data?days=1 the
-    next day). The file's row names the chat.
-    """
+    """A file's row names and links the user's chats that use it."""
     file = owui.add_file(ada, filename="report.csv", created_at=ago(60))
     chat = owui.add_chat(ada, title="Quarterly review", files=[file])
     row = row_of(page(owui, ada), "report.csv")
@@ -199,10 +183,7 @@ def test_a_file_names_the_chats_that_use_it(owui, started, ada):
 
 def test_what_is_in_use_or_a_plugins_is_left_out(owui, started, ada):
     """A file in a knowledge base is in use however old it is, and an artifact that a plugin
-    installed would come back. The page and the tool list neither.
-
-    By hand: open /stale-data as the user who fills a knowledge base. Its files are not listed.
-    """
+    installed would come back. The page and the tool list neither."""
     file = owui.add_file(ada, filename="handbook.md", created_at=ago(400))
     add_to_knowledge(owui, ada, file)
     add_row(owui, "artifact", ada, "Installed app", 400, meta={"owpp": {"function": "x"}})
@@ -213,11 +194,7 @@ def test_what_is_in_use_or_a_plugins_is_left_out(owui, started, ada):
 
 def test_the_age_is_a_valve_and_a_choice_on_the_page(owui, started, ada):
     """STALE_AFTER_DAYS sets the age, and `?days=` (the field at the top) sets another one for one
-    visit. The page keeps its read of the valve for 5 seconds.
-
-    By hand: with a chat from ten days ago, open /stale-data: it is not listed. Enter 7 and press
-    Show: it is. Set STALE_AFTER_DAYS to 7, wait 5 seconds and open /stale-data: it is listed.
-    """
+    visit. The page keeps its read of the valve for 5 seconds."""
     owui.add_chat(ada, title="Ten days old", updated_at=ago(10))
     assert "Ten days old" not in page(owui, ada)
     assert "Ten days old" in page(owui, ada, "/stale-data?days=7")
@@ -229,11 +206,7 @@ def test_the_age_is_a_valve_and_a_choice_on_the_page(owui, started, ada):
 
 def test_titles_are_shown_as_text(owui, started, ada):
     """A title cannot put HTML into the page, and one that looks like a placeholder of the page
-    stays as it is.
-
-    By hand: rename an old chat to <script>alert(1)</script>, and another to __DAYS__. The page
-    shows both texts, and no alert opens.
-    """
+    stays as it is."""
     owui.add_chat(ada, title='"><script>alert(1)</script>', updated_at=ago(60))
     owui.add_chat(ada, title="__DAYS__", updated_at=ago(60))
     html = page(owui, ada)
@@ -242,10 +215,7 @@ def test_titles_are_shown_as_text(owui, started, ada):
 
 
 def test_with_nothing_stale_it_says_so(owui, started, ada):
-    """With nothing stale, each section says so.
-
-    By hand: open /stale-data as a new user: "No stale chats." and so on.
-    """
+    """With nothing stale, each section says so."""
     html = page(owui, ada)
     for kind in ("chats", "notes", "files", "canvases", "artifacts"):
         assert f"No stale {kind}." in html
@@ -256,11 +226,7 @@ def test_with_nothing_stale_it_says_so(owui, started, ada):
 
 def test_delete_removes_an_item_of_each_kind(owui, started, ada, monkeypatch):
     """Delete calls Open-WebUI's own API as the user, for each selected item. The item is then
-    gone from Open-WebUI.
-
-    By hand: select an item of each kind and press Delete. A question says how many. Accept it:
-    the items are gone from the page and from Open-WebUI. Cancel it: nothing changes.
-    """
+    gone from Open-WebUI."""
     from open_webui.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
 
     async def no_collection(collection_name):
@@ -286,11 +252,7 @@ def test_delete_removes_an_item_of_each_kind(owui, started, ada, monkeypatch):
 
 def test_archive_is_only_for_chats_that_are_not_archived(owui, started, ada):
     """Archive puts a chat away with Open-WebUI's own API. That call switches between archived and
-    not, so an archived chat does not offer it, and nothing but a chat does.
-
-    By hand: select an old chat and press Archive. It moves to Settings > Archived Chats. Select
-    an archived chat or a note alone: the Archive button stays off.
-    """
+    not, so an archived chat does not offer it, and nothing but a chat does."""
     chat = owui.add_chat(ada, title="Old plans", updated_at=ago(60))
     owui.add_chat(ada, title="Put away", updated_at=ago(60), archived=True)
     owui.add_note(ada, title="Old note", updated_at=1)
@@ -305,11 +267,7 @@ def test_archive_is_only_for_chats_that_are_not_archived(owui, started, ada):
 
 def test_the_tool_finds_the_users_own_stale_data(owui, started, ada, bob):
     """`find_stale_data` gives the user's own items by kind, the oldest first, with totals that
-    also count what `limit` leaves out, and the space that the files take.
-
-    By hand: in a chat with the Stale Data tool on, ask "What have I not touched in the last three
-    months?". It sums up your own items, and links them.
-    """
+    also count what `limit` leaves out, and the space that the files take."""
     owui.add_chat(ada, title="Older", updated_at=ago(200))
     owui.add_chat(ada, title="Old", updated_at=ago(100))
     owui.add_file(ada, filename="big.zip", size=3 * 1024 * 1024, created_at=ago(100))
@@ -325,11 +283,7 @@ def test_the_tool_finds_the_users_own_stale_data(owui, started, ada, bob):
 
 def test_the_tool_archives_only_the_users_own_chats(owui, started, ada, bob):
     """`archive_stale_chats` archives the chats it is given. It skips another user's chat, a
-    pinned one, and one that is archived already, and says why.
-
-    By hand: with the tool on, ask to archive a chat by name, and agree. The chat moves to
-    Settings > Archived Chats. Ask again for the same chat: it stays there.
-    """
+    pinned one, and one that is archived already, and says why."""
     mine = owui.add_chat(ada, title="Old plans", updated_at=ago(60))
     pinned = owui.add_chat(ada, title="Keep", updated_at=ago(60), pinned=True)
     bobs = owui.add_chat(bob, title="Bob's", updated_at=ago(60))
@@ -350,20 +304,13 @@ def test_the_tool_archives_only_the_users_own_chats(owui, started, ada, bob):
 
 
 def test_the_tool_cannot_delete(owui, started):
-    """The model can find items and archive chats. It has no call that deletes.
-
-    By hand: with the tool on, ask to delete a chat. The model sends you to the page.
-    """
+    """The model can find items and archive chats. It has no call that deletes."""
     names = {spec["name"] for spec in owui.tool(ID).specs}
     assert names == {"find_stale_data", "archive_stale_chats"}
 
 
 def test_everyone_can_use_the_tool_and_the_prompts(owui, plugin):
-    """The function installs the Stale Data tool and three prompts. Every user can use them.
-
-    By hand: as a user, the tools of a new chat include Stale Data. Type /stale in the message
-    box: the three prompts are listed.
-    """
+    """The function installs the Stale Data tool and three prompts. Every user can use them."""
     from open_webui.models.prompts import Prompts
 
     assert owui.tools[ID].access_grants[0].principal_id == "*"

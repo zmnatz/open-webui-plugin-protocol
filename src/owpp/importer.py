@@ -377,10 +377,7 @@ def _first_test(plugin_id: str, title: str, kind: str) -> str:
             "",
             "",
             "def test_it_loads_as_the_function_it_is(plugin):",
-            f'    """It loads in Open-WebUI as a {kind}.',
-            "",
-            f"    By hand: after the deploy, Admin Panel > Functions lists {title} as a {kind}.",
-            '    """',
+            f'    """It loads in Open-WebUI as a {kind}."""',
             f'    assert plugin.type == "{kind}"',
             "",
         ]

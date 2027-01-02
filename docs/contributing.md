@@ -139,6 +139,84 @@ If you add a file that only owpp's tests use, add it to the lists in the script.
 4. For a change to the docs, also run `uv run --group docs python tools/build_docs.py`.
 5. When a CI job fails, run only the test that failed: add `-k <name>` to the command.
 
+## What the test files are for
+
+Each file in `tests/` tests one part of owpp. If you add a file, add it to this table.
+
+| File | What it tests |
+| --- | --- |
+| `test_cli.py` | The command line: `owpp check`, `owpp init`, and the other commands from start to end. |
+| `test_create.py` | `owpp create`: the questions that it asks, and the plugin that it writes. |
+| `test_import.py` | `owpp import`: a file, a function on an instance, or a folder in git becomes a plugin folder. |
+| `test_imports.py` | The `from owpp.lib import` line that owpp writes into a plugin's file. |
+| `test_migrate.py` | `owpp migrate`: an older `plugin.yaml` becomes one of the current protocol. |
+| `test_set_key.py` | A change of one value in `plugin.yaml` keeps the comments and the layout. |
+| `test_check.py` | `owpp check`: what it finds, and what makes it fail. |
+| `test_lint.py` | The warnings of `owpp check` about valves and tools. |
+| `test_sandbox.py` | Tools that load in Open-WebUI's tool sandbox, and tools that do not. |
+| `test_open_webui_code.py` | The names of Open-WebUI that a plugin uses: what is missing or renamed. |
+| `test_open_webui_index.py` | The index of the names in the pinned Open-WebUI, and the tables of renames. |
+| `test_bundle.py` | The bundler: headers, function folders, tool and skills, built-in libraries, function types. |
+| `test_plugin_folders.py` | A plugin's code in the folders `shared/` and `events/`. |
+| `test_build.py` | `owpp build`, and a deploy of what it built. |
+| `test_embedding.py` | The runtime in a bundle: owpp writes it, finds it and reads it back. |
+| `test_guide.py` | The guide at the top of each bundle is true for the code below it. |
+| `test_layout.py` | The text layout of a bundle: owpp reads back what it wrote. |
+| `test_libraries.py` | The library catalogue: what each library needs, and what turns it on. |
+| `test_env.py` | The `${NAME:-default}` templates, which the plugin resolves when it loads. |
+| `test_events.py` | The `@on(...)` event handlers. |
+| `test_sources.py` | Files that a plugin takes from git, at a pinned commit. |
+| `test_upstream.py` | A whole plugin that comes from git. |
+| `test_pull.py` | `owpp pull`: the pin moves to the latest commit. |
+| `test_origin.py` | The place that `owpp deploy` records for a plugin's folder. |
+| `test_project_folder.py` | The `.owpp/` folder, which keeps what owpp takes from git. |
+| `test_deploy.py` | `owpp deploy`: what it creates, updates and removes on an instance. |
+| `test_openwebui.py` | The requests that owpp sends to Open-WebUI, over a real socket. |
+| `test_compare.py` | The comparison of two copies of a function. |
+| `test_versioning.py` | Versions, changelogs and the guard against a downgrade. |
+| `test_runtime.py` | The runtime: a function installs, updates and removes its tools and skills. |
+| `test_artifacts.py` | The artifacts that a function installs. |
+| `test_models.py` | The prompts and the workspace models that a function installs. |
+| `test_access.py` | Who can open a plugin's routes. |
+| `test_routes_and_static.py` | The `routes` and `static` libraries on the real Open-WebUI. |
+| `test_assets.py` | The files that plugins share through the Shared Assets Protocol. |
+| `test_jobs.py` | The `jobs` library: claims, repeated jobs, work in the background and the scheduled sync. |
+| `test_chat_data.py` | The `chat_data` library: values for a chat, also when several workers write. |
+| `test_files.py` | The `files` library, which reads a file on the container's disk. |
+| `test_pubsub.py` | The `pubsub` library, in one process and with Redis. |
+| `test_tool_calls.py` | The `tool_calls` library, for tools with `sandbox: true`. |
+| `test_small_libraries.py` | The libraries that need no Open-WebUI: `json_fetch`, `identity`, `managed`, `templates` and `config`. |
+| `test_harness.py` | The test harness, and where its stand-ins must agree with the real Open-WebUI. |
+| `test_plugin_source.py` | `plugin_source`, which imports a plugin's files in a test. |
+| `test_plugintests.py` | `owpp test`: the folders, the notes and the environment of a run. |
+| `test_owpp_live.py` | `owpp live` and its fixtures, without Docker. |
+| `test_live_stack.py` | The Docker stacks of `owpp live` and of this repository's live suite. |
+| `test_affected_tests.py` | `tools/affected_tests.py`, which chooses the tests for a change. |
+| `test_open_webui_pin.py` | The pinned Open-WebUI, and the Python and the packages that come with it. |
+| `test_sync_open_webui_fetch.py` | The script that moves the pin tries again when a server is busy. |
+| `test_release.py` | The script that prepares a release. |
+| `test_release_notes.py` | The notes of a release on GitHub, from `CHANGELOG.md`. |
+| `test_example_release.py` | The release of one example. |
+| `test_example_versions.py` | A release of owpp gives a new version to each example that it changes. |
+| `test_built_pages.py` | The button on the page of each example, and the file that it offers. |
+| `test_command_docs.py` | Each command and each flag has its place in the docs. |
+| `test_contributing_docs.py` | This table names each test file. |
+| `test_env_docs.py` | The docs name each environment variable that owpp reads. |
+| `test_library_docs.py` | The docs name each built-in library. |
+| `test_skill.py` | The skills in `skills/` are correct, and their sample specs work. |
+| `test_troubleshooting_docs.py` | owpp still prints each message that the troubleshooting page quotes. |
+| `integration/test_examples.py` | Each example bundles, imports, has no warnings and has its docs. |
+| `integration/test_test_docstrings.py` | Each test of an example says what it checks. No unit test has `By hand:` steps. |
+| `integration/test_example_changelogs.py` | Each example has a dated section in its changelog for its version. |
+| `integration/test_gitops_example.py` | The repository to copy, `examples/gitops/`. |
+| `integration/test_documented_commands.py` | The commands in the docs that install owpp use the supported Python. |
+
+The other files help the tests:
+
+- `conftest.py` has the fixtures and the helpers that more than one file uses.
+- `real_open_webui.py` and `fake_open_webui.py` are the instances that owpp deploys to in a test.
+- `pki.py` makes certificates for the tests of TLS.
+
 ## Commit messages
 
 Start each commit message with a conventional-commit type. The issue's labels choose the type:

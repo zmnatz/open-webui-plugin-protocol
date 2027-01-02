@@ -144,12 +144,7 @@ def ada(owui):
 def test_it_lists_only_the_functions_that_name_a_git_repository(owui, plugin, host):
     """A check lists each function whose header has git_url (or another REPO_KEYS key), with
     its installed and upstream version. A function with no repository, and Function Checker
-    itself, are not listed.
-
-    By hand: install a function whose header has `git_url:` pointing to its .py file on
-    GitHub, and one without. Open /function-updates and press Check now: only the first is
-    listed, with both versions.
-    """
+    itself, are not listed."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.0.0"))
     install(owui, "plain", code("1.0.0"))
     got = check(owui)
@@ -159,11 +154,7 @@ def test_it_lists_only_the_functions_that_name_a_git_repository(owui, plugin, ho
 
 
 def test_the_check_saves_the_summary_in_its_artifact_state(owui, plugin, host):
-    """The artifact page and Home widget read the summary from the artifact state.
-
-    By hand: open the Function Checker artifact (or add its widget to Home): it lists each
-    function that has an update, with its installed and upstream versions.
-    """
+    """The artifact page and Home widget read the summary from the artifact state."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "2.0.0"))
     check(owui)
     art = owui.artifacts[plugin_artifact_id("updates", "function_updates")]
@@ -175,11 +166,7 @@ def test_the_check_saves_the_summary_in_its_artifact_state(owui, plugin, host):
 
 def test_repo_keys_chooses_the_header_keys(owui, plugin, host):
     """REPO_KEYS lists the header keys that name a repository; a function with only another
-    key is not listed.
-
-    By hand: set REPO_KEYS to `source_url` and save. A function with only `git_url:` leaves
-    the page; one with `source_url:` is on it.
-    """
+    key is not listed."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.0.0"))
     other = from_git(host, "other.py", "1.0.0", "1.0.0").replace("git_url:", "source_url:")
     install(owui, "other", other)
@@ -188,11 +175,7 @@ def test_repo_keys_chooses_the_header_keys(owui, plugin, host):
 
 def test_a_url_that_names_no_file_is_listed_but_not_fetched(owui, plugin, host):
     """A repository URL with no .py file in it (github.com/<owner>/<repo>) is listed as "no
-    file", and nothing is fetched.
-
-    By hand: install a function whose git_url is a repository's front page. The page lists it
-    as "no file", with no Force update button.
-    """
+    file", and nothing is fetched."""
     install(owui, "repo_only", f'"""\ngit_url: https://github.com/someone/repo\n"""\n{code(None)}')
     got = check(owui)
     assert got["repo_only"]["status"] == "no file"
@@ -202,11 +185,7 @@ def test_a_url_that_names_no_file_is_listed_but_not_fetched(owui, plugin, host):
 
 def test_github_pages_are_read_from_their_raw_files():
     """A github.com/<owner>/<repo>/blob/<ref>/<path> URL is read from raw.githubusercontent.com,
-    and GitLab and Gitea pages from their raw paths; a repository's front page names no file.
-
-    By hand: not visible on its own; a function whose git_url is a GitHub file page shows its
-    upstream version after a check.
-    """
+    and GitLab and Gitea pages from their raw paths; a repository's front page names no file."""
     raw_url = plugin_source(__file__.rsplit("/tests/", 1)[0]).function.raw_url
     assert (
         raw_url("https://github.com/o/r/blob/main/functions/f.py")
@@ -236,11 +215,7 @@ def test_github_pages_are_read_from_their_raw_files():
 
 def test_a_newer_upstream_version_is_an_update_and_is_left_alone_by_default(owui, plugin, host):
     """With AUTO_UPDATE off (the default), a higher upstream version is listed as "update
-    available", and the installed code stays as it is.
-
-    By hand: install a function at version 1.0.0 whose git_url file is at 1.1.0. Press Check
-    now: "update available", 1.0.0 installed, 1.1.0 upstream; the function's code is unchanged.
-    """
+    available", and the installed code stays as it is."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     got = check(owui)
     assert got["greeter"]["status"] == "update available"
@@ -249,21 +224,14 @@ def test_a_newer_upstream_version_is_an_update_and_is_left_alone_by_default(owui
 
 
 def test_an_older_upstream_version_is_not_an_update(owui, plugin, host):
-    """An upstream version lower than the installed one is not an update.
-
-    By hand: install a function at 2.0.0 whose git_url file is at 1.0.0. It is "up to date".
-    """
+    """An upstream version lower than the installed one is not an update."""
     install(owui, "greeter", from_git(host, "greeter.py", "2.0.0", "1.0.0"))
     assert check(owui, AUTO_UPDATE=True)["greeter"]["status"] == "up to date"
     assert "upstream" not in owui.functions["greeter"].content
 
 
 def test_without_versions_different_code_is_an_update(owui, plugin, host):
-    """When either file has no version, the upstream file is an update when its code differs.
-
-    By hand: install a function without `version:` whose git_url file has different code.
-    Press Check now: "update available".
-    """
+    """When either file has no version, the upstream file is an update when its code differs."""
     install(owui, "greeter", from_git(host, "greeter.py", None, None))
     assert check(owui)["greeter"]["status"] == "update available"
     host["files"]["greeter.py"] = owui.functions["greeter"].content
@@ -272,11 +240,7 @@ def test_without_versions_different_code_is_an_update(owui, plugin, host):
 
 def test_a_failed_fetch_is_an_error_and_the_rest_are_still_checked(owui, plugin, host):
     """A file the host does not serve is listed as an error with the HTTP status, and the other
-    functions are still checked.
-
-    By hand: give a function a git_url that answers 404. Press Check now: that row says
-    "error" and "HTTP 404"; the other rows are checked.
-    """
+    functions are still checked."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     install(owui, "gone", with_url(code("1.0.0"), host, "gone.py"))
     got = check(owui)
@@ -286,11 +250,7 @@ def test_a_failed_fetch_is_an_error_and_the_rest_are_still_checked(owui, plugin,
 
 def test_a_failed_fetch_reaches_the_artifact_so_it_does_not_look_up_to_date(owui, plugin, host):
     """A check that could not read its repository is in the artifact's summary as an error. Before,
-    only updates were, so the page and Home widget said "up to date" when every fetch failed.
-
-    By hand: give a function a git_url that answers 404 and press Check now. The artifact page
-    and the Home widget say "1 check failed" and not "Everything up to date".
-    """
+    only updates were, so the page and Home widget said "up to date" when every fetch failed."""
     install(owui, "gone", with_url(code("1.0.0"), host, "gone.py"))
     check(owui)
     summary = owui.artifacts[plugin_artifact_id("updates", "function_updates")].state["summary"]
@@ -305,11 +265,7 @@ def test_a_failed_fetch_reaches_the_artifact_so_it_does_not_look_up_to_date(owui
 def test_allow_and_block_lists_pick_the_functions_and_block_wins(owui, plugin, host):
     """ALLOW_FUNCTIONS limits the check to the ids it matches (globs allowed), and
     BLOCK_FUNCTIONS takes ids out again; block wins. A function left out is listed as
-    "skipped", is not fetched and is never updated.
-
-    By hand: set ALLOW_FUNCTIONS to `greet*, other` and BLOCK_FUNCTIONS to `other`, and turn
-    AUTO_UPDATE on. Only greeter is updated; other is "skipped, in BLOCK_FUNCTIONS".
-    """
+    "skipped", is not fetched and is never updated."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     install(owui, "other", from_git(host, "other.py", "1.0.0", "1.1.0"))
     install(owui, "third", from_git(host, "third.py", "1.0.0", "1.1.0"))
@@ -326,11 +282,7 @@ def test_allow_and_block_lists_pick_the_functions_and_block_wins(owui, plugin, h
 
 def test_auto_update_installs_the_upstream_code_and_keeps_the_valves(owui, plugin, host):
     """With AUTO_UPDATE on, a check installs the upstream code through Open-WebUI's own update:
-    the function's code, its header version and its loaded module change, and its valves stay.
-
-    By hand: turn AUTO_UPDATE on and save. The function's code in Admin Settings > Functions is
-    the upstream file, its version is the new one, and its valves are as they were.
-    """
+    the function's code, its header version and its loaded module change, and its valves stay."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     owui.client(owui.admin).post("/api/v1/functions/id/greeter/valves/update", json={})
     got = check(owui, AUTO_UPDATE=True)
@@ -345,11 +297,7 @@ def test_auto_update_installs_the_upstream_code_and_keeps_the_valves(owui, plugi
 
 def test_an_update_that_does_not_load_is_an_error_and_the_old_code_stays(owui, plugin, host):
     """Upstream code that Open-WebUI cannot load is not installed: the row says "error" and the
-    function keeps its code.
-
-    By hand: point a function's git_url at a file with a syntax error and a higher version,
-    with AUTO_UPDATE on. The row says "error"; the function still works.
-    """
+    function keeps its code."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     host["files"]["greeter.py"] += "\ndef broken(:\n"
     got = check(owui, AUTO_UPDATE=True)
@@ -359,11 +307,7 @@ def test_an_update_that_does_not_load_is_an_error_and_the_old_code_stays(owui, p
 
 def test_force_update_installs_the_upstream_code_even_when_up_to_date(owui, plugin, host):
     """The Force update button installs the upstream file now, whatever the versions say and
-    with AUTO_UPDATE off, and the page shows the function as updated.
-
-    By hand: on /function-updates press Force update on a row that is "up to date" and confirm.
-    The page reloads with the row "updated", and the function's code is the upstream file.
-    """
+    with AUTO_UPDATE off, and the page shows the function as updated."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.0.0"))
     check(owui)
     res = owui.client(owui.admin).post(f"{PAGE}/update/greeter")
@@ -375,10 +319,7 @@ def test_force_update_installs_the_upstream_code_even_when_up_to_date(owui, plug
 
 def test_force_update_refuses_blocked_functions_and_unknown_ids(owui, plugin, host):
     """Force update refuses a function in BLOCK_FUNCTIONS (409), a function that names no file
-    (409), Function Checker itself and an unknown id (404).
-
-    By hand: a blocked or "no file" row has no Force update button.
-    """
+    (409), Function Checker itself and an unknown id (404)."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     install(owui, "repo_only", f'"""\ngit_url: https://github.com/someone/repo\n"""\n{code(None)}')
     check(owui, BLOCK_FUNCTIONS="greeter")
@@ -391,11 +332,7 @@ def test_force_update_refuses_blocked_functions_and_unknown_ids(owui, plugin, ho
 
 
 def test_check_now_runs_a_check(owui, plugin, host):
-    """The Check now button checks every function and records when.
-
-    By hand: install a function with a git_url, open /function-updates and press Check now.
-    The page reloads with the function listed and the time of the check.
-    """
+    """The Check now button checks every function and records when."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     res = owui.client(owui.admin).post(f"{PAGE}/check")
     assert res.status_code == 200, res.text
@@ -427,11 +364,7 @@ def test_an_owpp_function_with_newer_commits_says_to_run_owpp_pull(owui, plugin,
     """A function owpp deployed from a pinned commit is compared with the default branch of its
     repository (under the default or a custom `managed_by` marker). Newer commits are reported
     with `owpp pull` and "owpp"; when the pin matches HEAD it is "up to date". It is never
-    updated in place, and it has no Force update button.
-
-    By hand: deploy an owpp plugin with a `source:` whose repository has newer commits. The row
-    says "owpp" and "run `owpp pull` and deploy".
-    """
+    updated in place, and it has no Force update button."""
     owpp_function(owui, host, PINNED)
     owpp_function(owui, host, HEAD, managed_by="git:org/repo:plugins", function_id="custom_marker")
     got = check(owui, AUTO_UPDATE=True)
@@ -452,11 +385,7 @@ def test_a_function_with_a_pin_is_checked_against_the_pinned_source_not_its_orig
 ):
     """When a function deployed from a repository pins a `source:`, the check reads the pinned
     repository. The repository that deployed it (meta.origin) is not fetched, so one that cannot
-    be read (private, with no REPO_TOKEN) is not an error.
-
-    By hand: deploy a plugin from a private repository whose plugin.yaml pins a public source,
-    with REPO_TOKEN empty. The row compares the pin with the source, and says "up to date".
-    """
+    be read (private, with no REPO_TOKEN) is not an error."""
     deployed(
         owui,
         host,
@@ -477,10 +406,7 @@ def test_a_function_with_a_pin_is_checked_against_the_pinned_source_not_its_orig
 
 def test_an_owpp_function_with_a_non_http_remote_is_an_error(owui, plugin, host):
     """An owpp-deployed function whose source is not http:// or https:// cannot be queried over
-    git's smart HTTP protocol and is listed as "error".
-
-    By hand: not visible for https:// sources; an ssh:// source in `meta.sources` shows "error".
-    """
+    git's smart HTTP protocol and is listed as "error"."""
     owpp_function(owui, host, PINNED, git_url="ssh://git@github.com/o/r.git")
     got = check(owui)
     assert got["bundled"]["status"] == "error"
@@ -488,11 +414,7 @@ def test_an_owpp_function_with_a_non_http_remote_is_an_error(owui, plugin, host)
 
 
 def test_an_owpp_function_compares_its_pin_with_the_default_branch():
-    """The refs list gives the default branch's commit, which is compared with the pin.
-
-    By hand: not visible on its own; an owpp-deployed function at the latest commit is "up to
-    date".
-    """
+    """The refs list gives the default branch's commit, which is compared with the pin."""
     source = plugin_source(__file__.rsplit("/tests/", 1)[0]).function
     refs = f"001e# service=git-upload-pack\n0000{HEAD} HEAD\x00multi_ack\n003f{PINNED} refs/heads/main\n"
     assert source.SHA.search(refs.encode()).group(1).decode() == HEAD
@@ -572,10 +494,7 @@ def installed(owui):
 
 def test_an_unchanged_folder_is_up_to_date_with_no_button(owui, plugin, host, tmp_path):
     """A function with meta.origin is listed, and "up to date" while its folder in the
-    repository has the recorded digest. There is nothing to press.
-
-    By hand: deploy a plugin from a clean checkout and press Check now.
-    """
+    repository has the recorded digest. There is nothing to press."""
     deployed(owui, host, tmp_path, plugin_files("1.0.0"))
     got = check(owui)["bundled"]
     assert got["status"] == "up to date"
@@ -587,10 +506,7 @@ def test_a_changed_folder_offers_update_and_is_never_installed_by_itself(
     owui, plugin, host, tmp_path
 ):
     """A folder that changed in the repository is "update available" with an Update button,
-    also with AUTO_UPDATE on: rebuilt code is installed only by a person.
-
-    By hand: push a change to the plugin's folder and press Check now.
-    """
+    also with AUTO_UPDATE on: rebuilt code is installed only by a person."""
     deployed(owui, host, tmp_path, plugin_files("1.0.0"))
     host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("1.1.0"))
     got = check(owui, AUTO_UPDATE=True)["bundled"]
@@ -602,10 +518,7 @@ def test_a_changed_folder_offers_update_and_is_never_installed_by_itself(
 
 def test_update_rebuilds_the_plugin_with_owpp_and_installs_it(owui, plugin, host, tmp_path):
     """Update bundles the folder as `owpp deploy` would, installs it, and records the new
-    digest, so the next check says "up to date".
-
-    By hand: press Update. The row says "updated".
-    """
+    digest, so the next check says "up to date"."""
     deployed(owui, host, tmp_path, plugin_files("1.0.0"))
     host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("1.1.0", "body['v'] = 2"))
     check(owui)
@@ -620,10 +533,7 @@ def test_update_rebuilds_the_plugin_with_owpp_and_installs_it(owui, plugin, host
 
 def test_update_reads_a_source_at_its_pin_from_an_archive(owui, plugin, host, tmp_path):
     """A plugin whose `source:` takes a file from another repository is rebuilt with that file
-    at the pinned commit, downloaded as an archive: no git is needed.
-
-    By hand: press Update on a plugin that has a `source:`.
-    """
+    at the pinned commit, downloaded as an archive: no git is needed."""
     files = {
         "plugins/bundled/plugin.yaml": (
             'protocol: "0.10"\n'
@@ -656,10 +566,7 @@ def test_a_repository_without_the_folder_is_an_error_and_nothing_is_installed(
     owui, plugin, host, tmp_path
 ):
     """A download that fails, or has no plugin.yaml at the recorded path, is an "error" row and
-    a 502. The installed code stays.
-
-    By hand: rename the plugin's folder in the repository and press Update.
-    """
+    a 502. The installed code stays."""
     deployed(owui, host, tmp_path, plugin_files("1.0.0"))
     host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("2.0.0", folder="moved"))
     assert "no plugin.yaml" in check(owui)["bundled"]["detail"]
@@ -669,10 +576,7 @@ def test_a_repository_without_the_folder_is_an_error_and_nothing_is_installed(
 
 def test_update_without_owpp_installed_says_why(owui, plugin, host, tmp_path, monkeypatch):
     """When Open-WebUI did not install the requirement, Update answers 502 and names the
-    settings that skip it.
-
-    By hand: set OFFLINE_MODE=true and press Update.
-    """
+    settings that skip it."""
     deployed(owui, host, tmp_path, plugin_files("1.0.0"))
     host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("1.1.0"))
     check(owui)
@@ -685,10 +589,7 @@ def test_update_without_owpp_installed_says_why(owui, plugin, host, tmp_path, mo
 def test_owpp_is_installed_at_the_first_update_and_not_before(
     owui, plugin, host, tmp_path, installs
 ):
-    """Loading the function and checking install nothing. Update installs owpp first.
-
-    By hand: on a new instance, press Check now, then Update: the log shows the install.
-    """
+    """Loading the function and checking install nothing. Update installs owpp first."""
     deployed(owui, host, tmp_path, plugin_files("1.0.0"))
     host["files"]["repo/archive/HEAD.tar.gz"] = archive(plugin_files("1.1.0"))
     check(owui)
@@ -699,10 +600,7 @@ def test_owpp_is_installed_at_the_first_update_and_not_before(
 
 def test_the_token_goes_only_to_github():
     """REPO_TOKEN reads a private GitHub repository through GitHub's API. Other hosts get no
-    token.
-
-    By hand: set REPO_TOKEN for a private repository and press Check now.
-    """
+    token."""
     source = plugin_source(__file__.rsplit("/tests/", 1)[0]).function
     assert source.archive_url("https://github.com/o/r", "HEAD", "t") == (
         "https://api.github.com/repos/o/r/tarball/HEAD",
@@ -728,11 +626,7 @@ def inbox(owui, user):
 
 def test_admins_get_one_inbox_message_for_each_new_version(owui, plugin, host, ada):
     """With notifications on, each admin gets one inbox message for an update, and a second
-    check of the same version sends no other. Users who are not admins get none.
-
-    By hand: turn notifications on, leave AUTO_UPDATE off, and press Check now twice. Each
-    admin's inbox has one message naming the function and both versions.
-    """
+    check of the same version sends no other. Users who are not admins get none."""
     owui.config["notifications.enable"] = True
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     check(owui)
@@ -758,11 +652,7 @@ def notifications_of(owui, user) -> int:
 
 def test_an_archived_admin_gets_no_message(owui, plugin, host):
     """An admin whose account is archived (Open-WebUI 0.14.1) gets no inbox message. The other
-    admins still get theirs.
-
-    By hand: archive a second admin in Admin Panel > Users, turn notifications on, and press
-    Check now. Your inbox has the message. Unarchive the other admin: their inbox has none.
-    """
+    admins still get theirs."""
     from open_webui.models.users import Users
 
     owui.config["notifications.enable"] = True
@@ -775,10 +665,7 @@ def test_an_archived_admin_gets_no_message(owui, plugin, host):
 
 
 def test_notify_admins_off_sends_no_message(owui, plugin, host):
-    """With NOTIFY_ADMINS off, a check sends no inbox message.
-
-    By hand: turn NOTIFY_ADMINS off and press Check now. The inbox stays empty.
-    """
+    """With NOTIFY_ADMINS off, a check sends no inbox message."""
     owui.config["notifications.enable"] = True
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     check(owui, NOTIFY_ADMINS=False)
@@ -790,11 +677,7 @@ def test_notify_admins_off_sends_no_message(owui, plugin, host):
 
 def test_only_admins_reach_the_page_and_its_buttons(owui, plugin, ada):
     """Signed out, the page answers 401; a user who is not an admin gets 403, on the page and
-    on both buttons; an admin gets the page.
-
-    By hand: open /function-updates in a private window (the sign-in page), then as a user who
-    is not an admin (403), then as an admin (the page).
-    """
+    on both buttons; an admin gets the page."""
     owui.startup()
     assert owui.client().get(PAGE).status_code == 401
     assert owui.client(ada).get(PAGE).status_code == 403
@@ -804,22 +687,14 @@ def test_only_admins_reach_the_page_and_its_buttons(owui, plugin, ada):
 
 
 def test_a_new_path_moves_the_page(owui, plugin):
-    """PAGE_PATH moves the page and its buttons, and the old path goes back to Open-WebUI.
-
-    By hand: set PAGE_PATH to /admin/updates and save. The page is there, and /function-updates
-    shows Open-WebUI.
-    """
+    """PAGE_PATH moves the page and its buttons, and the old path goes back to Open-WebUI."""
     owui.set_valves(ID, PAGE_PATH="/admin/updates")
     assert "Function Checker" in owui.client(owui.admin).get("/admin/updates").text
     assert "<title>Open WebUI</title>" in owui.client(owui.admin).get(PAGE).text
 
 
 def test_the_page_escapes_what_functions_name(owui, plugin, host):
-    """Names and URLs from function headers are escaped on the page.
-
-    By hand: not repeatable without a hostile function; a function named <b>x</b> shows the
-    tags as text.
-    """
+    """Names and URLs from function headers are escaped on the page."""
     content = from_git(host, "greeter.py", "1.0.0", "1.0.0")
     install(owui, "greeter", content)
     from open_webui.models.functions import Functions
@@ -830,10 +705,7 @@ def test_the_page_escapes_what_functions_name(owui, plugin, host):
 
 
 def test_the_check_logs_a_summary(owui, plugin, host, caplog):
-    """Each check logs how many functions it checked, by status.
-
-    By hand: press Check now; Open-WebUI's log has `Function Checker: checked N function(s)`.
-    """
+    """Each check logs how many functions it checked, by status."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     with caplog.at_level(logging.INFO):
         check(owui)
@@ -842,10 +714,7 @@ def test_the_check_logs_a_summary(owui, plugin, host, caplog):
 
 def test_a_timed_out_fetch_is_an_error(owui, plugin, host):
     """REQUEST_TIMEOUT limits each fetch; a repository that answers slower than the timeout is
-    listed as an error.
-
-    By hand: set REQUEST_TIMEOUT to 1 against a stalled host; the row says "error".
-    """
+    listed as an error."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     host["delay"] = 1.5
     got = check(owui, REQUEST_TIMEOUT=1)
@@ -854,11 +723,7 @@ def test_a_timed_out_fetch_is_an_error(owui, plugin, host):
 
 def test_force_update_returns_502_and_records_the_error_when_fetch_fails(owui, plugin, host):
     """When Force update cannot fetch the upstream file, it answers 502 and updates the row on
-    the page to "error".
-
-    By hand: press Force update on a function whose git_url answers 404. The page shows an error
-    message and marks that row "error".
-    """
+    the page to "error"."""
     install(owui, "gone", with_url(code("1.0.0"), host, "gone.py"))
     owui.set_valves(ID, ALLOW_UPDATES=True)
     res = owui.client(owui.admin).post(f"{PAGE}/update/gone")
@@ -868,31 +733,20 @@ def test_force_update_returns_502_and_records_the_error_when_fetch_fails(owui, p
 
 
 def test_a_slash_only_page_path_falls_back_to_default(owui, plugin):
-    """Setting PAGE_PATH to "/" keeps the page at /function-updates instead of failing to mount.
-
-    By hand: set PAGE_PATH to / and save. /function-updates still loads the page.
-    """
+    """Setting PAGE_PATH to "/" keeps the page at /function-updates instead of failing to mount."""
     owui.set_valves(ID, PAGE_PATH="/")
     assert "Function Checker" in page(owui)
 
 
 def test_the_interval_default_comes_from_the_container(owui, plugin_dir, monkeypatch):
-    """FUNCTION_UPDATES_MINUTES in Open-WebUI's environment sets the default interval.
-
-    By hand: set FUNCTION_UPDATES_MINUTES=15 and restart. On a function whose valves were never
-    saved, SYNC_INTERVAL_MINUTES shows 15.
-    """
+    """FUNCTION_UPDATES_MINUTES in Open-WebUI's environment sets the default interval."""
     monkeypatch.setenv("FUNCTION_UPDATES_MINUTES", "15")
     assert owui.load(plugin_dir).valves.SYNC_INTERVAL_MINUTES == 15
 
 
 def test_every_replica_syncs_when_config_is_not_persistent(plugin, monkeypatch):
     """With ENABLE_PERSISTENT_CONFIG=false the check state stays in each process's memory, so
-    every replica runs the scheduled sync. Otherwise one replica does.
-
-    By hand: run two replicas with ENABLE_PERSISTENT_CONFIG=false; each replica updates its own
-    /function-updates state after one sync interval.
-    """
+    every replica runs the scheduled sync. Otherwise one replica does."""
     from open_webui.models.config import Config
 
     assert plugin.instance.every_replica() is False
@@ -902,11 +756,7 @@ def test_every_replica_syncs_when_config_is_not_persistent(plugin, monkeypatch):
 
 def test_a_file_that_arrives_in_parts_is_installed_whole(owui, plugin, host):
     """A download that arrives in more than one part is read to the end before it is compared
-    or installed.
-
-    By hand: point git_url at a large file on a slow host and press Force update. The
-    function's code in Admin Settings > Functions is the whole file.
-    """
+    or installed."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0.0", "1.1.0"))
     host["split"] = True
     check(owui, AUTO_UPDATE=True)
@@ -916,11 +766,7 @@ def test_a_file_that_arrives_in_parts_is_installed_whole(owui, plugin, host):
 
 def test_an_owpp_function_without_pins_is_never_overwritten(owui, plugin, host):
     """A function owpp deployed with no pinned source is a bundle too: its header's git_url
-    is not fetched, and neither AUTO_UPDATE nor Force update installs over it.
-
-    By hand: deploy a plugin whose header has `git_url:` with owpp, from a local folder. The
-    page lists it as "skipped", with no Force update button.
-    """
+    is not fetched, and neither AUTO_UPDATE nor Force update installs over it."""
     content = from_git(host, "greeter.py", "1.0.0", "1.1.0")
     res = owui.client(owui.admin).post(
         "/api/v1/functions/create",
@@ -941,11 +787,7 @@ def test_an_owpp_function_without_pins_is_never_overwritten(owui, plugin, host):
 
 def test_rows_are_sorted_by_name_after_a_check_and_after_a_button(owui, plugin, host):
     """The page lists functions by name, without regard to case, and then by id. A row's button
-    does not move it.
-
-    By hand: install functions named "beta", "Alpha" and "gamma". The page lists Alpha, beta,
-    gamma, before and after you press Force update on one of them.
-    """
+    does not move it."""
     for function_id, name in (("a_id", "gamma"), ("b_id", "beta"), ("c_id", "Alpha")):
         res = owui.client(owui.admin).post(
             "/api/v1/functions/create",
@@ -969,10 +811,7 @@ def test_rows_are_sorted_by_name_after_a_check_and_after_a_button(owui, plugin, 
 
 def test_updates_are_off_by_default_so_it_only_reports(owui, plugin, host):
     """Out of the box the page lists out-of-date functions with no Update or Force update
-    button, the update route answers 403, and AUTO_UPDATE installs nothing.
-
-    By hand: on a fresh install press Check now; rows say "update available" and have no buttons.
-    """
+    button, the update route answers 403, and AUTO_UPDATE installs nothing."""
     install(owui, "greeter", from_git(host, "greeter.py", "1.0", "2.0"))
     got = check(owui, ALLOW_UPDATES=False, AUTO_UPDATE=True)
     assert got["greeter"]["status"] == "update available"

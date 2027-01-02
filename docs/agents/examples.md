@@ -38,7 +38,7 @@ Done when `uv run owpp test --dir examples/plugins <id>` and `uv run owpp check 
 
 ## 3. Photograph it
 
-Add `tools/screenshots/shots_<id>.py` ([adding one](../screenshots.md#adding-one)). Each test follows By hand steps in the browser, as the user or the admin, and calls `shot(...)` with `illustrates=[...]` naming the plugin tests it shows. Show the change: a before-and-after pair when the plugin changes something on screen (turn the function off for the before, and back on). Set up through the `api` fixture, and put back every valve and toggle you change.
+Add `tools/screenshots/shots_<id>.py` ([adding one](../screenshots.md#adding-one)). Each test follows steps of the README's `## Test` list in the browser, as the user or the admin, and calls `shot(...)` with `illustrates=[...]` naming the plugin tests it shows. Show the change: a before-and-after pair when the plugin changes something on screen (turn the function off for the before, and back on). Set up through the `api` fixture, and put back every valve and toggle you change.
 
 The model is [aimock](../testing/live.md#the-model-aimock), answering from `tools/screenshots/aimock/models.json`. When the example needs a reply it does not give, add a fixture there, above the catch-all. A new model must also go in `tools/screenshots/gateway/` (`v1/models` and `model/info`): the LiteLLM sync gives it the read grant a user who is not an admin needs.
 

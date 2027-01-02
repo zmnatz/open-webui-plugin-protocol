@@ -362,8 +362,8 @@ def _examples_index() -> str:
         "# Example plugins",
         "",
         "Working plugins in [`examples/plugins/`](examples/plugins), each with a README "
-        "(what it is, how to test it, how to deploy it) and its own unit tests. Their tests, "
-        "with the steps to repeat each one by hand, are in the "
+        "(what it is, how to test it, how to deploy it) and its own unit tests. What "
+        "each test checks is in the "
         "[test catalogue](docs/reference/test-catalogue.md).",
         "",
         "They split into two groups: the ones written here, and the ones sourced from upstream "
@@ -442,8 +442,8 @@ def _screenshots_page() -> str:
         "# Screenshots",
         "",
         "The plugins on a real Open-WebUI, taken by `tools/screenshots/run.py`: it starts "
-        "Open-WebUI in Docker, deploys `examples/plugins` with `owpp deploy`, and follows the "
-        "plugins' By hand steps in a browser ([how it works](docs/screenshots.md)). The "
+        "Open-WebUI in Docker, deploys `examples/plugins` with `owpp deploy`, and uses the "
+        "plugins in a browser as a person does ([how it works](docs/screenshots.md)). The "
         "[test catalogue](docs/reference/test-catalogue.md) shows each one beside the tests it "
         "illustrates.",
         "",
@@ -507,10 +507,10 @@ def _tests(path: Path) -> tuple[str, list[dict]]:
     return ast.get_docstring(tree) or "", found
 
 
-def _split(doc: str) -> tuple[str, str]:
-    what, _, hand = doc.partition("By hand:")
-    what, hand = " ".join(what.split()), " ".join(hand.split())
-    return _text(what), _text(hand[:1].upper() + hand[1:])
+def _what(doc: str) -> str:
+    """What a test checks. The tests of the legacy examples also have `By hand:` steps, which
+    belong to live tests only."""
+    return _text(" ".join(doc.partition("By hand:")[0].split()))
 
 
 def _text(prose: str) -> str:
@@ -530,7 +530,7 @@ def _title(name: str) -> str:
 
 def _test_catalogue() -> str:
     out: list[str] = []
-    total = described = manual = pictured = 0
+    total = described = pictured = 0
     for plugin in _plugins():
         files = sorted((plugin / "tests").glob("test_*.py"))
         if not files:
@@ -544,12 +544,8 @@ def _test_catalogue() -> str:
                 out += [" ".join(module_doc.split()), ""]
             for test in tests:
                 total += 1
-                what, hand = _split(test["doc"])
+                what = _what(test["doc"])
                 described += bool(what)
-                repeatable = hand and not re.match(
-                    r"(not (reliably )?repeatable|hard to catch)", hand, re.I
-                )
-                manual += bool(repeatable)
                 cases = f" · {test['cases']} cases" if test["cases"] else ""
                 out += [
                     f"#### {_title(test['name'])}",
@@ -559,10 +555,6 @@ def _test_catalogue() -> str:
                     what or '!!! warning "No description"\n    This test has no docstring yet.',
                     "",
                 ]
-                if hand:
-                    kind = "tip" if repeatable else "note"
-                    label = "By hand" if repeatable else "By hand: not a live check"
-                    out += [f'!!! {kind} "{label}"', f"    {hand}", ""]
                 for s in _shots()["shots"]:
                     if s["plugin"] == plugin.name and test["name"] in s["illustrates"]:
                         out += _figure(s, "generated.md")
@@ -575,11 +567,9 @@ def _test_catalogue() -> str:
         "docstrings each time the site is built (see [Describe every test](docs/testing/writing.md#describe-every-test)), so it always "
         "matches the code it links to.",
         "",
-        "A green **By hand** box says how to see the same thing on a live Open-WebUI. The steps for "
-        "a release are in the `## Test` list of each plugin's README.",
+        "The steps to do on a live Open-WebUI are in the `## Test` list of each plugin's README.",
         "",
-        f"**{total}** tests · **{described}** described · **{manual}** with live steps "
-        f"· **{total - manual}** checked only by the unit test "
+        f"**{total}** tests · **{described}** described "
         f"· **{pictured}** [screenshots](docs/reference/screenshots.md) from a real Open-WebUI",
         "",
     ]

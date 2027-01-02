@@ -95,5 +95,5 @@ Done when the deploy's report lists every plugin as the user expected, and the R
 - **Routes** are mounted with `plugin_mount(app, router, prefix)` only; it puts the sign-in guard on them. A route that needs more than a signed-in user is marked on its handler (`user: PluginAdmin`, `chat_id: WritableChat`). Public (`access="public"`) is per mount, and only for what must serve people who are not signed in.
 - **Event handlers** use `@on("event.name", own=True)` on a `class Event(PluginEvents)`.
 - **HTML lives in files**: `static/` for files served as they are, `templates/` for pages the function fills in (`plugin_template_text("page.html")`).
-- **Tests** live in the plugin's `tests/` and use the `owui` and `plugin` fixtures. Each test's docstring says what it checks, then `By hand:` the steps to see the same on a live Open-WebUI ([references/testing.md](references/testing.md)).
+- **Tests** live in the plugin's `tests/` and use the `owui` and `plugin` fixtures. Each test's docstring says what it checks. Only a live test also has `By hand:` steps ([references/testing.md](references/testing.md)).
 - **Code that is not the plugin's own** is used as it is: the libraries owpp inserts (vendored, byte for byte) and code taken from git at a pinned commit (`source:`). Changes go in the plugin's own files.

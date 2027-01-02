@@ -43,7 +43,7 @@ DOCS = re.compile(r"(docs|skills)/|[A-Z]+\.md$|zensical\.toml$")
 DOCS_TESTS = tuple(
     f"tests/test_{name}.py"
     for name in (
-        "command_docs", "env_docs", "library_docs", "release", "release_notes", "skill",
+        "command_docs", "contributing_docs", "env_docs", "library_docs", "release", "release_notes", "skill",
         "troubleshooting_docs",
     )
 )  # fmt: skip

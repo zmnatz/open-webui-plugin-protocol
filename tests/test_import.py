@@ -93,6 +93,8 @@ class TestFromAFile:
             .read_text()
             .startswith("# Shout changelog\n\n## 0.1.0 (2026-11-26)\n\n- Imported from shout.py.")
         )
+        test = (plugins / "shout" / "tests" / "test_shout.py").read_text()
+        assert '"""It loads in Open-WebUI as a filter."""' in test and "By hand" not in test
         done = subprocess.run(
             [sys.executable, "-m", "owpp", "test", "--dir", str(plugins)]
             + ["--", "-p", "no:cacheprovider"],

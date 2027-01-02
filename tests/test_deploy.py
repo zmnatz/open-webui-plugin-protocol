@@ -872,9 +872,8 @@ class TestEditedToolWarning:
     def test_a_tool_changed_in_open_webui_is_named_and_the_deploy_still_writes(
         self, real_open_webui, functions_dir, capsys
     ):
-        """By hand: ask the assistant to change a tool that a function installed, then run
-        `owpp deploy --dry-run`. The report warns that the next sync replaces the change, and that
-        the tool's history keeps it."""
+        """The report warns that the next sync replaces the change, and that the tool's history
+        keeps it. The deploy still writes."""
         m, opts = self.deployed(real_open_webui, functions_dir)
         capsys.readouterr()
         self.edit(m, "demo_tool")

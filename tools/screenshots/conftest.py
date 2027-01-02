@@ -3,7 +3,7 @@ the examples and runs these with pytest; the repository's own test run never col
 
 Each script signs in through the real login page, follows a plugin's By hand steps in a
 browser, and calls `shot(...)` at each step worth seeing. A shot names the plugin tests it
-illustrates, so the test catalogue can show it next to their By hand steps.
+illustrates, so the test catalogue can show it under them.
 """
 
 from __future__ import annotations

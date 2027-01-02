@@ -8,11 +8,7 @@ Open-WebUI calls a filter with a chat request (`inlet`, `request`), a reply (`ou
 
 ```python
 def test_a_message_with_an_image_goes_to_the_vision_model(owui, plugin):
-    """With `vision_model_id` set, a user's message with an image is sent to that model instead.
-
-    By hand: set vision_model_id to a model that can see images, and choose another model in a
-    chat as a user who is not an admin. Send a picture: the reply comes from the vision model.
-    """
+    """With `vision_model_id` set, a user's message with an image is sent to that model instead."""
     owui.set_valves("vision_router", vision_model_id="vision-model")
     bob = owui.add_user("Bob")
     body = plugin.inlet(chat(IMAGE), user=bob, model="chat-model")  # chat(): a request body
@@ -33,11 +29,7 @@ Open-WebUI shows an action's button under a reply from a model that offers the a
 
 ```python
 def test_the_action_runs(owui, plugin):
-    """The action runs on a message without failing, once an admin turns it on for a model.
-
-    By hand: turn the action on for a model under Admin Settings > Models. Under a reply from
-    that model, click the action's button: no error toast appears.
-    """
+    """The action runs on a message without failing, once an admin turns it on for a model."""
     owui.add_model("mock-model", actions=["my_action"])
     user = owui.add_user("Ada")
     assert plugin.call("action", {"messages": []}, user=user) is None
@@ -53,7 +45,7 @@ An action can return a page: an `HTMLResponse` with `content-disposition: inline
 
 ```python
 def test_it_answers_as_a_model(owui, plugin):
-    """By hand: choose the pipe's model in a chat and say hello: it answers."""
+    """It offers its model, and the model answers."""
     user = owui.add_user("Ada")
     assert plugin.call("pipes") == [{"id": "hello", "name": "Hello"}]
     reply = plugin.call("pipe", {"messages": []}, user=user)
@@ -73,8 +65,7 @@ A function installs its tool, so get the tool with `owui.tool(id)`. Open-WebUI's
 
 ```python
 def test_the_launcher_opens_the_designer_in_the_chat(owui, td, launcher):
-    """By hand: ask "open theme designer" in a chat with the Launcher on: the designer opens
-    under the reply."""
+    """The designer comes back as a page for the chat, and the model is told what it shows."""
     frame, said = owui.tool("theme_designer_pro_launcher").call("open_theme_designer", user=td.ada)
     assert frame.headers["content-disposition"] == "inline"
     assert "personal theme" in said
@@ -94,8 +85,7 @@ An event function reacts to events from Open-WebUI. Send the event, then assert 
 
 ```python
 def test_saving_the_valves_syncs_every_mcpo_server_as_a_tool_server(owui, plugin, mcpo):
-    """By hand: set MCPO_BASE_URL and MCPO_API_KEY and save: Admin Settings > Integrations
-    lists one connection per mcpo server."""
+    """When an admin saves the valves, each mcpo server becomes a tool server connection."""
     owui.set_valves("mcpo_sync", MCPO_BASE_URL=mcpo["url"], MCPO_API_KEY="mcpo-key")
     assert sorted(synced(owui)) == ["mcpo-filesystem", "mcpo-other", "mcpo-time"]
 ```
@@ -121,7 +111,7 @@ The app serves a page, so request it through `owui.client(user)`. The request go
 
 ```python
 def test_only_admins_see_it(owui, plugin):
-    """By hand: open /function-updates in a private window, as a user (403), and as an admin."""
+    """Signed out, a client gets 401; a user who is not an admin gets 403; an admin gets the page."""
     assert owui.client().get("/function-updates").status_code == 401
     assert owui.client(owui.add_user("Ada")).get("/function-updates").status_code == 403
     assert owui.client(owui.admin).get("/function-updates").status_code == 200
@@ -140,8 +130,8 @@ After the function loads, the tables contain what it installed. Test that each i
 
 ```python
 def test_the_tool_goes_with_the_function_and_comes_back_with_it(owui, plugin):
-    """By hand: switch the function off: its tool is gone from Workspace > Tools. Switch it on:
-    it is back. Delete the function: it is gone."""
+    """Turning the function off removes its tool, and turning it on brings the tool back. Deleting
+    the function removes the tool."""
     owui.disable("excalidraw")
     assert "excalidraw" not in owui.tools
     owui.enable("excalidraw")

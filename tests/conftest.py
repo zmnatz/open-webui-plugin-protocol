@@ -5,6 +5,8 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import sys
+import types
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,7 +15,8 @@ from fake_open_webui import FakeOpenWebUI, serve
 
 from owpp.bundle import load_function_files
 from owpp.embedding import RESOURCE_KINDS, runtime_data, runtime_start
-from owpp.layout import GUIDE_END, split_guide, without_guide
+from owpp.flatten import strip_relative_imports
+from owpp.layout import GUIDE_END, fill, split_guide, without_guide
 from owpp.openwebui import MANAGED_BY
 from owpp.sources import SHA40, Sources
 from owpp.unbundle import unbundle
@@ -278,6 +281,43 @@ def git_fn(functions_dir):
         }
 
     return make
+
+
+@pytest.fixture
+def stand_ins(monkeypatch):
+    """Put modules in the place of Open-WebUI's until the test ends:
+    `stand_ins({"open_webui.models.functions": {"Functions": Functions}})`. The packages above
+    each one are stand-ins too."""
+
+    def make(modules: dict[str, dict]) -> None:
+        names = {
+            ".".join(name.split(".")[:depth])
+            for name in modules
+            for depth in range(1, name.count(".") + 2)
+        }
+        for name in names:
+            module = types.ModuleType(name)
+            module.__dict__.update(modules.get(name, {}))
+            monkeypatch.setitem(sys.modules, name, module)
+
+    return make
+
+
+LIBRARIES = ROOT / "src" / "owpp" / "runtime" / "lib"
+
+
+def library(*names: str, module="function_demo_" + "0" * 32, **data) -> types.ModuleType:
+    """Built-in libraries without a plugin around them, one below the other, as the bundler puts
+    them in a bundle. `data` fills their placeholders: `CONFIG={"a": 1}` is `__CONFIG_DATA__`."""
+    text = "\n".join(
+        strip_relative_imports((LIBRARIES / f"{name}.py").read_text(), f"{name}.py")
+        for name in names
+    )
+    for name, value in data.items():
+        text = fill(text, f"__{name}_DATA__", json.dumps(json.dumps(value)))
+    loaded = types.ModuleType(module)
+    exec(compile(text, f"{names[-1]}.py", "exec"), loaded.__dict__)
+    return loaded
 
 
 # ---- the real Open-WebUI, behind the Fetch port (real_open_webui.py) --------------------
