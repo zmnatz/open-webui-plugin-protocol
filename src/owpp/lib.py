@@ -49,7 +49,9 @@ from .runtime.lib.plugin_identity import (  # identity
 )
 from .runtime.lib.plugin_jobs import (  # jobs
     PluginScheduledSync,
+    plugin_background,
     plugin_claim,
+    plugin_claimed,
     plugin_every,
     plugin_spawn,
     plugin_stop_jobs,
@@ -194,6 +196,7 @@ __all__ = [
     "plugin_assets_register",
     "plugin_artifact_id",
     "plugin_artifact_state",
+    "plugin_background",
     "plugin_chat_guard",
     "plugin_chat_is_temp",
     "plugin_chat_read",
@@ -201,6 +204,7 @@ __all__ = [
     "plugin_chat_write",
     "plugin_check_token",
     "plugin_claim",
+    "plugin_claimed",
     "plugin_config",
     "plugin_ensure",
     "plugin_env",

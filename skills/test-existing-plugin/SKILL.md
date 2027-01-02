@@ -55,21 +55,21 @@ For each line:
 2. **Run it**: `owpp test <id> -- -k <name>`. When it fails, either the prediction misread the code (fix the test) or the code does something its author would not want (a finding: keep the assertion of what the code does, mark it `# finding: <what>` and tell the user).
 3. **See it bite**: change the expected value, see it go red, put it back. A test that cannot go red checks nothing.
 
-Each test is named as a sentence about the plugin and has the docstring owpp's tests carry (what it checks, then `By hand:`): https://zmnatz.github.io/open-webui-plugin-protocol/testing/writing/#describe-every-test
+Each test is named as a sentence about the plugin and has a docstring that says what it checks: https://zmnatz.github.io/open-webui-plugin-protocol/testing/writing/#describe-every-test
 
-Code written outside owpp meets the harness's limits (an older Open-WebUI's API, a package the slim image lacks, a service it calls): https://zmnatz.github.io/open-webui-plugin-protocol/testing/kinds/#a-function-written-elsewhere. A failure from the older API is a finding; behaviour out of the harness's reach (the page in a browser, several workers) goes in By hand.
+Code written outside owpp meets the harness's limits (an older Open-WebUI's API, a package the slim image lacks, a service it calls): https://zmnatz.github.io/open-webui-plugin-protocol/testing/kinds/#a-function-written-elsewhere. A failure from the older API is a finding; behaviour out of the harness's reach (the page in a browser, several workers) goes in the README's live checks (step 4).
 
-Done when every line of the list has a test with both docstring paragraphs, `owpp test <id>` passes, and every finding is in your report.
+Done when every line of the list has a test with a docstring, `owpp test <id>` passes, and every finding is in your report.
 
 ## 4. Write the README's `## Test`
 
-In `plugins/<id>/README.md` (make one if there is none): the `owpp check <id> --strict` and `owpp test <id>` commands, then the By hand steps as a list of live checks.
+In `plugins/<id>/README.md` (make one if there is none): the `owpp check <id> --strict` and `owpp test <id>` commands, then a list of live checks: for each behaviour that a person can see, where to click, what to set and what Open-WebUI shows.
 
-Done when each By hand step is in the list.
+Done when each behaviour that a person can see is in the list, and each one that the harness cannot reach.
 
 ## 5. Live tests, on a real Open-WebUI
 
-The unit tests already run the real Open-WebUI: routes, sign-in, grants, valves, events, what is installed, and the chat pipeline (`owui.send`: the filters Open-WebUI picks, the model, the outlets). Write a live test only for a By hand step that the harness cannot reach: the page in a browser (a script, a button, the Artifacts panel), a deploy to a running Open-WebUI that then restarts, or several workers. For each such step, write a live test that asserts it on a throwaway Open-WebUI in Docker, with aimock answering as its models. `owpp live` starts it, deploys the plugins and runs the tests: https://zmnatz.github.io/open-webui-plugin-protocol/testing/live/#live-tests-in-your-repository
+The unit tests already run the real Open-WebUI: routes, sign-in, grants, valves, events, what is installed, and the chat pipeline (`owui.send`: the filters Open-WebUI picks, the model, the outlets). Write a live test only for a live check of step 4 that the harness cannot reach: the page in a browser (a script, a button, the Artifacts panel), a deploy to a running Open-WebUI that then restarts, or several workers. For each such check, write a live test that asserts it, with its steps after `By hand:` in the docstring, on a throwaway Open-WebUI in Docker, with aimock answering as its models. `owpp live` starts it, deploys the plugins and runs the tests: https://zmnatz.github.io/open-webui-plugin-protocol/testing/live/#live-tests-in-your-repository
 
 - **Where**: in a plugins repository, `live/test_<id>.py` beside `plugins/`. In the owpp repository, for one of its examples, `tools/live/` (and follow `docs/agents/examples.md`, steps 3 to 5).
 - **Over the API** (which model a request goes to, what reaches the model, a grant): the `api` and `user_api` fixtures (each call returns `(status, body)`), and `aimock.requests()` for what Open-WebUI sent the model.
@@ -79,11 +79,11 @@ The unit tests already run the real Open-WebUI: routes, sign-in, grants, valves,
 
 Run them with `uvx --from 'owpp[live]' owpp live` (in the owpp repository, `uv run python tools/screenshots/run.py --live`), with `-- -k <name>` for some. It needs Docker, reachable by the user running you: when `docker ps` says "permission denied", give the user the command to run, and work from the output they paste back. Install Chromium once, for the browser: `uvx --from 'owpp[live]' playwright install chromium`. See each test bite, as in step 3. A failure that the unit tests did not show is a finding.
 
-**Screenshots**, in the owpp repository only (`docs/screenshots.md#adding-one`): each script follows one test's By hand steps in the browser, and its `shot(..., illustrates=[...])` names the tests from step 3 that it shows.
+**Screenshots**, in the owpp repository only (`docs/screenshots.md#adding-one`): each script follows one live check's steps in the browser, and its `shot(..., illustrates=[...])` names the tests from step 3 that it shows.
 
 When the repository's CI runs `owpp live` on pull requests (the owpp repository's does, in `.github/workflows/live.yml`), you do not have to run it before a commit: the pull request runs it. Run it here when the change needs it, for example to find the cause of a failure.
 
-Done when there is a live test for each By hand step that needs the real Open-WebUI, and `owpp live` passes, on the pull request or here; or the user has the command to run where you cannot. In the owpp repository, also when each screenshot script is in the change. CI takes the screenshots on each push to `develop`, and a release commits them (`docs/screenshots.md#taking-them`); take them on the branch only when the change needs them for its review.
+Done when there is a live test for each live check that needs the real Open-WebUI, and `owpp live` passes, on the pull request or here; or the user has the command to run where you cannot. In the owpp repository, also when each screenshot script is in the change. CI takes the screenshots on each push to `develop`, and a release commits them (`docs/screenshots.md#taking-them`); take them on the branch only when the change needs them for its review.
 
 ## Report
 

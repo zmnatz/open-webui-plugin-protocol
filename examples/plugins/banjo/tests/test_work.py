@@ -258,7 +258,7 @@ def test_a_stopped_chat_does_not_stop_the_run(board, github):
 
     async def ask_and_stop():
         call = asyncio.create_task(tool.start_issue(__user__={"id": board.ada.id}))
-        while not getattr(board.owui.app.state, "banjo_runs", None):
+        while not board.owui.jobs:
             await asyncio.sleep(0.01)
         call.cancel()
         with pytest.raises(asyncio.CancelledError):

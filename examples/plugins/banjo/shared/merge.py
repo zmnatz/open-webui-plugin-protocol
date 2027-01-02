@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from owpp.lib import PLUGIN_ID, plugin_claim, plugin_stored_valves, plugin_unclaim
+from owpp.lib import PLUGIN_ID, plugin_claimed, plugin_stored_valves
 
 from shared.boards import (
     DATA_KEY,
@@ -46,16 +46,14 @@ async def merge_low_stakes(user, board: Board, task: Any, pull: Pull) -> bool:
         return False
     if not (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).MERGE_LOW_STAKES:
         return False
-    claim = f"merge:{task.id}"
-    if not await plugin_claim(claim, 300):  # on another worker: twice would comment twice
-        return False
-    try:
-        return await try_merge(user, board, task, pull)
-    except BoardError as e:  # the tool may not read the checks, or the worktree is gone
-        await note(user, task.id, not_merged=f"Not merged: {e}", ci_wait=None)
-        return False
-    finally:
-        await plugin_unclaim(claim)
+    async with plugin_claimed(f"merge:{task.id}", 300) as mine:
+        if not mine:  # on another worker: twice would comment twice
+            return False
+        try:
+            return await try_merge(user, board, task, pull)
+        except BoardError as e:  # the tool may not read the checks, or the worktree is gone
+            await note(user, task.id, not_merged=f"Not merged: {e}", ci_wait=None)
+            return False
 
 
 async def try_merge(user, board: Board, task: Any, pull: Pull) -> bool:

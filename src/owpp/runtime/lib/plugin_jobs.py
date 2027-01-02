@@ -3,6 +3,7 @@
 # replicas, and stop it when the function is disabled.
 
 import asyncio as _asyncio
+import contextlib as _contextlib
 import json as _json
 import logging as _logging
 import sys as _sys
@@ -16,7 +17,7 @@ from .plugin_core import (
     plugin_stored_valves,
 )
 from .plugin_events import PluginEvents, on
-from .plugin_identity import PLUGIN_FUNCTION_ID
+from .plugin_identity import PLUGIN_FUNCTION_ID, PLUGIN_ID
 
 _jlog = _logging.getLogger(__name__ + ".jobs")
 
@@ -75,43 +76,88 @@ def _jobs_state():
     state = _sys.modules.get(key)
     if state is None:
         state = _types.ModuleType(key)
-        state.loops, state.tasks, state.claims, state.lock = {}, set(), {}, None
+        state.loops, state.tasks, state.lock = {}, set(), None
+        state.claims = {}  # read by owpp 0.13 and before, if an older bundle is loaded after this
         _sys.modules[key] = state
     return state
+
+
+def _jobs_claims() -> dict:
+    """The claims of this process, which a function and a tool with the same id share."""
+    key = f"_plugin_claims_{PLUGIN_ID or __name__}"
+    state = _sys.modules.get(key)
+    if state is None:
+        state = _types.ModuleType(key)
+        state.claims = {}
+        _sys.modules[key] = state
+    return state.claims
 
 
 def _jobs_redis():
     return getattr(getattr(plugin_app(), "state", None), "redis", None)
 
 
-async def plugin_claim(key: str, ttl_seconds: float) -> bool:
-    """True for exactly one caller across all workers within the ttl (Redis SET NX
-    EX when Open-WebUI has Redis, else a per-process expiry map). The ttl doubles
-    as a cooldown."""
+async def _jobs_take(key: str, ttl_seconds: float):
+    """Claim `key`. Returns where the claim is, "redis" or "process", or None without it."""
     ttl = max(1, int(ttl_seconds))
     redis = _jobs_redis()
     if redis is not None:
         try:
-            return bool(await redis.set(f"plugin:{PLUGIN_FUNCTION_ID}:{key}", "1", nx=True, ex=ttl))
+            took = await redis.set(f"plugin:{PLUGIN_ID}:{key}", "1", nx=True, ex=ttl)
+            return "redis" if took else None
         except Exception:
             _jlog.warning("jobs: Redis claim failed, using the in-process fallback", exc_info=True)
-    claims, now = _jobs_state().claims, _time.time()
+    claims, now = _jobs_claims(), _time.time()
     if claims.get(key, 0) > now:
-        return False
+        return None
     claims[key] = now + ttl
-    return True
+    return "process"
+
+
+async def _jobs_release(key: str, where: str) -> None:
+    """End a claim where it is. A claim made while Redis was down is in this process: the key in
+    Redis can be another worker's by now."""
+    if where == "process":
+        _jobs_claims().pop(key, None)
+        return
+    try:
+        await _jobs_redis().delete(f"plugin:{PLUGIN_ID}:{key}")
+    except Exception:
+        _jlog.debug("jobs: Redis unclaim failed", exc_info=True)
+
+
+async def plugin_claim(key: str, ttl_seconds: float) -> bool:
+    """True for exactly one caller across all workers within the ttl (Redis SET NX
+    EX when Open-WebUI has Redis, else a per-process expiry map). The ttl doubles
+    as a cooldown. A function and a tool with the same id share their claims."""
+    return await _jobs_take(key, ttl_seconds) is not None
 
 
 async def plugin_unclaim(key: str) -> None:
     """Undo a claim whose work never ran, so the cooldown is not burned."""
-    redis = _jobs_redis()
-    if redis is not None:
-        try:
-            await redis.delete(f"plugin:{PLUGIN_FUNCTION_ID}:{key}")
-            return
-        except Exception:
-            _jlog.debug("jobs: Redis unclaim failed", exc_info=True)
-    _jobs_state().claims.pop(key, None)
+    here = _jobs_redis() is None or _jobs_claims().get(key, 0) > _time.time()
+    await _jobs_release(key, "process" if here else "redis")
+
+
+@_contextlib.asynccontextmanager
+async def plugin_claimed(key: str, ttl_seconds: float, wait: float = 0):
+    """`async with plugin_claimed("sync", 300) as mine:` holds a claim for the block, and
+    undoes it at the end, also after an error. `mine` is False when another caller has the
+    claim: the block runs all the same, so look at it first. With `wait`, it tries again
+    for that many seconds before it gives up. Work that outlasts the ttl loses its claim:
+    another caller can then get it, and the end of this block does not take it away."""
+    give_up = _time.monotonic() + wait
+    while True:
+        expires = _time.monotonic() + max(1, int(ttl_seconds))
+        where = await _jobs_take(key, ttl_seconds)
+        if where or _time.monotonic() >= give_up:
+            break
+        await _asyncio.sleep(0.2)
+    try:
+        yield where is not None
+    finally:
+        if where and _time.monotonic() < expires:
+            await _jobs_release(key, where)
 
 
 async def _jobs_run(name: str, factory, on_skip=None) -> None:
@@ -130,6 +176,13 @@ async def _jobs_run(name: str, factory, on_skip=None) -> None:
             _jlog.exception("jobs: %r failed", name)
 
 
+def _jobs_keep(task) -> None:
+    """Hold a task until it is done: the event loop itself does not."""
+    tasks = _jobs_state().tasks
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+
 def plugin_spawn(name: str, factory, on_skip=None):
     """Run `factory()` (an async function) in the background, one job at a time
     per function in this process. Needs a running event loop; returns the task or
@@ -139,10 +192,25 @@ def plugin_spawn(name: str, factory, on_skip=None):
     except RuntimeError:
         return None
     task = loop.create_task(_jobs_run(name, factory, on_skip))
-    state = _jobs_state()
-    state.tasks.add(task)
-    task.add_done_callback(state.tasks.discard)
+    _jobs_keep(task)
     return task
+
+
+def plugin_background(job):
+    """Run the coroutine `job` in the background, beside any others: `plugin_background(work(1))`.
+    It goes on when the function or tool is loaded again. Returns the task. An error is logged.
+    Needs a running event loop."""
+    task = _asyncio.get_running_loop().create_task(job)
+    _jobs_keep(task)
+    task.add_done_callback(_jobs_log_failure)
+    return task
+
+
+def _jobs_log_failure(task) -> None:
+    error = None if task.cancelled() else task.exception()
+    if error is not None:
+        name = getattr(task.get_coro(), "__qualname__", task.get_name())
+        _jlog.error("jobs: %r failed", name, exc_info=error)
 
 
 def plugin_every(

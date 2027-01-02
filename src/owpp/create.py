@@ -858,15 +858,12 @@ def _include(spec: PluginSpec) -> list[str]:
     return to_include(uses, held)
 
 
-def _test(name: str, args: str, what: str, by_hand: str, body: list[str]) -> list[str]:
+def _test(name: str, args: str, what: str, body: list[str]) -> list[str]:
     return [
         "",
         "",
         f"def {name}({args}):",
-        f'    """{what}',
-        "",
-        f"    By hand: {by_hand}",
-        '    """',
+        f'    """{what}"""',
         *body,
     ]
 
@@ -894,7 +891,6 @@ def render_tests(spec: PluginSpec) -> str:
             "test_it_loads_with_its_default_valves",
             "plugin",
             "It loads, and its valves start at their defaults.",
-            "install it, then open its valves under Admin Panel > Functions: they are the defaults.",
             [
                 f"    assert plugin.valves.{valve}"
                 if valve
@@ -907,7 +903,6 @@ def render_tests(spec: PluginSpec) -> str:
             "test_it_is_a_global_filter_that_only_installs_things",
             "plugin",
             "It is a global filter, whose only job is to install the tool and skills.",
-            f"Admin Panel > Functions shows {spec.title} as a filter with Global on.",
             ['    assert plugin.type == "filter" and plugin.row.is_global'],
         )
     else:
@@ -915,7 +910,6 @@ def render_tests(spec: PluginSpec) -> str:
             "test_the_upstream_function_loads",
             "plugin",
             "The function taken from the repository loads, as one of Open-WebUI's types.",
-            f"after deploy, Admin Panel > Functions lists {spec.title}.",
             ['    assert plugin.type in ("filter", "action", "event", "pipe")'],
         )
     if spec.tool:
@@ -930,7 +924,6 @@ def render_tests(spec: PluginSpec) -> str:
             "test_it_installs_its_tool",
             "owui, plugin",
             f"Enabling the function installs the {t.title} tool.",
-            f"enable the function, then find {t.title} under Workspace > Tools.",
             body,
         )
         for m in t.methods:
@@ -938,7 +931,6 @@ def render_tests(spec: PluginSpec) -> str:
                 f"test_the_tool_answers_{m}",
                 "owui, plugin",
                 f"The model can call {m}, and gets an answer back.",
-                f"with {t.title} on in a chat, ask for something that needs {m}.",
                 [
                     '    user = owui.add_user("Ada")',
                     f'    assert owui.tool({_py(t.id)}).call({_py(m)}, query="x", user=user) == {{"query": "x"}}',
@@ -949,7 +941,6 @@ def render_tests(spec: PluginSpec) -> str:
                 "test_the_tool_shows_a_page_in_the_chat",
                 "owui, plugin",
                 "Its page is returned inline, for Open-WebUI to show at the tool call.",
-                f"ask the model to show {t.title}: a page appears in the chat.",
                 [
                     '    user = owui.add_user("Ada")',
                     f"    page = owui.tool({_py(t.id)}).call({_py('show_' + t.id)}, user=user)",
@@ -962,7 +953,6 @@ def render_tests(spec: PluginSpec) -> str:
             "test_it_installs_its_skills",
             "owui, plugin",
             "Enabling the function installs its skills.",
-            "enable the function, then find them under Workspace > Skills.",
             [f"    assert {_py(ids)} == sorted(s for s in owui.skills if s in {_py(ids)})"],
         )
     if spec.page:
@@ -972,7 +962,6 @@ def render_tests(spec: PluginSpec) -> str:
             "test_it_reads_its_config",
             "plugin",
             "It reads config.yaml, with the defaults for what the file leaves out.",
-            "not repeatable on a live Open-WebUI; compare config.yaml with what it does.",
             ['    assert plugin.module._settings()["greeting"] == "Hello"'],
         )
     return "\n".join(out) + "\n"
@@ -983,25 +972,21 @@ def _page_test(spec: PluginSpec) -> list[str]:
     body = ["    owui.startup()"] if spec.type == "event" else []
     if spec.page_access == "public":
         body.append(f'    assert owui.client().get("{url}").status_code == 200')
-        by_hand = f"open {url} in a private window: the page loads."
     elif spec.page_access == "admin":
         body += [
             f'    assert owui.client(owui.add_user("Ada")).get("{url}").status_code == 403',
             f'    assert owui.client(owui.admin).get("{url}").status_code == 200',
         ]
-        by_hand = f"open {url} as a user (403), then as an admin (the page)."
     else:
         body += [
             f'    assert owui.client().get("{url}").status_code == 401',
             f'    assert owui.client(owui.add_user("Ada")).get("{url}").status_code == 200',
         ]
-        by_hand = f"open {url} signed in: the page loads."
     who = {"user": "signed-in users", "admin": "admins", "public": "anyone"}[spec.page_access]
     return _test(
         "test_it_serves_its_page",
         "owui, plugin",
         f"Its page is served at {url}, to {who}.",
-        by_hand,
         body,
     )
 
@@ -1015,7 +1000,6 @@ def _type_tests(spec: PluginSpec) -> list[str]:
             "test_it_starts_with_open_webui",
             "owui, plugin",
             "It runs its startup work when Open-WebUI starts.",
-            "restart Open-WebUI and look for the function's startup lines in the log.",
             body,
         )
     if spec.type == "filter":
@@ -1037,7 +1021,6 @@ def _type_tests(spec: PluginSpec) -> list[str]:
             "test_a_chat_passes_through_unchanged",
             "owui, plugin",
             "A chat request and its reply pass through the filter unchanged.",
-            'turn the filter on for a model, send "hi": the answer is what it would be without it.',
             body,
         )
     if spec.type == "action":
@@ -1062,8 +1045,6 @@ def _type_tests(spec: PluginSpec) -> list[str]:
             "test_the_action_runs",
             "owui, plugin",
             "The action runs on a message without failing, once an admin turns it on for a model.",
-            "turn the action on for a model under Admin Settings > Models. Under a reply from that"
-            " model, click the action's button: no error toast appears.",
             body,
         )
     body = [
@@ -1081,7 +1062,6 @@ def _type_tests(spec: PluginSpec) -> list[str]:
         "test_it_answers",
         "owui, plugin",
         "It offers its models, and they answer.",
-        'pick one of its models in a new chat and send anything: it answers "Hello from <title>".',
         body,
     )
 

@@ -137,10 +137,7 @@ def plugin_guard(access: str = None):
         # Deliberately open: nobody is signed in or asked to be (no session lookup, no sign-in
         # attempt, no redirect). It is still switched off with the function. A marker on a route
         # of a public mount still applies, so one route can ask for more.
-        async def open_guard():
-            await plugin_require_active()
-
-        return open_guard
+        return _plugin_active_guard
 
     async def guard(request: _Request, response: _Response):
         await plugin_require_active()

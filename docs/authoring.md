@@ -28,6 +28,8 @@ A **filter** that serves HTTP routes (Excalidraw) mounts them when the filter lo
 5. **Use the libraries. Do not copy them.**
     - Routes: `plugin_mount`.
     - Repeated work: `plugin_every` or `PluginScheduledSync`.
+    - Work that goes on after the handler returns: `plugin_background`.
+    - Work that only one worker may do at a time: `plugin_claimed`.
     - Per-chat data: `chat_data`.
     - A JSON read from another service: `plugin_fetch_json` (`json_fetch`).
     - A file mounted into the container: `plugin_load_file` (`files`).

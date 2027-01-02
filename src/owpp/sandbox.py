@@ -71,7 +71,7 @@ def _name(node: ast.expr) -> str | None:
     return node.id if isinstance(node, ast.Name) else None
 
 
-def _is_field(node: ast.expr) -> bool:
+def is_field(node: ast.expr) -> bool:
     return isinstance(node, ast.Call) and _name(node.func) == "Field"
 
 
@@ -87,7 +87,7 @@ def _literal(node: ast.expr, where: str):
 def _check_default(node: ast.expr, where: str) -> None:
     """A default is a literal, or `Field(...)` with literal arguments (`list`, `dict` or `set`
     as `default_factory`). The sandbox reads it from the source and never runs it."""
-    if not _is_field(node):
+    if not is_field(node):
         _literal(node, where)
         return
     for keyword in node.keywords:
@@ -113,7 +113,7 @@ def _field_default(node: ast.Call) -> ast.expr | None:
 
 def _plain_default(node: ast.expr) -> ast.expr:
     """What Monty gets in place of a `Field(...)` default: the default itself."""
-    if not _is_field(node):
+    if not is_field(node):
         return node
     return _field_default(node) or ast.Constant(None)
 
@@ -128,7 +128,7 @@ def _defaults(cls: ast.ClassDef | None) -> dict:
         if field.value is None:
             continue
         name = field.target.id
-        if not _is_field(field.value):
+        if not is_field(field.value):
             found[name] = ast.literal_eval(field.value)
             continue
         default = _field_default(field.value)

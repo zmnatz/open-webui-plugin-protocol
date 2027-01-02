@@ -30,9 +30,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import OwppError
-from .flatten import EVENTS, FILE_TOKEN, bundled_files, defined, label, own_modules
+from .flatten import (
+    EVENTS,
+    FILE_TOKEN,
+    bundled_files,
+    defined,
+    futures,
+    label,
+    own_modules,
+)
 from .libraries import exports
 from .manifest import read_manifest, read_text
+from .sandbox import is_field
 
 SOURCE_FILES = ("function.py", "tool.py")
 
@@ -53,16 +62,9 @@ class Finding:
         return f"{self.file}:{self.line}: {self.message}"
 
 
-def _is_field(node: ast.expr) -> bool:
-    return isinstance(node, ast.Call) and (
-        (isinstance(node.func, ast.Name) and node.func.id == "Field")
-        or (isinstance(node.func, ast.Attribute) and node.func.attr == "Field")
-    )
-
-
 def _has_description(value: ast.expr | None) -> bool:
     """`Field(..., description=<anything non-empty>)`. A plain default has no description."""
-    if value is None or not _is_field(value):
+    if value is None or not is_field(value):
         return False
     for keyword in value.keywords:
         if keyword.arg == "description":
@@ -341,15 +343,6 @@ def _shadowed_library_names(path: Path, shown: str) -> list[Finding]:
     return findings
 
 
-def _futures(tree: ast.Module) -> set[str]:
-    return {
-        alias.name
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and node.module == "__future__"
-        for alias in node.names
-    }
-
-
 def _future_imports(path: Path, shown: str) -> list[Finding]:
     """shared.py goes in front of function.py and of tool.py, and a bundle's `from __future__`
     lines are all of its files': with shared.py in both bundles, one file's line reaches the other
@@ -358,15 +351,15 @@ def _future_imports(path: Path, shown: str) -> list[Finding]:
     trees = _trees(path)
     if not any(name.startswith("shared") for name in trees):
         trees.pop("tool.py", None)
-    futures = {name: _futures(tree) for name, tree in trees.items()}
+    features = {name: futures(tree) for name, tree in trees.items()}
     findings = []
-    for name, mine in futures.items():
-        for feature in sorted(set().union(*futures.values()) - mine):
+    for name, mine in features.items():
+        for feature in sorted(set().union(*features.values()) - mine):
             # shared.py when it has it: the file both bundles share
             has = (
                 "shared.py"
-                if feature in futures.get("shared.py", ())
-                else next(other for other, theirs in futures.items() if feature in theirs)
+                if feature in features.get("shared.py", ())
+                else next(other for other, theirs in features.items() if feature in theirs)
             )
             findings.append(
                 Finding(

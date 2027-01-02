@@ -8,8 +8,12 @@
 
 - **An artifact can show each person their own data.** Name the built-in tools of Open-WebUI that its page can call, for example `tools: [builtin.search_tasks]`, under `artifacts:` in `plugin.yaml`. The tool runs as the person who opens the page. The guide at the top of a bundle lists these tools ([tools of an artifact](docs/runtime.md#tools-of-an-artifact), [#399](https://github.com/zmnatz/open-webui-plugin-protocol/issues/399)).
 
+- **Two new helpers in the `jobs` library.** `plugin_claimed` holds a claim for a block of code, and `plugin_background` runs many jobs at the same time ([jobs](docs/libraries.md#one-at-a-time), [#442](https://github.com/zmnatz/open-webui-plugin-protocol/issues/442)).
+- **A plugin test can wait for work in the background.** `owui.settle()` waits for the background jobs of the plugins, and `owui.until(check)` runs Open-WebUI until `check()` is true ([calling the plugin](docs/testing/harness.md#calling-the-plugin), [#442](https://github.com/zmnatz/open-webui-plugin-protocol/issues/442)).
+
 ### Fixes
 
+- **The tools of two plugins could block each other's claims.** With Redis, `plugin_claim` now keeps the claims of each id apart, and a function and a tool with the same id share them ([jobs](docs/libraries.md#jobs), [#442](https://github.com/zmnatz/open-webui-plugin-protocol/issues/442)).
 - **The workflow in the docs that opens a pull request for each upgrade hid some problems.** It now fails when `owpp pull` fails, commits a new `CHANGELOG.md`, and shows the result of `owpp check`. The page also names the GitHub setting that it needs. Copy the workflow again if you use it ([`owpp pull`](docs/commands/pull.md#a-pull-request-for-each-upgrade)).
 - **A live test could fail because the What's New dialog covered the page.** `owpp live` now turns the dialog off with `DEFAULT_INTERFACE_SETTINGS`. An admin's sign-in also no longer waits for it. If your own compose file sets `DEFAULT_INTERFACE_SETTINGS`, add `"showChangelog": false` to it ([#422](https://github.com/zmnatz/open-webui-plugin-protocol/issues/422)).
 - **A live test could fail with `KeyError: 'messages'` after an earlier test had a long chat.** aimock does not keep the body of a request larger than 64 KB, and `aimock.requests()` returned a marker in its place. It now leaves out these requests ([the fixtures](docs/testing/live.md#the-fixtures)).
@@ -22,6 +26,7 @@
 - **Theme Gallery is now a legacy example.** [Theme Designer Pro](https://silentoplayz.github.io/theme-designer-pro-presets/) by silentoplayz has a Themes widget built in, so use that. Thank you for the amazing work! The example moved to `examples/legacy/`, and owpp does not test or update it. If you take the plugin from git, change its `path:` to `examples/legacy/theme_gallery` when you move its `ref:` ([Theme Gallery](examples/legacy/theme_gallery/README.md), [#396](https://github.com/zmnatz/open-webui-plugin-protocol/issues/396)).
 - **CI tests each example in a job of its own.** The tests of Banjo run in four parts, as they took up to 25 minutes in one job ([what to run before you push](docs/contributing.md#what-to-run-before-you-push), [#422](https://github.com/zmnatz/open-webui-plugin-protocol/issues/422)).
 - **The test harness loads a large plugin with less work.** Open-WebUI compiles a plugin's code each time it loads the plugin. The harness now keeps the result and uses it again for the same code ([#422](https://github.com/zmnatz/open-webui-plugin-protocol/issues/422)).
+- **The tests that `owpp create` and `owpp import` write have no `By hand:` steps.** Only a live test has them ([describe every test](docs/testing/writing.md#describe-every-test), [#442](https://github.com/zmnatz/open-webui-plugin-protocol/issues/442)).
 
 ## 0.13.4 (2026-12-30)
 

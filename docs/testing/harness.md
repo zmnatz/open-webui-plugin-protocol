@@ -95,6 +95,9 @@ Open-WebUI catches an error in an Event function and logs it. So a test sees the
 | `owui.tool(id)` | The installed tool, loaded by Open-WebUI's loader. `.call("method", ..., user=, chat_id=)` calls a method as the model's call reaches it, through Open-WebUI's `get_tools`: it checks that the user may use the tool, applies the tool's valves and the user's valves, and gives the arguments. `user` defaults to the admin. `.specs` is what Open-WebUI tells the model about the tool. |
 | `owui.client(user=None, **kw)` | An `httpx.Client` for the app, signed in as `user`, or signed out. It follows redirects. To see a redirect, pass `follow_redirects=False`. |
 | `owui.run(coroutine)` | Runs async code on Open-WebUI's event loop. Then the tasks that the code started run until they finish or wait. |
+| `owui.settle(seconds=30)` | Lets Open-WebUI run until no job of `plugin_background` or `plugin_spawn` is left, in any plugin. After `seconds`, it raises `TimeoutError` with the names of the jobs. It does not wait for the repeating jobs of `plugin_every`. |
+| `owui.until(check, seconds=30)` | Lets Open-WebUI run until `check()` gives something true, and returns that. After `seconds`, the test fails. Use it when a job waits for something, so that `owui.settle()` cannot end. |
+| `owui.jobs` | The tasks that `owui.settle()` waits for. |
 | `plugin.module`, `plugin.instance`, `plugin.valves`, `plugin.row` | The loaded module (for its helper functions), the instance that Open-WebUI keeps in its cache, its valves, and its row (`FunctionModel`). |
 
 ### A chat that calls a tool

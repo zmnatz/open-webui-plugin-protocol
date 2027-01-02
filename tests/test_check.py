@@ -193,10 +193,7 @@ def test_a_plugin_taken_whole_from_git_is_checked_in_its_upstream_folder(tmp_pat
 
 
 def test_upstream_code_with_a_def_hook_is_noted_and_never_fails(tmp_path):
-    """Code from a `source:` is not linted, but a hook Open-WebUI may refuse to load is noted.
-
-    By hand: point a plugin's `source:` at code whose `Filter.inlet` is `def`, and run
-    `owpp check --strict`: it prints a note for `Filter.inlet()` and exits 0."""
+    """Code from a `source:` is not linted, but a hook Open-WebUI may refuse to load is noted."""
     url, sha = "https://example.com/owner/repo.git", "a" * 40
     write_tree(
         tmp_path / "p",
@@ -241,11 +238,7 @@ class TestCheckProtocol:
 
 class TestToolSandbox:
     """A tool that does not load in Open-WebUI's tool sandbox (`ENABLE_TOOL_SANDBOX=true`) is
-    noted. The check loads the bundled tool in Monty, as Open-WebUI does.
-
-    By hand: put `import uuid` in the `tool.py` of a plugin and run `owpp check --strict`. It
-    prints `note  tool <tool id>: does not load in the tool sandbox: ModuleNotFoundError: No module
-    named 'uuid'` and exits 0."""
+    noted. The check loads the bundled tool in Monty, as Open-WebUI does."""
 
     def plugin(self, tmp_path, tool="", function="", include=""):
         write_tree(

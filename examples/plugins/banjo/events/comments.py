@@ -5,10 +5,10 @@
 
 from __future__ import annotations
 
-from owpp.lib import PluginEvents, on
+from owpp.lib import PluginEvents, on, plugin_background
 
 from shared.answers import give_answer
-from shared.boards import DATA_KEY, in_background
+from shared.boards import DATA_KEY
 from shared.needs import watch
 from shared.steps import board_of, one_at_a_time, run_step
 
@@ -16,7 +16,7 @@ from shared.steps import board_of, one_at_a_time, run_step
 class Comments(PluginEvents):
     @on("comment.created")
     async def comment_written(self, event):
-        in_background(self.follow_comment(event["subject"]["id"]))
+        plugin_background(self.follow_comment(event["subject"]["id"]))
 
     async def follow_comment(self, comment_id: str) -> None:
         """The owner wrote a comment on a task: it goes to the issue. If the agent of the task has an open

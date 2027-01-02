@@ -188,7 +188,7 @@ Earlier copies of the runtime (in portainer, before it moved to owpp) granted `p
 
 ## Source of truth
 
-The runtime is `src/owpp/runtime/plugin_runtime.py` in this package. Change it there, never in a deployed copy. Its tests are in `tests/plugin_runtime_test.py` (Python, with a stand-in for Open-WebUI), `tests/test_artifacts.py` and `tests/test_models.py` (against the real Open-WebUI in the test harness).
+The runtime is `src/owpp/runtime/plugin_runtime.py` in this package. Change it there, never in a deployed copy. For its tests, see [what the test files are for](contributing.md#what-the-test-files-are-for).
 
 ## Extra grants: groups and admins
 

@@ -45,11 +45,7 @@ def draw(owui, user, **call) -> dict:
 
 def test_any_model_can_draw_and_read_the_skill(owui, plugin, ada):
     """A user's chat with an ordinary model offers it Open-WebUI's canvas tools, the tool that
-    reads a skill, and the skill `svelte-flow` to read. The plugin installs no model of its own.
-
-    By hand: as a user, ask any model that can call tools for a flowchart. A canvas opens beside
-    the chat.
-    """
+    reads a skill, and the skill `svelte-flow` to read. The plugin installs no model of its own."""
     assert owui.skills[SKILL].access_grants[0].principal_id == "*"
     owui.run(owui._rt.refresh_models())
     owui.send(ada, "Draw something", model=MODEL, session_id="browser")
@@ -61,11 +57,7 @@ def test_any_model_can_draw_and_read_the_skill(owui, plugin, ada):
 
 
 def test_the_prompts_are_there_for_everyone(owui, plugin):
-    """The function installs a prompt for each common use, and every user can use it.
-
-    By hand: type /canvas in the message box. The seven prompts are listed. Choose
-    /canvas-flowchart: a form asks for the process.
-    """
+    """The function installs a prompt for each common use, and every user can use it."""
     from open_webui.models.prompts import Prompts
 
     prompts = {p.command.lstrip("/"): p for p in owui.run(Prompts.get_prompts())}
@@ -76,11 +68,7 @@ def test_the_prompts_are_there_for_everyone(owui, plugin):
 
 def test_the_skills_example_draws_on_a_canvas(owui, plugin, ada):
     """The example call in the skill works with Open-WebUI's own `manage_canvas`: three boxes and
-    two arrows are on the new canvas.
-
-    By hand: ask for a canvas of "a web app, an API and an orders database". The three boxes
-    are on the canvas, joined by arrows, and the database is a cylinder.
-    """
+    two arrows are on the new canvas."""
     text = (PLUGIN / "skills" / SKILL / "SKILL.md").read_text()
     call = json.loads(re.search(r"```json\n(.*?)```", text, re.S).group(1))
     data = draw(owui, ada, **call)
@@ -89,10 +77,7 @@ def test_the_skills_example_draws_on_a_canvas(owui, plugin, ada):
 
 
 def test_the_skill_names_only_shapes_that_exist(owui, plugin):
-    """Each shape that the skill recommends is one that Open-WebUI's canvas has.
-
-    By hand: nothing to do; the canvas refuses a shape it does not know.
-    """
+    """Each shape that the skill recommends is one that Open-WebUI's canvas has."""
     from open_webui.utils.canvases import SHAPES
 
     text = (PLUGIN / "skills" / SKILL / "SKILL.md").read_text()
@@ -103,11 +88,7 @@ def test_the_skill_names_only_shapes_that_exist(owui, plugin):
 
 def test_the_mermaid_patterns_become_boxes_groups_and_messages(owui, plugin, ada):
     """What the skill says about Mermaid is true of Open-WebUI's canvas: a `subgraph` becomes a
-    group around its boxes, and a sequence diagram keeps the order of its messages.
-
-    By hand: use /canvas-architecture and /canvas-sequence. The first canvas has a group for each
-    zone, and the second has the messages from top to bottom.
-    """
+    group around its boxes, and a sequence diagram keeps the order of its messages."""
     flow = (
         "flowchart LR\n subgraph cloud[Cloud]\n  api[API] --> db[(Orders)]\n end\n web[Web] --> api"
     )

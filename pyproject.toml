@@ -238,7 +238,6 @@ include = ["src/owpp", "docs", "examples", "skills", "tests", "README.md", "LICE
 # The example plugins' tests run through `owpp test --dir examples/plugins` (as a plugin
 # repository runs them), not here as well.
 testpaths = ["tests"]
-python_files = ["test_*.py", "*_test.py"]
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
 
 [tool.ruff]

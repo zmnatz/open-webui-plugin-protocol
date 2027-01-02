@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
-from owpp.lib import PLUGIN_ID, plugin_app, plugin_stored_valves
+from owpp.lib import PLUGIN_ID, plugin_app, plugin_background, plugin_stored_valves
 
 from shared.agent import last_message
 from shared.boards import (
@@ -17,7 +17,6 @@ from shared.boards import (
     Board,
     WorkSettings,
     boards_of,
-    in_background,
     load_boards,
     now,
 )
@@ -200,7 +199,7 @@ def wake(user, board: Board) -> None:
     waiting = memory().waiting
     if board.folder_id not in waiting:
         waiting.add(board.folder_id)
-        in_background(wake_up(user, board))
+        plugin_background(wake_up(user, board))
 
 
 async def wake_up(user, board: Board) -> None:

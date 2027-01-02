@@ -17,9 +17,7 @@ def test_the_user_starts_the_agent_in_a_prepared_chat(board, github, terminal):
     board.sync()
     offers = board.status()[0]["waiting_for_your_start"]
     assert offers.keys() == {"1", "2"}
-    assert github.moves == github.said == [] and not getattr(
-        board.owui.app.state, "banjo_runs", None
-    )
+    assert github.moves == github.said == [] and not board.owui.jobs
     chat = board.chat_of(1)
     assert (
         "I have not started" in chat.chat["history"]["messages"][chat.current_message_id]["content"]

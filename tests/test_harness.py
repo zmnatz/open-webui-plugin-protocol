@@ -665,3 +665,57 @@ def test_a_reset_waits_for_open_webuis_own_tasks_to_leave_the_database():
     finally:
         rt._tasks.discard(task)
         rt.stop_tasks()
+
+
+BACKGROUND = """
+    import asyncio
+
+    from owpp.lib import PluginEvents, on, plugin_background
+
+    gate, done = asyncio.Event(), []
+
+    class Event(PluginEvents):
+        @on("user.deleted")
+        async def work(self, event):
+            plugin_background(self.job(event["subject"]["id"]))
+
+        async def job(self, name):
+            await gate.wait()
+            await asyncio.sleep(0.2)
+            done.append(name)
+"""
+
+
+@pytest.fixture
+def background(tmp_path):
+    """A harness with two background jobs of a plugin, which wait for `gate`."""
+    folder = plugin_folder(
+        tmp_path, BACKGROUND, "function:\n  title: Demo\ninclude: [events, jobs]\n"
+    )
+    with Harness() as owui:
+        plugin = owui.load(folder)
+        assert owui.jobs == set()
+        for name in ("a", "b"):
+            owui.emit("user.deleted", {"type": "user", "id": name})
+        assert len(owui.jobs) == 2 and plugin.module.done == []
+        yield owui, plugin.module
+
+
+def test_settle_waits_for_the_background_jobs_of_the_plugins(background):
+    """`owui.run()` returns while a job sleeps. `owui.settle()` waits for its end, and says which
+    jobs did not end in time."""
+    owui, module = background
+    with pytest.raises(TimeoutError, match=r"0\.1 seconds.*Event\.job"):
+        owui.settle(0.1)
+    module.gate.set()
+    owui.settle()
+    assert sorted(module.done) == ["a", "b"] and owui.jobs == set()
+
+
+def test_until_runs_open_webui_until_something_is_true(background):
+    """It returns what the check gives, and fails when that stays false."""
+    owui, module = background
+    with pytest.raises(AssertionError, match=r"0\.1 seconds"):
+        owui.until(lambda: module.done, 0.1)
+    module.gate.set()
+    assert owui.until(lambda: module.done) is module.done

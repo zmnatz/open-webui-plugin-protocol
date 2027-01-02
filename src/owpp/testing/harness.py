@@ -37,8 +37,9 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import uuid
-from collections.abc import MutableMapping
+from collections.abc import Callable, MutableMapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -141,7 +142,7 @@ class _Runtime:
         for handler in handlers:
             if handler not in logging.root.handlers:
                 logging.root.addHandler(handler)
-        self.loop.run_until_complete(self.settle())
+        self.loop.run_until_complete(self.idle())
         self._snapshot()
         self._watch_connections()
 
@@ -348,15 +349,15 @@ class _Runtime:
     def run(self, awaitable):
         async def settled():
             result = await awaitable
-            await self.settle()
+            await self.idle()
             return result
 
         return self.loop.run_until_complete(settled())
 
-    async def settle(self, idle: float = 0.05, budget: float = 10.0) -> None:
+    async def idle(self, still: float = 0.05, budget: float = 10.0) -> None:
         """Let the tasks that were started (an event dispatch, a runtime sync, a request to a
         server the test runs) run until they finish or wait. A task that sleeps (a repeating
-        job) counts as waiting, and so does one whose await has not moved for `idle` seconds
+        job) counts as waiting, and so does one whose await has not moved for `still` seconds
         (a page's stream waiting for news), except an event function's handler, which runs to
         its end (a sync whose request is slow to answer). Open-WebUI's own background tasks
         are left alone."""
@@ -378,7 +379,7 @@ class _Runtime:
                 return
             if busy != last:
                 last, changed = busy, now
-            elif now - changed > idle and not any(map(_handling_event, busy)):
+            elif now - changed > still and not any(map(_handling_event, busy)):
                 return
             await asyncio.sleep(0.001)
 
@@ -469,7 +470,7 @@ def _transport(rt: _Runtime):
                 request.stream = httpx.ByteStream(request.read())
                 response = await asgi.handle_async_request(request)
                 body = b"".join([chunk async for chunk in response.aiter_raw()])
-                await rt.settle()
+                await rt.idle()
                 return httpx.Response(
                     response.status_code, headers=response.headers, content=body, request=request
                 )
@@ -769,6 +770,35 @@ class Harness:
         """Run a coroutine on Open-WebUI's loop, then let the background tasks it started run
         until they finish or wait."""
         return self._rt.run(awaitable)
+
+    def until(self, check: Callable[[], Any], seconds: float = 30) -> Any:
+        """Let Open-WebUI run until `check()` gives something true, and return that."""
+        end = time.monotonic() + seconds
+        while not (found := check()):
+            if time.monotonic() > end:
+                raise AssertionError(f"it did not happen in {seconds} seconds")
+            self.run(asyncio.sleep(0.05))
+        return found
+
+    @property
+    def jobs(self) -> set[asyncio.Task]:
+        """The jobs of `plugin_background` and `plugin_spawn` that are not done, of all plugins."""
+        states = [m for name, m in sys.modules.items() if name.startswith("_plugin_jobs_")]
+        return {task for state in states for task in state.tasks if not task.done()}
+
+    def settle(self, seconds: float = 30) -> None:
+        """Let Open-WebUI run until no plugin has a job in the background (`jobs`), also when a
+        job starts another one."""
+
+        async def quiet():
+            end = self.loop.time() + seconds
+            while jobs := self.jobs:
+                if (left := end - self.loop.time()) <= 0:
+                    named = ", ".join(sorted(j.get_coro().__qualname__ for j in jobs))
+                    raise TimeoutError(f"after {seconds} seconds, these jobs still run: {named}")
+                await asyncio.wait(jobs, timeout=left)
+
+        self.run(quiet())
 
     # ---- HTTP ----------------------------------------------------------------------------
 

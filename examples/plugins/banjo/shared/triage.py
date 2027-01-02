@@ -14,6 +14,8 @@ import logging
 from contextlib import suppress
 from typing import Any
 
+from owpp.lib import plugin_background
+
 from shared.agent import (
     ask,
     at_work,
@@ -32,7 +34,6 @@ from shared.boards import (
     Issue,
     Ticket,
     claimed,
-    in_background,
     now,
     ref,
 )
@@ -70,7 +71,7 @@ async def triage(user, board: Board, number: Ticket, task: Any) -> dict:
         kept = {"seen": seen, "digest": digest_of(issue), "started": now(), "copy": True}
         await note(user, task.id, triage=kept)
     started = asyncio.get_running_loop().create_future()
-    in_background(
+    plugin_background(
         read_issue(
             user,
             board,

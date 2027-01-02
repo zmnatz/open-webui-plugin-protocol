@@ -308,11 +308,6 @@ class Setup:
     def start(self, **arguments) -> dict:
         return self.step("start_issue", **arguments)
 
-    @property
-    def runs(self) -> set:
-        """The runs that go on in the background."""
-        return self.owui.app.state.banjo_runs
-
     def status(self, **arguments) -> list:
         tool = self.owui.tool("banjo")
         return json.loads(tool.call("board_status", user=self.ada, **arguments))
@@ -359,13 +354,12 @@ class Setup:
 
     def wait(self, true, seconds=30):
         """Let Open-WebUI run until `true()`, and return what it gives."""
-        deadline = time.monotonic() + seconds
-        while not (found := true()):
-            if time.monotonic() > deadline:
-                shown = {n: (card.status, card.data["banjo"]) for n, card in self.cards().items()}
-                pytest.fail(f"It did not happen in {seconds} seconds. The cards: {shown}")
-            self.owui.run(asyncio.sleep(0.05))
-        return found
+        try:
+            return self.owui.until(true, seconds)
+        except AssertionError as e:
+            shown = {n: (card.status, card.data["banjo"]) for n, card in self.cards().items()}
+            e.add_note(f"The cards: {shown}")
+            raise
 
     def move(self, number, column, user=None, wait=True):
         """Drag a card to a column, as the browser does, and let the plugin follow."""
@@ -377,12 +371,7 @@ class Setup:
 
     def settle(self):
         """Wait for what the plugin does in the background."""
-
-        async def wait():
-            while runs := getattr(self.owui.app.state, "banjo_runs", None):
-                await asyncio.wait(set(runs), timeout=20)
-
-        self.owui.run(asyncio.wait_for(wait(), 30))
+        self.owui.settle()
 
     def add_card(self, title, user=None, **form) -> str:
         """Add a card on the board, as the browser does. Returns its id."""
@@ -527,7 +516,7 @@ class Setup:
 
     def lose(self, number):
         """End the run as a restart of Open-WebUI does, a while ago."""
-        for run in list(self.runs):
+        for run in self.owui.jobs:
             run.cancel()
         self.owui.run(asyncio.sleep(0.1))
         self.keep(number, alive=int(time.time()) - 3600)

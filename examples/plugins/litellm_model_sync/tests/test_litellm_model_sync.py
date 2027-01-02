@@ -163,12 +163,7 @@ def tags(row):
 def test_each_model_gets_its_display_name_tags_and_vision(owui, plugin, connected):
     """Every model the gateway serves gets a model config under the id Open-WebUI gives it
     (prefix.name): its display name, vendor and family tags, the vision capability, and a
-    public read grant so users can pick it.
-
-    By hand: point an OpenAI connection at a LiteLLM gateway and save this function's valves.
-    Admin Settings > Models shows the friendly names and tags, and a user who is not an admin
-    sees the models in the selector.
-    """
+    public read grant so users can pick it."""
     sync(owui)
     fast = owui.models["gw.gpt-fast"]
     assert fast.name == "GPT Fast"
@@ -181,11 +176,7 @@ def test_each_model_gets_its_display_name_tags_and_vision(owui, plugin, connecte
 
 def test_non_chat_models_are_hidden_but_stay_usable(owui, plugin, connected):
     """Embedding (and decision, transcription) models are hidden from the model selector, but
-    stay enabled, so Open-WebUI can still call them.
-
-    By hand: after a sync, the embedding model is marked hidden in Admin Settings > Models and
-    is missing from the chat's model selector, but it is still switched on.
-    """
+    stay enabled, so Open-WebUI can still call them."""
     sync(owui)
     embed = owui.models["gw.embed"]
     assert embed.meta.model_dump()["hidden"] is True and embed.is_active
@@ -195,11 +186,7 @@ def test_a_model_on_two_providers_is_named_by_the_first_and_needs_both_for_a_cap
     owui, plugin, connected
 ):
     """A name served by several deployments is named by the one tried first (the lowest
-    order), and a capability counts only if every deployment has it.
-
-    By hand: give a model two deployments with different orders in LiteLLM, one with vision
-    and one without. After a sync it carries the first one's name and tags, and no vision.
-    """
+    order), and a capability counts only if every deployment has it."""
     sync(owui)
     smart = owui.models["gw.smart"]
     assert smart.name == "Smart" and tags(smart) == ["anthropic", "claude"]
@@ -208,11 +195,7 @@ def test_a_model_on_two_providers_is_named_by_the_first_and_needs_both_for_a_cap
 
 def test_native_function_calling_is_only_set_when_asked(owui, plugin, connected):
     """NATIVE_FUNCTION_CALLING sets native tool calling on models that state tool support.
-    It is off by default, because it changes how tool calls are made.
-
-    By hand: turn NATIVE_FUNCTION_CALLING on and save. GPT Fast's advanced parameters show
-    function calling: native; the others are unchanged.
-    """
+    It is off by default, because it changes how tool calls are made."""
     sync(owui)
     assert "function_calling" not in owui.models["gw.gpt-fast"].params.model_dump()
     sync(owui, NATIVE_FUNCTION_CALLING=True)
@@ -221,11 +204,7 @@ def test_native_function_calling_is_only_set_when_asked(owui, plugin, connected)
 
 
 def test_tags_a_person_added_are_kept(owui, plugin, connected):
-    """Tags someone added by hand survive a sync; only the tags it wrote are replaced.
-
-    By hand: add a tag to a synced model in Admin Settings > Models, then save this
-    function's valves. Your tag is still there beside the synced ones.
-    """
+    """Tags someone added by hand survive a sync; only the tags it wrote are replaced."""
     sync(owui)
     meta = owui.models["gw.gpt-fast"].meta.model_dump()
     edit_by_hand(owui, "gw.gpt-fast", meta={**meta, "tags": meta["tags"] + [{"name": "favourite"}]})
@@ -235,10 +214,7 @@ def test_tags_a_person_added_are_kept(owui, plugin, connected):
 
 
 def test_capability_tags_are_optional(owui, plugin, connected):
-    """TAG_CAPABILITIES also tags vision, tools and reasoning where a model states them.
-
-    By hand: turn TAG_CAPABILITIES on and save. GPT Fast is tagged vision and tools too.
-    """
+    """TAG_CAPABILITIES also tags vision, tools and reasoning where a model states them."""
     sync(owui, TAG_CAPABILITIES=True)
     assert tags(owui.models["gw.gpt-fast"]) == ["openai", "gpt", "vision", "tools"]
 
@@ -246,12 +222,7 @@ def test_capability_tags_are_optional(owui, plugin, connected):
 def test_compaction_threshold_uses_ratio_across_all_models(owui, plugin, connected):
     """Every model with a positive max_input_tokens—including hidden non-chat models—gets
     params.compact_token_threshold set to round(max_input_tokens * COMPACTION_THRESHOLD_RATIO)
-    (at least 1), defaulting to 0.8.
-
-    By hand: after a sync with default valves, open Admin Settings > Models > GPT Fast (and
-    Embeddings) and check Advanced Params: Context Compaction Threshold is 80% of the gateway's
-    max_input_tokens. Change COMPACTION_THRESHOLD_RATIO to 0.5 and save: both thresholds update.
-    """
+    (at least 1), defaulting to 0.8."""
     sync(owui)
     assert owui.models["gw.gpt-fast"].params.model_dump()["compact_token_threshold"] == 102400
     assert owui.models["gw.embed"].params.model_dump()["compact_token_threshold"] == 6554
@@ -267,12 +238,7 @@ def test_compaction_threshold_uses_ratio_across_all_models(owui, plugin, connect
 
 def test_compaction_threshold_uses_minimum_across_deployments(owui, plugin, connected):
     """When a model name has multiple deployments in /model/info, compact_token_threshold is
-    computed from the smallest positive max_input_tokens among deployments that declare it.
-
-    By hand: configure two deployments under one model name with different max_input_tokens (say
-    200000 and 100000), or omit it on one deployment. After a sync, the model's Context
-    Compaction Threshold uses 80% of the smaller positive limit.
-    """
+    computed from the smallest positive max_input_tokens among deployments that declare it."""
     sync(owui)
     assert owui.models["gw.smart"].params.model_dump()["compact_token_threshold"] == 80000
 
@@ -284,11 +250,7 @@ def test_compaction_threshold_uses_minimum_across_deployments(owui, plugin, conn
 
 def test_set_compaction_threshold_off_leaves_thresholds_untouched(owui, plugin, connected):
     """With SET_COMPACTION_THRESHOLD off, sync does not write compact_token_threshold on new
-    models and leaves existing thresholds untouched.
-
-    By hand: turn SET_COMPACTION_THRESHOLD off and save. Existing Context Compaction Threshold
-    values stay as they are, and newly added models keep the default (unset).
-    """
+    models and leaves existing thresholds untouched."""
     sync(owui)
     assert owui.models["gw.gpt-fast"].params.model_dump()["compact_token_threshold"] == 102400
     connected["models"][0]["model_info"]["max_input_tokens"] = 64000
@@ -304,13 +266,7 @@ def test_missing_or_non_positive_max_input_tokens_leaves_threshold_untouched(
 ):
     """Models without a positive max_input_tokens keep whatever compact_token_threshold they
     already have; when a positive max_input_tokens is present on a managed config, sync
-    overwrites any edited threshold.
-
-    By hand: remove max_input_tokens from a model in LiteLLM (or set it to 0) and save valves:
-    its existing Context Compaction Threshold is kept. Edit a synced model's Context Compaction
-    Threshold by hand while max_input_tokens is set and save valves: sync restores the gateway's
-    computed value.
-    """
+    overwrites any edited threshold."""
     connected["models"].extend(
         [
             deployment("no-limit", "No Limit"),
@@ -339,12 +295,7 @@ def test_missing_or_non_positive_max_input_tokens_leaves_threshold_untouched(
 
 def test_a_config_someone_named_by_hand_is_left_alone(owui, plugin, connected, caplog):
     """A model config someone renamed by hand is not overwritten, unless ADOPT_EXISTING is on.
-    A config nobody named (still the raw id) is taken over either way.
-
-    By hand: rename a model in Admin Settings > Models, then save this function's valves.
-    Your name stays, and the log says it was left alone. Turn ADOPT_EXISTING on and save: it
-    gets the gateway's name.
-    """
+    A config nobody named (still the raw id) is taken over either way."""
     sync(owui)
     edit_by_hand(owui, "gw.gpt-fast", name="My GPT", meta={})  # renamed, and no longer marked
     with caplog.at_level(logging.INFO):
@@ -357,11 +308,7 @@ def test_a_config_someone_named_by_hand_is_left_alone(owui, plugin, connected, c
 
 def test_a_model_gone_from_the_gateway_is_pruned(owui, plugin, connected):
     """A config it wrote whose model the gateway no longer serves is deleted; configs it did
-    not write are not.
-
-    By hand: remove a model from LiteLLM's config, restart it, and save this function's
-    valves. That model's config is gone from Admin Settings > Models; one you made is kept.
-    """
+    not write are not."""
     sync(owui)
     connected["models"] = [m for m in MODELS if m["model_name"] != "embed"]
     sync(owui)
@@ -369,11 +316,7 @@ def test_a_model_gone_from_the_gateway_is_pruned(owui, plugin, connected):
 
 
 def test_an_empty_or_failed_answer_deletes_nothing(owui, plugin, connected):
-    """An empty list, or an error from the gateway, is not taken to mean the models are gone.
-
-    By hand: stop LiteLLM and save this function's valves. Every synced model is still in
-    Admin Settings > Models, and the log says the gateway did not answer.
-    """
+    """An empty list, or an error from the gateway, is not taken to mean the models are gone."""
     sync(owui)
     before = set(owui.models)
     connected["models"] = []
@@ -385,11 +328,7 @@ def test_an_empty_or_failed_answer_deletes_nothing(owui, plugin, connected):
 
 def test_connections_that_are_not_litellm_are_skipped(owui, plugin, connected):
     """A connection that does not answer /model/info (say, OpenAI itself) is skipped quietly,
-    and INCLUDE_CONNECTIONS limits the sync to the connections it names.
-
-    By hand: with a second OpenAI connection that is not LiteLLM, save the valves. Only the
-    gateway's models are written, and the log notes the other one has no /model/info.
-    """
+    and INCLUDE_CONNECTIONS limits the sync to the connections it names."""
     owui.config["openai.api_base_urls"] = [connected["url"], "http://127.0.0.1:9/v1"]
     owui.config["openai.api_keys"] = ["gw-key", ""]
     sync(owui)
@@ -403,12 +342,7 @@ def test_connections_that_are_not_litellm_are_skipped(owui, plugin, connected):
 
 def test_adopted_markers_count_as_its_own(owui, tmp_path, plugin_dir, connected):
     """With plugin.yaml's jobs: adopt_markers naming an earlier sync's marker, configs that
-    sync wrote are updated and pruned like this function's own.
-
-    By hand: on an instance an earlier sync wrote to (marked, say, litellm-model-sync), add
-    `adopt_markers: [litellm-model-sync]` under `jobs:` in plugin.yaml and deploy. Its configs
-    take this function's marker, and those the gateway no longer serves are removed.
-    """
+    sync wrote are updated and pruned like this function's own."""
 
     def load(adopt: bool):
         folder = tmp_path / ("adopting" if adopt else "plain") / "litellm_model_sync"
@@ -440,11 +374,7 @@ def hidden(row):
 
 def test_models_the_deny_list_matches_are_hidden(owui, plugin, connected):
     """DENY_MODELS is a regular expression searched for in the gateway's model name, ignoring
-    case. A model it matches is hidden from the model selector but stays enabled.
-
-    By hand: set DENY_MODELS to inkling and save. Each model with inkling in its name is gone
-    from the chat's model selector; the others are still there.
-    """
+    case. A model it matches is hidden from the model selector but stays enabled."""
     connected["models"].append(deployment("openrouter/Inkling-mini", "Inkling Mini"))
     sync(owui, DENY_MODELS="inkling|^smart$")
     inkling = owui.models["gw.openrouter/Inkling-mini"]
@@ -455,11 +385,7 @@ def test_models_the_deny_list_matches_are_hidden(owui, plugin, connected):
 
 def test_an_allow_list_hides_every_other_model(owui, plugin, connected):
     """With ALLOW_MODELS set, a model whose name it does not match is hidden. DENY_MODELS
-    wins over it.
-
-    By hand: set ALLOW_MODELS to gpt|smart and DENY_MODELS to smart, then save. Of the chat
-    models, only GPT Fast is in the model selector.
-    """
+    wins over it."""
     connected["models"].append(deployment("other", "Other"))
     sync(owui, ALLOW_MODELS="gpt|smart", DENY_MODELS="smart")
     assert not hidden(owui.models["gw.gpt-fast"])
@@ -469,11 +395,7 @@ def test_an_allow_list_hides_every_other_model(owui, plugin, connected):
 
 def test_a_model_that_is_no_longer_filtered_comes_back(owui, plugin, connected):
     """Removing the pattern that hid a model shows it again. A model that was already hidden
-    by hand, or that HIDE_MODES hides, stays hidden.
-
-    By hand: hide a model in Admin Settings > Models. Set DENY_MODELS to . and save, then
-    empty it and save. Only your hidden model and the non-chat models are still hidden.
-    """
+    by hand, or that HIDE_MODES hides, stays hidden."""
     sync(owui)
     meta = owui.models["gw.smart"].meta.model_dump()
     edit_by_hand(owui, "gw.smart", meta={**meta, "hidden": True})
@@ -489,11 +411,7 @@ def test_a_pattern_that_is_not_a_regular_expression_changes_nothing(
     owui, plugin, connected, caplog
 ):
     """When ALLOW_MODELS or DENY_MODELS is not a valid regular expression, the sync logs an
-    error and writes nothing, so a typo does not show the models that were hidden.
-
-    By hand: set DENY_MODELS to *inkling* and save. The log names the valve, and no model
-    config changes.
-    """
+    error and writes nothing, so a typo does not show the models that were hidden."""
     sync(owui, DENY_MODELS="gpt")
     connected["models"].append(deployment("extra", "Extra"))
     with caplog.at_level(logging.ERROR):

@@ -5,15 +5,18 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import sys
+import types
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from fake_open_webui import FakeOpenWebUI, serve
 
-from owpp.bundle import load_function_files
+from owpp.bundle import FunctionFile, bundle_function, load_function_files
 from owpp.embedding import RESOURCE_KINDS, runtime_data, runtime_start
-from owpp.layout import GUIDE_END, split_guide, without_guide
+from owpp.flatten import strip_relative_imports
+from owpp.layout import GUIDE_END, fill, split_guide, without_guide
 from owpp.openwebui import MANAGED_BY
 from owpp.sources import SHA40, Sources
 from owpp.unbundle import unbundle
@@ -28,6 +31,11 @@ description: A demo filter.
 class Filter:
     pass
 '''
+
+# A plugin with the least in it, for a test that is about something else.
+FN = "function:\n  title: T\n"
+EVENT = "class Event:\n    pass\n"
+TOOLS = "class Tools:\n    pass\n"
 
 SKILL_MD = "---\nname: s\n---\nbody\n"
 
@@ -261,6 +269,38 @@ def functions_dir(tmp_path):
 
 
 @pytest.fixture
+def bundled(functions_dir):
+    """Bundle one plugin, `viz`, from its plugin.yaml and its other files. Returns the function
+    that a deploy sends. Each call is a plugin of its own."""
+
+    def make(manifest: str, files: dict[str, str | bytes] | None = None) -> FunctionFile:
+        files = {"plugin.yaml": manifest, **(files or {})}
+        plugins = functions_dir({f"viz/{name}": text for name, text in files.items()})
+        (function,) = load_function_files(plugins)
+        return function
+
+    return make
+
+
+def running(folder: Path, files: dict[str, str | bytes], kind: str = "function") -> dict:
+    """Write a plugin in `folder`, bundle it, and run the bundle as Open-WebUI loads a function or
+    a tool: in a new module that is named after the folder. Returns the module's names."""
+    write_plugin(folder, files)
+    module = types.ModuleType(f"{kind}_{folder.name}_" + "0" * 32)
+    sys.modules[module.__name__] = module  # pydantic resolves annotations through it
+    try:
+        exec(compile(bundle_function(folder), f"{folder.name}.py", "exec"), module.__dict__)
+    finally:
+        sys.modules.pop(module.__name__, None)
+    return module.__dict__
+
+
+def tool_code(function: FunctionFile) -> str:
+    """The code of the first tool that the function installs."""
+    return embedded(function.content)["tools"][0]["content"]
+
+
+@pytest.fixture
 def git_fn(functions_dir):
     """A live function this deploy already manages."""
 
@@ -278,6 +318,50 @@ def git_fn(functions_dir):
         }
 
     return make
+
+
+@pytest.fixture
+def stand_ins(monkeypatch):
+    """Put modules in the place of Open-WebUI's until the test ends:
+    `stand_ins({"open_webui.models.functions": {"Functions": Functions}})`. The packages above
+    each one are stand-ins too."""
+
+    def make(modules: dict[str, dict]) -> None:
+        names = {
+            ".".join(name.split(".")[:depth])
+            for name in modules
+            for depth in range(1, name.count(".") + 2)
+        }
+        for name in names:
+            module = types.ModuleType(name)
+            module.__dict__.update(modules.get(name, {}))
+            monkeypatch.setitem(sys.modules, name, module)
+
+    return make
+
+
+def run_code(code: str, module: str = "demo") -> dict:
+    """Run a bundle's or a tool's code, and return its names."""
+    names: dict = {"__name__": module}
+    exec(compile(code, f"{module}.py", "exec"), names)
+    return names
+
+
+LIBRARIES = ROOT / "src" / "owpp" / "runtime" / "lib"
+
+
+def library(*names: str, module="function_demo_" + "0" * 32, **data) -> types.ModuleType:
+    """Built-in libraries without a plugin around them, one below the other, as the bundler puts
+    them in a bundle. `data` fills their placeholders: `CONFIG={"a": 1}` is `__CONFIG_DATA__`."""
+    text = "\n".join(
+        strip_relative_imports((LIBRARIES / f"{name}.py").read_text(), f"{name}.py")
+        for name in names
+    )
+    for name, value in data.items():
+        text = fill(text, f"__{name}_DATA__", json.dumps(json.dumps(value)))
+    loaded = types.ModuleType(module)
+    exec(compile(text, f"{names[-1]}.py", "exec"), loaded.__dict__)
+    return loaded
 
 
 # ---- the real Open-WebUI, behind the Fetch port (real_open_webui.py) --------------------

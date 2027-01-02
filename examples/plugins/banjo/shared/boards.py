@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import re
 import time
@@ -13,7 +12,7 @@ from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from owpp.lib import PLUGIN_ID, plugin_app, plugin_claim, plugin_unclaim
+from owpp.lib import PLUGIN_ID, plugin_claimed
 
 # The columns, in order. An open issue's column is the label with the column's id, so the ids are
 # the label names. Two have no label: "done" is an issue closed as completed, and "blocked" is one that
@@ -597,26 +596,10 @@ async def change_board(user_id: str, folder_id: str, **changes: Any) -> None:
 @asynccontextmanager
 async def claimed(key: str, seconds: int = 120):
     """One at a time, on all workers. Waits for its turn."""
-    deadline = time.monotonic() + seconds
-    while not await plugin_claim(key, seconds):
-        if time.monotonic() > deadline:
+    async with plugin_claimed(key, seconds, wait=seconds) as mine:
+        if not mine:
             raise BoardError("Another step takes too long. Try again.")
-        await asyncio.sleep(0.2)
-    try:
         yield
-    finally:
-        await plugin_unclaim(key)
-
-
-def in_background(job) -> None:
-    """Run it without the caller. The set keeps the run: the event loop does not. It is the
-    server's, so it also outlives this module, which every deploy replaces."""
-    state = plugin_app().state
-    if not hasattr(state, "banjo_runs"):
-        state.banjo_runs = set()
-    run = asyncio.get_running_loop().create_task(job)
-    state.banjo_runs.add(run)
-    run.add_done_callback(state.banjo_runs.discard)
 
 
 def now() -> int:

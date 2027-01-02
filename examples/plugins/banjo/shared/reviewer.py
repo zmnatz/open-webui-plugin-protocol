@@ -12,7 +12,7 @@ import logging
 from contextlib import suppress
 from typing import Any
 
-from owpp.lib import PLUGIN_ID, plugin_claim, plugin_stored_valves, plugin_unclaim
+from owpp.lib import PLUGIN_ID, plugin_background, plugin_claimed, plugin_stored_valves
 
 from shared.agent import (
     ask,
@@ -29,7 +29,6 @@ from shared.boards import (
     BoardError,
     Ticket,
     WorkSettings,
-    in_background,
     now,
     ref,
 )
@@ -102,42 +101,40 @@ async def keep(user, task: Any, number: int, review: dict | None) -> None:
 async def follow_requests(user, board: Board) -> str:
     """Look at the pull requests that the owner was asked to review. Returns what went wrong, or ""."""
     settings = await plugin_stored_valves(WorkSettings, PLUGIN_ID)
-    claim = f"reviews:{board.folder_id}"
-    if not await plugin_claim(claim, 300):  # on another worker: twice would make two chats
-        return ""
-    try:
-        tasks = await board_tasks(board.folder_id)
-        places = {int(number): task for task in tasks.values() for number in reviews_of(task)}
-        if not settings.REVIEW_PULL_REQUESTS and not places:
+    async with plugin_claimed(f"reviews:{board.folder_id}", 300) as mine:
+        if not mine:  # on another worker: twice would make two chats
             return ""
-        forge, failed = forge_of(user, board), []
-        there = {pull.number: pull for pull in await forge.open_pulls()}
-        on = settings.REVIEW_PULL_REQUESTS
-        asked = {number for number, pull in there.items() if on and pull.asked}
-        for number in sorted(asked | places.keys()):
-            task = places.get(number)
-            try:
-                if task is None:
-                    task = tasks.get(ticket_of(board, await forge.pull(number), tasks))
-                if task is None:  # without a task there is no place for the chat
-                    log.info("Banjo: no task for pull request #%s of %s", number, board.repo)
-                elif number in asked:
-                    await follow_request(user, board, task, there[number], settings)
-                else:
-                    await end_request(user, board, task, number, number in there)
-            except Exception as e:  # the others go on, and the next sync tries again
-                log.warning("Banjo: the review of #%s of %s: %s", number, board.repo, e)
-                why = str(e) or type(e).__name__
-                failed.append(f"Review of #{number}: {why}")
-                if task is not None:
-                    review = (await reviews_now(task)).get(str(number)) or {}
-                    review = {**review, "asked": number in asked, "waits": why}
-                    await keep(user, task, number, review)
-        return "; ".join(failed)
-    except BoardError as e:
-        return str(e)
-    finally:
-        await plugin_unclaim(claim)
+        try:
+            tasks = await board_tasks(board.folder_id)
+            places = {int(number): task for task in tasks.values() for number in reviews_of(task)}
+            if not settings.REVIEW_PULL_REQUESTS and not places:
+                return ""
+            forge, failed = forge_of(user, board), []
+            there = {pull.number: pull for pull in await forge.open_pulls()}
+            on = settings.REVIEW_PULL_REQUESTS
+            asked = {number for number, pull in there.items() if on and pull.asked}
+            for number in sorted(asked | places.keys()):
+                task = places.get(number)
+                try:
+                    if task is None:
+                        task = tasks.get(ticket_of(board, await forge.pull(number), tasks))
+                    if task is None:  # without a task there is no place for the chat
+                        log.info("Banjo: no task for pull request #%s of %s", number, board.repo)
+                    elif number in asked:
+                        await follow_request(user, board, task, there[number], settings)
+                    else:
+                        await end_request(user, board, task, number, number in there)
+                except Exception as e:  # the others go on, and the next sync tries again
+                    log.warning("Banjo: the review of #%s of %s: %s", number, board.repo, e)
+                    why = str(e) or type(e).__name__
+                    failed.append(f"Review of #{number}: {why}")
+                    if task is not None:
+                        review = (await reviews_now(task)).get(str(number)) or {}
+                        review = {**review, "asked": number in asked, "waits": why}
+                        await keep(user, task, number, review)
+            return "; ".join(failed)
+        except BoardError as e:
+            return str(e)
 
 
 async def end_request(user, board: Board, task: Any, number: int, is_open: bool) -> None:
@@ -264,7 +261,7 @@ async def begin_review(
         await set_directory(user, board, issue.number, chat_id, path)
         return
     await ask(user, board, issue.number, chat_id, question, reply, path)
-    in_background(attend(user, board, chat_id, reply, settings.MAX_RUN_MINUTES))
+    plugin_background(attend(user, board, chat_id, reply, settings.MAX_RUN_MINUTES))
 
 
 async def attend(user, board: Board, chat_id: str, reply_id: str, minutes: int) -> None:

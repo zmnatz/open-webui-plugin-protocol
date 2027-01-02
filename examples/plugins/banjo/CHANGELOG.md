@@ -75,6 +75,7 @@
 - **The docs say what Banjo is, and what it is not.** Banjo orchestrates, and your coding agent does the work. The README starts with [who does what](README.md#who-does-what), and the description of the function says the same ([#439](https://github.com/zmnatz/open-webui-plugin-protocol/issues/439)).
 - Experimental: a board can have its issues in Jira. Turn on the new valve `JIRA_ISSUES`, and type `/banjo`. It works with Jira Cloud, and with Jira Data Center or Server on a server of your company. Name the server, or let the setup use the sign-in that your machine has. The setup reads the statuses of your project, and asks which columns each one stands for. A JQL query says which issues of the project the board has, so several repositories can share a project. Labels work as before, and pull requests stay on the repository's site. Banjo has not been tested on a real Jira site yet, so try it on a test project first ([issues in Jira](README.md#issues-in-jira), [#443](https://github.com/zmnatz/open-webui-plugin-protocol/issues/443)).
 - The new tool method `read_jira_stages` lists the projects and the statuses, and shows what a query finds. `update_jira` changes the query and the columns of a board.
+- **A step from a chat and the same step from an event no longer run at the same moment.** Banjo's tool and its function did not see each other's claims ([#442](https://github.com/zmnatz/open-webui-plugin-protocol/issues/442)).
 
 ## 0.2.1 (2026-12-30)
 

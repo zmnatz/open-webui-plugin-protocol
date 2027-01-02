@@ -421,12 +421,7 @@ class TestDowngrade:
         self, real_open_webui, functions_dir, capsys
     ):
         """The plugin that goes back keeps its live code; the other one deploys, and the run
-        exits 0 with a warning.
-
-        By hand: keep one plugin on an old version on purpose, and change a different one. With
-        `--warn-on-downgrade` the changed one deploys, the old one is left as the instance has
-        it, and the job is green with a warning.
-        """
+        exits 0 with a warning."""
         m = real_open_webui()
         folder = functions_dir(
             {
@@ -453,11 +448,7 @@ class TestDowngrade:
         self, real_open_webui, functions_dir
     ):
         """A kept function is left alone in every way, so its valves stay as the instance has
-        them even though plugin.yaml now asks for different ones.
-
-        By hand: with the flag on, give a kept plugin new `valves:` and an older version. The
-        valves on the instance do not change.
-        """
+        them even though plugin.yaml now asks for different ones."""
         m = real_open_webui()
         folder = functions_dir(
             {

@@ -24,7 +24,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .flatten import LIB, SHARED, bound_name, defined, unbound
+from .flatten import LIB, SHARED, bound_name, defined, futures, unbound
 from .libraries import exports
 
 FILES = ("shared.py", "function.py", "tool.py")
@@ -173,7 +173,7 @@ def _add_imports(text: str, blocks: list[str]) -> str:
 def _add_future(text: str, features: set[str]) -> str:
     """`text` with `from __future__ import X` for each feature in `features` it lacks, first."""
     tree = ast.parse(text)
-    missing = sorted(features - _futures(tree))
+    missing = sorted(features - futures(tree))
     if not missing:
         return text
     lines = text.splitlines(keepends=True)
@@ -208,15 +208,6 @@ def _drop_unused(text: str, unused: set[str]) -> str:
             while 0 < at < len(lines) and not lines[at].strip() and not lines[at - 1].strip():
                 del lines[at]
     return "".join(lines)
-
-
-def _futures(tree: ast.Module) -> set[str]:
-    return {
-        a.name
-        for n in tree.body
-        if isinstance(n, ast.ImportFrom) and n.module == "__future__"
-        for a in n.names
-    }
 
 
 def upgrade(folder: Path, skip: set[str] | frozenset[str] = frozenset()) -> Upgrade:
@@ -268,7 +259,7 @@ def upgrade(folder: Path, skip: set[str] | frozenset[str] = frozenset()) -> Upgr
         texts["shared.py"] = _drop_unused(texts["shared.py"], copied - uses)
 
     if "shared.py" in texts:  # its __future__ lines apply to the bundles it is in
-        features = set().union(*(_futures(ast.parse(t)) for t in texts.values()))
+        features = set().union(*(futures(ast.parse(t)) for t in texts.values()))
         texts = {n: _add_future(t, features) for n, t in texts.items()}
 
     result.files = {n: t for n, t in texts.items() if t != original[n]}
