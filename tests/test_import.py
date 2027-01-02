@@ -49,11 +49,20 @@ class Filter:
 SHOUT_CODE = SHOUT.split('"""\n', 2)[2]
 
 
+@pytest.fixture
+def shout(tmp_path):
+    """The file `shout.py`."""
+    return write_tree(tmp_path, {"shout.py": SHOUT}) / "shout.py"
+
+
+@pytest.fixture
+def plugins(tmp_path):
+    return tmp_path / "plugins"
+
+
 class TestFromAFile:
-    def test_the_header_goes_to_plugin_yaml_and_the_bundle_is_the_file(self, tmp_path):
-        file = write_tree(tmp_path, {"shout.py": SHOUT}) / "shout.py"
-        plugins = tmp_path / "plugins"
-        folder = import_file(plugins, file).folder
+    def test_the_header_goes_to_plugin_yaml_and_the_bundle_is_the_file(self, shout, plugins):
+        folder = import_file(plugins, shout).folder
         assert folder == plugins / "shout"
         assert read_manifest(folder)["function"] == {
             "title": "Shout",
@@ -66,26 +75,23 @@ class TestFromAFile:
         assert fn.content.startswith('"""\ntitle: Shout\n')
         assert fn.content.endswith(SHOUT_CODE)  # the file as it was, below the identity library
 
-    def test_the_id_can_be_given(self, tmp_path):
+    def test_the_id_can_be_given(self, tmp_path, plugins):
         file = write_tree(tmp_path, {"Shout-It.py": SHOUT}) / "Shout-It.py"
-        assert import_file(tmp_path / "plugins", file).folder.name == "shout_it"
-        assert import_file(tmp_path / "plugins", file, plugin_id="loud").folder.name == "loud"
+        assert import_file(plugins, file).folder.name == "shout_it"
+        assert import_file(plugins, file, plugin_id="loud").folder.name == "loud"
 
-    def test_a_file_without_a_header_is_refused(self, tmp_path):
+    def test_a_file_without_a_header_is_refused(self, tmp_path, plugins):
         file = write_tree(tmp_path, {"shout.py": SHOUT_CODE}) / "shout.py"
         with pytest.raises(OwppError, match="no docstring header"):
-            import_file(tmp_path / "plugins", file)
+            import_file(plugins, file)
 
-    def test_an_existing_folder_is_left_alone(self, tmp_path):
-        file = write_tree(tmp_path, {"shout.py": SHOUT}) / "shout.py"
-        import_file(tmp_path / "plugins", file)
+    def test_an_existing_folder_is_left_alone(self, plugins, shout):
+        import_file(plugins, shout)
         with pytest.raises(OwppError, match="already exists"):
-            import_file(tmp_path / "plugins", file)
+            import_file(plugins, shout)
 
-    def test_what_it_writes_passes_check_strict_and_its_first_test(self, tmp_path, capsys):
-        file = write_tree(tmp_path, {"shout.py": SHOUT}) / "shout.py"
-        plugins = tmp_path / "plugins"
-        import_file(plugins, file, today="2026-11-26")
+    def test_what_it_writes_passes_check_strict_and_its_first_test(self, shout, plugins, capsys):
+        import_file(plugins, shout, today="2026-11-26")
         assert main(["check", "--strict", "--dir", str(plugins)]) == 0
         assert "warn" not in capsys.readouterr().out
         assert (
@@ -104,10 +110,10 @@ class TestFromAFile:
         assert done.returncode == 0, done.stdout + done.stderr
         assert "1 passed" in done.stdout
 
-    def test_header_lines_plugin_yaml_cannot_hold_are_reported(self, tmp_path):
+    def test_header_lines_plugin_yaml_cannot_hold_are_reported(self, tmp_path, plugins):
         odd = SHOUT.replace("author: someone\n", "author: someone\nA note to myself\nicon_url:\n")
         file = write_tree(tmp_path, {"shout.py": odd}) / "shout.py"
-        imported = import_file(tmp_path / "plugins", file)
+        imported = import_file(plugins, file)
         assert imported.notes == [
             "dropped a header line that is not `key: value`: 'A note to myself'",
             "dropped a header line that is not `key: value`: 'icon_url:'",
@@ -118,6 +124,8 @@ class TestFromAFile:
 # ---- from git -------------------------------------------------------------------------
 
 GIT = "https://github.com/someone/their-plugins.git"
+PAGE = "https://github.com/someone/their-plugins"
+VIZ = f"{PAGE}/tree/main/viz"
 SHA = "917c88f3029c0c6500139ba7b7b061f358d8aaea"
 TOOL = '''"""
 title: Visualizer
@@ -164,11 +172,11 @@ class TestGitUrls:
         "url, expected",
         [
             (
-                "https://github.com/someone/their-plugins/tree/main/viz",
+                VIZ,
                 (GIT, "main", "viz", ""),
             ),
             (
-                "https://github.com/someone/their-plugins/blob/v1/viz/shout.py",
+                f"{PAGE}/blob/v1/viz/shout.py",
                 (GIT, "v1", "viz", "shout.py"),
             ),
             ("https://github.com/someone/their-plugins", (GIT, "", "", "")),
@@ -198,9 +206,8 @@ class TestGitUrls:
 
 
 class TestFromGit:
-    def test_finds_the_function_the_tool_and_the_skill_and_pins_them(self, tmp_path):
-        plugins = tmp_path / "plugins"
-        imported = run_import(plugins, "https://github.com/someone/their-plugins/tree/main/viz")
+    def test_finds_the_function_the_tool_and_the_skill_and_pins_them(self, plugins):
+        imported = run_import(plugins, VIZ)
         assert imported.folder == plugins / "viz"
         manifest = read_manifest(imported.folder)
         assert manifest["source"] == {"git": GIT, "ref": SHA, "branch": "main", "path": "viz"}
@@ -211,29 +218,25 @@ class TestFromGit:
         assert any(f"pinned {GIT} at 917c88f (branch main)" in n for n in imported.notes)
         assert any("private" in n for n in imported.notes)
 
-    def test_what_it_writes_bundles_with_everything_it_found(self, tmp_path):
+    def test_what_it_writes_bundles_with_everything_it_found(self, plugins):
         repo = their_repo()
-        plugins = tmp_path / "plugins"
-        url = "https://github.com/someone/their-plugins/tree/main/viz"
-        import_git(plugins, url, sources=repo.sources())
+        import_git(plugins, VIZ, sources=repo.sources())
         with repo.sources() as sources:
             (fn,) = load_function_files(plugins, sources)
         assert fn.type == "filter" and SHOUT_CODE.strip() in fn.content
         assert "class Tools" in fn.content and "visualize" in fn.content
 
-    def test_public_makes_the_tool_and_skills_public(self, tmp_path):
-        imported = run_import(
-            tmp_path / "p", "https://github.com/someone/their-plugins/tree/main/viz", public=True
-        )
+    def test_public_makes_the_tool_and_skills_public(self, plugins):
+        imported = run_import(plugins, VIZ, public=True)
         manifest = read_manifest(imported.folder)
         assert manifest["tool"]["access"] == "public"
         assert manifest["skills"]["visualize"]["access"] == "public"
         assert not any("private" in n for n in imported.notes)
 
-    def test_a_file_url_takes_that_function_and_whatever_is_beside_it(self, tmp_path):
+    def test_a_file_url_takes_that_function_and_whatever_is_beside_it(self, plugins):
         imported = run_import(
-            tmp_path / "p",
-            "https://github.com/someone/their-plugins/blob/v1/viz/shout.py",
+            plugins,
+            f"{PAGE}/blob/v1/viz/shout.py",
             {**REPO, "viz/older.py": SHOUT},
         )
         manifest = read_manifest(imported.folder)
@@ -242,62 +245,41 @@ class TestFromGit:
         assert manifest["function"]["file"] == "shout.py"
         assert manifest["tool"]["file"] == "tool.py"
 
-    def test_two_functions_in_one_folder_are_refused_by_name(self, tmp_path):
-        url = "https://github.com/someone/their-plugins/tree/main/viz"
-        with pytest.raises(OwppError, match=r"two functions in viz: older\.py, shout\.py"):
-            run_import(tmp_path / "p", url, {**REPO, "viz/older.py": SHOUT})
-
-    def test_only_a_tool_and_skills_is_an_installer(self, tmp_path):
+    def test_only_a_tool_and_skills_is_an_installer(self, plugins):
         files = {k: v for k, v in REPO.items() if k != "viz/shout.py"}
-        url = "https://github.com/someone/their-plugins/tree/main/viz"
-        imported = run_import(tmp_path / "p", url, files)
+        imported = run_import(plugins, VIZ, files)
         manifest = read_manifest(imported.folder)
         assert "file" not in manifest["function"] and manifest["function"]["global"] is True
         assert manifest["tool"]["file"] == "tool.py"
 
-    def test_a_whole_owpp_plugin_is_taken_whole(self, tmp_path):
+    @pytest.mark.parametrize(
+        "name, follows", [("main", {"branch": "main"}), (SHA, {"follow": False})]
+    )
+    def test_a_whole_owpp_plugin_is_taken_whole(self, plugins, name, follows):
+        """At a commit it follows nothing."""
         files = {"viz/plugin.yaml": 'protocol: "0.5"\nfunction: {title: Viz}\n', **REPO}
-        url = "https://github.com/someone/their-plugins/tree/main/viz"
-        imported = run_import(tmp_path / "p", url, files)
-        manifest = read_manifest(imported.folder)
-        assert manifest["source"] == {
-            "git": GIT,
-            "ref": SHA,
-            "branch": "main",
-            "path": "viz",
-            "plugin": True,
-        }
+        manifest = read_manifest(run_import(plugins, f"{PAGE}/tree/{name}/viz", files).folder)
+        pinned = {"git": GIT, "ref": SHA, "path": "viz", "plugin": True}
+        assert manifest["source"] == pinned | follows
         assert set(manifest) == {"protocol", "source"}
 
-    def test_a_whole_owpp_plugin_at_a_commit_follows_nothing(self, tmp_path):
-        files = {"viz/plugin.yaml": 'protocol: "0.5"\nfunction: {title: Viz}\n', **REPO}
-        url = f"https://github.com/someone/their-plugins/tree/{SHA}/viz"
-        source = read_manifest(run_import(tmp_path / "p", url, files).folder)["source"]
-        assert source["follow"] is False and "branch" not in source
-
     @pytest.mark.parametrize("name", ["", "HEAD"])
-    def test_head_or_no_name_follows_the_default_branch(self, tmp_path, name):
-        imported = run_import(tmp_path / "p", GIT, path="viz", name=name)
+    def test_head_or_no_name_follows_the_default_branch(self, plugins, name):
+        imported = run_import(plugins, GIT, path="viz", name=name)
         assert read_manifest(imported.folder)["source"] == {"git": GIT, "ref": SHA, "path": "viz"}
         assert any("(the default branch)" in n for n in imported.notes)
-
-    def test_a_folder_with_nothing_to_take_is_refused(self, tmp_path):
-        with pytest.raises(OwppError, match="no function, tool or skill in other"):
-            run_import(tmp_path / "p", "https://github.com/someone/their-plugins/tree/main/other")
-
-    def test_a_branch_that_is_not_there_is_refused(self, tmp_path):
-        with pytest.raises(OwppError, match="no branch or tag nope"):
-            run_import(tmp_path / "p", "https://github.com/someone/their-plugins/tree/nope/viz")
 
     @pytest.mark.parametrize(
         ("url", "flags"),
         [
-            ("https://github.com/someone/their-plugins/tree/{sha}/viz", {}),
+            (PAGE + "/tree/{sha}/viz", {}),
             (GIT, {"path": "viz", "name": "{sha}"}),
         ],
         ids=["a-page-url", "a-clone-url-and-ref"],
     )
-    def test_a_full_commit_sha_pins_that_commit_and_follows_nothing(self, tmp_path, url, flags):
+    def test_a_full_commit_sha_pins_that_commit_and_follows_nothing(
+        self, tmp_path, plugins, url, flags
+    ):
         theirs = write_tree(tmp_path / "theirs", {"viz/shout.py": SHOUT})
         git(theirs, "init", "-q")
         git(theirs, "add", ".")
@@ -310,26 +292,34 @@ class TestFromGit:
             kind_of=lambda _, name: kind_in(git(theirs, "ls-remote", "."), name),
         )
         flags = {k: v.format(sha=sha) for k, v in flags.items()}
-        imported = import_git(tmp_path / "p", url.format(sha=sha), sources=sources, **flags)
+        imported = import_git(plugins, url.format(sha=sha), sources=sources, **flags)
         manifest = read_manifest(imported.folder)
         assert manifest["source"] == {"git": GIT, "ref": sha, "path": "viz", "follow": False}
         assert manifest["function"]["file"] == "shout.py"
         assert any("`owpp pull` keeps it (`follow: false`)" in n for n in imported.notes)
 
-    def test_a_short_commit_sha_is_refused(self, tmp_path):
-        url = f"https://github.com/someone/their-plugins/tree/{SHA[:7]}/viz"
-        with pytest.raises(OwppError, match="no branch or tag 917c88f"):
-            run_import(tmp_path / "p", url)
-
-    def test_the_repository_root_is_read_whole(self, tmp_path):
+    def test_the_repository_root_is_read_whole(self, plugins):
         files = {"shout.py": SHOUT, "README.md": "hi\n"}
         repo = their_repo(files)
-        url = "https://github.com/someone/their-plugins"
-        imported = import_git(tmp_path / "p", url, sources=repo.sources())
+        imported = import_git(plugins, PAGE, sources=repo.sources())
         assert repo.fetched[-1][2] == ["./"]
         assert imported.folder.name == "their_plugins"
         manifest = read_manifest(imported.folder)
         assert "branch" not in manifest["source"] and manifest["source"]["path"] == ""
+
+    @pytest.mark.parametrize(
+        "url, files, message",
+        [
+            (VIZ, {**REPO, "viz/older.py": SHOUT}, r"two functions in viz: older\.py, shout\.py"),
+            (f"{PAGE}/tree/main/other", REPO, "no function, tool or skill in other"),
+            (f"{PAGE}/tree/nope/viz", REPO, "no branch or tag nope"),
+            (f"{PAGE}/tree/{SHA[:7]}/viz", REPO, "no branch or tag 917c88f"),
+        ],
+        ids=["two functions", "nothing to take", "no such branch", "a short commit"],
+    )
+    def test_refuses(self, plugins, url, files, message):
+        with pytest.raises(OwppError, match=message):
+            run_import(plugins, url, files)
 
 
 # ---- from Open-WebUI, and the command ----------------------------------------------------
@@ -337,11 +327,10 @@ class TestFromGit:
 
 class TestFromOpenWebUI:
     def test_a_function_on_the_instance_becomes_a_plugin_its_deploy_leaves_unchanged(
-        self, tmp_path, real_open_webui
+        self, plugins, real_open_webui
     ):
         """The id is the instance's, so the deploy updates that function, with the same code."""
         server = real_open_webui(live=[{"id": "shout", "name": "Shout", "content": SHOUT}])
-        plugins = tmp_path / "plugins"
         imported = import_instance(plugins, server.instance(), "shout")
         assert imported.folder == plugins / "shout"
         assert (imported.folder / "function.py").read_text() == SHOUT_CODE
@@ -353,10 +342,10 @@ class TestFromOpenWebUI:
         readme = (imported.folder / "README.md").read_text()
         assert server.base_url not in readme  # where it came from, without the instance's address
 
-    def test_a_function_that_is_not_there_is_an_error(self, tmp_path, real_open_webui):
+    def test_a_function_that_is_not_there_is_an_error(self, plugins, real_open_webui):
         server = real_open_webui()
         with pytest.raises(OwppError, match="HTTP 401"):
-            import_instance(tmp_path / "plugins", server.instance(), "nope")
+            import_instance(plugins, server.instance(), "nope")
 
 
 # ---- what owpp, or the Shared Assets Protocol, put into the code ---------------------------
@@ -368,7 +357,9 @@ def _bundle(folder):
 
 
 class TestWhatOwppPutIn:
-    def test_the_tool_its_templates_and_config_come_back_as_files(self, tmp_path, real_open_webui):
+    def test_the_tool_its_templates_and_config_come_back_as_files(
+        self, tmp_path, plugins, real_open_webui
+    ):
         server = real_open_webui(
             live=[
                 {
@@ -378,7 +369,7 @@ class TestWhatOwppPutIn:
                 }
             ]
         )
-        folder = import_instance(tmp_path / "plugins", server.instance(), "sketch").folder
+        folder = import_instance(plugins, server.instance(), "sketch").folder
         manifest = read_manifest(folder)
         assert manifest["include"] == ["routes", "chat_data"]
         assert manifest["tool"]["include"] == ["chat_data"]
@@ -392,13 +383,13 @@ class TestWhatOwppPutIn:
             assert "# end plugin" not in code and runtime_start(code) < 0
         assert "from owpp.lib import" in (folder / "function.py").read_text()
         lint = subprocess.run(
-            [sys.executable, "-m", "owpp", "check", "--dir", str(tmp_path / "plugins"), "--strict"],
+            [sys.executable, "-m", "owpp", "check", "--dir", str(plugins), "--strict"],
             capture_output=True,
             text=True,
         )
         assert lint.returncode == 0, lint.stdout + lint.stderr
 
-    def test_a_public_skill_says_so_in_its_front_matter(self, tmp_path):
+    def test_a_public_skill_says_so_in_its_front_matter(self, tmp_path, plugins):
         """A skill declared public in plugin.yaml is, once local, public by its SKILL.md."""
         write_tree(
             tmp_path / "src",
@@ -407,16 +398,15 @@ class TestWhatOwppPutIn:
                 "helper/draw.md": "---\nname: draw\ndescription: Draws.\n---\n\nDraw.\n",
             },
         )
-        folder = import_code(
-            tmp_path / "plugins", _bundle(tmp_path / "src" / "helper"), "helper", "x"
-        ).folder
+        folder = import_code(plugins, _bundle(tmp_path / "src" / "helper"), "helper", "x").folder
         skill = (folder / "skills" / "draw" / "SKILL.md").read_text()
         assert skill == "---\nname: draw\ndescription: Draws.\naccess: public\n---\n\nDraw.\n"
 
-    def test_a_sandbox_tool_comes_back_with_sandbox_true(self, tmp_path):
-        """A `sandbox: true` tool installs a stub; the real tool.py is in the function, for the
-        tool_calls library. The import takes that one back, with the key and its libraries, and
-        bundling the import gives the same function again."""
+    @pytest.mark.parametrize("sandbox", ["true", "auto"])
+    def test_a_sandbox_tool_comes_back_with_its_key(self, tmp_path, plugins, sandbox):
+        """A `sandbox: true` tool installs a stub, and the real tool.py is in the function, for
+        the tool_calls library. With `auto`, both are there. The import takes the real one back,
+        with the key and its libraries, and bundling the import gives the same function again."""
         tool_py = (
             "from owpp.lib import plugin_chat_read\n\n\n"
             "class Tools:\n    async def hello(self, __chat_id__: str) -> str:\n"
@@ -426,42 +416,17 @@ class TestWhatOwppPutIn:
             tmp_path / "src",
             {
                 "box/plugin.yaml": 'protocol: "0.10"\nfunction: {title: Box}\n'
-                "tool: {id: box, title: Box, sandbox: true, include: [chat_data]}\n",
+                f"tool: {{id: box, title: Box, sandbox: {sandbox}, include: [chat_data]}}\n",
                 "box/function.py": "from owpp.lib import PluginToolCalls\n\n\n"
                 "class Filter(PluginToolCalls):\n    pass\n",
                 "box/tool.py": tool_py,
             },
         )
         deployed = _bundle(tmp_path / "src" / "box")
-        folder = import_code(tmp_path / "plugins", deployed, "box", "x").folder
+        folder = import_code(plugins, deployed, "box", "x").folder
         tool = read_manifest(folder)["tool"]
-        assert tool["sandbox"] is True and tool["include"] == ["chat_data"]
-        assert (folder / "tool.py").read_text() == tool_py
-        assert _bundle(folder) == deployed
-
-    def test_an_auto_tool_comes_back_with_sandbox_auto(self, tmp_path):
-        """A `sandbox: auto` tool has the real tool and its stub in the function. The import takes
-        the real tool back as tool.py, with `sandbox: auto`, and bundling it gives the same
-        function again."""
-        tool_py = (
-            "from owpp.lib import plugin_chat_read\n\n\n"
-            "class Tools:\n    async def hello(self, __chat_id__: str) -> str:\n"
-            "        return await plugin_chat_read(__chat_id__, 'box')\n"
-        )
-        write_tree(
-            tmp_path / "src",
-            {
-                "box/plugin.yaml": 'protocol: "0.10"\nfunction: {title: Box}\n'
-                "tool: {id: box, title: Box, sandbox: auto, include: [chat_data]}\n",
-                "box/function.py": "from owpp.lib import PluginToolCalls\n\n\n"
-                "class Filter(PluginToolCalls):\n    pass\n",
-                "box/tool.py": tool_py,
-            },
-        )
-        deployed = _bundle(tmp_path / "src" / "box")
-        folder = import_code(tmp_path / "plugins", deployed, "box", "x").folder
-        tool = read_manifest(folder)["tool"]
-        assert tool["sandbox"] == "auto" and tool["include"] == ["chat_data"]
+        assert tool["sandbox"] == (True if sandbox == "true" else "auto")
+        assert tool["include"] == ["chat_data"]
         assert (folder / "tool.py").read_text() == tool_py
         assert _bundle(folder) == deployed
 
@@ -483,31 +448,26 @@ class TestWhatOwppPutIn:
         ]
         assert "# older" not in own.code
 
-    def test_the_shared_assets_protocols_block_becomes_include(self, tmp_path):
+    def test_the_shared_assets_protocols_block_becomes_include(self, tmp_path, plugins):
         """A function that carries the protocol's block, byte-identical as the protocol asks, is
         given owpp's copy instead: its own code no longer changes app.routes, so it passes."""
         block = _protocol_body(BY_NAME["shared_assets"])
         imports = "import hashlib\nimport re\nfrom pathlib import Path\nfrom typing import Any\n"
         code = SHOUT.replace("from pydantic", imports + "\n" + block + "\nfrom pydantic")
         file = write_tree(tmp_path, {"shout.py": code}) / "shout.py"
-        folder = import_file(tmp_path / "plugins", file).folder
+        folder = import_file(plugins, file).folder
         assert read_manifest(folder)["include"] == ["shared_assets"]
         assert "app.routes" not in (folder / "function.py").read_text()
         assert "end shared asset block" in _bundle(folder)
 
     def test_a_copy_of_the_block_that_differs_is_the_plugins_own_code(self, tmp_path):
+        """And the notes say how to import it instead."""
         block = _protocol_body(BY_NAME["shared_assets"]).replace(
             "ASSET_IMPL_VERSION = 5", "ASSET_IMPL_VERSION = 4"
         )
         code = SHOUT.replace("from pydantic", block + "\nfrom pydantic")
         own = unbundle(code)
         assert own.found == [] and own.code == code
-
-    def test_a_differing_copy_says_how_to_import_it_instead(self, tmp_path):
-        block = _protocol_body(BY_NAME["shared_assets"]).replace(
-            "ASSET_IMPL_VERSION = 5", "ASSET_IMPL_VERSION = 4"
-        )
-        code = SHOUT.replace("from pydantic", block + "\nfrom pydantic")
         imported = import_code(tmp_path, code, "shout", "x")
         assert any("not byte-identical" in n and "owpp import <URL>" in n for n in imported.notes)
 
@@ -521,7 +481,7 @@ class TestWhatOwppPutIn:
         assert any("still holds owpp's routes" in n for n in imported.notes)
 
     def test_static_binary_files_and_a_tool_that_is_the_function_round_trip(
-        self, tmp_path, open_webui
+        self, tmp_path, plugins, open_webui
     ):
         """Deployed and imported back from the instance: static/ (with its settings), binary
         files, a skill, a tool that is the function's own bundle, and requires:."""
@@ -546,7 +506,6 @@ class TestWhatOwppPutIn:
         server = open_webui()
         env = {"OPEN_WEBUI_URL": server.serve(), "OPEN_WEBUI_API_KEY": "sk-good"}
         assert main(["deploy", "--dir", str(src)], env=env) == 0
-        plugins = tmp_path / "plugins"
         assert main(["import", "--instance", "demo", "--dir", str(plugins)], env=env) == 0
         folder = plugins / "demo"
         got = read_manifest(folder)
@@ -570,27 +529,23 @@ class TestWhatOwppPutIn:
 
 
 class TestTheCommand:
-    def test_imports_a_file_and_checks_it(self, tmp_path, capsys):
-        file = write_tree(tmp_path, {"shout.py": SHOUT}) / "shout.py"
-        plugins = tmp_path / "plugins"
-        assert main(["import", str(file), "--dir", str(plugins)], env={}) == 0
+    def test_imports_a_file_and_checks_it(self, shout, plugins, capsys):
+        assert main(["import", str(shout), "--dir", str(plugins)], env={}) == 0
         out = capsys.readouterr().out
         assert f"created {plugins / 'shout'}" in out
         assert "ok    shout" in out  # owpp check ran on it
         assert "owpp test shout" in out  # what to do next
 
     def test_imports_from_the_instance_with_the_deploys_credentials(
-        self, tmp_path, open_webui, capsys
+        self, plugins, open_webui, capsys
     ):
         server = open_webui(live=[{"id": "shout", "name": "Shout", "content": SHOUT}])
         env = {"OPEN_WEBUI_URL": server.serve(), "OPEN_WEBUI_API_KEY": "sk-good"}
-        plugins = tmp_path / "plugins"
         assert main(["import", "--instance", "shout", "--dir", str(plugins)], env=env) == 0
         assert (plugins / "shout" / "function.py").read_text() == SHOUT_CODE
 
-    def test_imports_from_git_through_the_commands_sources(self, tmp_path):
+    def test_imports_from_git_through_the_commands_sources(self, plugins):
         repo = their_repo()
-        plugins = tmp_path / "plugins"
         assert (
             main(
                 ["import", GIT, "--path", "viz", "--dir", str(plugins)],
@@ -601,7 +556,7 @@ class TestTheCommand:
         )
         assert read_manifest(plugins / "viz")["source"]["ref"] == SHA
 
-    def test_imports_from_an_instance_with_the_certificate_flags(self, tmp_path):
+    def test_imports_from_an_instance_with_the_certificate_flags(self, tmp_path, plugins):
         """An instance with a private CA that requires mutual TLS: --ca-cert, --client-cert and
         --client-key are what get in, and they win over their variables, as for deploy."""
         pki = make_pki(tmp_path / "pki")
@@ -609,7 +564,6 @@ class TestTheCommand:
         tls.load_cert_chain(pki / "server.pem", pki / "server.key")
         tls.verify_mode = ssl.CERT_REQUIRED
         fake = FakeOpenWebUI(live=[{"id": "shout", "name": "Shout", "content": SHOUT}])
-        plugins = tmp_path / "plugins"
         with serve(fake, tls) as url:
             env = {
                 "OPEN_WEBUI_URL": url,
@@ -629,6 +583,6 @@ class TestTheCommand:
         assert main(["import", "--dir", str(tmp_path)], env={}) == 1
         assert "a git URL, a file, or --instance <id>" in capsys.readouterr().err
 
-    def test_refuses_a_folder_on_disk(self, tmp_path, capsys):
+    def test_refuses_a_folder_on_disk(self, tmp_path, plugins, capsys):
         with pytest.raises(OwppError, match="a folder on disk"):
-            main(["import", str(tmp_path), "--dir", str(tmp_path / "plugins")], env={})
+            main(["import", str(tmp_path), "--dir", str(plugins)], env={})
