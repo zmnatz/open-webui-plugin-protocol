@@ -5,9 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from owpp.lib import PLUGIN_ID, plugin_stored_valves
 
-from shared.boards import Board, Issue, Ticket, WorkSettings
+from shared.boards import Board, Issue, Ticket
 from shared.forge import Forge, Pull, Remark
 from shared.forges import forge_of
 
@@ -28,13 +27,6 @@ def calls_on(me: str, remarks: list[Remark]) -> bool:
         mentions(me, remark.body) or (remark.reply_to is not None and remark.reply_to in own)
         for remark in remarks
         if not remark.mine
-    )
-
-
-async def pulls_any(user, board: Board) -> bool:
-    """Whether the board pulls every open issue, not only the issues in the owner's scope."""
-    return (
-        not board.only_mine or (await plugin_stored_valves(WorkSettings, PLUGIN_ID)).WORK_ANY_ISSUE
     )
 
 

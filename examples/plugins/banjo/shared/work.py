@@ -219,7 +219,7 @@ async def repair(user, board: Board, task: Any, text: str) -> str:
 
     settings, kept = await plugin_stored_valves(WorkSettings, PLUGIN_ID), task.data[DATA_KEY]
     tries = kept.get("repairs") or 0
-    not_yours = board.only_mine and not settings.WORK_ANY_ISSUE and not kept.get("mine")
+    not_yours = board.only_mine and not kept.get("mine")
     refused = not settings.WORK_ISSUES or not_yours or tries >= settings.MAX_REPAIRS
     about = (kept.get("author") or "", kept.get("features") or [])
     by_another = not refused and not await gives_work(forge_of(user, board), board, *about)
@@ -792,7 +792,7 @@ async def start(user, board: Board, number: Ticket | None, asked_in: str = "") -
         cards = [task for _, task in shown.values()]
         if settings.WORK_ISSUES and (why := busy(cards, settings.WAIT_FOR_ANSWER_MINUTES)):
             return {"not_started": f"{why} {await paused(user.id, board.model)}".strip()}
-        only_mine = board.only_mine and not settings.WORK_ANY_ISSUE
+        only_mine = board.only_mine
         issues, why = await can_start(user, board, shown, number, only_mine)
         if not issues:
             return {"not_started": why}

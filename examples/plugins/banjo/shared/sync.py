@@ -29,7 +29,7 @@ from shared.boards import (
 )
 from shared.cards import board_tasks, new_cards, note, show_issue
 from shared.features import inherit, label_for
-from shared.scope import in_scope, pulls_any
+from shared.scope import in_scope
 from shared.tracker import tracker_of
 
 log = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ async def sync_board(user, board: Board) -> dict[Ticket, tuple[Issue, Any]]:
         await make_label(user, board)
         before = await board_tasks(board.folder_id)
         issues = await inherit(user, board, await tracker.open_issues())
-        if not await pulls_any(user, board):
+        if board.only_mine:
             wanted = await in_scope(user, board, issues)
             issues = [issue for issue in issues if issue.number in wanted]
         for task in await new_cards(board.folder_id):

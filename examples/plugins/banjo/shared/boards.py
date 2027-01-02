@@ -98,21 +98,12 @@ class WorkSettings(BaseModel):
             "a change, such as one with a failed check."
         ),
     )
-    WORK_ANY_ISSUE: bool = Field(
-        default=False,
-        description=(
-            "Pull every open issue of the repository and work each one labelled ready-for-agent, "
-            "also one that is assigned to somebody else or to nobody. Off, a board pulls only the "
-            "issues in its owner's scope and works only those assigned to its owner, unless the "
-            "board was made for all issues."
-        ),
-    )
     ASSIGN_NEW_ISSUES: bool = Field(
         default=True,
         description=(
             "Assign the issues that a board makes to its owner, if the task has no other assignee. "
             "Off, they are assigned to nobody, unless the owner assigned the task to themselves. "
-            "With WORK_ANY_ISSUE off, most boards leave these alone until you assign them."
+            "Most boards leave these alone until you assign them."
         ),
     )
     MERGE_LOW_STAKES: bool = Field(

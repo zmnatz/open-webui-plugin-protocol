@@ -34,7 +34,7 @@ By default, the board pulls only the open issues in the owner's scope:
 - The issue is assigned to the owner.
 - The owner is a requested reviewer of a pull request that names the issue.
 
-Other open issues stay on the site. With `WORK_ANY_ISSUE` on, or when the board was made for all issues, all open issues come to the board. A repository with another tracker keeps the issues that the tracker's command lists.
+Other open issues stay on the site. When the board was made for all issues, all open issues come to the board. A repository with another tracker keeps the issues that the tracker's command lists.
 
 ## The columns
 
@@ -84,7 +84,7 @@ Only a person starts it, with `triage_issue` in a chat, for one issue in `needs-
 An issue can start when all of these are true:
 
 - Its column is `ready-for-agent`.
-- It is assigned to the owner of the board. This does not count with `WORK_ANY_ISSUE` on, or when the board was made for all issues.
+- It is assigned to the owner of the board. This does not count when the board was made for all issues.
 - No open issue blocks it (the links on the site, see "The columns").
 - With `WORK_ISSUES` on: no other agent works on this board. One that has waited for the user longer than `WAIT_FOR_ANSWER_MINUTES` does not count.
 
@@ -177,7 +177,7 @@ If Open-WebUI restarts during a run, Banjo sees that after about five minutes. I
 
 - For a failed check or a requested change, Banjo adds a message for the agent to the chat of the task. The new commits go to the same pull request.
 - With `WORK_ISSUES` on, Banjo sets `in-progress` and starts the agent on that message. It waits while another agent works on the board (`repair_waits_for_another_agent`), and comes before the next ready issue. When the agent is done, the issue goes back to `in-review`. When it stops before that, the issue goes to `ready-for-human`.
-- Banjo starts it at most `MAX_REPAIRS` times in a row (default 1). The count starts again when the pull request is ready for a review. A higher value also starts an offer that waits. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not the owner's, unless the board works all issues or `WORK_ANY_ISSUE` is on.
+- Banjo starts it at most `MAX_REPAIRS` times in a row (default 1). The count starts again when the pull request is ready for a review. A higher value also starts an offer that waits. It does not start it again for the same problem when the agent made no commit. It also does not start it on an issue that is not the owner's, unless the board works all issues.
 - With `WORK_ISSUES` off, after `MAX_REPAIRS` tries, on an issue that is not the owner's, or when its author cannot merge, the message is an offer: the user answers **start** there.
 - The message has the name and the link of a failed check, never its output. It has the text of a review and its comments on lines only from the people whose comments the agent gets (see "What the agent gets"). A request for changes of another person does not hold the pull request: the reason of the `review` has its link.
 - After new commits, an older request for changes does not hold the pull request either. The reason names it.

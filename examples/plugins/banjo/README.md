@@ -78,7 +78,6 @@ Banjo does the routine steps. Where a feature needs judgement, such as a plan, a
 | Get help with a review that a colleague asks you for | Open the new chat on the task of the issue. See [Review a pull request of another person](#review-a-pull-request-of-another-person). |
 | Answer an agent that asks something | Answer in the chat of the task, and the agent goes on. See [The agent asks you](#the-agent-asks-you). |
 | Answer an agent that stopped with a question | Read the question in the comment on the task, and answer there or in the chat. See [The agent stops with a question](#the-agent-stops-with-a-question). |
-| Let a team give work to one agent | Turn on `WORK_ANY_ISSUE`. Each person who can merge into the repository can give the agent an issue. See [Share the work](#share-the-work). |
 | See which parts of the system change now | Open the canvas in the board's folder. See [The architecture diagram](#the-architecture-diagram). |
 | Know what an issue leaves open before an agent works it | Ask for its triage in a chat. See [Triage an issue](#triage-an-issue). |
 | Find out why Banjo did something, or did not | Type `/banjo-help` and your question. See [Ask Banjo](#ask-banjo). |
@@ -233,7 +232,7 @@ By default, the board pulls only issues in your scope:
 - The issue is assigned to you.
 - You are a requested reviewer of a pull request that names the issue.
 
-Other open issues stay on the site. Turn on `WORK_ANY_ISSUE`, or make the board for all issues, to pull them too. A repository with [another tracker](#another-tracker) keeps the issues that its command lists.
+Other open issues stay on the site. Make the board for all issues to pull them too. A repository with [another tracker](#another-tracker) keeps the issues that its command lists.
 
 ### Move an issue
 
@@ -264,7 +263,7 @@ Each site has its own limits for these links:
 
 ### Assign an issue
 
-A board works only the issues that are assigned to you, unless `WORK_ANY_ISSUE` is on. To assign an issue, assign its task to yourself, or change it on the site.
+A board works only the issues that are assigned to you. To assign an issue, assign its task to yourself, or change it on the site.
 
 - Your change on the task goes to the site at once. A change on the site shows on the task at the next sync.
 - When you unassign your task, or give it to another person, the issue is not yours any more. The other assignees on the site stay.
@@ -570,7 +569,7 @@ For a failed check or a requested change, the chat of the task gets a message fo
 - The board starts the agent once. If the pull request still needs a change after that, you start it. To allow more tries in a row, raise the valve `MAX_REPAIRS`. The count starts again when the pull request has only checks that passed, and no open request for changes.
 - If the agent makes no new commit, the board does not start it again for the same problem. The task needs you then.
 - If the agent stops before it is done, the issue goes to **Ready for human**. The pull request stays open.
-- The board works only [the issues that it can start](#valves): with `WORK_ANY_ISSUE` off, you start the agent on an issue that is not yours.
+- The board works only [the issues that it can start](#valves): you start the agent on an issue that is not yours.
 
 **With `WORK_ISSUES` off**, or when the board does not start the agent, the chat shows as unread, and you start it:
 
@@ -950,8 +949,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 | Valve | Default | Effect |
 | --- | --- | --- |
 | `WORK_ISSUES` | off | Starts an agent on each ready issue whose [author can merge](#who-can-start-an-agent), and on each [pull request that needs a change](#the-pull-request-needs-a-change). Off, each one gets [a chat in which you start the agent](#you-start-the-agent). |
-| `WORK_ANY_ISSUE` | off | Pulls every open issue of the repository, and works each `ready-for-agent` issue, whoever has it. Off, a board pulls only [issues in its owner's scope](#which-issues-come-to-the-board), and works only its owner's issues, unless you made it for all issues. |
-| `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the task has no other assignee. Off, they are assigned to nobody, unless you assigned the task to yourself. With `WORK_ANY_ISSUE` off, most boards leave these alone until you assign them. |
+| `ASSIGN_NEW_ISSUES` | on | Assigns the issues that a board makes to its owner, if the task has no other assignee. Off, they are assigned to nobody, unless you assigned the task to yourself. Most boards leave these alone until you assign them. |
 | `MERGE_LOW_STAKES` | on | Merges the pull request of an issue with the label `low-stakes` after CI passes. See [Low stakes](#low-stakes). Off, the board never merges. |
 | `MAX_RUN_MINUTES` | `120` | Stops an agent after this time, and gives the issue to a person. Each chat of [a large issue](#large-issues) has this time. The time that the agent waits for you does not count. |
 | `WAIT_FOR_ANSWER_MINUTES` | `15` | Starts the next ready issue when an agent has [waited for you](#the-agent-asks-you) this long. With `0`, it starts at the next sync. |
@@ -961,7 +959,7 @@ The status of your boards lists what is left, and why. The next sync tries again
 
 ### Share the work
 
-With `WORK_ANY_ISSUE` on, the board pulls every open issue and also works issues that are not assigned to you. The agent starts by itself only if [the author can merge](#who-can-start-an-agent). The valve applies to all boards.
+The agent starts by itself only if [the author can merge](#who-can-start-an-agent).
 
 - The agent runs on the machine of the board's owner, with their sign-in. The pull request is theirs, too.
 - Several people can each have a board for one repository. The label `in-progress` keeps the other boards away from an issue that one has started.
@@ -993,7 +991,7 @@ Each step is a method of the **Banjo** tool. The schedule calls the same methods
 | `read_architecture`, `update_architecture` | Read the diagram, and change some parts of it. | after the work on an issue |
 | `find_repos`, `create_board`, `board_status` | Find a repository, make its board, and show your boards. | no |
 
-`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you (unless `WORK_ANY_ISSUE` is on), not blocked by an open issue, and the only one in work. The exception is an agent that [waits for you](#the-agent-asks-you). It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
+`start_issue` obeys the valves and the board: the issue must be `ready-for-agent`, assigned to you, not blocked by an open issue, and the only one in work. The exception is an agent that [waits for you](#the-agent-asks-you). It answers with the link of the new chat, or says why nothing started. The agent goes on after the answer, also when you stop the chat that asked.
 
 When no issue can start, the reason is on the tasks that wait. Ask for the status of your boards to see it.
 
@@ -1005,7 +1003,7 @@ Ask for the status of your boards in a chat with the tool. It gives the reason f
 
 | You see | Do this |
 | --- | --- |
-| No agent starts | With `WORK_ISSUES` off, or when [the author of the issue cannot merge](#who-can-start-an-agent), open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue), or `WORK_ANY_ISSUE` must be on. An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
+| No agent starts | With `WORK_ISSUES` off, or when [the author of the issue cannot merge](#who-can-start-an-agent), open the chat of the task, and answer **start**. The issue must have the label `ready-for-agent`, and it must be [assigned to you](#assign-an-issue),  An issue that blocks it must be closed first. Only one issue of a board is in work at a time, also while its agent [waits for you](#the-agent-asks-you), for `WAIT_FOR_ANSWER_MINUTES`. |
 | An issue stays in **In progress**, and nothing happens | Its agent can wait for you. Look for the tag [`needs-you`](#find-what-needs-you). |
 | "Tasks are off in Open-WebUI" | Turn on Tasks in the admin settings. |
 | "The … CLI is not signed in" or "is not installed" | Install the site's tool (`gh`, `glab` or `tea`) on the board's machine, and [sign in to the site](#sign-in-to-the-site). |

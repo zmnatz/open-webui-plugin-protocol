@@ -22,17 +22,6 @@ def test_a_board_pulls_only_issues_in_the_owners_scope(board, github):
     assert set(board.cards()) == {1, 2, 3, 4}
 
 
-def test_a_board_can_pull_all_issues(board, github):
-    """With WORK_ANY_ISSUE on, or a board made for all issues, other people's issues come too."""
-    github.add(1, "Bram's", "ready-for-agent", mine=False, assignees=[], user={"login": "bram"})
-    board.make()
-    assert board.cards() == {}
-
-    board.owui.set_valves("banjo", WORK_ANY_ISSUE=True)
-    board.step("sync_board")
-    assert set(board.cards()) == {1}
-
-
 def test_a_review_of_another_persons_issue_waits_until_you_are_called_on(board, github):
     """The issue comes here through the review request, but the review chat waits until somebody
     @mentions the owner in a comment."""

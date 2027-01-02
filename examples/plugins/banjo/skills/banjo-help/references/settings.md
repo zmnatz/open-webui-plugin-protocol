@@ -7,7 +7,6 @@ An admin changes them in **Admin Panel > Functions > Banjo: Task Herder**. They 
 | Valve | Default | What it does |
 | --- | --- | --- |
 | `WORK_ISSUES` | off | On: starts an agent on each ready issue and on each pull request that needs a change, one at a time, if the author of the issue can merge into the repository. For other authors, and when it is off: prepares a chat for each, in which the user starts the agent. |
-| `WORK_ANY_ISSUE` | off | On: pulls every open issue, and works each ready issue, whoever has it. Off: pulls only the issues in the owner's scope, and works only the owner's issues, unless the board was made for all issues. |
 | `ASSIGN_NEW_ISSUES` | on | On: assigns an issue that a board makes to its owner, if the task has no other assignee. Off: to nobody, unless the owner assigned the task to themselves. |
 | `MERGE_LOW_STAKES` | on | On: merges the pull request of an issue with the label `low-stakes` after CI passed. Off: Banjo never merges. |
 | `MAX_RUN_MINUTES` | `120` | How long an agent that the board started can work in one chat. Then the issue goes to `ready-for-human`. |

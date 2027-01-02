@@ -347,12 +347,12 @@ def test_new_issues_can_be_nobodys(board, github):
 
 
 def test_a_board_can_work_everybodys_issues(board, github):
-    """With WORK_ANY_ISSUE on, the label is enough: it does not matter who is assigned. A board leaves
+    """The label is enough: it does not matter who is assigned. A board leaves
     an issue alone that another board, of a colleague, has in progress."""
     github.add(1, "Colleague's", "in-progress", mine=False)
     board.work("Nobody's", number=2, mine=False)
     assert board.cards()[2].status == "ready-for-agent"
-    board.owui.set_valves("banjo", WORK_ISSUES=True, WORK_ANY_ISSUE=True)
+    board.owui.set_valves("banjo", WORK_ISSUES=True)
     board.until(2, "in-review")
     assert {number for number, _ in github.moves} == {2}
 
