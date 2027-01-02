@@ -180,7 +180,7 @@ The tests read the pinned files. For where owpp keeps them, see [the `.owpp/` fo
 - **`plugin.yaml`**, with comments that tell where each part goes.
 - **`CHANGELOG.md`**, with an entry for the first version. A function from another repository gets no changelog, because its versions are the upstream's. [`owpp version`](commands/version.md) adds the entries that follow.
 - **`README.md`**, with the sections that the [authoring guide](authoring.md#documentation-the-readme-every-plugin-has) requires: a description, settings, `## Test` and `## Deploy`.
-- **`tests/test_<id>.py`**, with one test for each part. The parts are the valves, the entry point of the type, the tool and each method, the skills, the page and who can open it, and the config. The entry point is a chat through the filter, the action's button, the pipe's models, or the event's startup. Each test has the docstring and the `By hand:` steps that [testing](testing/writing.md#describe-every-test) asks for.
+- **`tests/test_<id>.py`**, with one test for each part. The parts are the valves, the entry point of the type, the tool and each method, the skills, the page and who can open it, and the config. The entry point is a chat through the filter, the action's button, the pipe's models, or the event's startup. Each test has the docstring that [testing](testing/writing.md#describe-every-test) asks for.
 
 This repository's tests (`tests/test_create.py`) check each combination. Each one bundles and compiles, gets no warnings from `owpp check --strict`, and passes the tests that it writes.
 

@@ -50,12 +50,11 @@ The unit tests run on the test harness, which fakes some parts of Open-WebUI ([w
 **Caution: use a test instance, never production** ([which instance](testing/try-a-change.md#which-instance)).
 
 1. Deploy the plugin from the branch of the change ([the loop](testing/try-a-change.md#the-loop)).
-2. Open the [test catalogue](reference/test-catalogue.md) at that plugin.
-3. Do the **By hand** steps of the tests that the change touches. Before a release, do all of them.
-4. Do the steps in the `## Test` list of the plugin's README.
-5. Disable the function.
-6. Make sure that its tools and skills are gone, and that its routes and static files answer 404.
-7. If you used your own test instance, [go back to the released version](testing/try-a-change.md#go-back-to-the-released-version). Then enable the function.
+2. Open the README of that plugin at its `## Test` list.
+3. Do the steps that the change touches. Before a release, do all of them.
+4. Disable the function.
+5. Make sure that its tools and skills are gone, and that its routes and static files answer 404.
+6. If you used your own test instance, [go back to the released version](testing/try-a-change.md#go-back-to-the-released-version). Then enable the function.
 
 ## 5. Check what you are trusting
 

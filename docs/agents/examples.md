@@ -32,7 +32,7 @@ Done when all five places name the author and the licence.
 
 ## 2. Test it
 
-Follow [the `test-existing-plugin` skill](../../skills/test-existing-plugin/SKILL.md), steps 2 to 4 (the adapted code works, so its tests pin what it does): every valve and every branch has a test, each with a docstring that says what it checks and then **By hand**. The test names matter twice over: the screenshots link to them, and the [test catalogue](../testing/writing.md#describe-every-test) is built from the docstrings.
+Follow [the `test-existing-plugin` skill](../../skills/test-existing-plugin/SKILL.md), steps 2 to 4 (the adapted code works, so its tests pin what it does): every valve and every branch has a test, each with a docstring that says what it checks. The test names matter twice over: the screenshots link to them, and the [test catalogue](../testing/writing.md#describe-every-test) is built from the docstrings.
 
 Done when `uv run owpp test --dir examples/plugins <id>` and `uv run owpp check --strict --dir examples/plugins <id>` pass, and `uv run ruff check .` and `uv run ruff format --check .` (what CI runs) pass over the adapted code too. The tests run on the real Open-WebUI ([the test harness](../testing/harness.md)). A package that the plugin imports and that Open-WebUI's slim image does not have goes in the repository's `dev` dependency group, at the version that the harness's error names.
 
@@ -56,7 +56,7 @@ Done when the pull request's live suite passes.
 
 ## 6. Document it
 
-- The example's README: what it does, its valves, `## Test` from the By hand steps, `## Deploy`.
+- The example's README: what it does, its valves, `## Test` with the steps to do on a live Open-WebUI, `## Deploy`.
 - `CHANGELOG.md` under Unreleased. A change to an existing example has its entry in the example's own `CHANGELOG.md` instead, under `## Unreleased`.
 - Add the example to the Examples menu in `zensical.toml` (`{ "Title" = "examples/<id>.md" }`): its page is built either way, but only the menu leads to it.
 - **A new example has a blog post**, in the same pull request: `docs/blog/<name>.md` and its picture ([writing a blog post](../contributing.md#writing-a-blog-post)). Add it to `docs/blog/index.md` and to the Blog section of `zensical.toml`. A change to an existing example updates its post, if it has one: what the post says must still be true, the valves table must list each valve with its default, and a new feature that readers want gets a line.

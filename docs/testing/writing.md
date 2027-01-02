@@ -6,11 +6,7 @@
 # plugins/function_updates/tests/test_function_updates.py
 def test_only_admins_see_it(owui, plugin):
     """Signed out, a client gets 401; a user who is not an admin gets 403; an admin gets the
-    dashboard.
-
-    By hand: open /function-updates in a private window (the sign-in page), as a user (403), and as
-    an admin (the dashboard).
-    """
+    dashboard."""
     # `plugin` is deployed and switched on: function.enabling mounted its page
     ada = owui.add_user("Ada")
     assert owui.client().get("/function-updates").status_code == 401
@@ -30,17 +26,9 @@ Outside pytest, use `with Harness() as owui:` from `owpp.testing`. You can repla
 
 ## Describe every test
 
-Start each test with a docstring that a person can understand without the code. The docstring has two parts:
+Start each test with a docstring that a person can understand without the code. Say what the test checks, in one or two sentences. Use the plugin's terms (pages, valves, chats), not the terms of the harness.
 
-1. **What it checks**, in one or two sentences. Use the plugin's terms (pages, valves, chats), not the terms of the harness.
-2. **`By hand:`** and then the steps that show the same behaviour on a live Open-WebUI. Say where to click, what to set and what you see.
-
-A reviewer can repeat the **By hand** steps before a release. The README's `## Test` list also comes from them.
-
-Some tests do not have steps that you can repeat:
-
-- If you cannot repeat a test by hand, write this after `By hand:`, with the reason. For example: "not repeatable: Open-WebUI always loads a function under its own function id".
-- If a test examines files and not behaviour, write which files to compare.
+A [live test](live.md) also has **`By hand:`** and then the steps that show the same behaviour on a live Open-WebUI. Say where to click, what to set and what you see. A unit test does not need these steps, because the harness already repeats it.
 
 The documentation site builds its [test catalogue](../reference/test-catalogue.md) from these docstrings. The catalogue shows a missing docstring as a gap.
 
@@ -53,7 +41,7 @@ Give each test a name that is a sentence about the plugin: `test_a_message_witho
 3. Run `owpp test <id> -- -k <name>` and make sure that the test fails. A test that never failed possibly tests nothing.
 4. Make the test pass, with calls through the harness.
 5. Do steps 2 to 4 for each behaviour.
-6. Write the README's `## Test` list. First give what `owpp check`, `owpp bundle` and `owpp test` cover. Then give the live checks from the **By hand** steps.
+6. Write the README's `## Test` list. First give what `owpp check`, `owpp bundle` and `owpp test` cover. Then give the live checks: what a person must see on a live Open-WebUI.
 
 In step 4, a direct call to a helper function skips all that these calls do:
 

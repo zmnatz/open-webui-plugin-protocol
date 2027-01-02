@@ -12,7 +12,7 @@ from uuid import uuid4
 from owpp.lib import plugin_app
 
 from shared.boards import FEATURE_LABEL, Board, BoardError, Issue, Ticket, now, ref
-from shared.cards import place_chats
+from shared.cards import place_chats, tell_chat_list
 from shared.forge import Pull, Remark, one_line
 from shared.machine import LABEL
 from shared.owner import owner_request
@@ -657,7 +657,6 @@ async def make_chat(
     `answer` is a reply that is there already: without it, the reply is the agent's, and is still to
     come."""
     from open_webui.models.chats import ChatForm, Chats
-    from open_webui.socket.main import sio
 
     asked, reply = str(uuid4()), str(uuid4())
     question = {"id": asked, "parentId": None, "role": "user", "content": prompt}
@@ -705,11 +704,7 @@ async def make_chat(
         await work_in(user, board, issue.number, chat.id, reply, reading)
         await Chats.mark_chat_unread_by_id(chat.id, user.id)
     await place_chats(user, task)
-    await sio.emit(
-        "events",
-        {"chat_id": chat.id, "message_id": asked, "data": {"type": "chat:list"}},
-        room=f"user:{user.id}",
-    )
+    await tell_chat_list(user, chat.id)
     return chat.id, question, reply
 
 

@@ -235,7 +235,6 @@ async def place_chats(user, task: Any) -> None:
     """Put the chats of a task in the task's column. A chat has a column of its own."""
     from open_webui.internal.db import get_async_db_context
     from open_webui.models.chats import Chat, Chats
-    from open_webui.socket.main import sio
     from sqlalchemy import select
 
     async with get_async_db_context() as db:
@@ -248,11 +247,15 @@ async def place_chats(user, task: Any) -> None:
             await Chats.update_chat_folder_status_by_id(
                 chat_id, task.folder_id, user.id, task.status
             )
-            await sio.emit(
-                "events",
-                {"chat_id": chat_id, "data": {"type": "chat:list"}},
-                room=f"user:{user.id}",
-            )
+            await tell_chat_list(user, chat_id)
+
+
+async def tell_chat_list(user, chat_id: str) -> None:
+    """Show a change of the chat in the lists that are open. Open-WebUI does this only for its own
+    changes."""
+    from open_webui.socket.main import emit_to_users
+
+    await emit_to_users("events", {"chat_id": chat_id, "data": {"type": "chat:list"}}, [user.id])
 
 
 def is_alive(task: Any) -> bool:

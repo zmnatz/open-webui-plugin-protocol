@@ -5,14 +5,13 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from uuid import uuid4
 
 from owpp.lib import PLUGIN_ID, plugin_stored_valves
 
-from shared.agent import answer_request, ask, at_work, current_reply, finished_turn, stopped
+from shared.agent import answer_request, at_work, current_reply, finished_turn, stopped
 from shared.boards import DATA_KEY, Board, BoardError, WorkSettings, claimed
 from shared.cards import note, own_column, show_issue, waits_for_split
-from shared.homes import agent_of
+from shared.homes import ask_next, with_agent_of
 from shared.machine import Machine
 from shared.needs import need_of, show_work
 from shared.tracker import tracker_of
@@ -60,11 +59,8 @@ async def give_answer(user, board: Board, task_id: str, text: str) -> str:
 
 async def send(user, board: Board, task: Any, last: dict, text: str) -> str:
     """The next message in the chat of the task, after its last reply. Returns the id of the new reply."""
-    from open_webui.models.chats import Chats
-
     kept = task.data[DATA_KEY]
-    chat = await Chats.get_chat_by_id(kept["chat"])
-    board = board.model_copy(update={"model": agent_of(chat, board) or board.model})
+    board = await with_agent_of(board, kept["chat"])
     if not kept.get("pull"):
         # The answer can be that the issue is part of a feature.
         try:
@@ -73,10 +69,7 @@ async def send(user, board: Board, task: Any, last: dict, text: str) -> str:
                 text += "\n\n" + MOVED.format(branch=within.target)
         except BoardError as e:  # the end of the work says it again
             log.warning("Banjo: the worktree of %s did not move: %s", kept["issue"], e)
-    question = {"id": str(uuid4()), "parentId": last["id"], "role": "user", "content": text}
-    reply = str(uuid4())
-    await ask(user, board, kept["issue"], chat.id, question, reply)
-    return reply
+    return await ask_next(user, board, kept["issue"], kept["chat"], last["id"], text)
 
 
 async def back_to_work(user, board: Board, task_id: str, *columns: str) -> None:

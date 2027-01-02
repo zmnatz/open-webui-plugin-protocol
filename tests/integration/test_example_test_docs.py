@@ -1,6 +1,5 @@
-"""Every example plugin's test says what it checks and how to repeat it by hand, as
-docs/testing/writing.md asks ("Describe every test"). The test catalogue on the docs site is built
-from these docstrings."""
+"""Every example plugin's test says what it checks, as docs/testing/writing.md asks ("Describe every
+test"). The test catalogue on the docs site is built from these docstrings."""
 
 from __future__ import annotations
 
@@ -25,8 +24,6 @@ def test_there_are_example_tests_to_check():
 @pytest.mark.parametrize(
     ("path", "node"), TESTS, ids=[f"{p.parent.parent.name}::{n.name}" for p, n in TESTS]
 )
-def test_each_example_test_has_a_description_and_by_hand_steps(path, node):
-    doc = ast.get_docstring(node) or ""
-    what, _, hand = doc.partition("By hand:")
+def test_each_example_test_has_a_description(path, node):
+    what = (ast.get_docstring(node) or "").partition("By hand:")[0]
     assert what.strip(), f"{path.name}:{node.lineno} {node.name} has no docstring"
-    assert hand.strip(), f"{path.name}:{node.lineno} {node.name} has no 'By hand:' steps"
